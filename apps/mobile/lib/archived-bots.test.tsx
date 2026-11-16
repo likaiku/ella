@@ -299,7 +299,7 @@ describe("archived chat read failures", () => {
       "bots/restore",
       { botId: bot.id },
       expect.objectContaining({
-        requestContext: expect.objectContaining({ headers: { "x-rakazo-space-id": bot.spaceId } }),
+        requestContext: expect.objectContaining({ headers: { "x-ella-space-id": bot.spaceId } }),
       }),
     );
     expect(container.textContent).toBe("No archived chats");
@@ -363,7 +363,7 @@ describe("archived chat read failures", () => {
       { groupId: group.id },
       expect.objectContaining({
         requestContext: expect.objectContaining({
-          headers: { "x-rakazo-space-id": group.spaceId },
+          headers: { "x-ella-space-id": group.spaceId },
         }),
       }),
     );

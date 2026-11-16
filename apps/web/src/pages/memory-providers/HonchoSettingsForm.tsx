@@ -1,5 +1,5 @@
 import { Trans } from "@lingui/react/macro";
-import { Button, Field, FieldError, FieldLabel, Input } from "@rakazo/ui-web";
+import { Button, Field, FieldError, FieldLabel, Input } from "@ella/ui-web";
 import { useId, useState } from "react";
 import type { ConnectionMode } from "./ConnectionModeFields";
 import { ConnectionModeFields } from "./ConnectionModeFields";
@@ -7,9 +7,9 @@ import { MemoryProviderAdvanced } from "./MemoryProviderAdvanced";
 import type { MemoryProviderConnectionDraft, MemoryProviderSettingsFormProps } from "./registry";
 
 const RESOURCE_ID_PATTERN = /^[A-Za-z0-9_-]{0,512}$/;
-// Rakazo writes to these peers, so they cannot be read as the user's own peer.
+// Ella writes to these peers, so they cannot be read as the user's own peer.
 function isReservedPeerId(value: string): boolean {
-  return value === "rakazo-shared" || value.startsWith("bot-");
+  return value === "ella-shared" || value.startsWith("bot-");
 }
 
 export function HonchoSettingsForm({
@@ -90,7 +90,7 @@ export function HonchoSettingsForm({
             aria-invalid={workspaceValid ? undefined : true}
             aria-describedby={workspaceValid ? undefined : workspaceErrorId}
             onChange={(event) => setWorkspace(event.target.value)}
-            placeholder="rakazo-<space>"
+            placeholder="ella-<space>"
             maxLength={512}
             autoComplete="off"
           />
@@ -121,12 +121,12 @@ export function HonchoSettingsForm({
               autoComplete="off"
             />
             <p id={userPeerDescriptionId} className="mt-2 text-body-sm text-muted-foreground">
-              <Trans>Recall from this peer; save to Rakazo’s own peers.</Trans>
+              <Trans>Recall from this peer; save to Ella’s own peers.</Trans>
             </p>
             {!userPeerValid ? (
               <FieldError id={userPeerErrorId}>
                 {userPeerFormatValid ? (
-                  <Trans>rakazo-shared and IDs starting with bot- are reserved for Rakazo.</Trans>
+                  <Trans>ella-shared and IDs starting with bot- are reserved for Ella.</Trans>
                 ) : (
                   <Trans>Use up to 512 letters, digits, _ or -.</Trans>
                 )}

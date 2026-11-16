@@ -9,20 +9,20 @@ import type {
   SandboxProvider,
   SemanticMemoryProvider,
   WebProvider,
-} from "@rakazo/adapter-kit";
+} from "@ella/adapter-kit";
 import type {
   AttachmentImageMimeType,
   ComputerMode,
   MessageBlock,
   ReplyMode,
   ToolStepCall,
-} from "@rakazo/contracts";
-import type { ToolStepOutcome } from "@rakazo/core";
-import { createStreamingRedactor } from "@rakazo/core";
-import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
-import type { Bot, Computer, effectiveMemoryScope, Run, Task, Thread } from "@rakazo/db";
-import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/contracts";
+import type { ToolStepOutcome } from "@ella/core";
+import { createStreamingRedactor } from "@ella/core";
+import { toolEffectIdempotencyKey } from "@ella/core/node/approval-effect-key";
+import type { Bot, Computer, effectiveMemoryScope, Run, Task, Thread } from "@ella/db";
+import { dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import type {
   ApprovalPausedToolResult,
   ApprovedEffectReplayQueue,

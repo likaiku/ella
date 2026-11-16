@@ -1,7 +1,7 @@
-import type { ConnectorProvider, JobPublisher } from "@rakazo/adapter-kit";
-import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
-import type { RoutineWatch } from "@rakazo/contracts";
-import { ROUTINE_WATCH_MIN_MINUTES, RoutineWatchSchema, TimeZoneSchema } from "@rakazo/contracts";
+import type { ConnectorProvider, JobPublisher } from "@ella/adapter-kit";
+import { routineJobKey, routineWakeupJob } from "@ella/adapter-kit";
+import type { RoutineWatch } from "@ella/contracts";
+import { ROUTINE_WATCH_MIN_MINUTES, RoutineWatchSchema, TimeZoneSchema } from "@ella/contracts";
 import {
   cronFromPreset,
   formatCron,
@@ -13,10 +13,10 @@ import {
   unevenInterval,
   wallClock,
   zonedDateTime,
-} from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { Prisma, runAsSystemInTransaction } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/core";
+import type { PrismaClient, ThreadEvents } from "@ella/db";
+import { Prisma, runAsSystemInTransaction } from "@ella/db";
+import { getLogger } from "@ella/logging";
 
 import { localDateTime } from "./current-time.js";
 import { finishRoutineHandover } from "./routine-handover.js";

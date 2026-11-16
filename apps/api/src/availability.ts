@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
-import type { AccountItem, Actor, AvailabilityKind, SpaceAvailability } from "@rakazo/contracts";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { AccountItem, Actor, AvailabilityKind, SpaceAvailability } from "@ella/contracts";
+import type { Prisma, PrismaClient } from "@ella/db";
 import {
   AVAILABILITY_SELECT,
   availableInSpace,
@@ -8,7 +8,7 @@ import {
   runAsSystem,
   runAsSystemInTransaction,
   spaceAvailability,
-} from "@rakazo/db";
+} from "@ella/db";
 
 /** Serializes one owner's writes of a kind across all their spaces, until the transaction ends. */
 export function lockOwner(tx: Prisma.TransactionClient, userId: string, scope: string) {

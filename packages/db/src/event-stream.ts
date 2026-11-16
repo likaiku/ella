@@ -1,6 +1,6 @@
-import type { RealtimeFanout } from "@rakazo/adapter-kit";
-import type { ProductEvent } from "@rakazo/contracts";
-import { getLogger } from "@rakazo/logging";
+import type { RealtimeFanout } from "@ella/adapter-kit";
+import type { ProductEvent } from "@ella/contracts";
+import { getLogger } from "@ella/logging";
 import type { PrismaClient } from "./client.js";
 import { readRunTimingFields } from "./run-timing.js";
 

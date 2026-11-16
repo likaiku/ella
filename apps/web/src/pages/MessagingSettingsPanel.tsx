@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { MessagingChannelMembership, MessagingInstallationsStatus } from "@rakazo/contracts";
-import { isRetryableError, messagingConnectOptions } from "@rakazo/core";
-import { fetchFresh, writeSaved } from "@rakazo/core/query";
+import type { MessagingChannelMembership, MessagingInstallationsStatus } from "@ella/contracts";
+import { isRetryableError, messagingConnectOptions } from "@ella/core";
+import { fetchFresh, writeSaved } from "@ella/core/query";
 import {
   Button,
   DropdownMenu,
@@ -11,7 +11,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   SectionHeading,
-} from "@rakazo/ui-web";
+} from "@ella/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -218,7 +218,7 @@ export function MessagingSettingsPanel() {
   }
 
   function installSlack() {
-    const popup = window.open("about:blank", "rakazo-slack-install");
+    const popup = window.open("about:blank", "ella-slack-install");
     if (popup) popup.opener = null;
     void act(async () => {
       try {

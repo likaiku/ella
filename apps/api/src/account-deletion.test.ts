@@ -1,21 +1,21 @@
-import type * as Adapters from "@rakazo/adapters";
-import { destroyBot } from "@rakazo/adapters";
-import type * as Db from "@rakazo/db";
+import type * as Adapters from "@ella/adapters";
+import { destroyBot } from "@ella/adapters";
+import type * as Db from "@ella/db";
 import {
   claimOrganizationForDeletion,
   deleteClaimedSpace,
   recordAuditEvent,
   setOrganizationDeletionLease,
-} from "@rakazo/db";
+} from "@ella/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteOrganization } from "./account-deletion.js";
 
-vi.mock("@rakazo/adapters", async (importOriginal) => ({
+vi.mock("@ella/adapters", async (importOriginal) => ({
   ...(await importOriginal<typeof Adapters>()),
   destroyBot: vi.fn(),
 }));
 
-vi.mock("@rakazo/db", async (importOriginal) => ({
+vi.mock("@ella/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   claimOrganizationForDeletion: vi.fn(),
   keepOrganizationTrialUse: vi.fn(async () => undefined),

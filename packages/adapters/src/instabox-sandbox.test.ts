@@ -50,7 +50,7 @@ describe("instabox computer backend", () => {
     expect(computer).toMatchObject({ kind: "instabox", fresh: true });
     const machine = emulator.computers.get(computer.id)!;
     expect(machine.template).toBe(INSTABOX_COMPUTER_TEMPLATE);
-    expect(machine.metadata).toMatchObject({ botId: "bot", rakazo: "computer" });
+    expect(machine.metadata).toMatchObject({ botId: "bot", ella: "computer" });
     expect(machine.published).toEqual(new Set([6100]));
     expect(emulator.commands[0]).toContain("ln -s");
     const screen = await provider.connectScreen(computer, { view: "stream" }, ctx);
@@ -70,7 +70,7 @@ describe("instabox computer backend", () => {
       ctx,
     );
     const { files } = emulator.computers.get(computer.id)!;
-    files.set("/home/user/rakazo-home/notes/deep/x", { content: new Uint8Array(1), mode: 0o644 });
+    files.set("/home/user/ella-home/notes/deep/x", { content: new Uint8Array(1), mode: 0o644 });
     expect(await provider.listFiles(computer, "notes", ctx)).toEqual([
       { path: "notes/a b.txt", kind: "file", size: 2 },
       { path: "notes/deep", kind: "dir", size: 4096 },

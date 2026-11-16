@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ApprovalRuleChoice } from "@rakazo/core";
-import { approvalRuleChoices, listSearch } from "@rakazo/core";
+import type { ApprovalRuleChoice } from "@ella/core";
+import { approvalRuleChoices, listSearch } from "@ella/core";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";

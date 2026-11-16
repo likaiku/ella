@@ -1,7 +1,7 @@
-import { plainTextLinkParts } from "@rakazo/chat-ui/native";
-import type { BotAvatarSet } from "@rakazo/contracts";
-import type { MentionTextPart } from "@rakazo/core";
-import { displayName, splitMentionText } from "@rakazo/core";
+import { plainTextLinkParts } from "@ella/chat-ui/native";
+import type { BotAvatarSet } from "@ella/contracts";
+import type { MentionTextPart } from "@ella/core";
+import { displayName, splitMentionText } from "@ella/core";
 import type { ReactNode } from "react";
 import { createContext } from "react";
 

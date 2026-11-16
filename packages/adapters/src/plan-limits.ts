@@ -1,8 +1,8 @@
 import type { OAuthCredential } from "@earendil-works/pi-ai";
-import type { SecretStore } from "@rakazo/adapter-kit";
-import type { PlanLimits, PlanLimitWindow } from "@rakazo/contracts";
-import { readBoundedJsonResponse } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { SecretStore } from "@ella/adapter-kit";
+import type { PlanLimits, PlanLimitWindow } from "@ella/contracts";
+import { readBoundedJsonResponse } from "@ella/core";
+import type { PrismaClient } from "@ella/db";
 import { parseModelSecret } from "./model-secret.js";
 import {
   ANTHROPIC_OAUTH_PROVIDER,
@@ -124,7 +124,7 @@ const READERS: Record<string, Reader> = {
         await getJson(fetchImpl, "https://chatgpt.com/backend-api/wham/usage", {
           authorization: `Bearer ${credential.access}`,
           "chatgpt-account-id": accountId,
-          originator: "rakazo",
+          originator: "ella",
         }),
       );
     },

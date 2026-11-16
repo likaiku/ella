@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { CapabilityInstall } from "@rakazo/contracts";
+import type { CapabilityInstall } from "@ella/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { useCallback, useLayoutEffect, useState } from "react";

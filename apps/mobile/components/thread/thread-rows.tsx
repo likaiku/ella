@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ThreadItem } from "@rakazo/core";
+import type { ThreadItem } from "@ella/core";
 import {
   answerableAskMessageIds,
   dismissableAskMessageIds,
@@ -10,7 +10,7 @@ import {
   timeSeparatorIds,
   unreadDividerMessageId,
   voiceChatHoldsMessage,
-} from "@rakazo/core";
+} from "@ella/core";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { ListRenderItemInfo } from "react-native";
 import { StyleSheet, View } from "react-native";
@@ -106,7 +106,7 @@ export function useThreadRows({
   const locale = useUiLocale();
   const { showBotSenderName, reactionView, exchanges, visibleMessages } = transcript;
   const separateAnswers = useMemo(() => separateAskAnswers(visibleMessages), [visibleMessages]);
-  const answerableAskIds = useMemo(() => answerableAskMessageIds(snap), [snap]);
+  const answerableAskIds = useMemo(() => answerableAskMessageIds(snap, userId), [snap, userId]);
   const dismissableAskIds = useMemo(() => dismissableAskMessageIds(snap, userId), [snap, userId]);
   const separatorIds = useMemo(() => timeSeparatorIds(visibleMessages), [visibleMessages]);
   const unreadDividerId = useMemo(

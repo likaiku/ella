@@ -1,21 +1,21 @@
 import { ORPCError } from "@orpc/server";
-import { runContinueJob } from "@rakazo/adapter-kit";
+import { runContinueJob } from "@ella/adapter-kit";
 import {
   lockMcpOAuthMaterial,
   McpOAuthClientRequiredError,
   persistPreparedSecret,
   recordMcpServerHealth,
-} from "@rakazo/adapters";
-import { MCP_OAUTH_REDIRECT_MISMATCH } from "@rakazo/contracts";
-import type { Prisma } from "@rakazo/db";
+} from "@ella/adapters";
+import { MCP_OAUTH_REDIRECT_MISMATCH } from "@ella/contracts";
+import type { Prisma } from "@ella/db";
 import {
   AVAILABILITY_SELECT,
   availableInSpace,
   IsolationError,
   isUniqueViolation,
   itemSecretIn,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
 import {
   assertNameFreeWhereAvailable,
   lockOwner,

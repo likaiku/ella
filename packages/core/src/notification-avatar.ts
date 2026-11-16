@@ -1,13 +1,11 @@
-import { BotAvatarValueSchema, parseBotAvatarValue } from "@rakazo/contracts";
-import { lightTokens } from "@rakazo/ui-tokens";
+import { BotAvatarValueSchema, parseBotAvatarValue } from "@ella/contracts";
+import { lightTokens } from "@ella/ui-tokens";
 import type { AvatarEyes } from "./avatar-shape.js";
 import {
   avatarEyeRects,
   avatarIdentitySeed,
-  ORGANIC_AVATAR_EYES,
   ORGANIC_AVATAR_VIEWBOX,
   organicAvatarEyeTilt,
-  organicAvatarPath,
 } from "./avatar-shape.js";
 import { botEyeInk, resolvePersonaColorDef } from "./bot-avatar-colors.js";
 import {
@@ -16,13 +14,14 @@ import {
   shippedBotAvatarShapePath,
 } from "./bot-avatar-shapes.js";
 import {
+  LOGO_AVATAR_ART,
   LOGO_AVATAR_BODY_Y,
+  LOGO_AVATAR_EYE_INK,
   LOGO_AVATAR_EYES,
+  LOGO_AVATAR_ORGANIC_EYES,
+  LOGO_AVATAR_ORGANIC_TRANSFORM,
   LOGO_AVATAR_VIEWBOX,
-  LOGO_BODY_PATH,
-  logoAvatarEyeInk,
 } from "./logo-avatar-art.js";
-import { logoAvatarTraits } from "./logo-avatar-traits.js";
 
 /** A static notification portrait, with the same identity, saved photo and silhouette as chat. */
 export function notificationAvatarSource(bot: {
@@ -44,18 +43,23 @@ export function notificationAvatarSource(bot: {
   if (parsed?.kind === "shape") {
     viewBox = SHIPPED_BOT_AVATAR_VIEWBOX;
     body = `<path d="${shippedBotAvatarShapePath(parsed.shapeIndex)}" fill="${color}"/>${barEyes(SHIPPED_BOT_AVATAR_EYES, botEyeInk(color, lightTokens))}`;
-  } else if (bot.avatarSet === "rakazo") {
-    const fill = logoAvatarTraits(bot.id, color).color;
-    const { width, height, leftCx, rightCx, cy } = LOGO_AVATAR_EYES;
-    const eyes = [leftCx, rightCx]
-      .map((cx) => `<ellipse cx="${cx}" cy="${cy}" rx="${width / 2}" ry="${height / 2}"/>`)
-      .join("");
-    viewBox = LOGO_AVATAR_VIEWBOX;
-    body = `<g transform="translate(0 ${LOGO_AVATAR_BODY_Y})"><path d="${LOGO_BODY_PATH}" fill="${fill}"/><g fill="${logoAvatarEyeInk(fill, lightTokens)}">${eyes}</g></g>`;
   } else {
-    const seed = avatarIdentitySeed(bot.id);
-    viewBox = ORGANIC_AVATAR_VIEWBOX;
-    body = `<path d="${organicAvatarPath(seed)}" fill="${color}"/><g transform="rotate(${organicAvatarEyeTilt(seed)})">${barEyes(ORGANIC_AVATAR_EYES, botEyeInk(color, lightTokens))}</g>`;
+    const artwork = LOGO_AVATAR_ART.map(({ path, colors }, index) => {
+      const accent = index === 0 ? ` stroke="${color}" stroke-opacity="0.55"` : "";
+      return `<path d="${path}" fill="${colors[1]}"${accent}/>`;
+    }).join("");
+    if (bot.avatarSet === "ella") {
+      const { width, height, leftCx, rightCx, cy } = LOGO_AVATAR_EYES;
+      const eyes = [leftCx, rightCx]
+        .map((cx) => `<ellipse cx="${cx}" cy="${cy}" rx="${width / 2}" ry="${height / 2}"/>`)
+        .join("");
+      viewBox = LOGO_AVATAR_VIEWBOX;
+      body = `<g transform="translate(0 ${LOGO_AVATAR_BODY_Y})">${artwork}<g fill="${LOGO_AVATAR_EYE_INK}">${eyes}</g></g>`;
+    } else {
+      viewBox = ORGANIC_AVATAR_VIEWBOX;
+      const tilt = organicAvatarEyeTilt(avatarIdentitySeed(bot.id));
+      body = `<g transform="${LOGO_AVATAR_ORGANIC_TRANSFORM}">${artwork}</g><g transform="rotate(${tilt})">${barEyes(LOGO_AVATAR_ORGANIC_EYES, LOGO_AVATAR_EYE_INK)}</g>`;
+    }
   }
   return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="${viewBox}">${body}</svg>`)}`;
 }

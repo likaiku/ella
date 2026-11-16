@@ -1,4 +1,4 @@
-import { fetchFresh, writeSaved } from "@rakazo/core/query";
+import { fetchFresh, writeSaved } from "@ella/core/query";
 import { useQuery } from "@tanstack/react-query";
 import { rpc } from "./api";
 import { accountRpcQuery, queryClient } from "./query";

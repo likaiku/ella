@@ -1,5 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import { ReplyPreviewSchema } from "@rakazo/contracts";
+import type { MessageBlock } from "@ella/contracts";
+import { ReplyPreviewSchema } from "@ella/contracts";
 import { describe, expect, it } from "vitest";
 import { deriveMessageQuote, messageReplyPreview } from "./message-quote.js";
 import {

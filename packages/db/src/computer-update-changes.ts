@@ -1,4 +1,4 @@
-import type { RealtimeFanout } from "@rakazo/adapter-kit";
+import type { RealtimeFanout } from "@ella/adapter-kit";
 import { ChangeLatch } from "./event-stream.js";
 
 const IDLE_WAIT_MS = 60_000;

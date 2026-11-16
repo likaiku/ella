@@ -1,8 +1,8 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { ModelSettings } from "@rakazo/contracts";
-import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
-import type { ModelSettingsFields } from "@rakazo/core";
+import type { ModelSettings } from "@ella/contracts";
+import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@ella/contracts";
+import type { ModelSettingsFields } from "@ella/core";
 import {
   catalogEntryFor,
   connectionModels,
@@ -12,7 +12,7 @@ import {
   modelSettingsDefaults,
   modelSettingsFields,
   modelSettingsRequest,
-} from "@rakazo/core";
+} from "@ella/core";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import {
@@ -24,12 +24,14 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { LoadFailure } from "../../components/load-failure";
 import { LimitField } from "../../components/model-connection-fields";
 import { createModelsStyles } from "../../components/model-connection-styles";
 import { NativeActionButton } from "../../components/native-action-button";
 import { NativeSwitch } from "../../components/native-switch";
 import type { MobileModel, MobileModelCredential } from "../../lib/mobile-types";
 import { native, useThemedStyles } from "../../lib/native";
+import { queryClient, rpcQuery } from "../../lib/query";
 import { settingsRpc, settingsTarget } from "../../lib/settings-target";
 import { errorText } from "../../lib/user-error";
 
@@ -59,7 +61,7 @@ export default function ModelSettingsScreen() {
   const load = useCallback(async () => {
     const [credentials, catalog] = await Promise.all([
       rpc("models/credentials"),
-      rpc("models/list"),
+      queryClient.fetchQuery(rpcQuery("models/list", undefined, spaceId)),
     ]);
     const next = credentials.find((item) => item.id === credentialId);
     if (!next) throw new Error(t`Connection not found`);
@@ -75,13 +77,11 @@ export default function ModelSettingsScreen() {
     setError(null);
   }, [credentialId, modelId, rpc, router, spaceId, t]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void load().catch((err: unknown) =>
-        setError(errorText(err, t`Could not load model settings`)),
-      );
-    }, [load, t]),
-  );
+  const loadSettings = useCallback(() => {
+    setError(null);
+    void load().catch((err: unknown) => setError(errorText(err, t`Could not load model settings`)));
+  }, [load, t]);
+  useFocusEffect(loadSettings);
 
   const title = entry?.label ?? modelId;
   useLayoutEffect(() => {
@@ -92,7 +92,7 @@ export default function ModelSettingsScreen() {
     return (
       <SafeAreaView edges={["bottom"]} style={[styles.screen, styles.centered]}>
         {error ? (
-          <Text style={styles.error}>{error}</Text>
+          <LoadFailure message={error} onRetry={loadSettings} />
         ) : (
           <ActivityIndicator color={native.secondaryLabel} />
         )}

@@ -3,8 +3,8 @@ import type {
   BackgroundJob,
   JobPublisher,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@ella/adapter-kit";
+import type { PrismaClient, ThreadEvents } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   clearInactiveUserComputerControl,

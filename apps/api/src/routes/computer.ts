@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import type { SandboxProvider } from "@rakazo/adapter-kit";
-import { computerControlExpireJobKey } from "@rakazo/adapter-kit";
-import type { ComputerExecutionLease } from "@rakazo/adapters";
+import type { SandboxProvider } from "@ella/adapter-kit";
+import { computerControlExpireJobKey } from "@ella/adapter-kit";
+import type { ComputerExecutionLease } from "@ella/adapters";
 import {
   applyTeachingDesktopInput,
   ComputerBusyError,
@@ -30,24 +30,24 @@ import {
   sleepDeferReason,
   toComputerRef,
   touchRunningComputer,
-} from "@rakazo/adapters";
+} from "@ella/adapters";
 import {
   attachmentMaxBytes,
   attachmentSizeLabel,
   ComputerCommandSchema,
   foldComputerCommands,
-} from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, COMPUTER_USING_RUNS, scrollDirection } from "@rakazo/core";
-import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
-import type { ComputerRunEnd } from "@rakazo/db";
+} from "@ella/contracts";
+import { ACTIVE_RUN_STATUSES, COMPUTER_USING_RUNS, scrollDirection } from "@ella/core";
+import { addScreenProxyCapability } from "@ella/core/node/screen-capability";
+import type { ComputerRunEnd } from "@ella/db";
 import {
   expireComputerExecutionLeases,
   IsolationError,
   isRecordNotFound,
   parseComputerMode,
   recordComputerRunEnd,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
 import {
   acquireBootLease,
   answerComputerRequest,

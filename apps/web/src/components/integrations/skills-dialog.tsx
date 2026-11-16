@@ -1,7 +1,7 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { CapabilityInstall, PluginMarketplaceEntry } from "@rakazo/contracts";
-import { PluginPreviewSchema } from "@rakazo/contracts";
-import { installedPluginParts, matchesPluginQuery } from "@rakazo/core";
+import type { CapabilityInstall, PluginMarketplaceEntry } from "@ella/contracts";
+import { PluginPreviewSchema } from "@ella/contracts";
+import { installedPluginParts, matchesPluginQuery } from "@ella/core";
 import {
   Button,
   Dialog,
@@ -14,7 +14,7 @@ import {
   Input,
   SectionHeading,
   Spinner,
-} from "@rakazo/ui-web";
+} from "@ella/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, LayoutTemplate, X } from "lucide-react";
 import { useState } from "react";

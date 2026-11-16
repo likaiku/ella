@@ -1,4 +1,4 @@
-import { HistoryReadInputSchema, HistorySearchInputSchema } from "@rakazo/contracts";
+import { HistoryReadInputSchema, HistorySearchInputSchema } from "@ella/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { memoryTools, withoutBlankFields } from "./run-tools-memory.js";
 

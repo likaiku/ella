@@ -1,23 +1,23 @@
 import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import type { SecretStore } from "@rakazo/adapter-kit";
-import type { PluginMcpServerEntry, PluginRepoFetcher } from "@rakazo/adapters";
+import type { SecretStore } from "@ella/adapter-kit";
+import type { PluginMcpServerEntry, PluginRepoFetcher } from "@ella/adapters";
 import {
   buildMcpCredentialBlob,
   persistPreparedSecret,
   pluginPreviewDto,
   previewPluginInstall,
-} from "@rakazo/adapters";
-import type { Actor, CapabilityInstall, PluginPart } from "@rakazo/contracts";
-import { installedPluginParts } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+} from "@ella/adapters";
+import type { Actor, CapabilityInstall, PluginPart } from "@ella/contracts";
+import { installedPluginParts } from "@ella/core";
+import type { Prisma, PrismaClient } from "@ella/db";
 import {
   AVAILABILITY_SELECT,
   availableInSpace,
   isUniqueViolation,
   runAsSystemInTransaction,
   spaceAvailability,
-} from "@rakazo/db";
+} from "@ella/db";
 import { assertNameFreeWhereAvailable, lockOwner } from "./availability.js";
 
 export type PluginInstallDeps = {

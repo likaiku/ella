@@ -1,6 +1,6 @@
-import type { JobPublisher, NotificationMessage, NotificationProvider } from "@rakazo/adapter-kit";
-import { runContinueJob } from "@rakazo/adapter-kit";
-import type { StuckWorkStatus } from "@rakazo/core";
+import type { JobPublisher, NotificationMessage, NotificationProvider } from "@ella/adapter-kit";
+import { runContinueJob } from "@ella/adapter-kit";
+import type { StuckWorkStatus } from "@ella/core";
 import {
   isStuckWorkStatus,
   STUCK_WORK_NOTICE,
@@ -10,15 +10,15 @@ import {
   stuckWorkDueAfterMs,
   stuckWorkReminder,
   stuckWorkStoppedNotification,
-} from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@ella/core";
+import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
 import {
   appendEventInTransaction,
   expireStuckRun,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { ExpoPushProvider } from "./expo-push.js";
 import { notificationIdentity } from "./notification-identity.js";
 import { publishChatAlert } from "./run-notifications.js";

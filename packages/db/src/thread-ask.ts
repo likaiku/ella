@@ -1,10 +1,10 @@
-import type { RealtimeFanout } from "@rakazo/adapter-kit";
+import type { RealtimeFanout } from "@ella/adapter-kit";
 import type {
   BotSecretDestination,
   LoginFieldInput,
   MessageBlock,
   OneTimeCodeTarget,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_SECRET_VALUE_MAX_LENGTH,
@@ -12,7 +12,7 @@ import {
   loginAnswerValue,
   MessageBlock as MessageBlockSchema,
   normalizeOneTimeCode,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   callIdFromClientNonce,
@@ -23,9 +23,9 @@ import {
   messageReaction,
   resolveAskChoice,
   SITE_SENDING_TOOLS,
-} from "@rakazo/core";
-import { urlSite } from "@rakazo/core/egress";
-import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
+} from "@ella/core";
+import { urlSite } from "@ella/core/egress";
+import { approvalEffectKey } from "@ella/core/node/approval-effect-key";
 import { saveApprovalRule, storedBatchActions } from "./approval-settings.js";
 import type { Prisma, PrismaClient } from "./client.js";
 import { expireComputerExecutionLeases } from "./computers.js";
@@ -188,7 +188,7 @@ async function commitAnswerRunInput(
 ): Promise<{
   threadId: string;
   seq: number;
-  approval?: { decision: string; effectKind: string };
+  approval?: { decision: string; effectKind: string; effectId: string };
 } | null> {
   // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
   // concurrent clear cannot deadlock against this transaction.
@@ -209,9 +209,7 @@ async function commitAnswerRunInput(
       task: { select: { prompt: true } },
     },
   });
-  // An answer resumes the run with its user's credentials and rules, so in a shared space only
-  // that user answers its cards; anyone else's message starts a run of their own.
-  if (!run || run.userId !== input.answeredByUserId) return null;
+  if (!run) return null;
   const message = await tx.message.findFirst({
     where: {
       id: input.messageId,
@@ -228,6 +226,33 @@ async function commitAnswerRunInput(
   if (pendingAsk?.kind !== "ask") return null;
   const approvalAsk = isApprovalAskBlock(pendingAsk);
   const secretAsk = isSecretAskBlock(pendingAsk);
+  if (pendingAsk.spaceOwnerReview || run.userId !== input.answeredByUserId) {
+    // Only a server-issued channel connector approval may be decided by the Space owner.
+    if (
+      !approvalAsk ||
+      secretAsk ||
+      !pendingAsk.spaceOwnerReview ||
+      (input.answer !== "allow" && input.answer !== "deny") ||
+      !(await tx.spaceMember.findFirst({
+        where: {
+          spaceId: input.spaceId,
+          userId: input.answeredByUserId,
+          role: "owner",
+          space: {
+            chatGroups: {
+              some: {
+                spaceOwnerApprovals: true,
+                archivedAt: null,
+                thread: { id: input.threadId },
+              },
+            },
+          },
+        },
+        select: { id: true },
+      }))
+    )
+      return null;
+  }
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const selectedChoice = choiceAsk ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
   const dismissed = Boolean(input.dismiss);
@@ -486,7 +511,13 @@ async function commitAnswerRunInput(
     threadId: updated.threadId,
     seq: updated.seq,
     ...(approvalEffect
-      ? { approval: { decision: approvalAnswer, effectKind: approvalEffect.kind } }
+      ? {
+          approval: {
+            decision: approvalAnswer,
+            effectKind: approvalEffect.kind,
+            effectId: approvalEffect.id,
+          },
+        }
       : {}),
   };
 }
@@ -519,6 +550,7 @@ export async function answerRunInput(
       metadata: {
         decision: committed.approval.decision,
         effectKind: committed.approval.effectKind,
+        effectId: committed.approval.effectId,
         runId: input.runId,
       },
     });

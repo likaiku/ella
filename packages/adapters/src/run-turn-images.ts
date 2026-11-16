@@ -1,11 +1,11 @@
-import type { AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { AgentRunRequest, AgentSteeringMessage } from "@ella/adapter-kit";
+import type { MessageBlock } from "@ella/contracts";
 import {
   ATTACHMENT_MAX_BYTES,
   isAttachmentImageMimeType,
   storedImageMimeType,
-} from "@rakazo/contracts";
-import { blocksToAgentHistoryText } from "@rakazo/core";
+} from "@ella/contracts";
+import { blocksToAgentHistoryText } from "@ella/core";
 import type { ExecutorDeps } from "./executor-deps.js";
 import { loadReplyContext } from "./reply-context.js";
 import { currentTurnFilesInstruction, listCurrentTurnFiles } from "./thread-artifacts.js";

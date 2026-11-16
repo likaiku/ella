@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import { runContinueJob } from "@rakazo/adapter-kit";
+import { runContinueJob } from "@ella/adapter-kit";
 import {
   archiveBot,
   checkpointAndStopComputer,
@@ -28,7 +28,7 @@ import {
   UNSUPPORTED_ACCESS,
   VAULT_CHANGED,
   validateBotModelChange,
-} from "@rakazo/adapters";
+} from "@ella/adapters";
 import type {
   Actor,
   Bot,
@@ -38,7 +38,7 @@ import type {
   VaultImportReason,
   VaultImportResult,
   VaultPutInput,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   AUTHENTICATOR_KEY_UNREADABLE,
   BLOCKED_ITEM_ANSWER,
@@ -50,9 +50,9 @@ import {
   VaultPolicy,
   vaultImportLogin,
   vaultImportOrigin,
-} from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, COMPUTER_USING_RUNS, displayName } from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+} from "@ella/contracts";
+import { ACTIVE_RUN_STATUSES, COMPUTER_USING_RUNS, displayName } from "@ella/core";
+import type { Prisma } from "@ella/db";
 import {
   BotSectionNameConflictError,
   botProfileLabelsChanged,
@@ -68,8 +68,8 @@ import {
   SpaceDeletionInProgressError,
   settingsTarget,
   THREAD_LOCK_TRANSACTION_OPTIONS,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
 import type { AgentImportServices } from "../agent-import.js";
 import { agentImportSetupState, createImportedBot, previewAgentImport } from "../agent-import.js";
 import { deleteAgentSecret, listAgentSecrets, putAgentSecret } from "../agent-secrets.js";

@@ -39,7 +39,7 @@ function computer(overrides: Partial<ComputerStatus> = {}): ComputerStatus {
 describe("embeddableScreenUrl", () => {
   it("leaves a public stream URL alone", () => {
     const url = "https://sandbox.e2b.app/stream?authKey=abc&view_only=true";
-    expect(embeddableScreenUrl(url, "https://api.rakazo.test")).toBe(url);
+    expect(embeddableScreenUrl(url, "https://api.ella.test")).toBe(url);
   });
 
   it.each(["screen.example", "8.8.8.8", "172.32.0.1", "100.63.255.255", "100.128.0.1"])(
@@ -76,8 +76,8 @@ describe("embeddableScreenUrl", () => {
       "http://127.0.0.1:5173/novnc/session/view/1.t/embed.html?view_only=true",
       "https://192.168.1.20/novnc/session/view/1.t/embed.html?view_only=true",
     ]) {
-      expect(embeddableScreenUrl(sealed, "https://rakazo.example.test")).toBe(
-        "https://rakazo.example.test/novnc/session/view/1.t/embed.html?view_only=true",
+      expect(embeddableScreenUrl(sealed, "https://ella.example.test")).toBe(
+        "https://ella.example.test/novnc/session/view/1.t/embed.html?view_only=true",
       );
     }
   });
@@ -301,10 +301,10 @@ describe("readScreenUrl", () => {
 
 describe("screen page states", () => {
   it("takes only the exact state message a screen page posts", () => {
-    expect(screenPageState('{"rakazoScreen":"connected"}')).toBe("connected");
-    expect(screenPageState('{"rakazoScreen":"disconnected"}')).toBe("disconnected");
-    expect(screenPageState('{"rakazoScreen":"connected","detail":"text"}')).toBeNull();
-    expect(screenPageState('{"rakazoScreen":"reconnect"}')).toBeNull();
+    expect(screenPageState('{"ellaScreen":"connected"}')).toBe("connected");
+    expect(screenPageState('{"ellaScreen":"disconnected"}')).toBe("disconnected");
+    expect(screenPageState('{"ellaScreen":"connected","detail":"text"}')).toBeNull();
+    expect(screenPageState('{"ellaScreen":"reconnect"}')).toBeNull();
     expect(screenPageState('["connected"]')).toBeNull();
     expect(screenPageState('"connected"')).toBeNull();
     expect(screenPageState("null")).toBeNull();
@@ -349,18 +349,18 @@ describe("screen page redirects and origin", () => {
         }) as unknown as Response,
     );
     await expect(
-      screenPageStatus("https://app.example.test/novnc/x?rakazo_probe=1", followed),
+      screenPageStatus("https://app.example.test/novnc/x?ella_probe=1", followed),
     ).resolves.toBe(0);
     const same = vi.fn(
       async () =>
         ({
           status: 204,
-          url: "https://app.example.test/novnc/x?rakazo_probe=1",
+          url: "https://app.example.test/novnc/x?ella_probe=1",
           type: "default",
         }) as unknown as Response,
     );
     await expect(
-      screenPageStatus("https://app.example.test/novnc/x?rakazo_probe=1", same),
+      screenPageStatus("https://app.example.test/novnc/x?ella_probe=1", same),
     ).resolves.toBe(204);
     const redirected = vi.fn(
       async () => ({ status: 200, redirected: true, type: "basic" }) as unknown as Response,

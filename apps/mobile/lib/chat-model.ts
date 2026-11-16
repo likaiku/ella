@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
-import type { ChatModelChoice } from "@rakazo/core";
-import { chatModelChoices, connectedModelChoices } from "@rakazo/core";
+import type { ChatModelChoice } from "@ella/core";
+import { chatModelChoices, connectedModelChoices } from "@ella/core";
 import type { MobileMe, MobileModel, MobileModelCredential } from "./mobile-types";
 
 /** What a chat's model picker lists, with the space default named after its model. */

@@ -1,5 +1,5 @@
-import type { RealtimeFanout } from "@rakazo/adapter-kit";
-import { abortableDelay } from "@rakazo/core";
+import type { RealtimeFanout } from "@ella/adapter-kit";
+import { abortableDelay } from "@ella/core";
 import type { PrismaClient } from "./client.js";
 import { ChangeLatch, threadTopic } from "./event-stream.js";
 import { runAsSystem } from "./row-security.js";

@@ -1,4 +1,4 @@
-import type { NotificationMessage } from "@rakazo/adapter-kit";
+import type { NotificationMessage } from "@ella/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "./executor-deps.js";
 import { notifyMemberMessage, notifyRun } from "./run-notifications.js";
@@ -6,7 +6,7 @@ import { notifyMemberMessage, notifyRun } from "./run-notifications.js";
 vi.mock("./notification-identity.js", () => ({ notificationIdentity: async () => undefined }));
 // Each person's own unread count: Ada has 2 unread chats, Bea 5.
 const snoozing = vi.hoisted(() => new Set<string>());
-vi.mock("@rakazo/db", () => ({
+vi.mock("@ella/db", () => ({
   countUnreadInboxChats: async (_: unknown, { userId }: { userId: string }) =>
     userId === "user-1" ? 2 : 5,
   membersSnoozing: async (_: unknown, _threadId: string, userIds: string[]) =>
@@ -84,6 +84,16 @@ describe("notifyRun chat alerts", () => {
     const { value, publish } = deps({ notifyOnFinish: false, groupId: "group-1" });
     await notifyRun(value, run, message);
     expect(publish).toHaveBeenCalledWith("user-1", expect.objectContaining({ groupId: "group-1" }));
+  });
+
+  it("routes channel approval pushes to the reviewer with the original conversation", async () => {
+    const { value, send } = deps({ groupId: "group-1" });
+    await notifyRun(value, run, { ...message, kind: "help" }, { reviewerUserId: "user-2" });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "help", groupId: "group-1", threadId: "thread-1" }),
+      expect.objectContaining({ userId: "user-2", spaceId: "space-1" }),
+    );
   });
 
   it("publishes nothing for a muted chat", async () => {

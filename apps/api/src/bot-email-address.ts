@@ -1,8 +1,8 @@
 import { ORPCError } from "@orpc/server";
-import type { BotEmailAddress, BotEmailAddresses } from "@rakazo/contracts";
-import { BOT_EMAIL_NAME_TAKEN } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { claimBotEmailName } from "@rakazo/db";
+import type { BotEmailAddress, BotEmailAddresses } from "@ella/contracts";
+import { BOT_EMAIL_NAME_TAKEN } from "@ella/contracts";
+import type { PrismaClient } from "@ella/db";
+import { claimBotEmailName } from "@ella/db";
 
 export const EMAIL_NOT_RECEIVED = "This server doesn't receive email.";
 

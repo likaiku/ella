@@ -1,15 +1,15 @@
-import type { BackgroundJob, JobTransaction } from "@rakazo/adapter-kit";
+import type { BackgroundJob, JobTransaction } from "@ella/adapter-kit";
 import {
   messagingReplyJob,
   messagingReplyJobKey,
   teamChatAmbientJob,
   teamChatEngageJob,
   teamChatEngageJobKey,
-} from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
-import { teamChatAmbientPrompt, teamChatPrompt } from "@rakazo/core";
-import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@rakazo/db";
-import { SendClaimLostError, SpaceDeletionInProgressError } from "@rakazo/db";
+} from "@ella/adapter-kit";
+import type { MessageBlock } from "@ella/contracts";
+import { teamChatAmbientPrompt, teamChatPrompt } from "@ella/core";
+import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@ella/db";
+import { SendClaimLostError, SpaceDeletionInProgressError } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import { inboundDeliveryClientNonce, messagingWakeIdempotencyKey } from "./inbound-delivery.js";
 import {

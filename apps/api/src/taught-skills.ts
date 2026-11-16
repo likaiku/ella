@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
+import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@ella/adapter-kit";
 import {
   createAdapterContext,
   runContinueJob,
   skillTeachingExpireJob,
   skillTeachingExpireJobKey,
-} from "@rakazo/adapter-kit";
-import type { ComputerExecutionLease, TaughtSkillRow, TeachComputerInput } from "@rakazo/adapters";
+} from "@ella/adapter-kit";
+import type { ComputerExecutionLease, TaughtSkillRow, TeachComputerInput } from "@ella/adapters";
 import {
   acquireComputerExecutionLease,
   anotherPersonHoldsControl,
@@ -27,24 +27,24 @@ import {
   releaseComputerExecutionLease,
   releaseTeachingComputerControlForBot,
   screenLeaseIdForRun,
-} from "@rakazo/adapters";
-import type { Actor, MessageBlock, TaughtSkill } from "@rakazo/contracts";
-import type { SkillPlaybook, TeachRecordingEvent } from "@rakazo/core";
+} from "@ella/adapters";
+import type { Actor, MessageBlock, TaughtSkill } from "@ella/contracts";
+import type { SkillPlaybook, TeachRecordingEvent } from "@ella/core";
 import {
   ACTIVE_RUN_STATUSES,
   buildPlaybookFromRecording,
   COMPUTER_USING_RUNS,
   formatSkillRunPrompt,
   teachRecordingTtlMs,
-} from "@rakazo/core";
-import type { createRepos, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@ella/core";
+import type { createRepos, PrismaClient, ThreadEvents } from "@ella/db";
 import {
   clearEndedRunState,
   expireComputerExecutionLeases,
   IsolationError,
   isUniqueViolation,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { takeComputerControl } from "./computer-control.js";
 
 export interface TaughtSkillsDeps {

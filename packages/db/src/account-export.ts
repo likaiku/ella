@@ -1,4 +1,4 @@
-import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
+import type { AccountExportManifest, AccountExportRecord } from "@ella/contracts";
 import type { Prisma, PrismaClient } from "./client.js";
 import { runAsTenant } from "./row-security.js";
 

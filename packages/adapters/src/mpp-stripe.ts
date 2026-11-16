@@ -1,5 +1,5 @@
-import type { HttpPaymentChallenge } from "@rakazo/adapter-kit";
-import { PaymentWalletRequestRejected } from "@rakazo/adapter-kit";
+import type { HttpPaymentChallenge } from "@ella/adapter-kit";
+import { PaymentWalletRequestRejected } from "@ella/adapter-kit";
 import type * as Mppx from "mppx";
 
 type Challenge = Mppx.Challenge.Challenge;

@@ -1,0 +1,10 @@
+{
+  "platforms": ["android", "apple"],
+  "android": {
+    "modules": ["com.ella.notifications.EllaNotificationsModule"]
+  },
+  "apple": {
+    "modules": ["EllaNotificationsModule"],
+    "appDelegateSubscribers": ["EllaCallsSubscriber"]
+  }
+}

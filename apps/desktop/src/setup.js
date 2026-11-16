@@ -1,5 +1,5 @@
 (() => {
-  const bridge = window.rakazoSetup;
+  const bridge = window.ellaSetup;
   document.documentElement.dataset.platform = bridge?.platform ?? "browser";
   const messages = bridge?.locale?.messages ?? {};
 
@@ -16,16 +16,18 @@
   function translatePage() {
     document.documentElement.lang = bridge?.locale?.lang ?? "en";
     document.documentElement.dir = bridge?.locale?.dir ?? "ltr";
-    document.title = t(document.title);
+    const titleText = (message) =>
+      message === "Ella Cloud" ? t(message) : t(message).replace(/\bElla\b/g, "Ella").replace("Ella", "Ella");
+    document.title = titleText(document.title);
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
       const text = node.nodeValue.trim();
-      if (text !== "") node.nodeValue = node.nodeValue.replace(text, () => t(text));
+      if (text !== "") node.nodeValue = node.nodeValue.replace(text, () => titleText(text));
     }
     for (const element of document.querySelectorAll("[title], [aria-label], [placeholder]")) {
       for (const name of ["title", "aria-label", "placeholder"]) {
         const value = element.getAttribute(name);
-        if (value !== null) element.setAttribute(name, t(value));
+        if (value !== null) element.setAttribute(name, titleText(value));
       }
     }
   }
@@ -60,10 +62,10 @@
   const PHASE_LABELS = {
     "checking-docker": t("Getting ready…"),
     preparing: t("Getting ready…"),
-    pulling: t("Downloading Rakazo…"),
-    starting: t("Starting Rakazo…"),
+    pulling: t("Downloading Ella…"),
+    starting: t("Starting Ella…"),
     "waiting-healthy": t("Almost ready…"),
-    ready: t("Rakazo is ready."),
+    ready: t("Ella is ready."),
   };
   const TERMINAL_PHASES = new Set([
     "idle",
@@ -238,7 +240,7 @@
     stackHint.hidden = phase !== "docker-missing";
     stackHint.textContent = dockerDesktop
       ? t(
-          "Docker Desktop is a free app that runs Rakazo in the background. Install it and open it once.",
+          "Docker Desktop is a free app that runs Ella in the background. Install it and open it once.",
         )
       : t("Install Docker Engine and start it.");
     stackWaiting.hidden = !isDockerPhase(phase);
@@ -395,7 +397,7 @@
       if (generation !== requestGeneration) return result;
       if (result.ok) {
         serverUrl.value = result.url;
-        setStatus(t("Rakazo answered at {url}.", { url: result.url }), "ok");
+        setStatus(t("Ella answered at {url}.", { url: result.url }), "ok");
       } else {
         setStatus(result.error ?? t("Could not reach that address."), "error");
       }
@@ -535,7 +537,7 @@
         continueButton.focus();
       }
     } catch {
-      setStatus(t("Setup could not start. Quit Rakazo and try again."), "error");
+      setStatus(t("Setup could not start. Quit Ella and try again."), "error");
       setBusy(true);
     }
   }

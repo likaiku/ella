@@ -6,17 +6,17 @@ import {
   SandboxUnavailableError,
   SandboxUnresponsiveError,
   VoiceAccountError,
-} from "@rakazo/adapter-kit";
-import { ComputerRecoveryRequiredError } from "@rakazo/adapters";
+} from "@ella/adapter-kit";
+import { ComputerRecoveryRequiredError } from "@ella/adapters";
 import {
   databaseOutage,
   IsolationError,
   ProviderTransactionBusyError,
   SpaceDeletionInProgressError,
   SpaceOwnerRequiredError,
-} from "@rakazo/db";
-import { enrichLogContext, getLogContext, getLogger } from "@rakazo/logging";
-import { markExpectedFailure } from "@rakazo/logging/hono";
+} from "@ella/db";
+import { enrichLogContext, getLogContext, getLogger } from "@ella/logging";
+import { markExpectedFailure } from "@ella/logging/hono";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { voiceAccountErrorStatus } from "./voice.js";

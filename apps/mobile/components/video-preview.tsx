@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { requireOptionalNativeModule } from "expo";
 import { lazy, Suspense } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { native, useThemedStyles } from "../lib/native";
 
 // Loaded only when the build has the player: an over-the-air update can reach a build made
@@ -21,8 +21,10 @@ export function VideoPreview({ uri, name }: { uri: string; name: string }) {
     );
   }
   return (
-    <Suspense fallback={null}>
-      <VideoPlayer uri={uri} name={name} />
+    <Suspense
+      fallback={<ActivityIndicator color={native.secondaryLabel} style={styles.centered} />}
+    >
+      <VideoPlayer key={uri} uri={uri} name={name} />
     </Suspense>
   );
 }

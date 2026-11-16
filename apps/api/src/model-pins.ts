@@ -1,9 +1,9 @@
 import { ORPCError } from "@orpc/server";
-import type { CodexLiveCatalog, parseModelSecret } from "@rakazo/adapters";
-import { findConnectedModelCredential, validateConnectedModelChoice } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { OPENAI_COMPATIBLE_PROVIDER_ID, usableModelId } from "@rakazo/contracts";
-import { modelRoleTarget, runAsSystem } from "@rakazo/db";
+import type { CodexLiveCatalog, parseModelSecret } from "@ella/adapters";
+import { findConnectedModelCredential, validateConnectedModelChoice } from "@ella/adapters";
+import type { Actor } from "@ella/contracts";
+import { OPENAI_COMPATIBLE_PROVIDER_ID, usableModelId } from "@ella/contracts";
+import { modelRoleTarget, runAsSystem } from "@ella/db";
 import type { RouterDeps } from "./router.js";
 
 /**

@@ -1,11 +1,11 @@
 import { setImmediate } from "node:timers/promises";
-import type { JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
-import { routineWakeupJob, runContinueJob } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, stuckWorkStatusMessages } from "@rakazo/core";
-import type { DatabaseOutage, Pool, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { databaseOutage, reconcileComputerRuns } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { JobPublisher, NotificationProvider } from "@ella/adapter-kit";
+import { routineWakeupJob, runContinueJob } from "@ella/adapter-kit";
+import type { MessageBlock } from "@ella/contracts";
+import { BACKGROUND_HELPER_TRIGGER, stuckWorkStatusMessages } from "@ella/core";
+import type { DatabaseOutage, Pool, PrismaClient, ThreadEvents } from "@ella/db";
+import { databaseOutage, reconcileComputerRuns } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import type { PoolClient } from "pg";
 import { returnHelperOutcome } from "./background-helpers.js";
 import { returnBotMessageOutcome } from "./bot-messages.js";
@@ -28,7 +28,7 @@ const CONTROL_LOOKAHEAD_MS = 60_000;
  * finishing a failed attempt holds it for seconds before Graphile unlocks it.
  */
 const ABANDONED_QUEUED_LOCK_MS = 5 * 60_000;
-// Two keys give Rakazo's lock a namespace without relying on a hash that might collide
+// Two keys give Ella's lock a namespace without relying on a hash that might collide
 // with an application using the one-key advisory-lock API.
 const RECONCILIATION_LOCK_NAMESPACE = 1_380_019_075;
 const RECONCILIATION_LOCK_ID = 1;

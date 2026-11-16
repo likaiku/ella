@@ -1,5 +1,5 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { BOT_MEMORY_MAX_BYTES } from "@rakazo/contracts";
+import type { ConnectorTool } from "@ella/adapter-kit";
+import { BOT_MEMORY_MAX_BYTES } from "@ella/contracts";
 import { byteLength } from "./utf8.js";
 
 const SEMANTIC_MEMORY_TOOL_NAMES = new Set([

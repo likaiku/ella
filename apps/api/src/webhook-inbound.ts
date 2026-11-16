@@ -1,16 +1,16 @@
-import type { JobPublisher, SecretStore } from "@rakazo/adapter-kit";
-import { runContinueJob, SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { InboundSource } from "@rakazo/adapters";
+import type { JobPublisher, SecretStore } from "@ella/adapter-kit";
+import { runContinueJob, SecretStoreUnavailableError } from "@ella/adapter-kit";
+import type { InboundSource } from "@ella/adapters";
 import {
   inboundDeliveryClientNonce,
   inboundRoutineModelPin,
   isPermanentDecryptFailure,
-} from "@rakazo/adapters";
-import type { MessageBlock } from "@rakazo/contracts";
-import { escapePromptData, inboundRoutineBlock, messageBlockForArtifact } from "@rakazo/core";
-import type { PrismaClient, SendUserMessageInput } from "@rakazo/db";
-import { accountDeactivated, SpaceDeletionInProgressError } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/adapters";
+import type { MessageBlock } from "@ella/contracts";
+import { escapePromptData, inboundRoutineBlock, messageBlockForArtifact } from "@ella/core";
+import type { PrismaClient, SendUserMessageInput } from "@ella/db";
+import { accountDeactivated, SpaceDeletionInProgressError } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import type { Context } from "hono";
 
 export const WEBHOOK_MAX_BODY_BYTES = 64 * 1024;

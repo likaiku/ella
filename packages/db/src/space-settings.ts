@@ -1,5 +1,5 @@
-import type { SettingsScope, SpaceSetting } from "@rakazo/contracts";
-import { SpaceSettingSchema } from "@rakazo/contracts";
+import type { SettingsScope, SpaceSetting } from "@ella/contracts";
+import { SpaceSettingSchema } from "@ella/contracts";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./client.js";
 import { withTransactionRetry } from "./transaction-retry.js";

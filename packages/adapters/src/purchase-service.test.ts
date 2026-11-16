@@ -1,5 +1,5 @@
-import type { AdapterContext } from "@rakazo/adapter-kit";
-import { PaymentWalletDisconnected, PaymentWalletRequestRejected } from "@rakazo/adapter-kit";
+import type { AdapterContext } from "@ella/adapter-kit";
+import { PaymentWalletDisconnected, PaymentWalletRequestRejected } from "@ella/adapter-kit";
 import { Challenge, Credential } from "mppx";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {

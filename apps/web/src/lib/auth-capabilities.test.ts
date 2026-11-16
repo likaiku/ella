@@ -3,11 +3,11 @@ import type { AuthCapabilities } from "./auth-capabilities";
 
 // Load the dependencies once; resetModules below only needs a fresh request cache.
 const loaded = await vi.hoisted(async () => ({
-  contracts: await import("@rakazo/contracts"),
-  core: await import("@rakazo/core"),
+  contracts: await import("@ella/contracts"),
+  core: await import("@ella/core"),
 }));
-vi.mock("@rakazo/contracts", () => loaded.contracts);
-vi.mock("@rakazo/core", () => loaded.core);
+vi.mock("@ella/contracts", () => loaded.contracts);
+vi.mock("@ella/core", () => loaded.core);
 
 let fetchAuthCapabilities: () => Promise<AuthCapabilities>;
 beforeEach(async () => {

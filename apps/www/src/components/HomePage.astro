@@ -1,5 +1,5 @@
 ---
-import { ANDROID_APP_STORE_URL } from "@rakazo/contracts/client-build";
+import { ANDROID_APP_STORE_URL } from "@ella/contracts/client-build";
 import Button from "./Button.astro";
 import Footer from "./Footer.astro";
 import GetStartedActions from "./GetStartedActions.astro";
@@ -69,7 +69,7 @@ const [starsLabel, recentChanges] = await Promise.all([
   githubStarsLabel(),
   fetchRecentChanges(5),
 ]);
-const setupAgentPrompt = `Set up Rakazo for me. Follow the setup prompt at ${SETUP_PROMPT_URL}`;
+const setupAgentPrompt = `Set up Ella for me. Follow the setup prompt at ${SETUP_PROMPT_URL}`;
 const desktopPlatforms = DESKTOP_PLATFORMS;
 const PLATFORM_NAMES = { mac: "macOS", windows: "Windows", linux: "Linux" } as const;
 const PROVIDER_LOGOS: Record<string, string> = {

@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, Group } from "@rakazo/contracts";
-import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, GROUP_NAME_MAX_LENGTH } from "@rakazo/contracts";
-import { BotAvatar, Button, Checkbox, Input, SectionHeading } from "@rakazo/ui-web";
+import type { Bot, Group } from "@ella/contracts";
+import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, GROUP_NAME_MAX_LENGTH } from "@ella/contracts";
+import { BotAvatar, Button, Checkbox, Input, SectionHeading } from "@ella/ui-web";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -221,6 +221,7 @@ export function CreateGroupForm({
 }
 
 export function GroupSettings({
+  canManageSpaceOwnerApprovals,
   group,
   bots,
   onSave,
@@ -232,7 +233,12 @@ export function GroupSettings({
 }: {
   group: Group;
   bots: Bot[];
-  onSave: (input: { name?: string; botIds?: string[] }) => Promise<void>;
+  canManageSpaceOwnerApprovals?: boolean;
+  onSave: (input: {
+    name?: string;
+    botIds?: string[];
+    spaceOwnerApprovals?: boolean;
+  }) => Promise<void>;
   onRemove: () => Promise<void>;
   onClose: () => void;
   onOpenBot?: (botId: string) => void;
@@ -243,6 +249,10 @@ export function GroupSettings({
   const { t } = useLingui();
   const nameId = useId();
   const [name, setName] = useState(group.name);
+  const approvalsId = useId();
+  const [spaceOwnerApprovals, setSpaceOwnerApprovals] = useState(
+    group.spaceOwnerApprovals ?? false,
+  );
   const [selected, setSelected] = useState(group.members.map((member) => member.botId));
   // The panel can open on a cached group. A refreshed one replaces whatever was not edited, so a
   // save does not send the cached name or members back as a change.
@@ -250,6 +260,9 @@ export function GroupSettings({
   if (group !== shownGroup) {
     setShownGroup(group);
     if (name === shownGroup.name) setName(group.name);
+    if (spaceOwnerApprovals === (shownGroup.spaceOwnerApprovals ?? false)) {
+      setSpaceOwnerApprovals(group.spaceOwnerApprovals ?? false);
+    }
     const shownMembers = shownGroup.members.map((member) => member.botId);
     if (sameMembers(selected, shownMembers)) {
       setSelected(group.members.map((member) => member.botId));
@@ -294,6 +307,11 @@ export function GroupSettings({
     try {
       await onSave({
         name: name.trim() !== group.name ? name.trim() : undefined,
+        spaceOwnerApprovals:
+          canManageSpaceOwnerApprovals &&
+          spaceOwnerApprovals !== (group.spaceOwnerApprovals ?? false)
+            ? spaceOwnerApprovals
+            : undefined,
         botIds: sameMembers(
           selected,
           group.members.map((member) => member.botId),
@@ -343,6 +361,16 @@ export function GroupSettings({
           className="mt-2"
         />
       </label>
+      {canManageSpaceOwnerApprovals ? (
+        <label htmlFor={approvalsId} className="mt-4 flex items-center gap-2 text-body">
+          <Checkbox
+            id={approvalsId}
+            checked={spaceOwnerApprovals}
+            onCheckedChange={(checked) => setSpaceOwnerApprovals(checked === true)}
+          />
+          <Trans>Require the space owner to approve connector writes</Trans>
+        </label>
+      ) : null}
       <MemberPicker bots={bots} selected={selected} onChange={setSelected} onOpenBot={onOpenBot} />
       <Button
         className="mt-5 w-full"

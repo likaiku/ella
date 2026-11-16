@@ -54,8 +54,8 @@ Open the computer and choose **More computer actions**:
 
 In the [desktop app](./desktop-app.md), bots can also run commands and use apps on the computer the
 app is installed on. Turn on **Let bots use this computer** in **Settings → General** under
-**Computers**. This works with Rakazo Cloud, a server you connect to, and the app's own local server.
-Using apps on screen works on Mac and Windows; on a Mac, allow Rakazo under **Accessibility** and
+**Computers**. This works with Ella Cloud, a server you connect to, and the app's own local server.
+Using apps on screen works on Mac and Windows; on a Mac, allow Ella under **Accessibility** and
 **Screen Recording** in System Settings.
 
 In every [approval mode](./approvals.md), a bot asks before it first uses each app in a space, and

@@ -4,7 +4,7 @@ import type {
   AutoReviewRequest,
   ConnectorCall,
   ToolBatch,
-} from "@rakazo/adapter-kit";
+} from "@ella/adapter-kit";
 import {
   applyJudgeDecision,
   approvalModeFromPreference,
@@ -27,11 +27,11 @@ import {
   SITE_SENDING_TOOLS,
   toolRequiresApproval,
   toolRequiresExplicitApproval,
-} from "@rakazo/core";
-import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
-import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
-import type { AuditEventInput } from "@rakazo/db";
-import { recordAuditEvent, runSecretKind } from "@rakazo/db";
+} from "@ella/core";
+import { normalizedHttpUrl, urlSite } from "@ella/core/egress";
+import { approvalEffectKey, toolEffectIdempotencyKey } from "@ella/core/node/approval-effect-key";
+import type { AuditEventInput } from "@ella/db";
+import { recordAuditEvent, runSecretKind } from "@ella/db";
 import type { FleetCardSummary } from "./approval-ask.js";
 import { buildApprovalAskBlock, MAX_FETCH_URL_LENGTH } from "./approval-ask.js";
 import {
@@ -48,7 +48,7 @@ import {
   resolveAutoReviewChecker,
 } from "./auto-review.js";
 import { reviewWithBackups } from "./auto-review-backups.js";
-import { RAKAZO_DOCS_URLS } from "./builtin-skills.js";
+import { ELLA_DOCS_URLS } from "./builtin-skills.js";
 import type { ExecutorDeps } from "./executor-deps.js";
 import { CATALOG_LOAD, CATALOG_SEARCH } from "./lazy-tool-catalog.js";
 import { findConnectedModelCredential } from "./model-selection.js";
@@ -91,6 +91,7 @@ type ApprovalCard = {
   summary: FleetCardSummary | undefined;
   batch: ToolBatch | undefined;
   onceOnly: boolean;
+  reviewerUserId?: string;
 };
 
 /** A tool call that passed its approval gate, as tool handlers receive it. */
@@ -233,7 +234,7 @@ export async function gateToolCall(
           site: fetchSite,
           trusted:
             ctx.trust.searchResultUrls.has(fetchUrl) ||
-            (name === "web_fetch" && RAKAZO_DOCS_URLS.includes(fetchUrl)) ||
+            (name === "web_fetch" && ELLA_DOCS_URLS.includes(fetchUrl)) ||
             (await ctx.trust.loadTrustedSites()).has(fetchSite),
           rules: await ctx.trust.loadApprovalRules(),
         })
@@ -355,7 +356,29 @@ export async function gateToolCall(
             ),
           )
         : false));
-  const plan = USER_COMPUTER_TOOLS.has(name)
+  const reviewer =
+    ctx.thread.groupId &&
+    viaConnector &&
+    connectorCall.route?.resourceId &&
+    (unidentifiedAction || approvalToolNames.some((tool) => declaredReadOnlyFor(tool) !== true))
+      ? await deps.prisma.spaceMember.findFirst({
+          where: {
+            spaceId: run.spaceId,
+            role: "owner",
+            space: {
+              chatGroups: {
+                some: {
+                  id: ctx.thread.groupId,
+                  archivedAt: null,
+                  spaceOwnerApprovals: true,
+                },
+              },
+            },
+          },
+          select: { userId: true },
+        })
+      : null;
+  const basePlan = USER_COMPUTER_TOOLS.has(name)
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args)
     : planActionGate({
         resolved: approvalResolved,
@@ -371,6 +394,7 @@ export async function gateToolCall(
         newDestination: siteGate === "new",
         purchase: paying,
       });
+  const plan = reviewer && basePlan !== "deny" ? "ask" : basePlan;
   // Nobody is there to approve a purchase, or a sign-in that asks first, a webhook run reaches.
   if (paying && run.trigger === "webhook" && plan !== "deny") {
     await auditToolCall(ctx, name, "denied", {
@@ -593,7 +617,8 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    onceOnly: asksEveryTime,
+    onceOnly: asksEveryTime || Boolean(reviewer),
+    reviewerUserId: reviewer?.userId,
   };
 
   if (applied?.duplicate) {
@@ -797,6 +822,14 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
   await ctx.computer.checkpoint.flush();
   await persistTurnCheckpoint(ctx, executionId);
   await ctx.settleRunningHelpers();
+  const spaceOwnerReview = Boolean(card.reviewerUserId);
+  const approvalBlock = buildApprovalAskBlock(
+    applied!.effect.id,
+    name,
+    name === "update_bot" && "previousInstructions" in args ? { ...args, botId: bot.id } : args,
+    ctx.secrets,
+    card,
+  );
   const paused = await deps.events.pauseRunForInput({
     spaceId: run.spaceId,
     threadId: run.threadId,
@@ -806,13 +839,9 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
     leaseOwner: ctx.workerId,
     leaseFence: ctx.fence,
     blocks: [
-      buildApprovalAskBlock(
-        applied!.effect.id,
-        name,
-        name === "update_bot" && "previousInstructions" in args ? { ...args, botId: bot.id } : args,
-        ctx.secrets,
-        card,
-      ),
+      approvalBlock.kind === "ask" && spaceOwnerReview
+        ? { ...approvalBlock, spaceOwnerReview }
+        : approvalBlock,
     ],
   });
   // pauseRunForInput returning false after a successful renew means the run row no
@@ -822,13 +851,18 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
     throw new Error("Could not pause this run for approval; try sending again.");
   }
   await enqueueSteeringContinuation(deps, paused.continuationRunId);
-  await notifyRun(deps, run, {
-    kind: "help",
-    title: `${displayName(bot.name, "Bot")} needs approval`,
-    body: `Review before ${name}`,
-    botId: bot.id,
-    threadId: thread.id,
-  });
+  await notifyRun(
+    deps,
+    run,
+    {
+      kind: "help",
+      title: `${displayName(bot.name, "Bot")} needs approval`,
+      body: `Review before ${name}`,
+      botId: bot.id,
+      threadId: thread.id,
+    },
+    { reviewerUserId: card.reviewerUserId },
+  );
   return pauseForApproval(ctx);
 }
 

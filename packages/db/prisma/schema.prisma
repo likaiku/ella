@@ -40,7 +40,7 @@ model User {
   createdAt                   DateTime                     @default(now())
   updatedAt                   DateTime                     @updatedAt
   avatarStyle                 String                       @default("organic")
-  /// The icon set this user's bots wear unless one is pinned to another: "organic" or "rakazo".
+  /// The icon set this user's bots wear unless one is pinned to another: "organic" or "ella".
   botAvatarSet                String                       @default("organic")
   /// IANA timezone such as "Pacific/Auckland". Null until set; bots then get UTC only.
   timezone                    String?
@@ -1081,6 +1081,7 @@ model BotDeletion {
 }
 
 model ChatGroup {
+  spaceOwnerApprovals Boolean @default(false)
   id         String            @id @default(cuid())
   spaceId    String
   space      Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)
@@ -1836,7 +1837,7 @@ model Computer {
   homeRevision            String                   @default("empty")
   /// When the sandbox was read for `homeRevision`; null when an older release saved it.
   homeRevisionAt          DateTime?
-  /// When a damaged system last made Rakazo stop and start the computer by itself. Tried once
+  /// When a damaged system last made Ella stop and start the computer by itself. Tried once
   /// until a later save shows the computer works again.
   autoRecoveredAt         DateTime?
   /// The machine at `providerRef` came from a start whose restore never finished, so it holds no
@@ -1918,7 +1919,7 @@ model ComputerRun {
   endedAt    DateTime?
   /// How it ended; see `ComputerRunEnd` in packages/db/src/computer-runs.ts.
   endReason  String?
-  /// When Rakazo last saw this stretch running: at its start and at each idle check.
+  /// When Ella last saw this stretch running: at its start and at each idle check.
   lastSeenAt DateTime?
 
   @@unique([computerId, startedAt])

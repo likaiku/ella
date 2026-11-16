@@ -1,13 +1,13 @@
-import type { AdapterContext, JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
+import type { AdapterContext, JobPublisher, SandboxProvider } from "@ella/adapter-kit";
 import {
   computerControlExpireJob,
   computerControlExpireJobKey,
   runContinueJob,
-} from "@rakazo/adapter-kit";
-import { COMPUTER_CONTROL_LEASE_MS } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { recordComputerRunEnd } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/adapter-kit";
+import { COMPUTER_CONTROL_LEASE_MS } from "@ella/core";
+import type { PrismaClient, ThreadEvents } from "@ella/db";
+import { recordComputerRunEnd } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { toComputerRef } from "./computer-support.js";
 import { isSandboxGoneError } from "./sandbox-errors.js";
 
@@ -17,7 +17,7 @@ export {
   hasActiveComputerControl,
   holdsUserControl,
   userControlHeldBy,
-} from "@rakazo/db";
+} from "@ella/db";
 
 export const CONTROL_LEASE_MS = COMPUTER_CONTROL_LEASE_MS;
 

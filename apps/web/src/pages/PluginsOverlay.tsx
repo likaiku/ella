@@ -5,14 +5,14 @@ import type {
   IntegrationCatalogResult,
   IntegrationCatalogSurface,
   McpSourcePreset,
-} from "@rakazo/contracts";
-import { mcpServerConnection } from "@rakazo/contracts";
+} from "@ella/contracts";
+import { mcpServerConnection } from "@ella/contracts";
 import {
   CONNECTION_CATALOG_PAGE_SIZE,
   catalogItemKey,
   installedPluginParts,
   managedAppFor,
-} from "@rakazo/core";
+} from "@ella/core";
 import {
   Button,
   Dialog,
@@ -26,7 +26,7 @@ import {
   DropdownMenuTrigger,
   Input,
   Spinner,
-} from "@rakazo/ui-web";
+} from "@ella/ui-web";
 import { ChevronDown, ChevronRight, LayoutTemplate, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { IntegrationSetup } from "../components/integrations/IntegrationSetup";

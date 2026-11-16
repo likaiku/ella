@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import type { BotAvatarSet } from "@rakazo/contracts";
-import type { AvatarEyes, AvatarMotionMode, LogoAvatarActivity } from "@rakazo/core";
+import type { BotAvatarSet } from "@ella/contracts";
+import type { AvatarEyes, AvatarMotionMode, LogoAvatarActivity } from "@ella/core";
 import {
   AVATAR_LID_CLOSE,
   AVATAR_MOTION_UNITS,
@@ -18,14 +18,15 @@ import {
   botAvatarActivity,
   botEyeInk,
   isRunWorking,
-  ORGANIC_AVATAR_EYES,
+  LOGO_AVATAR_EYE_INK,
+  LOGO_AVATAR_ORGANIC_EYES,
+  LOGO_AVATAR_ORGANIC_TRANSFORM,
   ORGANIC_AVATAR_VIEWBOX,
   organicAvatarEyeTilt,
-  organicAvatarPath,
   SHIPPED_BOT_AVATAR_EYES,
   SHIPPED_BOT_AVATAR_VIEWBOX,
   usesLogoAvatar,
-} from "@rakazo/core";
+} from "@ella/core";
 import { memo, useSyncExternalStore } from "react";
 import { Image, Pressable, View } from "react-native";
 import Animated, {
@@ -40,6 +41,7 @@ import { mobileBotAvatarPresentation } from "../lib/bot-avatar";
 import { mobileLogoAvatarActivity } from "../lib/logo-avatar-activity";
 import { useMobileTokens } from "../lib/native";
 import { LogoAvatar } from "./logo-avatar";
+import { LogoAvatarBody } from "./logo-avatar-body";
 import { NativeSymbol } from "./native-symbol";
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
@@ -130,12 +132,12 @@ export interface BotAvatarProps {
 /** Missing set metadata deliberately preserves every existing avatar. */
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
   if (usesLogoAvatar(props)) {
-    return <RakazoBotAvatar {...props} />;
+    return <EllaBotAvatar {...props} />;
   }
   return <LegacyBotAvatar {...props} />;
 });
 
-function RakazoBotAvatar({
+function EllaBotAvatar({
   color,
   identity,
   size = 54,
@@ -152,7 +154,7 @@ function RakazoBotAvatar({
     (): LogoAvatarActivity => "idle",
   );
   const resolved = botAvatarActivity(
-    { color, avatarSet: "rakazo" },
+    { color, avatarSet: "ella" },
     activity ??
       (composing && (liveActivity === "working" || liveActivity === "idle")
         ? "writing"
@@ -319,7 +321,6 @@ function LegacyBotAvatar({
     ) : (
       <OrganicAvatar
         color={fillColor}
-        eyeColor={eyeColor}
         identity={identity}
         size={size}
         life={life}
@@ -434,26 +435,26 @@ function ShippedShapeAvatar({
 
 function OrganicAvatar({
   color,
-  eyeColor,
   identity,
   size,
   life,
   bodyStyle,
 }: {
   color: string;
-  eyeColor: string;
   identity?: string;
   size: number;
   life: AvatarLife;
   bodyStyle: BodyStyle;
 }) {
   const seed = avatarIdentitySeed(identity || color || "#8B5CF6");
-  const eyes = ORGANIC_AVATAR_EYES;
+  const eyes = LOGO_AVATAR_ORGANIC_EYES;
   const [leftEye, rightEye] = useBarEyes(eyes, ORGANIC_AVATAR_VIEWBOX, life);
   return (
     <Animated.View style={[{ width: size, height: size }, bodyStyle]}>
       <Svg width={size} height={size} viewBox={ORGANIC_AVATAR_VIEWBOX}>
-        <Path d={organicAvatarPath(seed)} fill={color} />
+        <G transform={LOGO_AVATAR_ORGANIC_TRANSFORM}>
+          <LogoAvatarBody accent={color} />
+        </G>
         <G transform={`rotate(${organicAvatarEyeTilt(seed)})`}>
           {[leftEye, rightEye].map((props, index) => (
             <AnimatedRect
@@ -461,7 +462,7 @@ function OrganicAvatar({
               animatedProps={props}
               width={eyes.width}
               rx={eyes.width / 2}
-              fill={eyeColor}
+              fill={LOGO_AVATAR_EYE_INK}
             />
           ))}
         </G>

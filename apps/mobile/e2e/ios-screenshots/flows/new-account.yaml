@@ -1,11 +1,11 @@
-appId: com.rakazo.app
+appId: com.ella.app
 name: New account
 ---
 # A hosted sign-up without a plan: the survey, then the paywall before the inbox.
 - runFlow:
     file: ../subflows/sign-in.yaml
     env:
-      RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_FREE_EMAIL}
+      ELLA_ACTIVE_EMAIL: ${ELLA_SCREENSHOT_FREE_EMAIL}
 - extendedWaitUntil:
     visible: ".*How did you hear about us.*"
     timeout: 15000

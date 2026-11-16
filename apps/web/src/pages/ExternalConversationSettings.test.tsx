@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { Bot, ExternalConversation } from "@rakazo/contracts";
+import type { Bot, ExternalConversation } from "@ella/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";

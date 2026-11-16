@@ -1,8 +1,8 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { ConnectionCatalogItem } from "@rakazo/contracts";
-import { CONNECTION_LABEL_MAX_LENGTH } from "@rakazo/contracts";
-import { appToolLabel, catalogItemAccounts, catalogItemKey } from "@rakazo/core";
-import { Badge, Button, Disclosure, Input } from "@rakazo/ui-web";
+import type { ConnectionCatalogItem } from "@ella/contracts";
+import { CONNECTION_LABEL_MAX_LENGTH } from "@ella/contracts";
+import { appToolLabel, catalogItemAccounts, catalogItemKey } from "@ella/core";
+import { Badge, Button, Disclosure, Input } from "@ella/ui-web";
 import { ChevronLeft, Plus } from "lucide-react";
 import type { PluginConnections } from "./use-plugin-connections";
 

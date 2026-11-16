@@ -1,4 +1,4 @@
-import { MAX_FONT_SCALE } from "@rakazo/ui-tokens";
+import { MAX_FONT_SCALE } from "@ella/ui-tokens";
 import type {
   ASTNode,
   createMarkdownIt,

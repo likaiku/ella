@@ -1,4 +1,4 @@
-import type { ThreadMessage } from "@rakazo/contracts";
+import type { ThreadMessage } from "@ella/contracts";
 import { describe, expect, it } from "vitest";
 import { copyableMessageText, selectableMessageText } from "./message-text.js";
 

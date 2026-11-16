@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
-import type { SandboxProvider, SecretStore } from "@rakazo/adapter-kit";
-import type { ResolveHostname, StoredComputerSettings } from "@rakazo/adapters";
+import type { SandboxProvider, SecretStore } from "@ella/adapter-kit";
+import type { ResolveHostname, StoredComputerSettings } from "@ella/adapters";
 import {
   assertSafeWebUrl,
   COMPUTER_PROVIDER_SECRET_KIND,
@@ -11,11 +11,11 @@ import {
   loadComputerProviderSelection,
   loadAccountComputerSettings as loadSavedAccountComputerSettings,
   refreshComputerProvider,
-} from "@rakazo/adapters";
-import type { Actor, ComputerProviderSettings, ComputerProviderUpdate } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { Prisma, runAsSystem, withTransactionRetry } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/adapters";
+import type { Actor, ComputerProviderSettings, ComputerProviderUpdate } from "@ella/contracts";
+import type { PrismaClient } from "@ella/db";
+import { Prisma, runAsSystem, withTransactionRetry } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { requireAdmin } from "./admins.js";
 import type { RouterDeps } from "./router.js";
 

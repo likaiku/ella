@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import type { RpcInput, RpcPath, SpaceBot, SpaceGroup } from "@rakazo/contracts";
-import { createSnoozeQueue } from "@rakazo/core";
+import type { RpcInput, RpcPath, SpaceBot, SpaceGroup } from "@ella/contracts";
+import { createSnoozeQueue } from "@ella/core";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useState } from "react";
 import { Alert } from "react-native";
@@ -27,7 +27,7 @@ async function chatRequestContext(
 ): Promise<ApiRequestContext | undefined> {
   if (!spaceId || spaceId === selectedSpaceId()) return undefined;
   const context = await captureApiRequestContext();
-  return { ...context, headers: { ...context.headers, "x-rakazo-space-id": spaceId } };
+  return { ...context, headers: { ...context.headers, "x-ella-space-id": spaceId } };
 }
 
 export async function chatRpc<P extends RpcPath>(
@@ -119,8 +119,8 @@ export function useInboxChatActions({
             const context = await captureApiRequestContext();
             if (context.sessionGeneration !== session) return;
             const headers = { ...context.headers };
-            if (spaceId) headers["x-rakazo-space-id"] = spaceId;
-            else delete headers["x-rakazo-space-id"];
+            if (spaceId) headers["x-ella-space-id"] = spaceId;
+            else delete headers["x-ella-space-id"];
             await rpc(
               unread ? "threads/markUnread" : "threads/markRead",
               chatTarget(kind, chat.id),

@@ -1,5 +1,5 @@
-import type { BillingStatus } from "@rakazo/contracts";
-import { MOBILE_BILLING_CALLBACK_URL } from "@rakazo/contracts";
+import type { BillingStatus } from "@ella/contracts";
+import { MOBILE_BILLING_CALLBACK_URL } from "@ella/contracts";
 import { Linking } from "react-native";
 import { rpc } from "./api";
 

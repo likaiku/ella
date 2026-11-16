@@ -4,9 +4,9 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { ModelConnectInputSchema, ReplyModeSchema } from "@rakazo/contracts";
-import { loadRootEnv } from "@rakazo/core/node/load-root-env";
+import type { AgentRunRequest } from "@ella/adapter-kit";
+import { ModelConnectInputSchema, ReplyModeSchema } from "@ella/contracts";
+import { loadRootEnv } from "@ella/core/node/load-root-env";
 import {
   APPS_EVAL_CASES,
   APPS_FIXTURE_VERSION,
@@ -581,7 +581,7 @@ async function main() {
     return;
   }
   // This CLI owns a disposable database. Never migrate or evaluate against an inherited database.
-  const dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-evals-"));
+  const dataDir = mkdtempSync(path.join(tmpdir(), "ella-evals-"));
   let postgres: DisposablePostgres | undefined;
   let stopRequested = false;
   const stop = new AbortController();
@@ -633,18 +633,18 @@ async function main() {
       STRIPE_WEBHOOK_SECRET: "",
       STRIPE_PRICE_ID: "",
     });
-    execFileSync("pnpm", ["--filter", "@rakazo/db", "generate"], {
+    execFileSync("pnpm", ["--filter", "@ella/db", "generate"], {
       stdio: "pipe",
       timeout: 120_000,
     });
-    execFileSync("pnpm", ["--filter", "@rakazo/db", "exec", "prisma", "migrate", "deploy"], {
+    execFileSync("pnpm", ["--filter", "@ella/db", "exec", "prisma", "migrate", "deploy"], {
       stdio: "pipe",
       timeout: 120_000,
     });
     // Import runtime modules only after generation; their barrel exports load Prisma.
-    const { createApp } = await import("@rakazo/api/app");
+    const { createApp } = await import("@ella/api/app");
     const { runTrial } = await import("../evals/runner.js");
-    const { dispatcherFetch, PiAgentRuntime } = await import("@rakazo/adapters");
+    const { dispatcherFetch, PiAgentRuntime } = await import("@ella/adapters");
     const { EvalSandboxProvider } = await import("../evals/sandbox.js");
     const { observeToolCalls } = await import("../evals/tool-calls.js");
     type StoredPlan = Exclude<CasePlan, { kind: "run" }>;

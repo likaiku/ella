@@ -1,12 +1,12 @@
-import type { ThreadSnapshot } from "@rakazo/contracts";
+import type { ThreadSnapshot } from "@ella/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_RUN_TRIGGERS,
   projectMessages,
   runFailureError,
-} from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { spaceIsShared } from "@rakazo/db";
+} from "@ella/core";
+import type { PrismaClient } from "@ella/db";
+import { spaceIsShared } from "@ella/db";
 import { resolveComputerWork, toComputerStatus } from "./computer-status.js";
 import { THREAD_MESSAGE_PAGE_SIZE } from "./routes/shared.js";
 import { loadMessagePage } from "./thread-message-pages.js";
@@ -189,7 +189,20 @@ export async function threadSnapshot(
     { timeout: 15_000, maxWait: 5_000 },
   );
   const primaryActiveRun = pickPrimaryActiveRun(core.activeRuns);
+  const canReviewSpaceOwnerApprovals = Boolean(
+    viewerId &&
+      target.spaceOwnerApprovals &&
+      (await deps.prisma.spaceMember.findFirst({
+        where: {
+          space: { chatGroups: { some: { id: target.groupId } } },
+          userId: viewerId,
+          role: "owner",
+        },
+        select: { id: true },
+      })),
+  );
   return {
+    canReviewSpaceOwnerApprovals,
     groupId: target.groupId,
     groupName: target.groupName,
     members: target.members,

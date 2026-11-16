@@ -5,8 +5,8 @@ import type {
   ComputerStatus,
   Group,
   ThreadSnapshot,
-} from "@rakazo/contracts";
-import { Button } from "@rakazo/ui-web";
+} from "@ella/contracts";
+import { Button } from "@ella/ui-web";
 import { X } from "lucide-react";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
 import { ComputerMaintenanceActions } from "../../components/ComputerMaintenanceActions";
@@ -24,6 +24,7 @@ import { firstThreadRoute } from "./use-shell-navigation";
 
 /** The panel beside the chat: a bot's tabs, a routine, a group, or an import. */
 export function ShellSidePanel({
+  canManageSpaceOwnerApprovals,
   rpc,
   panel,
   setPanel,
@@ -40,6 +41,7 @@ export function ShellSidePanel({
   computer,
   computerOpen,
   computerPanel,
+  approvalPanel,
   routinesPanel,
   routineEditorProps,
   openBot,
@@ -53,6 +55,7 @@ export function ShellSidePanel({
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   panel: Panel;
+  canManageSpaceOwnerApprovals?: boolean;
   setPanel: (panel: Panel) => void;
   active: Bot | undefined;
   activeGroup: Group | undefined;
@@ -67,6 +70,7 @@ export function ShellSidePanel({
   computer: ComputerStatus | null;
   computerOpen: boolean;
   computerPanel: ReactNode;
+  approvalPanel?: ReactNode;
   routinesPanel: ReactNode;
   routineEditorProps: ComponentProps<typeof RoutineEditor> | null;
   openBot: (botId: string) => void;
@@ -80,7 +84,11 @@ export function ShellSidePanel({
   discardChatAttachments: (threadKey: string) => void;
 }) {
   const { t } = useLingui();
-  const open = Boolean(panel && (active || activeGroup || panel === "import-agent"));
+  const open = Boolean(
+    panel === "group-approval"
+      ? approvalPanel
+      : panel && (active || activeGroup || panel === "import-agent"),
+  );
   const botTab =
     panel === "computer" || panel === "routines" || panel === "pages" || panel === "settings"
       ? panel
@@ -98,7 +106,9 @@ export function ShellSidePanel({
 
   return (
     <ResizableSidePanel open={open} panel={panel ?? "closed"}>
-      {open ? (
+      {panel === "group-approval" ? (
+        approvalPanel
+      ) : open ? (
         <div className="rk-scroll h-full w-full overflow-y-auto px-5 py-[17px]">
           {panel !== "routine" &&
           panel !== "create-group" &&
@@ -137,6 +147,7 @@ export function ShellSidePanel({
             <GroupSettings
               key={activeGroup.id}
               group={activeGroup}
+              canManageSpaceOwnerApprovals={canManageSpaceOwnerApprovals}
               bots={bots}
               pages={<PagesList groupId={activeGroup.id} />}
               onSave={async (input) => {

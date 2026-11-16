@@ -1,5 +1,5 @@
-import type { ComputerUpdate } from "@rakazo/contracts";
-import { COMPUTER_UPDATE_STAGES } from "@rakazo/contracts";
+import type { ComputerUpdate } from "@ella/contracts";
+import { COMPUTER_UPDATE_STAGES } from "@ella/contracts";
 import { isRetryableError, retryDelayMs } from "./retry-policy.js";
 
 /** Without live signals (an older server, or while the app's live stream is closed) the list is polled. */

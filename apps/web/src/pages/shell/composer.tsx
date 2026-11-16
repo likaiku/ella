@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import type { AgentSkillCatalogEntry, ThreadMessage } from "@rakazo/contracts";
-import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@rakazo/core";
+import type { AgentSkillCatalogEntry, ThreadMessage } from "@ella/contracts";
+import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@ella/core";
 import {
   composerMentionQuery,
   composerMentionsForPrompt,
@@ -12,8 +12,8 @@ import {
   resolveMentionPickerKey,
   serializeComposerPrompt,
   updateComposerMentionBindings,
-} from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
+} from "@ella/core";
+import { Button } from "@ella/ui-web";
 import { Box, Plus } from "lucide-react";
 import type { ClipboardEvent, ComponentProps, RefObject } from "react";
 import {

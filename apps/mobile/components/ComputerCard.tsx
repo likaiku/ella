@@ -1,12 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/native";
-import type { ComputerReleaseReason, MessageBlock } from "@rakazo/contracts";
+import { ChatMarkdown } from "@ella/chat-ui/native";
+import type { ComputerReleaseReason, MessageBlock } from "@ella/contracts";
 import {
   TAKEOVER_COMPUTER_DONE_STATE,
   TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
-} from "@rakazo/core";
-import { typeScale } from "@rakazo/ui-tokens";
+} from "@ella/core";
+import { typeScale } from "@ella/ui-tokens";
 import { useEffect, useState } from "react";
 import type { ViewProps } from "react-native";
 import {

@@ -3,15 +3,15 @@ import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useBotsSidebarWidth } from "./shell/sidebar-layout";
 
-const STORAGE_KEY = "rakazo:right-panel-width";
+const STORAGE_KEY = "ella:right-panel-width";
 const MIN_WIDTH = 320;
 const DEFAULT_WIDTH = 384;
 const ABSOLUTE_MAX = 1000;
 const MIN_CHAT_WIDTH = 320;
 
-function maximumWidth(reservedLeadingPx: number, viewportWidth = window.innerWidth) {
+function maximumWidth(reservedLeadingPx: number, viewportWidth: number, minWidth: number) {
   return Math.max(
-    MIN_WIDTH,
+    minWidth,
     Math.min(ABSOLUTE_MAX, viewportWidth - reservedLeadingPx - MIN_CHAT_WIDTH),
   );
 }
@@ -37,12 +37,15 @@ export function ResizableSidePanel({
 }) {
   const reservedLeadingPx = useBotsSidebarWidth();
   const [preferredWidth, setPreferredWidth] = useState(readPreferredWidth);
+  const [approvalWidth, setApprovalWidth] = useState(286);
+  const reviewing = panel === "group-approval";
+  const minWidth = reviewing ? 260 : MIN_WIDTH;
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  const maxWidth = maximumWidth(reservedLeadingPx, viewportWidth);
-  const overlay = viewportWidth - reservedLeadingPx < MIN_CHAT_WIDTH + MIN_WIDTH;
+  const maxWidth = maximumWidth(reservedLeadingPx, viewportWidth, minWidth);
+  const overlay = viewportWidth - reservedLeadingPx < MIN_CHAT_WIDTH + minWidth;
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ x: number; width: number; direction: number } | null>(null);
-  const width = Math.max(MIN_WIDTH, Math.min(maxWidth, preferredWidth));
+  const width = Math.max(minWidth, Math.min(maxWidth, reviewing ? approvalWidth : preferredWidth));
 
   useEffect(() => {
     try {
@@ -69,7 +72,8 @@ export function ResizableSidePanel({
   }
 
   function setWidthFromUser(next: number) {
-    setPreferredWidth(Math.max(MIN_WIDTH, Math.min(maximumWidth(reservedLeadingPx), next)));
+    const setWidth = reviewing ? setApprovalWidth : setPreferredWidth;
+    setWidth(Math.max(minWidth, Math.min(maxWidth, next)));
   }
 
   return (
@@ -78,14 +82,14 @@ export function ResizableSidePanel({
       data-panel={panel}
       data-overlay={overlay || undefined}
       style={{ "--panel-width": `${width}px` } as CSSProperties}
-      className={`absolute inset-y-0 end-0 z-20 flex min-h-0 shrink-0 flex-col overflow-hidden bg-background ${overlay ? "md:absolute" : "md:relative"} ${dragging ? "" : "transition-[width] duration-150 ease-out"} ${open ? "w-full max-w-[384px] border-s border-sidebar-border md:w-(--panel-width) md:max-w-none" : "pointer-events-none w-0"}`}
+      className={`absolute inset-y-0 end-0 z-20 flex min-h-0 shrink-0 flex-col overflow-hidden bg-background ${overlay ? "md:absolute" : "md:relative"} ${dragging ? "" : "transition-[width] duration-150 ease-out"} ${open ? "w-full max-w-[384px] border-s border-border md:w-(--panel-width) md:max-w-none" : "pointer-events-none w-0"}`}
     >
       {open ? (
         <hr
           tabIndex={0}
           aria-label={t`Resize panel`}
           aria-orientation="vertical"
-          aria-valuemin={MIN_WIDTH}
+          aria-valuemin={minWidth}
           aria-valuemax={maxWidth}
           aria-valuenow={Math.round(width)}
           className={`absolute inset-y-0 start-0 z-30 m-0 hidden h-full w-2 touch-none cursor-col-resize border-0 bg-transparent hover:bg-border focus-visible:bg-border focus-visible:outline-none ${overlay ? "" : "md:block"}`}
@@ -119,10 +123,10 @@ export function ResizableSidePanel({
               setWidthFromUser(width + (event.key === "ArrowLeft" ? 32 : -32) * direction);
             } else if (event.key === "Home") {
               event.preventDefault();
-              setWidthFromUser(MIN_WIDTH);
+              setWidthFromUser(minWidth);
             } else if (event.key === "End") {
               event.preventDefault();
-              setWidthFromUser(maximumWidth(reservedLeadingPx));
+              setWidthFromUser(maxWidth);
             }
           }}
         />

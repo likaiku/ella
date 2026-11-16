@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { CronFreq, CronPreset, CronUnit } from "@rakazo/core";
+import type { CronFreq, CronPreset, CronUnit } from "@ella/core";
 import {
   CRON_FREQS,
   clampIntervalAmount,
@@ -7,8 +7,8 @@ import {
   cronIntervalAmounts,
   localizedClock,
   russianIntervalUnit,
-} from "@rakazo/core";
-import { Button, Input, NativeSelect, NativeSelectOption } from "@rakazo/ui-web";
+} from "@ella/core";
+import { Button, Input, NativeSelect, NativeSelectOption } from "@ella/ui-web";
 import { Clock, X } from "lucide-react";
 import { cronFreqLabel, cronUnitLabel } from "../lib/cron";
 

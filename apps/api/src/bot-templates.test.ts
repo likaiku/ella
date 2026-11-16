@@ -1,6 +1,6 @@
-import type { ConnectionCatalogItem } from "@rakazo/contracts";
-import { AgentImportCreateInput } from "@rakazo/contracts";
-import { findBotTemplate } from "@rakazo/core";
+import type { ConnectionCatalogItem } from "@ella/contracts";
+import { AgentImportCreateInput } from "@ella/contracts";
+import { findBotTemplate } from "@ella/core";
 import { describe, expect, it } from "vitest";
 import { templateAppCards } from "./bot-templates.js";
 import { managedAppCatalog } from "./onboarding.js";

@@ -1,8 +1,8 @@
 import type { MenuAction } from "@expo/ui/community/menu";
 import { ph, t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { attachmentMaxBytes, attachmentMaxCount } from "@rakazo/contracts";
-import { attachmentsForThread } from "@rakazo/core";
+import { attachmentMaxBytes, attachmentMaxCount } from "@ella/contracts";
+import { attachmentsForThread } from "@ella/core";
 import type { RefObject } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ThreadComposerHandle } from "../components/thread-composer";

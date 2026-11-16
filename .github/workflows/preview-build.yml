@@ -41,10 +41,10 @@ jobs:
           GIT_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           docker build -f infra/compose/Dockerfile --build-arg GIT_SHA="$GIT_SHA" \
-            -t rakazo-server:preview .
-          docker build --build-arg SERVER_IMAGE=rakazo-server:preview -t rakazo-preview:pr \
+            -t ella-server:preview .
+          docker build --build-arg SERVER_IMAGE=ella-server:preview -t ella-preview:pr \
             infra/preview
-          docker save rakazo-preview:pr | zstd -T0 -3 -q -o "$RUNNER_TEMP/preview-image.tar.zst"
+          docker save ella-preview:pr | zstd -T0 -3 -q -o "$RUNNER_TEMP/preview-image.tar.zst"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: preview-image

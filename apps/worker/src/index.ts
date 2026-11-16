@@ -1,8 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { JobPublisher, JobWorkerHost } from "@rakazo/adapter-kit";
-import { unwrapEnvFromKeyManager } from "@rakazo/adapters";
-import { loadRootEnv } from "@rakazo/core/node/load-root-env";
-import { stopOnShutdownSignals } from "@rakazo/core/node/shutdown-signals";
+import type { JobPublisher, JobWorkerHost } from "@ella/adapter-kit";
+import { unwrapEnvFromKeyManager } from "@ella/adapters";
+import { loadRootEnv } from "@ella/core/node/load-root-env";
+import { stopOnShutdownSignals } from "@ella/core/node/shutdown-signals";
 import { startWorkerHealth } from "./health.js";
 import { createWorkerSecretStore } from "./secret-store.js";
 
@@ -60,8 +60,8 @@ import {
   withHostComputerScreen,
   withRunWorker,
   withSecretPersistence,
-} from "@rakazo/adapters";
-import { resolveSupervisorToken } from "@rakazo/core";
+} from "@ella/adapters";
+import { resolveSupervisorToken } from "@ella/core";
 import {
   createBoardEvents,
   createDb,
@@ -77,11 +77,11 @@ import {
   rowSecurityWarning,
   runAsSystem,
   verifyContentKeys,
-} from "@rakazo/db";
-import { SERVICE_NAMES } from "@rakazo/logging";
-import { createRootLogger } from "@rakazo/logging/axiom";
-import { watchEventLoopStalls } from "@rakazo/logging/event-loop";
-import { MarkdownMemoryStore } from "@rakazo/memory";
+} from "@ella/db";
+import { SERVICE_NAMES } from "@ella/logging";
+import { createRootLogger } from "@ella/logging/axiom";
+import { watchEventLoopStalls } from "@ella/logging/event-loop";
+import { MarkdownMemoryStore } from "@ella/memory";
 
 const logger = await createRootLogger(SERVICE_NAMES.worker);
 
@@ -99,7 +99,7 @@ async function main() {
   // A larger max competes for Postgres max_connections (53300).
   const created = createDb(databaseUrl, {
     poolMax,
-    applicationName: "rakazo-worker",
+    applicationName: "ella-worker",
     keyProvider: contentKeyProviderFromEnv(),
   });
   const { pool } = created;

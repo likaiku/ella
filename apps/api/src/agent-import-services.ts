@@ -1,10 +1,10 @@
-import type { CodexLiveCatalog } from "@rakazo/adapters";
-import { mcpStdioRefusal, providerCatalogCache, validateBotModelChange } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import { canonicalPiProviderId, ModelConnectInputSchema } from "@rakazo/contracts";
-import type { createRepos } from "@rakazo/db";
-import { findModelCredential, Prisma, withTransactionRetry } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { CodexLiveCatalog } from "@ella/adapters";
+import { mcpStdioRefusal, providerCatalogCache, validateBotModelChange } from "@ella/adapters";
+import type { Actor } from "@ella/contracts";
+import { canonicalPiProviderId, ModelConnectInputSchema } from "@ella/contracts";
+import type { createRepos } from "@ella/db";
+import { findModelCredential, Prisma, withTransactionRetry } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { isAdmin } from "./admins.js";
 import type { AgentImportServices } from "./agent-import.js";
 import type { createMcpServers } from "./mcp-servers.js";

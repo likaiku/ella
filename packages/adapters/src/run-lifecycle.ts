@@ -2,8 +2,8 @@ import {
   runContinueJob,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
-} from "@rakazo/adapter-kit";
-import type { RunStatus } from "@rakazo/contracts";
+} from "@ella/adapter-kit";
+import type { RunStatus } from "@ella/contracts";
 import {
   assertTransition,
   BACKGROUND_HELPER_TRIGGER,
@@ -12,11 +12,11 @@ import {
   nextFence,
   redactSecrets,
   userRunError,
-} from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { databaseOutage, retryWhileDatabaseUnavailable, spaceTakesWork } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
-import { sanitizedError } from "@rakazo/logging/monitoring";
+} from "@ella/core";
+import type { PrismaClient } from "@ella/db";
+import { databaseOutage, retryWhileDatabaseUnavailable, spaceTakesWork } from "@ella/db";
+import { getLogger } from "@ella/logging";
+import { sanitizedError } from "@ella/logging/monitoring";
 import { returnHelperOutcome } from "./background-helpers.js";
 import { returnBotMessageOutcome } from "./bot-messages.js";
 import { VaultKeyUnavailableError } from "./bot-secrets.js";
@@ -476,7 +476,7 @@ export async function retryRunSetup(
   const setupMessage = redactSecrets(userRunError(setupError), runSecrets);
   const reportedSetupError = sanitizedError(setupError, (text) => redactSecrets(text, runSecrets));
   // An outage at the computer provider or the key manager, or a paused turn's tool going
-  // offline, is retried like any setup failure, but is not a Rakazo bug to report.
+  // offline, is retried like any setup failure, but is not a Ella bug to report.
   const providerOutage =
     setupError instanceof SandboxUnavailableError ||
     setupError instanceof SandboxUnresponsiveError ||

@@ -6,10 +6,10 @@ import {
   isBackgroundRunTrigger,
   isRunWaitingOnUser,
   truncatePlainText,
-} from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/core";
+import type { PrismaClient } from "@ella/db";
+import { runAsSystem } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { credentialDigest } from "./credential-digest.js";
 import { EncryptedSecretStore } from "./secrets.js";
 

@@ -1,11 +1,11 @@
-import type { IncomingBotCall } from "@rakazo/contracts";
-import { IncomingBotCallSchema } from "@rakazo/contracts";
+import type { IncomingBotCall } from "@ella/contracts";
+import { IncomingBotCallSchema } from "@ella/contracts";
 import {
   cancelResponseBody,
   displayIdentityEvent,
   isServerUnreachable,
   isUnreachableStatus,
-} from "@rakazo/core";
+} from "@ella/core";
 import type { ApiRequestContext } from "./api";
 import {
   captureApiRequestContext,
@@ -126,7 +126,7 @@ async function subscribeRpcEvents(
       headers: {
         "content-type": "application/json",
         accept: "text/event-stream",
-        origin: "rakazo://",
+        origin: "ella://",
         ...context.headers,
       },
       body: JSON.stringify({ json: input }),

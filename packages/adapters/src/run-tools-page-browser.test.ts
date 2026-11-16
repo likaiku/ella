@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import type { AdapterContext, ComputerRef, PageBrowserCommand } from "@rakazo/adapter-kit";
-import { authenticatorKey, encodeLoginSecret } from "@rakazo/contracts";
-import { createStreamingRedactor } from "@rakazo/core";
-import { installAuditEventStore, runLoginKind } from "@rakazo/db";
-import * as Logging from "@rakazo/logging";
+import type { AdapterContext, ComputerRef, PageBrowserCommand } from "@ella/adapter-kit";
+import { authenticatorKey, encodeLoginSecret } from "@ella/contracts";
+import { createStreamingRedactor } from "@ella/core";
+import { installAuditEventStore, runLoginKind } from "@ella/db";
+import * as Logging from "@ella/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   encodeRunCode,

@@ -7,21 +7,21 @@ import type {
   BillingSubscriptionSnapshot,
   ProductAnalytics,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
+} from "@ella/adapter-kit";
 import {
   BillingCheckoutCompletedError,
   BillingCustomerNotFoundError,
   BillingNoMonthlyCreditsError,
   BillingPaymentNotCompletedError,
-} from "@rakazo/adapter-kit";
-import { sandboxAllowance, sandboxHoursLeft } from "@rakazo/adapters";
+} from "@ella/adapter-kit";
+import { sandboxAllowance, sandboxHoursLeft } from "@ella/adapters";
 import type {
   Actor,
   AnalyticsEvent,
   BillingStatus,
   ByokInterval,
   ByokTier,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   BYOK_TIERS,
   ByokTierSchema,
@@ -29,8 +29,8 @@ import {
   INVITED_TRIAL_WEEKS,
   sandboxAllowanceHours,
   TRIAL_DAYS,
-} from "@rakazo/contracts";
-import type { BillingAccount, Prisma, PrismaClient } from "@rakazo/db";
+} from "@ella/contracts";
+import type { BillingAccount, Prisma, PrismaClient } from "@ella/db";
 import {
   billingAccountForOrganization,
   byokFreeUntil,
@@ -59,8 +59,8 @@ import {
   reserveByokTrialCheckout,
   syncBillingSnapshot,
   unexpiredCreditAccount,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { applyAccessGrants } from "./access-grants.js";
 import { createExperiments } from "./experiments.js";
 import { createReferrals } from "./referrals.js";

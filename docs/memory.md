@@ -33,9 +33,9 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
 
 - **Supermemory**: its cloud service, or your own instance.
 - **Serenity**: choose **Recall and write**, or **Recall only** to keep it read-only.
-- **Honcho**: saves and recalls facts using Rakazo’s own peers. Optionally, enter a workspace
+- **Honcho**: saves and recalls facts using Ella’s own peers. Optionally, enter a workspace
   and **User peer** to also recall what Honcho already knows about you. That existing peer stays
-  read-only; Rakazo writes new facts to its own peers in the same workspace.
+  read-only; Ella writes new facts to its own peers in the same workspace.
 - **Hindsight**: its cloud service, or your own server. Each bot keeps its own memory; with the
   Shared scope, bots also share one memory for the Space, including learned direct-chat turns.
   Bots learn from their conversations (their
@@ -57,10 +57,10 @@ their notes. In **Settings → Memory**, choose **Connect memory provider**:
   sessions, including groups it left. Other bots' independently learned copies remain.
   To let bots read memories another app keeps in the same Hindsight, list its banks
   under **Recall from banks**; bots read those banks only through explicit recall, never automatic context, and never write to them. Names beginning with
-  `rakazo-` are reserved for Space isolation and cannot be imported. Bots can also ask
+  `ella-` are reserved for Space isolation and cannot be imported. Bots can also ask
   their own bot memory to answer a question by combining what it knows; reflection does not query
   the Space's shared bank. Shared facts remain available through recall. Summaries of long chats stay in
-  Rakazo: Hindsight learns from the conversation itself, not from summaries of it.
+  Ella: Hindsight learns from the conversation itself, not from summaries of it.
 
 Once connected, **Default scope** decides what bots share in the provider:
 

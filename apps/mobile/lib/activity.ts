@@ -1,6 +1,6 @@
 import { ph, t } from "@lingui/core/macro";
-import type { RoutineRun, RunActivityRow } from "@rakazo/contracts";
-import { routineRunLateness } from "@rakazo/core";
+import type { RoutineRun, RunActivityRow } from "@ella/contracts";
+import { routineRunLateness } from "@ella/core";
 import { rpc } from "../lib/api";
 import { dateLocaleForUi } from "./i18n";
 

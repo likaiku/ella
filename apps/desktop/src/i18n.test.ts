@@ -22,12 +22,12 @@ import { readUiLocale, writeUiLocale } from "./setup-store.js";
 const srcDir = import.meta.dirname;
 /** Product and vendor names the setup page shows as they are. */
 const UNTRANSLATED = new Set([
-  "Rakazo",
-  "Rakazo Cloud",
+  "Ella",
+  "Ella Cloud",
   "Docker Desktop",
   "OrbStack",
   "Docker Engine",
-  "https://rakazo.example.com",
+  "https://ella.example.com",
 ]);
 
 /** Literal `t("…")` ids; the formatter keeps every string double-quoted. */
@@ -59,51 +59,44 @@ function appFrame(url = "https://app.example.com/bots") {
 }
 
 afterEach(() => {
-  startDesktopLocale(null, "en-US");
+  startDesktopLocale("en");
 });
 
 describe("desktop language", () => {
   it.each([
-    ["es", "en-US", "es"],
-    ["en", "es-CL", "en"],
-    [null, "es-419", "es"],
-    [null, "es_ES", "es"],
-    ["pl", "en-US", "pl"],
-    [null, "pl-PL", "pl"],
-    [null, "pl_PL", "pl"],
-    ["en", "pl-PL", "en"],
-    // The app offers languages the desktop has no catalog for yet; those read English.
-    ["it", "es-CL", "en"],
-    [null, "it-IT", "en"],
-    [null, undefined, "en"],
-  ] as const)("resolves reported %s on a %s system to %s", (reported, system, expected) => {
-    expect(resolveDesktopLocale(reported, system)).toBe(expected);
+    ["es-MX", "es"],
+    ["en", "en"],
+    ["pl-PL", "pl"],
+    ["zh-TW", "zh-TW"],
+    ["it", "en"],
+    [null, "zh-CN"],
+  ] as const)("resolves saved locale %s to %s", (saved, expected) => {
+    expect(resolveDesktopLocale(saved)).toBe(expected);
   });
 
   it("starts in the saved language, ignoring a saved value that is not a language tag", () => {
-    expect(startDesktopLocale("es-MX", "en-US")).toBe("es");
+    expect(startDesktopLocale("es-MX")).toBe("es");
     expect(t("Check for Updates…")).toBe("Buscar actualizaciones…");
-    expect(t("Rakazo {version} is ready to install.", { version: "1.2.0" })).toBe(
-      "Rakazo 1.2.0 está listo para instalarse.",
+    expect(t("Ella {version} is ready to install.", { version: "1.2.0" })).toBe(
+      "Ella 1.2.0 está listo para instalarse.",
     );
     expect(desktopMessages()).toBe(ES_MESSAGES);
 
-    expect(startDesktopLocale("es; rm -rf /", "en-US")).toBe("en");
-    expect(t("Check for Updates…")).toBe("Check for Updates…");
-    expect(desktopMessages()).toEqual({});
+    expect(startDesktopLocale("es; rm -rf /")).toBe("zh-CN");
+    expect(desktopMessages()).toBe(CATALOGS["zh-CN"]);
   });
 
   it("uses the Polish catalog at startup and interpolates native messages", () => {
-    expect(startDesktopLocale("pl-PL", "en-US")).toBe("pl");
+    expect(startDesktopLocale("pl-PL")).toBe("pl");
     expect(desktopMessages()).toBe(PL_MESSAGES);
     expect(t("Check for Updates…")).toBe("Sprawdź aktualizacje…");
-    expect(t("Rakazo {version} is ready to install.", { version: "1.2.0" })).toBe(
-      "Rakazo 1.2.0 jest gotowe do zainstalowania.",
+    expect(t("Ella {version} is ready to install.", { version: "1.2.0" })).toBe(
+      "Ella 1.2.0 jest gotowe do zainstalowania.",
     );
   });
 
   it("saves a language the app window reports and rebuilds the menus when it changes", async () => {
-    startDesktopLocale(null, "en-US");
+    startDesktopLocale("en");
     const { event, target } = appFrame();
     const save = vi.fn(async () => undefined);
     const onChange = vi.fn();
@@ -130,7 +123,7 @@ describe("desktop language", () => {
   });
 
   it("refuses reports from other windows, subframes, origins and non-tags", async () => {
-    startDesktopLocale(null, "en-US");
+    startDesktopLocale("en");
     const { event, target } = appFrame();
     const save = vi.fn(async () => undefined);
     const onChange = vi.fn();
@@ -152,7 +145,7 @@ describe("desktop language", () => {
   });
 
   it("keeps error messages English for reports and shows their translated detail", () => {
-    startDesktopLocale("es", undefined);
+    startDesktopLocale("es");
     const error = withDetail(new Error("Page failed to load."), t("Page failed to load."));
     expect(error.message).toBe("Page failed to load.");
     expect(errorDetail(error)).toBe(ES_MESSAGES["Page failed to load."]);
@@ -161,7 +154,7 @@ describe("desktop language", () => {
   });
 
   it("keeps the last report when an earlier save finishes later", async () => {
-    startDesktopLocale(null, "en-US");
+    startDesktopLocale("en");
     const { event, target } = appFrame();
     const saved: string[] = [];
     let releaseFirst!: () => void;
@@ -189,7 +182,7 @@ describe("desktop language", () => {
   });
 
   it("saves the same language again after a failed save", async () => {
-    startDesktopLocale(null, "en-US");
+    startDesktopLocale("en");
     const { event, target } = appFrame();
     const save = vi
       .fn(async (_locale: string) => undefined)
@@ -207,7 +200,7 @@ describe("desktop language", () => {
   });
 
   it("skips writing a report a later one already replaced", async () => {
-    startDesktopLocale(null, "en-US");
+    startDesktopLocale(null);
     const { event, target } = appFrame();
     const save = vi.fn(async (_locale: string) => undefined);
     const handle = createLocaleHandler(
@@ -225,7 +218,7 @@ describe("desktop language", () => {
   it.each(["es-AR", "pl-PL"])(
     "opens the next launch in the reported language %s",
     async (locale) => {
-      const userData = await mkdtemp(path.join(tmpdir(), "rakazo-locale-"));
+      const userData = await mkdtemp(path.join(tmpdir(), "ella-locale-"));
       try {
         await expect(readUiLocale(userData)).resolves.toBeNull();
         const { event, target } = appFrame();
@@ -234,13 +227,11 @@ describe("desktop language", () => {
           (locale) => writeUiLocale(userData, locale),
           () => undefined,
         );
-        startDesktopLocale(await readUiLocale(userData), "en-US");
+        startDesktopLocale(await readUiLocale(userData));
         await handle(event, locale);
 
-        startDesktopLocale(null, "en-US");
-        expect(startDesktopLocale(await readUiLocale(userData), "en-US")).toBe(
-          locale.split("-")[0],
-        );
+        startDesktopLocale("en");
+        expect(startDesktopLocale(await readUiLocale(userData))).toBe(locale.split("-")[0]);
       } finally {
         await rm(userData, { recursive: true, force: true });
       }

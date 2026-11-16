@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import type { ArtifactStore, MessagingInboundAttachment } from "@rakazo/adapter-kit";
-import { createAdapterContext } from "@rakazo/adapter-kit";
-import type { Actor } from "@rakazo/contracts";
+import type { ArtifactStore, MessagingInboundAttachment } from "@ella/adapter-kit";
+import { createAdapterContext } from "@ella/adapter-kit";
+import type { Actor } from "@ella/contracts";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
   ATTACHMENT_MAX_BYTES,
@@ -10,7 +10,7 @@ import {
   isAttachmentAudioMimeType,
   isStepScreenshotMimeType,
   STEP_SCREENSHOT_MIME_TYPES,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   AttachmentValidationError,
   decodeAttachmentBase64,
@@ -18,15 +18,15 @@ import {
   messageBlockForArtifact,
   promptTextForAttachments,
   validateAttachmentMimeType,
-} from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+} from "@ella/core";
+import type { PrismaClient } from "@ella/db";
 import {
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
   isRecordNotFound,
   Prisma,
   withResolvedArtifactVersion,
-} from "@rakazo/db";
+} from "@ella/db";
 
 export async function createOwnedArtifact(
   deps: {

@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ModelCredential, ModelSettings } from "@rakazo/contracts";
-import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
-import type { ModelSettingsFields as Fields } from "@rakazo/core";
+import type { ModelCredential, ModelSettings } from "@ella/contracts";
+import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@ella/contracts";
+import type { ModelSettingsFields as Fields } from "@ella/core";
 import {
   credentialModelSettings,
   modelCapabilitiesConfigurable,
@@ -9,8 +9,8 @@ import {
   modelSettingsDefaults,
   modelSettingsFields,
   modelSettingsRequest,
-} from "@rakazo/core";
-import { Button, ModelSettingsFields } from "@rakazo/ui-web";
+} from "@ella/core";
+import { Button, ModelSettingsFields } from "@ella/ui-web";
 import { useState } from "react";
 import type { ModelCatalogEntry } from "../../lib/model-auth";
 import { useSpaceRpc } from "../../lib/space-rpc";

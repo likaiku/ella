@@ -1,6 +1,6 @@
-import type { SandboxProvider } from "@rakazo/adapter-kit";
-import { computerProviderDescriptors } from "@rakazo/adapters";
-import type { PrismaClient } from "@rakazo/db";
+import type { SandboxProvider } from "@ella/adapter-kit";
+import { computerProviderDescriptors } from "@ella/adapters";
+import type { PrismaClient } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   effectiveSandboxProvider,

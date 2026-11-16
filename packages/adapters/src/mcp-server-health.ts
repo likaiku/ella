@@ -1,7 +1,7 @@
-import type { McpServerHealth } from "@rakazo/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { McpServerHealth } from "@ella/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@ella/contracts";
+import type { PrismaClient } from "@ella/db";
+import { getLogger } from "@ella/logging";
 
 const HEALTH_MESSAGE_MAX = 2000;
 

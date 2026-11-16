@@ -9,7 +9,7 @@ import type {
   SandboxProvider,
   SecretStore,
   TransactionalEmailProvider,
-} from "@rakazo/adapter-kit";
+} from "@ella/adapter-kit";
 import type {
   CloudAgentConnection,
   CodexLiveCatalog,
@@ -33,10 +33,10 @@ import type {
   UserCloudAgents,
   verifyModelServesAgents,
   WorkActivities,
-} from "@rakazo/adapters";
-import type { Auth } from "@rakazo/auth";
-import type { LabFeature, ModelCredential, NavLink } from "@rakazo/contracts";
-import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@ella/adapters";
+import type { Auth } from "@ella/auth";
+import type { LabFeature, ModelCredential, NavLink } from "@ella/contracts";
+import type { BoardEvents, PrismaClient, ThreadEvents } from "@ella/db";
 import type { BillingService } from "./billing.js";
 import { accountRoutes } from "./routes/account.js";
 import { availabilityRoutes } from "./routes/availability.js";

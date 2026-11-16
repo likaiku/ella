@@ -5,8 +5,8 @@ import {
   SandboxRateLimitError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
-} from "@rakazo/adapter-kit";
-import { COMPUTER_PROVIDER_UNAVAILABLE_ERROR } from "@rakazo/contracts";
+} from "@ella/adapter-kit";
+import { COMPUTER_PROVIDER_UNAVAILABLE_ERROR } from "@ella/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BoatApiError, BoatRequestGate, boatResponseError, wrapBoatCall } from "./boat-errors.js";
 import { BoatSandboxProvider } from "./boat-sandbox.js";

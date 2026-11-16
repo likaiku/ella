@@ -1,14 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, Group, NavLink } from "@rakazo/contracts";
-import { accountDisplay } from "@rakazo/core";
+import type { Bot, Group, NavLink } from "@ella/contracts";
+import { accountDisplay } from "@ella/core";
+import { PRODUCT_NAME } from "@ella/ui-tokens";
 import {
   Button,
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
+  LogoAvatar,
   Sidebar,
-} from "@rakazo/ui-web";
+} from "@ella/ui-web";
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, UIEvent } from "react";
 import { useState } from "react";
@@ -57,6 +59,7 @@ type User = { name?: string | null; email?: string; image?: string | null };
 /** The bots sidebar: a drawer on phones, collapsible to icons elsewhere. */
 export function ShellSidebar({
   isMobile,
+  workspaceName,
   mobileOpen,
   setMobileOpen,
   density,
@@ -87,6 +90,7 @@ export function ShellSidebar({
   openSpaceChat,
 }: {
   isMobile: boolean;
+  workspaceName?: string;
   mobileOpen: boolean;
   setMobileOpen: (open: boolean) => void;
   density: BotsSidebarDensity;
@@ -154,6 +158,7 @@ export function ShellSidebar({
         collapsible={isMobile ? "none" : "icon"}
         side={document.documentElement.dir === "rtl" ? "right" : "left"}
         data-testid="bots-sidebar"
+        data-workspace-navigation
         data-space-switch="sidebar"
         inert={isMobile && !mobileOpen ? true : undefined}
         aria-hidden={isMobile && !mobileOpen ? true : undefined}
@@ -194,6 +199,19 @@ export function ShellSidebar({
           setNewSpaceOpen={setNewSpaceOpen}
           setCreateBotOpen={setCreateBotOpen}
         />
+        {mini ? null : (
+          <div className="mx-3 mb-2 flex min-w-0 items-center gap-2 border-b border-sidebar-border px-2 pb-3">
+            <LogoAvatar size={34} motion={false} />
+            <div className="min-w-0">
+              <div className="truncate text-body-lg font-semibold leading-tight">
+                {PRODUCT_NAME}
+              </div>
+              {workspaceName ? (
+                <div className="truncate text-label text-muted-foreground">{workspaceName}</div>
+              ) : null}
+            </div>
+          </div>
+        )}
         {mini ||
         !(
           searchOpen ||

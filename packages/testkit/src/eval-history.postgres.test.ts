@@ -38,9 +38,9 @@ describe.skipIf(!databaseAvailable)("eval history accounting", () => {
           },
         ]),
       });
-      const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-eval-history-"));
+      const dataDir = await mkdtemp(path.join(tmpdir(), "ella-eval-history-"));
       try {
-        const { createApp } = await import("@rakazo/api/app");
+        const { createApp } = await import("@ella/api/app");
         const result = await runTrial(
           {
             id: "cleared-history-fixture",

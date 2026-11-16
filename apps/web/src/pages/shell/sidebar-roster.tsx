@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { Bot, BotSection, Group, Me, Space, ThreadSnapshot } from "@rakazo/contracts";
+import type { Bot, BotSection, Group, Me, Space, ThreadSnapshot } from "@ella/contracts";
 import {
   BotAvatar,
   Button,
@@ -13,7 +13,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
   GroupAvatar,
-} from "@rakazo/ui-web";
+} from "@ella/ui-web";
 import {
   ChevronDown,
   CircleAlert,
@@ -97,7 +97,7 @@ export function SidebarRoster({
   mini?: boolean;
 }) {
   useRedrawAtMidnight();
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   return (
     <>
       {sidebarGroups.map((group, groupIndex) => {
@@ -105,6 +105,17 @@ export function SidebarRoster({
         const groupBotIds = group.bots.flatMap((item) =>
           item.kind === "bot" ? [item.chat.id] : [],
         );
+        const separateChannels =
+          !mini &&
+          group.key.endsWith("unassigned") &&
+          group.bots.some((item) => item.kind === "group") &&
+          groupBotIds.length > 0;
+        const rows = separateChannels
+          ? [
+              ...group.bots.filter((item) => item.kind === "group"),
+              ...group.bots.filter((item) => item.kind === "bot"),
+            ]
+          : group.bots;
         const hasSpaceActions = group.canOpenSpaceSettings;
         const headerDropTarget: RosterDropTarget | null =
           group.spaceId === bootstrapMe?.spaceId &&
@@ -269,7 +280,7 @@ export function SidebarRoster({
               </div>
             ) : null}
             <CollapsibleContent className="flex flex-col gap-0.5">
-              {group.bots.map((item) => {
+              {rows.map((item, index) => {
                 const selected =
                   (item.kind === "bot" && !inGroup && active?.id === item.chat.id) ||
                   (item.kind === "group" && inGroup && activeGroup?.id === item.chat.id);
@@ -542,6 +553,15 @@ export function SidebarRoster({
                       opacity: item.kind === "bot" && draggedBotId === item.chat.id ? 0.55 : 1,
                     }}
                   >
+                    {separateChannels && (index === 0 || rows[index - 1]?.kind !== item.kind) ? (
+                      <div className="px-2.5 pb-1 pt-2 text-label font-medium text-muted-foreground">
+                        {item.kind === "group"
+                          ? i18n.locale === "zh-CN"
+                            ? "频道"
+                            : t`Channels`
+                          : t`Agent`}
+                      </div>
+                    ) : null}
                     <ChatMenu
                       target={{ kind: item.kind, id: item.chat.id }}
                       state={chatMenu}

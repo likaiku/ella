@@ -21,11 +21,11 @@ import type {
   JobPublisher,
   SandboxProvider,
   SemanticMemoryProvider,
-} from "@rakazo/adapter-kit";
-import { SandboxDamagedError } from "@rakazo/adapter-kit";
-import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
-import type { createRepos, PrismaClient } from "@rakazo/db";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+} from "@ella/adapter-kit";
+import { SandboxDamagedError } from "@ella/adapter-kit";
+import { browserProfilePathForScreen } from "@ella/core/node/desktop-runtime";
+import type { createRepos, PrismaClient } from "@ella/db";
+import { createLogger, createTestSink, installLogger } from "@ella/logging";
 import { describe, expect, it, vi } from "vitest";
 import {
   archiveBot,
@@ -140,7 +140,7 @@ describe("spawned bot creation", () => {
       name: "Painter",
       threadId: "thread-2",
     });
-    const createReposSpy = vi.spyOn(await import("@rakazo/db"), "createRepos").mockReturnValue({
+    const createReposSpy = vi.spyOn(await import("@ella/db"), "createRepos").mockReturnValue({
       createBot,
     } as unknown as ReturnType<typeof createRepos>);
 
@@ -984,7 +984,7 @@ describe("destroyBot", () => {
           sandbox: {} as SandboxProvider,
           home: {} as AgentHomeStore,
           jobs: { cancel: vi.fn() } as unknown as JobPublisher,
-          dataDir: "/tmp/rakazo-destroy-bot-test",
+          dataDir: "/tmp/ella-destroy-bot-test",
         },
         {
           id: "bot-1",
@@ -1041,7 +1041,7 @@ describe("destroyBot", () => {
   });
 
   it("stops the deleted team bot's screen and removes only its browser profile", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-delete-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-delete-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -1127,7 +1127,7 @@ describe("destroyBot", () => {
   });
 
   it("unlinks a profile symlink instead of following it into another bot's profile", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-symlink-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-symlink-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -1174,7 +1174,7 @@ describe("destroyBot", () => {
   });
 
   it("refuses a symlinked profile directory instead of deleting the directory it points at", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-parent-symlink-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-parent-symlink-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -1224,8 +1224,8 @@ describe("destroyBot", () => {
   it.each(["e2b", "novita", "createos"])(
     "removes the deleted bot's profile from a %s sandbox after the browser stops",
     async (kind) => {
-      const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-remote-delete-"));
-      const remote = await mkdtemp(path.join(tmpdir(), "rakazo-team-remote-workspace-"));
+      const root = await mkdtemp(path.join(tmpdir(), "ella-team-remote-delete-"));
+      const remote = await mkdtemp(path.join(tmpdir(), "ella-team-remote-workspace-"));
       try {
         const home = new LocalAgentHomeStore(root);
         const teamHome = home.pathFor("team-workspace-1");
@@ -1306,8 +1306,8 @@ describe("destroyBot", () => {
   );
 
   it("leaves a remote profile in place when its parent directory is a symlink", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-remote-symlink-"));
-    const remote = await mkdtemp(path.join(tmpdir(), "rakazo-team-remote-symlink-workspace-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-remote-symlink-"));
+    const remote = await mkdtemp(path.join(tmpdir(), "ella-team-remote-symlink-workspace-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -1364,8 +1364,8 @@ describe("destroyBot", () => {
   });
 
   it("does not remove a profile when stopping the browser fails", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-release-failed-"));
-    const remote = await mkdtemp(path.join(tmpdir(), "rakazo-team-release-failed-workspace-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-release-failed-"));
+    const remote = await mkdtemp(path.join(tmpdir(), "ella-team-release-failed-workspace-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -1416,8 +1416,8 @@ describe("destroyBot", () => {
   });
 
   it("removes local and remote profiles when the browser stopped but slot cleanup failed", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-slot-cleanup-"));
-    const remote = await mkdtemp(path.join(tmpdir(), "rakazo-team-slot-cleanup-workspace-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-slot-cleanup-"));
+    const remote = await mkdtemp(path.join(tmpdir(), "ella-team-slot-cleanup-workspace-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -1475,7 +1475,7 @@ describe("destroyBot", () => {
     }
   });
   it("does not wake a stopped remote Team Computer to remove the deleted bot's profile", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-profile-stopped-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-profile-stopped-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -1522,7 +1522,7 @@ describe("destroyBot", () => {
   });
 
   it("treats releasing the screen of a Team Computer whose sandbox is gone as done", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-profile-gone-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-profile-gone-"));
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", sinks: [sink] }));
     try {
@@ -1577,7 +1577,7 @@ describe("destroyBot", () => {
   });
 
   it("removes the deleted bot's folder inside a running Docker Team Computer and keeps other folders", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-folder-delete-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-folder-delete-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -1641,7 +1641,7 @@ describe("destroyBot", () => {
   });
 
   it("removes the Team Computer folder of a bot that moved to its own computer", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-folder-moved-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-folder-moved-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -1711,7 +1711,7 @@ describe("destroyBot", () => {
         {
           prisma,
           sandbox: { execute } as unknown as SandboxProvider,
-          home: new LocalAgentHomeStore(path.join(tmpdir(), "rakazo-unused-home")),
+          home: new LocalAgentHomeStore(path.join(tmpdir(), "ella-unused-home")),
           jobs: { cancel: vi.fn() } as unknown as JobPublisher,
         },
         {
@@ -1749,7 +1749,7 @@ describe("destroyBot", () => {
 
     async function deleteWithBusyProfile(busyAttempts: number) {
       const sink = createTestSink();
-      installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+      installLogger(createLogger({ service: "ella-api", sinks: [sink] }));
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       let profileAttempts = 0;
       const execute = vi.fn(async function* (_computer: unknown, request: CommandRequest) {
@@ -1771,7 +1771,7 @@ describe("destroyBot", () => {
               releaseScreen: vi.fn().mockResolvedValue(undefined),
               execute,
             } as unknown as SandboxProvider,
-            home: new LocalAgentHomeStore(path.join(tmpdir(), "rakazo-unused-home")),
+            home: new LocalAgentHomeStore(path.join(tmpdir(), "ella-unused-home")),
             jobs: { cancel: vi.fn() } as unknown as JobPublisher,
           },
           {
@@ -1790,7 +1790,7 @@ describe("destroyBot", () => {
         return { profileAttempts, events: sink.events };
       } finally {
         vi.useRealTimers();
-        installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
+        installLogger(createLogger({ service: "ella-api", level: "off", sinks: [] }));
       }
     }
 
@@ -1828,7 +1828,7 @@ describe("destroyBot", () => {
         {
           prisma,
           sandbox: {} as SandboxProvider,
-          home: new LocalAgentHomeStore(path.join(tmpdir(), "rakazo-unused-home")),
+          home: new LocalAgentHomeStore(path.join(tmpdir(), "ella-unused-home")),
           jobs: { cancel: vi.fn() } as unknown as JobPublisher,
         },
         {
@@ -1847,8 +1847,8 @@ describe("destroyBot", () => {
   });
 
   it("removes the deleted bot's folder from a running remote Team Computer", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-folder-remote-"));
-    const remote = await mkdtemp(path.join(tmpdir(), "rakazo-team-folder-remote-workspace-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-folder-remote-"));
+    const remote = await mkdtemp(path.join(tmpdir(), "ella-team-folder-remote-workspace-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -1915,7 +1915,7 @@ describe("destroyBot", () => {
   });
 
   it("removes the deleted bot's folder and profile from the space's shared Team Computer from before each person got their own", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-folder-legacy-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-folder-legacy-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const legacyHome = home.pathFor("team-workspace-1");
@@ -1972,7 +1972,7 @@ describe("destroyBot", () => {
   });
 
   it("does not wake a stopped Team Computer to remove the deleted bot's folder", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-folder-stopped-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-folder-stopped-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -2019,8 +2019,8 @@ describe("destroyBot", () => {
   });
 
   it("unlinks a symlinked bot folder instead of following it into another bot's folder", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-folder-symlink-"));
-    const remote = await mkdtemp(path.join(tmpdir(), "rakazo-team-folder-symlink-workspace-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-folder-symlink-"));
+    const remote = await mkdtemp(path.join(tmpdir(), "ella-team-folder-symlink-workspace-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -2079,7 +2079,7 @@ describe("destroyBot", () => {
   });
 
   it("leaves the Team Computer home alone when its bots folder is a symlink", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-folder-parent-symlink-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-folder-parent-symlink-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -2124,7 +2124,7 @@ describe("destroyBot", () => {
   it.each(["docker", "desktop"])(
     "leaves a stopped %s Team Computer's stored home to its next boot",
     async (kind) => {
-      const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-folder-docker-stopped-"));
+      const root = await mkdtemp(path.join(tmpdir(), "ella-team-folder-docker-stopped-"));
       try {
         const home = new LocalAgentHomeStore(root);
         const teamHome = home.pathFor("team-workspace-1");
@@ -2169,7 +2169,7 @@ describe("destroyBot", () => {
   );
 
   it("does not delete outside a Docker home when a bot swaps bots/ for a symlink mid-cleanup", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-folder-swap-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-folder-swap-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -2220,7 +2220,7 @@ describe("destroyBot", () => {
   });
 
   it("does not delete outside a Docker home when a bot swaps .browser-profiles/ mid-cleanup", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-profile-swap-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-profile-swap-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");
@@ -2654,7 +2654,7 @@ describe("archiveBot", () => {
   );
 
   it("releases the archived bot's screen and keeps its browser profile", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "rakazo-team-archive-"));
+    const root = await mkdtemp(path.join(tmpdir(), "ella-team-archive-"));
     try {
       const home = new LocalAgentHomeStore(root);
       const teamHome = home.pathFor("team-workspace-1");

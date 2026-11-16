@@ -1,11 +1,11 @@
-appId: com.rakazo.app
+appId: com.ella.app
 name: Thread error recovery
 ---
 - runFlow:
     file: ../subflows/sign-in.yaml
     env:
-      RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_EMAIL}
-- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+      ELLA_ACTIVE_EMAIL: ${ELLA_SCREENSHOT_EMAIL}
+- openLink: "ella:///thread?botId=${ELLA_SCREENSHOT_BOT_ID}&name=Researcher"
 - extendedWaitUntil:
     visible: ".*weekly limit.*"
     timeout: 20000

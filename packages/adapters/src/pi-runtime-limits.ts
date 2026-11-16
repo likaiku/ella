@@ -1,5 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { DEFAULT_MODEL_MAX_TOKENS } from "@rakazo/contracts";
+import { DEFAULT_MODEL_MAX_TOKENS } from "@ella/contracts";
 import { LOCAL_PROVIDER_ID } from "./pi-local-provider-id.js";
 import { sliceWellFormed } from "./utf8.js";
 
@@ -146,13 +146,13 @@ export function effectiveOutputReserve(contextWindow: number, maxTokens: number)
 
 /**
  * The output cap the operator chose for a model that has no per-connection field: the local
- * model server's own limit, when RAKAZO_LOCAL_MAX_TOKENS is set. Unset, and for other providers,
+ * model server's own limit, when ELLA_LOCAL_MAX_TOKENS is set. Unset, and for other providers,
  * the defaults apply.
  */
 export function operatorMaxTokens(
   model: Pick<Model<Api>, "provider" | "maxTokens">,
 ): number | undefined {
-  return model.provider === LOCAL_PROVIDER_ID && process.env.RAKAZO_LOCAL_MAX_TOKENS?.trim()
+  return model.provider === LOCAL_PROVIDER_ID && process.env.ELLA_LOCAL_MAX_TOKENS?.trim()
     ? model.maxTokens
     : undefined;
 }

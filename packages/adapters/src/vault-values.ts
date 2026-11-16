@@ -1,6 +1,6 @@
-import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
-import { withAbort } from "@rakazo/core";
-import type { ContentLocation, PrismaClient } from "@rakazo/db";
+import type { AdapterContext, SecretStore } from "@ella/adapter-kit";
+import { withAbort } from "@ella/core";
+import type { ContentLocation, PrismaClient } from "@ella/db";
 import {
   CIPHERTEXT_PREFIX,
   ContentDecryptionError,
@@ -9,7 +9,7 @@ import {
   decryptText,
   encryptText,
   VaultKeyOwnerGoneError,
-} from "@rakazo/db";
+} from "@ella/db";
 import { INFISICAL_REF_PREFIX } from "./infisical-secret-store.js";
 
 type VaultRow = { id: string; userId: string; spaceId: string | null };

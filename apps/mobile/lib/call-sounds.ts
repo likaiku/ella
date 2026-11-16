@@ -4,9 +4,9 @@ import { activateVoiceAudio, callAudioActive } from "./voice";
 import type { WaitTone, WaitUnit } from "./wait-pattern";
 import { nextWaitUnit, WAIT_PATTERNS } from "./wait-pattern";
 
-export const CALL_SOUNDS_KEY = "rakazo.call-sounds";
-export const WAIT_SOUND_KEY = "rakazo.wait-sound";
-export const CALL_GREETING_KEY = "rakazo.call-greeting";
+export const CALL_SOUNDS_KEY = "ella.call-sounds";
+export const WAIT_SOUND_KEY = "ella.wait-sound";
+export const CALL_GREETING_KEY = "ella.call-greeting";
 
 export type CallCue = "start" | "end";
 

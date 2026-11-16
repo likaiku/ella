@@ -1,8 +1,8 @@
-import type { ArtifactStore } from "@rakazo/adapter-kit";
-import type { Actor } from "@rakazo/contracts";
-import { MCP_APP_MIME_TYPE } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { asSystem, createDb, IsolationError, runAsTenant } from "@rakazo/db";
+import type { ArtifactStore } from "@ella/adapter-kit";
+import type { Actor } from "@ella/contracts";
+import { MCP_APP_MIME_TYPE } from "@ella/contracts";
+import type { PrismaClient } from "@ella/db";
+import { asSystem, createDb, IsolationError, runAsTenant } from "@ella/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createOwnedArtifact, listSpaceArtifacts } from "./artifacts.js";
 
@@ -17,7 +17,7 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
   const actor: Actor = {
     userId,
     spaceId,
-    email: `${userId}@rakazo.test`,
+    email: `${userId}@ella.test`,
     isDeploymentOwner: false,
   };
   const stored = new Set<string>();
@@ -58,7 +58,7 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
       await db.pool.end();
     };
     await system.user.create({
-      data: { id: userId, name: userId, email: `${userId}@rakazo.test`, emailVerified: false },
+      data: { id: userId, name: userId, email: `${userId}@ella.test`, emailVerified: false },
     });
     await system.organization.create({
       data: { id: organizationId, name: "Nonce Org", slug: organizationId, createdAt: new Date() },

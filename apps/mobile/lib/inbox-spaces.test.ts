@@ -505,7 +505,7 @@ describe("inbox attention pills", () => {
   });
 
   it("still jumps to a genuinely waiting avatar above or below the viewport", () => {
-    const waiting = { ...bot, avatarSet: "rakazo" as const, status: "waiting_input" };
+    const waiting = { ...bot, avatarSet: "ella" as const, status: "waiting_input" };
     const signals = [
       inboxSignal({ type: "heading", key: "custom", title: "Research" }),
       inboxSignal({ type: "bot", bot: waiting }),
@@ -534,7 +534,7 @@ describe("inbox attention pills", () => {
       cursor: 1,
       run: { id: "run", botId: bot.id, status: "running", trigger: "user" },
     });
-    const waiting = { ...bot, avatarSet: "rakazo" as const, status: "waiting_input" };
+    const waiting = { ...bot, avatarSet: "ella" as const, status: "waiting_input" };
     expect(inboxSignal({ type: "bot", bot: waiting }).attention).toBe(0);
     expect(inboxSignal({ type: "pinned", chats: [{ kind: "bot", bot: waiting }] }).attention).toBe(
       0,
@@ -543,7 +543,7 @@ describe("inbox attention pills", () => {
   });
 
   it("follows background suppression and live waits without changing unread counts", () => {
-    const waiting = { ...bot, avatarSet: "rakazo" as const, status: "waiting_input", unread: true };
+    const waiting = { ...bot, avatarSet: "ella" as const, status: "waiting_input", unread: true };
     const snapshot = {
       threadId: bot.threadId,
       botId: bot.id,
@@ -570,7 +570,7 @@ describe("inbox attention pills", () => {
   });
 
   it("does not count rows removed by a collapsed section or an archived avatar", () => {
-    const waiting = { ...bot, avatarSet: "rakazo" as const, pinned: true, status: "waiting_input" };
+    const waiting = { ...bot, avatarSet: "ella" as const, pinned: true, status: "waiting_input" };
     const items = spaceInboxItems([space({ bots: [waiting] })], new Set(["space-work:pinned"]));
     expect(items.map(inboxSignal).every((signal) => signal.attention === 0)).toBe(true);
     expect(

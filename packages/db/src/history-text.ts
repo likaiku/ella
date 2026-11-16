@@ -1,5 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
-import { toolStepsHistoryText } from "@rakazo/core";
+import type { MessageBlock } from "@ella/contracts";
+import { toolStepsHistoryText } from "@ella/core";
 import type { Prisma } from "./client.js";
 
 function objectBlocks(blocks: Prisma.JsonValue): MessageBlock[] {

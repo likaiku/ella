@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { ModelApiProtocol, ModelHeaderRow, ThinkingLevel } from "@rakazo/contracts";
+import type { ModelApiProtocol, ModelHeaderRow, ThinkingLevel } from "@ella/contracts";
 import {
   compatibleEndpointPresets,
   connectionDisplayName,
@@ -9,7 +9,7 @@ import {
   modelRoutingForm,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   savedCompatibleEndpointMatches,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   compatibleConnectionReady,
   compatibleModelRows,
@@ -20,7 +20,7 @@ import {
   initialModelProbeState,
   modelConnectRequest,
   savedCompatibleModelIds,
-} from "@rakazo/core";
+} from "@ella/core";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -714,7 +714,7 @@ export default function ModelConnection() {
         ) : null}
         {selected.auth === "oauth" && !subscriptionSignIn ? (
           <Text style={styles.secondary}>
-            {t`This subscription sign-in is not available in Rakazo yet. Use a deployment credential or choose another provider.`}
+            {t`This subscription sign-in is not available in Ella yet. Use a deployment credential or choose another provider.`}
           </Text>
         ) : null}
       </>

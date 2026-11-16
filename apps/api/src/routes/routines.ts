@@ -1,19 +1,19 @@
 import { ORPCError } from "@orpc/server";
-import { routineJobKey, routineWakeupJob, runContinueJob } from "@rakazo/adapter-kit";
+import { routineJobKey, routineWakeupJob, runContinueJob } from "@ella/adapter-kit";
 import {
   finishRoutineHandover,
   parseRoutineWatch,
   stableStringify,
   validateRoutineWatch,
-} from "@rakazo/adapters";
-import { canonicalPiProviderId, ROUTINE_TRIGGER_REQUIRED } from "@rakazo/contracts";
+} from "@ella/adapters";
+import { canonicalPiProviderId, ROUTINE_TRIGGER_REQUIRED } from "@ella/contracts";
 import {
   expandSkillReferencesInPrompt,
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
-} from "@rakazo/core";
-import { IsolationError, isRecordNotFound, Prisma } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/core";
+import { IsolationError, isRecordNotFound, Prisma } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { assertEmailTrigger } from "../bot-email-address.js";
 import { assertRoutineModel } from "../model-pins.js";
 import { listRoutineRuns } from "../routine-runs.js";

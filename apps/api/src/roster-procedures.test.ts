@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
-import type { Actor } from "@rakazo/contracts";
-import { appContract } from "@rakazo/contracts";
+import type { Actor } from "@ella/contracts";
+import { appContract } from "@ella/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { ROSTER_PROCEDURES, rosterChangeFor } from "./roster-procedures.js";
 import type { RouterDeps } from "./router.js";
@@ -9,7 +9,7 @@ import { createRouter } from "./router.js";
 const actor: Actor = {
   spaceId: "space-1",
   userId: "user-1",
-  email: "user@rakazo.test",
+  email: "user@ella.test",
   isDeploymentOwner: true,
 };
 

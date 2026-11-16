@@ -246,39 +246,39 @@ describe("screen frame reports", () => {
   });
 
   it("accepts only known states and bounds the detail", () => {
-    expect(screenFrameMessage({ rakazoScreen: "connected" })).toEqual({
-      rakazoScreen: "connected",
+    expect(screenFrameMessage({ ellaScreen: "connected" })).toEqual({
+      ellaScreen: "connected",
     });
-    expect(screenFrameMessage({ rakazoScreen: "failed", detail: "  Failed to connect  " })).toEqual(
-      { rakazoScreen: "failed", detail: "Failed to connect" },
+    expect(screenFrameMessage({ ellaScreen: "failed", detail: "  Failed to connect  " })).toEqual(
+      { ellaScreen: "failed", detail: "Failed to connect" },
     );
     expect(
-      screenFrameMessage({ rakazoScreen: "failed", detail: "x".repeat(300) })?.detail,
+      screenFrameMessage({ ellaScreen: "failed", detail: "x".repeat(300) })?.detail,
     ).toHaveLength(200);
-    expect(screenFrameMessage({ rakazoScreen: "failed", detail: 5 })).toEqual({
-      rakazoScreen: "failed",
+    expect(screenFrameMessage({ ellaScreen: "failed", detail: 5 })).toEqual({
+      ellaScreen: "failed",
     });
-    expect(screenFrameMessage({ rakazoScreen: "exploded" })).toBeNull();
+    expect(screenFrameMessage({ ellaScreen: "exploded" })).toBeNull();
     expect(screenFrameMessage("connected")).toBeNull();
     expect(screenFrameMessage(null)).toBeNull();
   });
 
   it("counts only reports past loading as a started page", () => {
-    expect(screenFrameStarted({ rakazoScreen: "loading" })).toBe(false);
-    expect(screenFrameStarted({ rakazoScreen: "connecting" })).toBe(true);
-    expect(screenFrameStarted({ rakazoScreen: "connected" })).toBe(true);
-    expect(screenFrameStarted({ rakazoScreen: "failed" })).toBe(true);
+    expect(screenFrameStarted({ ellaScreen: "loading" })).toBe(false);
+    expect(screenFrameStarted({ ellaScreen: "connecting" })).toBe(true);
+    expect(screenFrameStarted({ ellaScreen: "connected" })).toBe(true);
+    expect(screenFrameStarted({ ellaScreen: "failed" })).toBe(true);
   });
 
   it("turns failures into the error to show and keeps progress silent", () => {
-    expect(screenFrameError({ rakazoScreen: "loading" }, "fallback")).toBeNull();
-    expect(screenFrameError({ rakazoScreen: "connecting" }, "fallback")).toBeNull();
-    expect(screenFrameError({ rakazoScreen: "connected" }, "fallback")).toBeNull();
-    expect(screenFrameError({ rakazoScreen: "failed", detail: "Refused" }, "fallback")).toBe(
+    expect(screenFrameError({ ellaScreen: "loading" }, "fallback")).toBeNull();
+    expect(screenFrameError({ ellaScreen: "connecting" }, "fallback")).toBeNull();
+    expect(screenFrameError({ ellaScreen: "connected" }, "fallback")).toBeNull();
+    expect(screenFrameError({ ellaScreen: "failed", detail: "Refused" }, "fallback")).toBe(
       "fallback",
     );
-    expect(screenFrameError({ rakazoScreen: "failed" }, "fallback")).toBe("fallback");
-    expect(screenFrameError({ rakazoScreen: "disconnected" }, "fallback")).toBe(
+    expect(screenFrameError({ ellaScreen: "failed" }, "fallback")).toBe("fallback");
+    expect(screenFrameError({ ellaScreen: "disconnected" }, "fallback")).toBe(
       "The screen connection closed.",
     );
   });

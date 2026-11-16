@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { AgentRunModel, AgentRuntime, SecretStore } from "@rakazo/adapter-kit";
-import { redactSecrets } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { findModelCredential, recordUsage } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { AgentRunModel, AgentRuntime, SecretStore } from "@ella/adapter-kit";
+import { redactSecrets } from "@ella/core";
+import type { PrismaClient } from "@ella/db";
+import { findModelCredential, recordUsage } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { formatCurrentTimeInstruction } from "./current-time.js";
 import {
   persistRefreshedModelCredential,

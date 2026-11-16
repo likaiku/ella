@@ -109,8 +109,8 @@ function fixture() {
           "flock() { :; }",
           `bash() { return ${failLifecycle ? 1 : 0}; }`,
           script
-            .replaceAll("/tmp/rakazo/desktop-assignments", root)
-            .replaceAll("/tmp/rakazo", root),
+            .replaceAll("/tmp/ella/desktop-assignments", root)
+            .replaceAll("/tmp/ella", root),
         ].join("\n"),
       ],
       { encoding: "utf8", timeout: 5000, input },
@@ -143,7 +143,7 @@ describe("shared Linux desktop lifecycle", () => {
     expect(f.ensure("a").status).toBe(0);
     const work = desktopWorkCommand("a", "run:1", 0, 'printf touched >"$dir/touched"');
     expect(f.release("a").status).toBe(0);
-    expect(f.ensure("b").stdout).toContain("RAKAZO_DESKTOP=0:view-b");
+    expect(f.ensure("b").stdout).toContain("ELLA_DESKTOP=0:view-b");
     expect(f.run(work).status).toBe(75);
     expect(readdirSync(f.root)).not.toContain("touched");
   });
@@ -154,7 +154,7 @@ describe("shared Linux desktop lifecycle", () => {
     const work = desktopWorkCommand("a", "run:1", 0, 'printf touched >"$dir/touched"');
     expect(f.release("a").status).toBe(0);
     expect(f.ensure("b").status).toBe(0);
-    expect(f.ensure("a").stdout).toContain("RAKAZO_DESKTOP=1:view-a");
+    expect(f.ensure("a").stdout).toContain("ELLA_DESKTOP=1:view-a");
     expect(f.run(work).status).toBe(75);
     expect(readdirSync(f.root)).not.toContain("touched");
   });
@@ -180,8 +180,8 @@ describe("shared Linux desktop lifecycle", () => {
       expect(f.ensure("a").status).toBe(0);
       const relocate = (command: string) =>
         command
-          .replaceAll("/tmp/rakazo/desktop-assignments", f.root)
-          .replaceAll("/tmp/rakazo", f.root);
+          .replaceAll("/tmp/ella/desktop-assignments", f.root)
+          .replaceAll("/tmp/ella", f.root);
       const ready = path.join(f.root, "helper-ready");
       const releasing = path.join(f.root, "release-ready");
       const helper = spawn("bash", [
@@ -209,11 +209,11 @@ describe("shared Linux desktop lifecycle", () => {
         ]);
         const releaseExited = once(release, "exit");
         waitForReady(releasing);
-        expect(f.ensure("b").stdout).toContain("RAKAZO_DESKTOP=1:view-b");
+        expect(f.ensure("b").stdout).toContain("ELLA_DESKTOP=1:view-b");
         helper.stdin.end("done\n");
         expect((await helperExited)[0]).toBe(0);
         expect((await releaseExited)[0]).toBe(0);
-        expect(f.ensure("c").stdout).toContain("RAKAZO_DESKTOP=0:view-c");
+        expect(f.ensure("c").stdout).toContain("ELLA_DESKTOP=0:view-c");
       } finally {
         helper.kill("SIGKILL");
         release?.kill("SIGKILL");
@@ -240,11 +240,11 @@ describe("shared Linux desktop lifecycle", () => {
       const environment = { ...env, bindHost };
       const host = bindHost ?? "127.0.0.1";
       const command = terminalCommand("control", "terminal", "/work", environment);
-      expect(command).toContain(`--token-source=/tmp/rakazo/desktop-targets ${host}:6100 8>&-`);
+      expect(command).toContain(`--token-source=/tmp/ella/desktop-targets ${host}:6100 8>&-`);
       const pattern = command.match(/if ! pgrep -f '([^']+)'/)?.[1];
       expect(pattern).toBeDefined();
       const process = (address: string, source = "desktop-targets") =>
-        `/usr/bin/python3 /usr/bin/websockify --token-source=/tmp/rakazo/${source} ${address}:6100`;
+        `/usr/bin/python3 /usr/bin/websockify --token-source=/tmp/ella/${source} ${address}:6100`;
       expect(process(host)).toMatch(new RegExp(pattern!));
       expect(process("192x0x2x10")).not.toMatch(new RegExp(pattern!));
       expect(process(host, "view-target-1")).not.toMatch(new RegExp(pattern!));
@@ -264,7 +264,7 @@ describe("shared Linux desktop lifecycle", () => {
 
   it("binds IPv6 computer gateways and probes IPv6 loopback", () => {
     const command = terminalCommand("control", "terminal", "/work", { ...env, bindHost: "::" });
-    expect(command).toContain("--token-source=/tmp/rakazo/desktop-targets :::6100 8>&-");
+    expect(command).toContain("--token-source=/tmp/ella/desktop-targets :::6100 8>&-");
     expect(command).toContain("/dev/tcp/::1/6100");
   });
 
@@ -297,7 +297,7 @@ describe("shared Linux desktop lifecycle", () => {
       f.ensure("beto");
       const run = (bot: string, argv: string[]) => {
         const [program, ...args] = screenDisplayArgv(argv, bot, env.displayStart).map((word) =>
-          word.replaceAll("/tmp/rakazo/desktop-assignments", f.root),
+          word.replaceAll("/tmp/ella/desktop-assignments", f.root),
         );
         return spawnSync(program ?? "", args, {
           encoding: "utf8",
@@ -323,18 +323,18 @@ describe("shared Linux desktop lifecycle", () => {
     "allocates live slots past 1000 bots, keeps assignments across callers, and rejects stale leases",
     () => {
       const f = fixture();
-      expect(f.ensure("a").stdout).toContain("RAKAZO_DESKTOP=0:view-a");
-      expect(f.ensure("b").stdout).toContain("RAKAZO_DESKTOP=1:view-b");
-      expect(f.ensure("a", "new:2").stdout).toContain("RAKAZO_DESKTOP=0:view-a");
+      expect(f.ensure("a").stdout).toContain("ELLA_DESKTOP=0:view-a");
+      expect(f.ensure("b").stdout).toContain("ELLA_DESKTOP=1:view-b");
+      expect(f.ensure("a", "new:2").stdout).toContain("ELLA_DESKTOP=0:view-a");
       expect(f.ensure("a", "run:1").status).toBe(75);
       expect(f.release("a", "run:3").status).toBe(75);
       expect(f.release("a", "new:1").status).toBe(75);
       for (let i = 2; i < 1000; i++)
         writeFileSync(path.join(f.root, `seed-${i}.slot`), `${i}\nseed:1\nunused\n`);
-      expect(f.ensure("bot-1000").stdout).toContain("RAKAZO_DESKTOP=1000:view-bot-1000");
+      expect(f.ensure("bot-1000").stdout).toContain("ELLA_DESKTOP=1000:view-bot-1000");
       expect(f.release("a", "new:2").status).toBe(0);
-      expect(f.ensure("c").stdout).toContain("RAKAZO_DESKTOP=0:view-c");
-      expect(f.ensure("b").stdout).toContain("RAKAZO_DESKTOP=1:view-b");
+      expect(f.ensure("c").stdout).toContain("ELLA_DESKTOP=0:view-c");
+      expect(f.ensure("b").stdout).toContain("ELLA_DESKTOP=1:view-b");
     },
   );
 
@@ -345,8 +345,8 @@ describe("shared Linux desktop lifecycle", () => {
       expect(f.ensure("a").status).toBe(0);
       expect(readdirSync(f.root).some((name) => name.endsWith(".slot"))).toBe(true);
       const script = releaseDesktopCommand("a", "run:1", env)
-        .replaceAll("/tmp/rakazo/desktop-assignments", f.root)
-        .replaceAll("/tmp/rakazo", f.root);
+        .replaceAll("/tmp/ella/desktop-assignments", f.root)
+        .replaceAll("/tmp/ella", f.root);
       const result = spawnSync(
         "bash",
         [
@@ -367,7 +367,7 @@ describe("shared Linux desktop lifecycle", () => {
         { encoding: "utf8", timeout: 5000 },
       );
       expect(result.status).not.toBe(0);
-      expect(result.stdout).toContain("RAKAZO_DESKTOP_RELEASED=");
+      expect(result.stdout).toContain("ELLA_DESKTOP_RELEASED=");
       expect(readdirSync(f.root).some((name) => name.endsWith(".slot"))).toBe(true);
     },
   );
@@ -378,8 +378,8 @@ describe("shared Linux desktop lifecycle", () => {
       const f = fixture();
       expect(f.ensure("a").status).toBe(0);
       const script = releaseDesktopCommand("a", "run:1", env)
-        .replaceAll("/tmp/rakazo/desktop-assignments", f.root)
-        .replaceAll("/tmp/rakazo", f.root);
+        .replaceAll("/tmp/ella/desktop-assignments", f.root)
+        .replaceAll("/tmp/ella", f.root);
       const result = spawnSync(
         "bash",
         [
@@ -395,7 +395,7 @@ describe("shared Linux desktop lifecycle", () => {
         { encoding: "utf8", timeout: 5000 },
       );
       expect(result.status).not.toBe(0);
-      expect(result.stdout).toContain("RAKAZO_DESKTOP_RELEASED=");
+      expect(result.stdout).toContain("ELLA_DESKTOP_RELEASED=");
       expect(readdirSync(f.root).some((name) => name.endsWith(".slot"))).toBe(true);
     },
   );
@@ -405,14 +405,14 @@ describe("shared Linux desktop lifecycle", () => {
     () => {
       const f = fixture();
       expect(f.ensure("a", "run:1", true).status).toBe(1);
-      expect(f.ensure("b").stdout).toContain("RAKAZO_DESKTOP=1:view-b");
-      expect(f.ensure("a").stdout).toContain("RAKAZO_DESKTOP=0:view-a");
+      expect(f.ensure("b").stdout).toContain("ELLA_DESKTOP=1:view-b");
+      expect(f.ensure("a").stdout).toContain("ELLA_DESKTOP=0:view-a");
       const failedRelease = f.release("a", "run:1", true);
       expect(failedRelease.status).toBe(1);
-      expect(failedRelease.stdout).not.toContain("RAKAZO_DESKTOP_RELEASED=");
-      expect(f.ensure("c").stdout).toContain("RAKAZO_DESKTOP=2:view-c");
+      expect(failedRelease.stdout).not.toContain("ELLA_DESKTOP_RELEASED=");
+      expect(f.ensure("c").stdout).toContain("ELLA_DESKTOP=2:view-c");
       expect(f.release("a").status).toBe(0);
-      expect(f.ensure("d").stdout).toContain("RAKAZO_DESKTOP=0:view-d");
+      expect(f.ensure("d").stdout).toContain("ELLA_DESKTOP=0:view-d");
     },
   );
 
@@ -433,12 +433,12 @@ describe("shared Linux desktop lifecycle", () => {
     "keeps a completed run's display for that bot's next run and rejects its stale fence",
     () => {
       const f = fixture();
-      expect(f.ensure("a", "run:1").stdout).toContain("RAKAZO_DESKTOP=0:view-a");
+      expect(f.ensure("a", "run:1").stdout).toContain("ELLA_DESKTOP=0:view-a");
       expect(f.run(desktopControlCommand("a", "run:1", env, false)).status).toBe(0);
       const slot = readdirSync(f.root).find((name) => name.endsWith(".slot"))!;
       expect(readFileSync(path.join(f.root, slot), "utf8")).toBe("0\nrun:1\nview-a\n");
-      expect(f.ensure("b").stdout).toContain("RAKAZO_DESKTOP=1:view-b");
-      expect(f.ensure("a", "next:2").stdout).toContain("RAKAZO_DESKTOP=0:view-a");
+      expect(f.ensure("b").stdout).toContain("ELLA_DESKTOP=1:view-b");
+      expect(f.ensure("a", "next:2").stdout).toContain("ELLA_DESKTOP=0:view-a");
       expect(f.run(desktopControlCommand("a", "run:1", env, false)).status).toBe(75);
       expect(f.release("a", "run:1").status).toBe(75);
     },
@@ -462,16 +462,16 @@ describe("shared Linux desktop lifecycle", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
     expect(command).toContain("${_rest%%[: ]*}");
     expect(command).toContain("unset LD_PRELOAD");
-    expect(command).toContain('[ "$(cat /tmp/rakazo/desktop-targets/view-1)" != "$desired" ]');
+    expect(command).toContain('[ "$(cat /tmp/ella/desktop-targets/view-1)" != "$desired" ]');
     expect(command).toContain(
-      "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
+      "browser=$(command -v ella-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
     );
     const lines = command.split("\n");
     const unsetAt = lines.findIndex((line) => line.includes("unset LD_PRELOAD"));
     const execAt = lines.findIndex((line) => line.startsWith("exec "));
     expect(unsetAt).toBeGreaterThan(-1);
     expect(execAt).toBeGreaterThan(unsetAt);
-    // A relaunch keeps the bot's tabs and session cookies, matching rakazo-browser.
+    // A relaunch keeps the bot's tabs and session cookies, matching ella-browser.
     expect(lines[execAt]).toContain("--restore-last-session");
   });
 
@@ -490,11 +490,11 @@ describe("shared Linux desktop lifecycle", () => {
         writeFileSync(
           path.join(root, "image-menu"),
           [
-            "[begin] (Rakazo)",
-            "  [exec] (Browser) {rakazo-browser}",
-            "  [exec] (Docs) {rakazo-browser https://example.test}",
+            "[begin] (Ella)",
+            "  [exec] (Browser) {ella-browser}",
+            "  [exec] (Docs) {ella-browser https://example.test}",
             "  [exec] (Files) {pcmanfm}",
-            "  [exec] (Other) {rakazo-browser-beta}",
+            "  [exec] (Other) {ella-browser-beta}",
             "[end]",
             "",
           ].join("\n"),
@@ -506,9 +506,9 @@ describe("shared Linux desktop lifecycle", () => {
           ? managedDesktopCommand("bot", "run:1", env, "token")
           : ensureScreenCommand(0, "bot", "token", env)
       )
-        .replaceAll("/etc/rakazo/fluxbox/menu", path.join(root, "image-menu"))
+        .replaceAll("/etc/ella/fluxbox/menu", path.join(root, "image-menu"))
         .replaceAll("/tmp/fluxbox-home-", path.join(root, "flux-"))
-        .replaceAll("/tmp/rakazo", root)
+        .replaceAll("/tmp/ella", root)
         .replaceAll("/usr/share/novnc", root);
       const result = spawnSync(
         "bash",
@@ -526,11 +526,11 @@ describe("shared Linux desktop lifecycle", () => {
       expect(readFileSync(path.join(root, "flux-20/.fluxbox/menu"), "utf8")).toBe(
         imageMenu === "readable"
           ? [
-              "[begin] (Rakazo)",
+              "[begin] (Ella)",
               `  [exec] (Browser) {${launcher}}`,
               `  [exec] (Docs) {${launcher} https://example.test}`,
               "  [exec] (Files) {pcmanfm}",
-              "  [exec] (Other) {rakazo-browser-beta}",
+              "  [exec] (Other) {ella-browser-beta}",
               "[end]",
               "",
             ].join("\n")
@@ -556,10 +556,10 @@ describe("shared Linux desktop lifecycle", () => {
       `echo "fbsetbg=$(command -v fbsetbg)" >>"${log}"\nfbsetbg -z -f /usr/share/images/fluxbox/debian-squared.jpg`,
     );
     const script = ensureScreenCommand(0, "bot", "token", env)
-      .replaceAll("/etc/rakazo/", path.join(root, "image/"))
+      .replaceAll("/etc/ella/", path.join(root, "image/"))
       .replaceAll("/tmp/fluxbox-home-", path.join(root, "flux-"))
       .replaceAll("/tmp/.X", path.join(root, ".X"))
-      .replaceAll("/tmp/rakazo", root)
+      .replaceAll("/tmp/ella", root)
       .replaceAll("/usr/share/novnc", root);
     const result = spawnSync(
       "bash",
@@ -608,7 +608,7 @@ describe("shared Linux desktop lifecycle", () => {
           ...screenPorts(0),
           controlPort: String(address.port),
         })
-          .replaceAll("/tmp/rakazo", root)
+          .replaceAll("/tmp/ella", root)
           .replaceAll("/usr/share/novnc", root);
         const result = spawnSync(
           "bash",
@@ -641,7 +641,7 @@ describe("shared Linux desktop lifecycle", () => {
   it("fails without publishing a token when the input server cannot start", () => {
     const root = mkdtempSync("/tmp/rk-control-");
     roots.push(root);
-    const script = interactiveScreenCommand(true, "human").replaceAll("/tmp/rakazo", root);
+    const script = interactiveScreenCommand(true, "human").replaceAll("/tmp/ella", root);
     const result = spawnSync(
       "bash",
       [
@@ -661,7 +661,7 @@ describe("shared Linux desktop lifecycle", () => {
   });
 
   it("stops the terminal with the control lease and the screen transports", () => {
-    expect(interactiveScreenCommand(false)).toMatch(/pkill -f .*rakazo-terminal\.py/);
+    expect(interactiveScreenCommand(false)).toMatch(/pkill -f .*ella-terminal\.py/);
     expect(interactiveScreenCommand(false)).toContain("desktop-targets/terminal-1");
     expect(stopExtraScreenCommand(1, "a")).toMatch(/pkill -f .*sockets\/terminal-2-/);
   });
@@ -697,9 +697,9 @@ describe("shared Linux desktop lifecycle", () => {
         path.join(f.root, "browser-profile-20"),
         "/home/user/work/.browser-profiles/live",
       );
-      expect(f.ensure("a").stdout).toContain("RAKAZO_DESKTOP=1:view-a");
-      expect(f.ensure("b").stdout).toContain("RAKAZO_DESKTOP=2:view-b");
-      expect(f.ensure("a").stdout).toContain("RAKAZO_DESKTOP=1:view-a");
+      expect(f.ensure("a").stdout).toContain("ELLA_DESKTOP=1:view-a");
+      expect(f.ensure("b").stdout).toContain("ELLA_DESKTOP=2:view-b");
+      expect(f.ensure("a").stdout).toContain("ELLA_DESKTOP=1:view-a");
     },
   );
 
@@ -718,7 +718,7 @@ describe("shared Linux desktop lifecycle", () => {
           [
             "pkill() { :; }; sleep() { :; }",
             `bash() { printf '%s\\n' "$5" >>${shellQuote(record)}; }`,
-            resetDesktopRuntimeCommand(env).replaceAll("/tmp/rakazo", f.root),
+            resetDesktopRuntimeCommand(env).replaceAll("/tmp/ella", f.root),
           ].join("\n"),
         ],
         { encoding: "utf8", timeout: 5000 },
@@ -742,7 +742,7 @@ describe("shared Linux desktop lifecycle", () => {
     expect(
       patterns.some((pattern) =>
         pattern.test(
-          "/usr/bin/x11vnc -display :21 -rfbport 0 -unixsock /tmp/rakazo/sockets/view-21-token -forever",
+          "/usr/bin/x11vnc -display :21 -rfbport 0 -unixsock /tmp/ella/sockets/view-21-token -forever",
         ),
       ),
     ).toBe(true);
@@ -857,7 +857,7 @@ describe("shared Linux desktop lifecycle", () => {
           homeDir: home,
           workspaceDir: home,
           browserProfilesDir: profiles,
-        }).replaceAll("/tmp/rakazo", path.join(root, "runtime"));
+        }).replaceAll("/tmp/ella", path.join(root, "runtime"));
         waitForReady(joinedReady);
         const result = spawnSync("bash", ["-eu", "-c", command], {
           encoding: "utf8",
@@ -984,7 +984,7 @@ describe("shared Linux desktop lifecycle", () => {
       };
       const { debugPort } = screenPorts(0, screenEnv);
       writeFileSync(
-        path.join(bin, "rakazo-browser"),
+        path.join(bin, "ella-browser"),
         [
           "#!/usr/bin/env python3",
           "import os, socket, sys, time",
@@ -997,9 +997,9 @@ describe("shared Linux desktop lifecycle", () => {
           "",
         ].join("\n"),
       );
-      chmodSync(path.join(bin, "rakazo-browser"), 0o755);
+      chmodSync(path.join(bin, "ella-browser"), 0o755);
       const command = ensureScreenCommand(0, "bot", "token", screenEnv)
-        .replaceAll("/tmp/rakazo", path.join(root, "runtime"))
+        .replaceAll("/tmp/ella", path.join(root, "runtime"))
         .replaceAll("/usr/share/novnc", root);
       const cdpChecked = command.indexOf("\nfi\n", command.indexOf("CDP not ready")) + 4;
       const profile = browserProfilePathForScreen("bot", screenEnv);
@@ -1238,7 +1238,7 @@ describe("shared Linux desktop lifecycle", () => {
       ].join("\n"),
     );
     writeExecutable(
-      path.join(bin, "rakazo-browser"),
+      path.join(bin, "ella-browser"),
       [
         "#!/usr/bin/env python3",
         "import os, socket, sys, time",
@@ -1324,7 +1324,7 @@ describe("shared Linux desktop lifecycle", () => {
       ].join("\n"),
     );
     writeExecutable(
-      path.join(recordBin, "rakazo-browser"),
+      path.join(recordBin, "ella-browser"),
       [
         "#!/usr/bin/env python3",
         "import os",
@@ -1355,7 +1355,7 @@ describe("shared Linux desktop lifecycle", () => {
     const relocate = (script: string) =>
       script
         .replaceAll("/usr/libexec", libexec)
-        .replaceAll("/tmp/rakazo", runtime)
+        .replaceAll("/tmp/ella", runtime)
         .replaceAll("/usr/share/novnc", root)
         .replaceAll("/tmp/fluxbox-home-", path.join(root, "flux-"));
     const run = (script: string, displayUp: boolean) =>

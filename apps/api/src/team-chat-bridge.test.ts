@@ -4,18 +4,18 @@ import type {
   JobTransaction,
   SandboxProvider,
   TeamChatInboundMessage,
-} from "@rakazo/adapter-kit";
-import { teamChatEngageJobKey } from "@rakazo/adapter-kit";
+} from "@ella/adapter-kit";
+import { teamChatEngageJobKey } from "@ella/adapter-kit";
 import {
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
   TeamChat,
   teamChatAttachmentNonce,
-} from "@rakazo/adapters";
-import type { MessageBlock } from "@rakazo/contracts";
-import { userTurnMessageForRun } from "@rakazo/core";
-import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@rakazo/db";
-import { SendClaimLostError } from "@rakazo/db";
+} from "@ella/adapters";
+import type { MessageBlock } from "@ella/contracts";
+import { userTurnMessageForRun } from "@ella/core";
+import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@ella/db";
+import { SendClaimLostError } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import { materializeCurrentTurnFiles } from "../../../packages/adapters/src/thread-artifacts.js";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";

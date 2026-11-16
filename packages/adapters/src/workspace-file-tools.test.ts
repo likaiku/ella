@@ -1,5 +1,5 @@
-import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
-import { redactSecrets } from "@rakazo/core";
+import type { AdapterContext, ComputerRef, SandboxProvider } from "@ella/adapter-kit";
+import { redactSecrets } from "@ella/core";
 import { describe, expect, it } from "vitest";
 import { TOOL_RESULT_TEXT_LIMIT } from "./pi-runtime-limits.js";
 import type { RunWorkspace } from "./workspace-file-tools.js";

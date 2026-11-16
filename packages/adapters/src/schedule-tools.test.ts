@@ -1,6 +1,6 @@
-import { routineWakeupJob } from "@rakazo/adapter-kit";
-import { ONCE_ROUTINE_CRON } from "@rakazo/core";
-import { Prisma } from "@rakazo/db";
+import { routineWakeupJob } from "@ella/adapter-kit";
+import { ONCE_ROUTINE_CRON } from "@ella/core";
+import { Prisma } from "@ella/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelScheduleFromTool,

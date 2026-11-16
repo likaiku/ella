@@ -1,14 +1,14 @@
-import type { MessageBlock, ToolHistory } from "@rakazo/contracts";
-import { ToolHistorySchema, truncateReplyQuote } from "@rakazo/contracts";
-import type { AgentHistorySegment } from "@rakazo/core";
+import type { MessageBlock, ToolHistory } from "@ella/contracts";
+import { ToolHistorySchema, truncateReplyQuote } from "@ella/contracts";
+import type { AgentHistorySegment } from "@ella/core";
 import {
   blocksToAgentHistorySegments,
   blocksToAgentHistoryText,
   messageReaction,
   withToolHistory,
-} from "@rakazo/core";
-import { isPageCardMessage } from "@rakazo/core/message-quote";
-import type { PrismaClient } from "@rakazo/db";
+} from "@ella/core";
+import { isPageCardMessage } from "@ella/core/message-quote";
+import type { PrismaClient } from "@ella/db";
 
 type QuotedMessage = {
   id: string;

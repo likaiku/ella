@@ -1,7 +1,7 @@
-import type { SecretStore } from "@rakazo/adapter-kit";
-import { VoiceAccountError } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
-import { findModelCredential } from "@rakazo/db";
+import type { SecretStore } from "@ella/adapter-kit";
+import { VoiceAccountError } from "@ella/adapter-kit";
+import type { PrismaClient } from "@ella/db";
+import { findModelCredential } from "@ella/db";
 import { resolveStoredModelAuth, withModelCredentialLock } from "./model-credential-refresh.js";
 import { isRetiredModelCredentialError } from "./pi-oauth.js";
 import { voiceCatalogEntry } from "./voice-factory.js";

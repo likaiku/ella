@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
-import { createAdapterContext, runContinueJob, runJobKey } from "@rakazo/adapter-kit";
-import { settleCallRequest } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import { createAdapterContext, runContinueJob, runJobKey } from "@ella/adapter-kit";
+import { settleCallRequest } from "@ella/adapters";
+import type { Actor } from "@ella/contracts";
 import {
   AttachmentValidationError,
   CALL_CLIENT_NONCE_PREFIX,
@@ -9,8 +9,8 @@ import {
   expandSkillReferencesInPrompt,
   MODEL_REQUIRED_SEND_ERROR,
   QUEUE_HOLDING_RUN_STATUSES,
-} from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+} from "@ella/core";
+import type { Prisma } from "@ella/db";
 import {
   AnswerTooLongError,
   appendEventInTransaction,
@@ -23,8 +23,8 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
   withTransactionRetry,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { answerComputerRequest } from "../computer-control.js";
 import type { RouterDeps } from "../router.js";
 import { createRoutineTestRun, routineTestRunNonce, routineTestTarget } from "../routines.js";

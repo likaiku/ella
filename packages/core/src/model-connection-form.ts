@@ -6,14 +6,14 @@ import type {
   ModelHeaderRow,
   SettingsScope,
   ThinkingLevel,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   ModelHeaderRowsSchema,
   modelHeadersInput,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   openAiCompatibleConnectReady,
   savedCompatibleEndpointMatches,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import { clampCatalogThinkingLevel, pickCatalogModelId } from "./model-providers.js";
 
 type CatalogModel = Pick<ModelCatalogEntry, "provider" | "id" | "recommended" | "thinkingLevels">;

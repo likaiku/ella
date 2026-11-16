@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { AdapterContext, BackgroundJob, JobPublisher } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
+import type { AdapterContext, BackgroundJob, JobPublisher } from "@ella/adapter-kit";
+import type { PrismaClient } from "@ella/db";
 import {
   asSystem,
   clearThread,
@@ -8,7 +8,7 @@ import {
   RunHistoryWriteError,
   runAsSystem,
   runAsTenant,
-} from "@rakazo/db";
+} from "@ella/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CursorCloudAgentEmulator } from "./cloud-agent-emulator.js";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
@@ -860,7 +860,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
   describe("on a T3 Code environment the user connected", () => {
     const secrets = new EncryptedSecretStore("test-only-encryption-key");
 
-    /** An MCP server connected over OAuth, as Rakazo stores it after T3 Code's approval. */
+    /** An MCP server connected over OAuth, as Ella stores it after T3 Code's approval. */
     async function connectServer(
       owner: { spaceId: string; userId: string },
       overrides: {

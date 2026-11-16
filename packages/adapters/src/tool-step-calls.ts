@@ -1,8 +1,8 @@
-import type { AgentRunRequest, AgentToolCompletion } from "@rakazo/adapter-kit";
-import type { ToolStepCall } from "@rakazo/contracts";
-import { storedImageMimeType } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+import type { AgentRunRequest, AgentToolCompletion } from "@ella/adapter-kit";
+import type { ToolStepCall } from "@ella/contracts";
+import { storedImageMimeType } from "@ella/contracts";
+import { redactSecrets } from "@ella/core";
+import { getLogger } from "@ella/logging";
 import { redactToolArgsForReview } from "./auto-review.js";
 import { sanitizeConnectorError } from "./connector-safety.js";
 import { sanitizeSensitiveText } from "./pi-runtime-errors.js";

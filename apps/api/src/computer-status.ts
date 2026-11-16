@@ -5,10 +5,10 @@ import {
   DISK_WARNING_PERCENT,
   diskUsedPercent,
   holdsUserControl,
-} from "@rakazo/adapters";
-import type { ComputerStatus } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+} from "@ella/adapters";
+import type { ComputerStatus } from "@ella/contracts";
+import { ACTIVE_RUN_STATUSES } from "@ella/core";
+import type { PrismaClient } from "@ella/db";
 
 /** What this bot is doing with its computer: which run holds it, and whether one waits for a person. */
 export async function resolveComputerWork(

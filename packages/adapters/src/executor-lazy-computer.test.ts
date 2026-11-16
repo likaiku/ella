@@ -1,7 +1,7 @@
-import type { AgentRunRequest, ComputerRef } from "@rakazo/adapter-kit";
-import { SandboxRateLimitError, SandboxUnresponsiveError } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
-import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
+import type { AgentRunRequest, ComputerRef } from "@ella/adapter-kit";
+import { SandboxRateLimitError, SandboxUnresponsiveError } from "@ella/adapter-kit";
+import type { MessageBlock } from "@ella/contracts";
+import { createLogger, createTestSink, installLogger } from "@ella/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VaultKeyUnavailableError } from "./bot-secrets.js";
 import type * as ComputerLifecycleModule from "./computer-lifecycle.js";

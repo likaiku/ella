@@ -1,4 +1,4 @@
-import { BotSecretName, OneTimeCodeTarget } from "@rakazo/contracts";
+import { BotSecretName, OneTimeCodeTarget } from "@ella/contracts";
 import type { FleetCardSummary } from "./approval-ask.js";
 import type { PurchaseApproval } from "./purchase-gate.js";
 import { purchaseCardSummary } from "./purchase-gate.js";

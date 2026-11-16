@@ -1,10 +1,10 @@
 import { ORPCError } from "@orpc/server";
-import type { UsageOperationKind } from "@rakazo/adapter-kit";
-import { planLimitsReader, readMemberPlanLimits, resolveBotWorkspacePath } from "@rakazo/adapters";
-import type { ExportManifest } from "@rakazo/contracts";
-import { attachmentMaxBytes, resolveBotAvatarSet } from "@rakazo/contracts";
-import { AttachmentValidationError } from "@rakazo/core";
-import { IsolationError, LISTED_ARTIFACT, parseComputerMode } from "@rakazo/db";
+import type { UsageOperationKind } from "@ella/adapter-kit";
+import { planLimitsReader, readMemberPlanLimits, resolveBotWorkspacePath } from "@ella/adapters";
+import type { ExportManifest } from "@ella/contracts";
+import { attachmentMaxBytes, resolveBotAvatarSet } from "@ella/contracts";
+import { AttachmentValidationError } from "@ella/core";
+import { IsolationError, LISTED_ARTIFACT, parseComputerMode } from "@ella/db";
 import {
   ArtifactListCursorError,
   createOwnedArtifact,

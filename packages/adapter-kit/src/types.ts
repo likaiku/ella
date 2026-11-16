@@ -8,7 +8,7 @@ import type {
   PurchaseCardField,
   SandboxKind,
   VoiceAccountErrorCode,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 
 export interface AdapterContext {
   operationId: string;

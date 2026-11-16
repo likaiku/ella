@@ -5,7 +5,7 @@ import type {
   LoginFieldInput,
   VaultKind,
   VaultPolicy,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   BotSecretName,
   CardSecretValue as CardSecretValueSchema,
@@ -17,8 +17,8 @@ import {
   encodeContactSecret,
   parseCardExpiry,
   VAULT_ALSO_ON_LIMIT,
-} from "@rakazo/contracts";
-import { vaultLoginSave } from "@rakazo/core";
+} from "@ella/contracts";
+import { vaultLoginSave } from "@ella/core";
 import {
   Button,
   Dialog,
@@ -30,7 +30,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   Switch,
-} from "@rakazo/ui-web";
+} from "@ella/ui-web";
 import type { ComponentProps, ReactNode } from "react";
 import { useId, useRef, useState } from "react";
 import type { AgentAccess } from "../integrations/agent-access";

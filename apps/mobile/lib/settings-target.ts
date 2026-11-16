@@ -1,4 +1,4 @@
-import type { RpcPath } from "@rakazo/contracts";
+import type { RpcPath } from "@ella/contracts";
 import type { RpcArgs } from "./api";
 import { captureApiRequestContext, rpc } from "./api";
 

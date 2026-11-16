@@ -1,6 +1,6 @@
-import type { DurableMemoryScope, SecretStore, SemanticMemoryProvider } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { DurableMemoryScope, SecretStore, SemanticMemoryProvider } from "@ella/adapter-kit";
+import type { PrismaClient } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import {
   createHindsightProvider,
   HINDSIGHT_PROVIDER_ID,

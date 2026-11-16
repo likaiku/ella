@@ -1,0 +1,13 @@
+[Unit]
+Description=Check host storage, backup health and SSH access rules
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/ella/backup.env
+ExecStart=/usr/local/sbin/ella-host-check
+StateDirectory=ella/alerts
+StateDirectoryMode=0700
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ella/alerts
+ProtectHome=true
+PrivateTmp=true

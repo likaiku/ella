@@ -2,9 +2,9 @@ import type {
   BackgroundJob,
   SemanticMemoryProvider,
   SemanticMemoryResponse,
-} from "@rakazo/adapter-kit";
-import { memoryRetainTurnJob } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
+} from "@ella/adapter-kit";
+import { memoryRetainTurnJob } from "@ella/adapter-kit";
+import type { PrismaClient } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   abandonRetainedConversation,

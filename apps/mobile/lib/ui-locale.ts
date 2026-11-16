@@ -1,5 +1,5 @@
-import { AppLocaleSchema } from "@rakazo/contracts";
-import { matchUiLocale } from "@rakazo/core";
+import { AppLocaleSchema } from "@ella/contracts";
+import { matchUiLocale } from "@ella/core";
 
 /** The app languages mobile ships catalogs for. */
 const SHIPPED_LOCALES = [
@@ -27,7 +27,8 @@ export const UI_LOCALES = AppLocaleSchema.options.filter((locale): locale is UiL
   (SHIPPED_LOCALES as readonly string[]).includes(locale),
 );
 
-export const UI_LOCALE_STORAGE_KEY = "rakazo.uiLocale";
+export const UI_LOCALE_STORAGE_KEY = "ella.uiLocale";
+export const DEFAULT_UI_LOCALE: UiLocale = "zh-CN";
 
 export function htmlLangForLocale(locale: string): string {
   return locale === "zh-CN" ? "zh-CN" : locale;
@@ -41,15 +42,11 @@ export function normalizeUiLocale(raw: string | null | undefined): UiLocale {
 export type ResolveUiLocaleOptions = {
   stored?: string | null;
   envDefault?: string | null;
-  deviceLanguage?: string | null;
 };
 
-/**
- * Order: saved choice → `EXPO_PUBLIC_DEFAULT_UI_LOCALE` → device language → English.
- */
+/** Saved choice, then deployment preference, then Simplified Chinese. */
 export function resolveUiLocale(options: ResolveUiLocaleOptions = {}): UiLocale {
   if (options.stored) return normalizeUiLocale(options.stored);
   if (options.envDefault) return normalizeUiLocale(options.envDefault);
-  if (options.deviceLanguage) return normalizeUiLocale(options.deviceLanguage);
-  return "en";
+  return DEFAULT_UI_LOCALE;
 }

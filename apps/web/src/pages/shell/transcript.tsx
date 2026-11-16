@@ -6,8 +6,8 @@ import type {
   LoginFieldInput,
   MessageReaction,
   ThreadMessage,
-} from "@rakazo/contracts";
-import type { ChildBotBlock, FoldedTranscript } from "@rakazo/core";
+} from "@ella/contracts";
+import type { ChildBotBlock, FoldedTranscript } from "@ella/core";
 import {
   expandPeerReplies,
   groupVoiceChats,
@@ -21,9 +21,9 @@ import {
   timeSeparatorIds,
   unreadDividerMessageId,
   voiceChatHoldsMessage,
-} from "@rakazo/core";
-import type { GroupAvatarMember } from "@rakazo/ui-web";
-import { Button, cn, Spinner } from "@rakazo/ui-web";
+} from "@ella/core";
+import type { GroupAvatarMember } from "@ella/ui-web";
+import { Button, cn, Spinner } from "@ella/ui-web";
 import { ArrowDown } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
@@ -83,6 +83,8 @@ export const Transcript = memo(function Transcript({
   onLoadOlder,
   onOpenBot,
   onAnswer,
+  onOpenApproval,
+  channelLayout = false,
   onReply,
   onMarkUnread,
   markedUnreadMessageId,
@@ -127,6 +129,8 @@ export const Transcript = memo(function Transcript({
   /** Calls the bot back from a missed call in the transcript. */
   onCallBack?: () => void;
   onLoadOlder: () => void | Promise<void>;
+  onOpenApproval?: (messageId: string) => void;
+  channelLayout?: boolean;
   onOpenBot: (botId: string) => void;
   onAnswer: (
     message: ThreadMessage,
@@ -525,7 +529,7 @@ export const Transcript = memo(function Transcript({
             following.current = false;
           }
         }}
-        className={`rk-scroll isolate flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-pt-16 scroll-pb-7 pt-20 pb-12 md:pt-[84px] md:pb-13 ${TRANSCRIPT_CONTENT_PADDING}`}
+        className={`rk-scroll isolate flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-pb-7 pb-12 md:pb-13 ${channelLayout ? "scroll-pt-4 pt-5" : "scroll-pt-16 pt-20 md:pt-[84px]"} ${TRANSCRIPT_CONTENT_PADDING}`}
         style={
           userBubble
             ? ({
@@ -593,7 +597,7 @@ export const Transcript = memo(function Transcript({
                   className={
                     peerReceipt
                       ? undefined
-                      : `relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`
+                      : `relative flex ${message.role === "user" && !channelLayout ? "justify-end" : "justify-start"}`
                   }
                 >
                   <div
@@ -614,7 +618,7 @@ export const Transcript = memo(function Transcript({
                               ) || pageView.pages.has(message.id)
                                 ? "w-full"
                                 : "w-fit"
-                            } min-w-0 ${bubbleFrameWidth(message.role)}`
+                            } min-w-0 ${channelLayout ? "max-w-xl" : bubbleFrameWidth(message.role)}`
                     }
                   >
                     <MessageView
@@ -632,6 +636,8 @@ export const Transcript = memo(function Transcript({
                       onOpenPeerMessages={onOpenPeerMessages}
                       peerExchange={exchanges.lines.get(message.id)}
                       onAnswer={onAnswer}
+                      onOpenApproval={onOpenApproval}
+                      channelLayout={channelLayout}
                       speakerName={
                         peerReceipt
                           ? undefined

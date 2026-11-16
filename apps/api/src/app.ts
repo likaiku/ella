@@ -13,8 +13,8 @@ import type {
   RealtimeFanout,
   SandboxProvider,
   TransactionalEmailProvider,
-} from "@rakazo/adapter-kit";
-import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
+} from "@ella/adapter-kit";
+import { EmailRecipientRejectedError } from "@ella/adapter-kit";
 import type {
   ComposioProvider,
   ConnectorRegistry,
@@ -24,7 +24,7 @@ import type {
   RemoteConnectorDependencies,
   RunRuntimeEnv,
   UserDeviceGateway,
-} from "@rakazo/adapters";
+} from "@ella/adapters";
 import {
   BillingEmulator,
   ChatSdkMessagingSurface,
@@ -77,8 +77,8 @@ import {
   WorkActivities,
   withHostComputerScreen,
   withSecretPersistence,
-} from "@rakazo/adapters";
-import type { DirectoryAccountChange } from "@rakazo/auth";
+} from "@ella/adapters";
+import type { DirectoryAccountChange } from "@ella/auth";
 import {
   buildTrustedOrigins,
   CLIENT_IP_HEADER,
@@ -86,15 +86,15 @@ import {
   createDirectory,
   isBlockedAuthPath,
   publicSignInProviders,
-} from "@rakazo/auth";
-import type { Actor, AuthCapabilities, ModelCredential } from "@rakazo/contracts";
+} from "@ella/auth";
+import type { Actor, AuthCapabilities, ModelCredential } from "@ella/contracts";
 import {
   isLocalhostOrLoopbackIp,
   PLUGIN_SUBMISSIONS_PATH,
   SERVER_BUILD_HEADER,
-} from "@rakazo/contracts";
-import { encryptionKeyWarning, signupPolicyFromEnv } from "@rakazo/core";
-import type { Pool, PrismaClient } from "@rakazo/db";
+} from "@ella/contracts";
+import { encryptionKeyWarning, signupPolicyFromEnv } from "@ella/core";
+import type { Pool, PrismaClient } from "@ella/db";
 import {
   configureProviderTransactionPool,
   createBoardEvents,
@@ -113,17 +113,17 @@ import {
   rowSecurityWarning,
   runAsSystem,
   verifyContentKeys,
-} from "@rakazo/db";
-import type { Logger } from "@rakazo/logging";
+} from "@ella/db";
+import type { Logger } from "@ella/logging";
 import {
   createServiceLogger,
   enrichLogContext,
   getLogger,
   installLogger,
   SERVICE_NAMES,
-} from "@rakazo/logging";
-import { requestLogging } from "@rakazo/logging/hono";
-import { MarkdownMemoryStore } from "@rakazo/memory";
+} from "@ella/logging";
+import { requestLogging } from "@ella/logging/hono";
+import { MarkdownMemoryStore } from "@ella/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { deleteAccountContent, finishStalledOrganizationDeletions } from "./account-deletion.js";
@@ -186,7 +186,7 @@ import { mountWebhookHttpRoutes } from "./webhook.js";
  * The loopback entries are the Expo web dev server.
  */
 export const MOBILE_AUTH_ORIGINS = [
-  "rakazo://",
+  "ella://",
   "http://localhost:8081",
   "http://127.0.0.1:8081",
   "http://localhost:19006",
@@ -280,7 +280,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ? { prisma: prismaOverride, pool: undefined }
     : createDb(env.databaseUrl, {
         poolMax,
-        applicationName: "rakazo-api",
+        applicationName: "ella-api",
         keyProvider: contentKeyProviderFromEnv(),
         encryptContent: env.contentEncryption,
       });
@@ -351,7 +351,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   if (!inMemoryJobs && !created.pool) {
     ownedJobPool = createPool(env.databaseUrl, {
       poolMax: parsePositiveInteger(process.env.DB_POOL_MAX, 4),
-      applicationName: "rakazo-api-jobs",
+      applicationName: "ella-api-jobs",
     });
   }
   const jobPool = created.pool ?? ownedJobPool;
@@ -995,7 +995,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       requireMembership(
         prisma,
         session.user,
-        request.headers.get("x-rakazo-space-id"),
+        request.headers.get("x-ella-space-id"),
         session.session,
       ),
     );
@@ -1209,7 +1209,7 @@ export function isTrustedOrigin(
   env: Pick<AppEnv, "webOrigin" | "apiUrl" | "authUrl"> & { extraAuthOrigins?: string[] },
 ) {
   if (!origin) return true;
-  if (origin.startsWith("rakazo://")) return true;
+  if (origin.startsWith("ella://")) return true;
   return new Set(trustedRequestOrigins(env)).has(origin);
 }
 

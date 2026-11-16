@@ -1,4 +1,4 @@
-import type { OrganizationList } from "@rakazo/contracts";
+import type { OrganizationList } from "@ella/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adoptDeletedSpaceFallback } from "./api-server";
 import type { Organization } from "./organizations";

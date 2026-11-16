@@ -3,18 +3,18 @@ import type {
   JobPublisher,
   SemanticMemoryConversationTurn,
   SemanticMemoryProvider,
-} from "@rakazo/adapter-kit";
-import { memoryRetainTurnJob } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+} from "@ella/adapter-kit";
+import { memoryRetainTurnJob } from "@ella/adapter-kit";
+import type { MessageBlock } from "@ella/contracts";
+import type { PrismaClient } from "@ella/db";
 import {
   effectiveMemoryScope,
   isPartialReplyClientNonce,
   loadMessageAuthor,
   loadMessageAuthors,
   partialReplyClientNonce,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
 import type { MemoryProviderResolver } from "./memory-provider-factory.js";
 import { messageBlocksText } from "./run-replies.js";
 import { isUserProgressClientNonce, USER_PROGRESS_CLIENT_NONCE_PREFIX } from "./user-progress.js";

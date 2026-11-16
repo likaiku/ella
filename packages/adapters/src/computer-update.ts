@@ -1,15 +1,15 @@
-import type { AdapterContext } from "@rakazo/adapter-kit";
+import type { AdapterContext } from "@ella/adapter-kit";
 import {
   computerControlExpireJobKey,
   isSandboxProviderOutage,
   SandboxAllowanceUsedError,
-} from "@rakazo/adapter-kit";
-import type { ComputerUpdate } from "@rakazo/contracts";
-import { ComputerUpdateSchema } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, COMPUTER_USING_RUNS } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { draftRecordingsOfLeaseInTransaction, spaceTakesWork } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/adapter-kit";
+import type { ComputerUpdate } from "@ella/contracts";
+import { ComputerUpdateSchema } from "@ella/contracts";
+import { ACTIVE_RUN_STATUSES, COMPUTER_USING_RUNS } from "@ella/core";
+import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
+import { draftRecordingsOfLeaseInTransaction, spaceTakesWork } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { endTeachingWithLease, revokeScreenControl } from "./computer-control.js";
 import { scheduleComputerSleep } from "./computer-idle.js";
 import {

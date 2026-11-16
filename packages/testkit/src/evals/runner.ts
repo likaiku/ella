@@ -1,20 +1,20 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import type { AgentRuntime, JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
-import { historyCompactJob, runJobKey } from "@rakazo/adapter-kit";
+import type { AgentRuntime, JobPublisher, NotificationProvider } from "@ella/adapter-kit";
+import { historyCompactJob, runJobKey } from "@ella/adapter-kit";
 import {
   CapturingNotificationProvider,
   MessagingTeamChatEmulator,
   messageBot,
-} from "@rakazo/adapters";
-import type { MessageBlock, ModelConnectInput, ReplyMode, RunStatus } from "@rakazo/contracts";
+} from "@ella/adapters";
+import type { MessageBlock, ModelConnectInput, ReplyMode, RunStatus } from "@ella/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   attachmentComputerPath,
   isTerminal,
   splitToolHistory,
-} from "@rakazo/core";
-import type { createDb } from "@rakazo/db";
-import { createThreadEvents } from "@rakazo/db";
+} from "@ella/core";
+import type { createDb } from "@ella/db";
+import { createThreadEvents } from "@ella/db";
 import type { HostedApp } from "../apps/mcp-host.js";
 import { hostOverMcp } from "../apps/mcp-host.js";
 import { discardBotIntroRun } from "../discard-bot-intro.js";

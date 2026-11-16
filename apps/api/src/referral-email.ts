@@ -1,8 +1,8 @@
-import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
-import { emailLocale, referralEmail } from "@rakazo/auth";
-import { ActorSchema } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { isForeignKeyViolation } from "@rakazo/db";
+import type { TransactionalEmailProvider } from "@ella/adapter-kit";
+import { emailLocale, referralEmail } from "@ella/auth";
+import { ActorSchema } from "@ella/contracts";
+import type { PrismaClient } from "@ella/db";
+import { isForeignKeyViolation } from "@ella/db";
 import { unsubscribeUrl } from "./marketing-email.js";
 
 const HOUR_MS = 60 * 60 * 1000;

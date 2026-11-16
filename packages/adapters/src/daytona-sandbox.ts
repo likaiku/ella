@@ -18,9 +18,9 @@ import type {
   ScreenRequest,
   ScreenSession,
   TerminalRequest,
-} from "@rakazo/adapter-kit";
-import { abortableDelay, boundedSandboxCommandTimeoutMs } from "@rakazo/core";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/adapter-kit";
+import { abortableDelay, boundedSandboxCommandTimeoutMs } from "@ella/core";
+import { getLogger } from "@ella/logging";
 import { screenSessionKey } from "./computer-screens.js";
 import {
   normalizeWorkspacePath,
@@ -124,7 +124,7 @@ export class DaytonaSandboxProvider implements SandboxProvider {
     runWithInput: async (computer, command, input, timeoutMs, context) => {
       context.signal.throwIfAborted();
       const sandbox = await this.box(computer);
-      const directory = `/tmp/rakazo-page-input-${randomUUID()}`;
+      const directory = `/tmp/ella-page-input-${randomUUID()}`;
       const file = `${directory}/request`;
       const timeout = Math.max(1, Math.ceil(timeoutMs / 1_000));
       const created = await sandbox.process.executeCommand(
@@ -244,14 +244,14 @@ export class DaytonaSandboxProvider implements SandboxProvider {
 
     // The unique name lets a create that fails after Daytona accepted it find and delete the
     // sandbox: it never auto-stops or auto-deletes, so a leaked one bills until removed.
-    const name = `rakazo-${randomUUID()}`;
+    const name = `ella-${randomUUID()}`;
     let sandbox: DaytonaSandbox;
     try {
       sandbox = await this.client.create(
         {
           name,
           ...(this.snapshotName ? { snapshot: this.snapshotName } : {}),
-          labels: { botId: request.botId, rakazo: "computer" },
+          labels: { botId: request.botId, ella: "computer" },
           envVars: { VNC_RESOLUTION: "1280x800" },
           autoStopInterval: 0,
           autoDeleteInterval: -1,
@@ -579,7 +579,7 @@ export class DaytonaSandboxProvider implements SandboxProvider {
     if (cached) return cached;
     const home = (await sandbox.getUserHomeDir()) ?? (await sandbox.getWorkDir());
     if (!home) throw new Error("Daytona did not report a sandbox home directory");
-    const root = path.posix.join(home, "rakazo-home");
+    const root = path.posix.join(home, "ella-home");
     if (this.boxes.get(sandbox.id) === sandbox) this.workspaceRoots.set(sandbox.id, root);
     return root;
   }

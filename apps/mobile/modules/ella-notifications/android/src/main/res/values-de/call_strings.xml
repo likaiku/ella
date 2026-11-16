@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="ella_call_channel">Laufender Anruf</string>
+  <string name="ella_call_title">Ella-Anruf</string>
+  <string name="ella_call_text">Mikrofon ist aktiv</string>
+  <string name="ella_call_answer">Annehmen</string>
+  <string name="ella_call_decline">Ablehnen</string>
+</resources>

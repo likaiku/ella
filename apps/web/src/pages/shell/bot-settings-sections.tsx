@@ -1,11 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ComputerMode, ReplyMode, ThinkingLevel } from "@rakazo/contracts";
+import type { ComputerMode, ReplyMode, ThinkingLevel } from "@ella/contracts";
 import {
   BOT_COMPUTER_MODES,
   BOT_DESCRIPTION_MAX_LENGTH,
   BUILTIN_TOOL_NAMES,
-} from "@rakazo/contracts";
-import type { ChatModelChoice } from "@rakazo/core";
+} from "@ella/contracts";
+import type { ChatModelChoice } from "@ella/core";
 import {
   Button,
   NativeSelect,
@@ -14,7 +14,7 @@ import {
   Switch,
   Textarea,
   Toggle,
-} from "@rakazo/ui-web";
+} from "@ella/ui-web";
 import { Download, Settings, X } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { thinkingLevelLabel } from "../../lib/model-catalog";

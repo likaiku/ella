@@ -2,8 +2,8 @@ import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveSupervisorToken, uploadSizeFromEnv } from "@rakazo/core";
-import { loadRootEnv } from "@rakazo/core/node/load-root-env";
+import { resolveSupervisorToken, uploadSizeFromEnv } from "@ella/core";
+import { loadRootEnv } from "@ella/core/node/load-root-env";
 import Docker from "dockerode";
 import { computerImageEnsurer } from "./computer-image.js";
 import {
@@ -23,7 +23,7 @@ export const docker = dockerSocketPath
   ? new Docker({ socketPath: dockerSocketPath })
   : new Docker();
 const computerContext =
-  process.env.RAKAZO_COMPUTER_CONTEXT ??
+  process.env.ELLA_COMPUTER_CONTEXT ??
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../computer");
 export const ensureComputerImage = computerImageEnsurer(docker, COMPUTER_IMAGE, computerContext);
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");

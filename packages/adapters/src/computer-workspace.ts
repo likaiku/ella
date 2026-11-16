@@ -10,13 +10,13 @@ import type {
   StreamedPortableFile,
   WorkspaceDirectoryRequest,
   WorkspaceExportLimits,
-} from "@rakazo/adapter-kit";
-import { WorkspaceTooLargeError } from "@rakazo/adapter-kit";
-import type { ComputerMode } from "@rakazo/contracts";
-import { parseScreenLeaseId } from "@rakazo/core";
-import { browserProfilePathForScreen } from "@rakazo/core/node/desktop-runtime";
-import type { PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/adapter-kit";
+import { WorkspaceTooLargeError } from "@ella/adapter-kit";
+import type { ComputerMode } from "@ella/contracts";
+import { parseScreenLeaseId } from "@ella/core";
+import { browserProfilePathForScreen } from "@ella/core/node/desktop-runtime";
+import type { PrismaClient } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./computer-support.js";
 import { createStagingDirectory, LocalAgentHomeStore } from "./home.js";
 import { isSandboxDamagedError } from "./sandbox-errors.js";

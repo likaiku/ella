@@ -1,0 +1,15 @@
+[Unit]
+Description=Create and verify a Ella production backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/ella/backup.env
+ExecStart=/usr/local/sbin/ella-backup
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/backups

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ella Browser
+Comment=Chromium with Ella container flags and profile isolation
+Exec=/usr/local/bin/ella-browser %U
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;
+StartupNotify=false

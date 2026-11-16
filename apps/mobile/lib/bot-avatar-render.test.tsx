@@ -2,15 +2,17 @@
 
 import {
   avatarIdentitySeed,
-  LOGO_BODY_PATH,
+  LOGO_AVATAR_ART,
+  LOGO_AVATAR_BODY_Y,
+  LOGO_AVATAR_EYE_INK,
+  LOGO_AVATAR_EYES,
   logoAvatarFrame,
   logoAvatarTraits,
   organicAvatarPath,
-  seededLogoAvatarColor,
   shippedBotAvatarShapePath,
-} from "@rakazo/core";
-import type { ColorTokens } from "@rakazo/ui-tokens";
-import { tokensForAppearance } from "@rakazo/ui-tokens";
+} from "@ella/core";
+import type { ColorTokens } from "@ella/ui-tokens";
+import { tokensForAppearance } from "@ella/ui-tokens";
 import type { ReactNode } from "react";
 import { act, createElement, useRef } from "react";
 import type { Root } from "react-dom/client";
@@ -109,10 +111,16 @@ vi.mock("react-native-svg", () => {
       d?: string;
       fill?: string;
       stopColor?: string;
+      transform?: string;
     }) =>
       createElement(
         tag,
-        { "data-d": props.d, "data-fill": props.fill, "data-stop-color": props.stopColor },
+        {
+          "data-d": props.d,
+          "data-fill": props.fill,
+          "data-stop-color": props.stopColor,
+          "data-transform": props.transform,
+        },
         children,
       );
   return {
@@ -153,7 +161,9 @@ describe("BotAvatar", () => {
       botId: "bot-1",
       run: { id: "native-run", botId: "bot-1", status: "running", trigger: "user" },
     });
-    render("#10B981", "rakazo");
+    const view = render("#10B981", "ella");
+    const thinkingPose = () => view.querySelector('[data-transform*="scale(0.87 1.04)"]');
+    expect(thinkingPose()).toBeNull();
     const latestEye = () =>
       nativeProps
         .map((sample) => sample())
@@ -171,16 +181,24 @@ describe("BotAvatar", () => {
         }),
       );
     send(1, true);
+    expect(thinkingPose()).not.toBeNull();
     const frame = logoAvatarFrame("thinking", logoAvatarTraits("bot-1", "#10B981"), 0, true);
-    expect(latestEye()).toMatchObject({ cx: 40.5 + frame.eyeX, cy: 49 + frame.eyeY });
+    expect(latestEye()).toMatchObject({
+      cx: LOGO_AVATAR_EYES.leftCx + frame.eyeX,
+      cy: LOGO_AVATAR_EYES.cy + LOGO_AVATAR_BODY_Y + frame.eyeY,
+    });
     send(2, false);
-    expect(latestEye()).toMatchObject({ cx: 40.5, cy: 49 });
+    expect(thinkingPose()).toBeNull();
+    expect(latestEye()).toMatchObject({
+      cx: LOGO_AVATAR_EYES.leftCx,
+      cy: LOGO_AVATAR_EYES.cy + LOGO_AVATAR_BODY_Y,
+    });
   });
 
-  it("uses the same shared seed colour as SSR for a bot without a saved colour", () => {
-    const node = render("", "rakazo");
+  it("uses the shared lilac palette for a bot without a saved colour", () => {
+    const node = render("", "ella");
     expect(
-      node.querySelector(`stop[data-stop-color="${seededLogoAvatarColor("bot-1").toLowerCase()}"]`),
+      node.querySelector(`stop[data-stop-color="${LOGO_AVATAR_ART[0].colors[1]}"]`),
     ).not.toBeNull();
   });
   let root: Root | undefined;
@@ -202,7 +220,7 @@ describe("BotAvatar", () => {
 
   function render(
     color: string,
-    avatarSet?: "organic" | "rakazo",
+    avatarSet?: "organic" | "ella",
     props: Partial<BotAvatarProps> = {},
     focused = true,
   ) {
@@ -230,9 +248,9 @@ describe("BotAvatar", () => {
   const bodies = (view: HTMLElement) =>
     Array.from(view.querySelectorAll("path"), (path) => path.dataset.d);
 
-  it("preserves the shared native tap reactions on the Rakazo set", () => {
+  it("preserves the shared native tap reactions on the Ella set", () => {
     nativeMotion.reduced = false;
-    const view = render("#3EC5A8", "rakazo", { pokeable: true, motion: "running" });
+    const view = render("#3EC5A8", "ella", { pokeable: true, motion: "running" });
     const button = view.querySelector("button");
     expect(button).not.toBeNull();
     expect(button!.dataset.accessible).toBe("false");
@@ -250,14 +268,14 @@ describe("BotAvatar", () => {
 
   it("settles an active tap when reduced motion becomes enabled", () => {
     nativeMotion.reduced = false;
-    const view = render("#3EC5A8", "rakazo", { pokeable: true, motion: "running" });
+    const view = render("#3EC5A8", "ella", { pokeable: true, motion: "running" });
     act(() => view.querySelector("button")!.click());
     nativeMotion.reduced = true;
     act(() =>
       root?.render(
         <BotAvatar
           color="#3EC5A8"
-          avatarSet="rakazo"
+          avatarSet="ella"
           identity="bot-1"
           size={42}
           status="running"
@@ -277,7 +295,7 @@ describe("BotAvatar", () => {
     nativeMotion.reduced = condition === "reduced";
     const view = render(
       "#3EC5A8",
-      "rakazo",
+      "ella",
       { pokeable: true, motion: condition === "static" ? "static" : "running" },
       condition !== "offscreen",
     );
@@ -287,13 +305,12 @@ describe("BotAvatar", () => {
     expect(nativeMotion.timings.filter((ms) => ms > 0 && ms < 1000)).toEqual([]);
   });
 
-  it("draws a plain-colour bot with the organic body for its identity", () => {
+  it("draws the lilac artwork for an organic bot", () => {
     const view = render("#3EC5A8");
-    expect(bodies(view)).toEqual([organicAvatarPath(avatarIdentitySeed("bot-1"))]);
-    // A pale body keeps dark eyes on a light page, the same as a group title's still faces.
+    expect(bodies(view)).toEqual(LOGO_AVATAR_ART.map(({ path }) => path));
     expect(Array.from(view.querySelectorAll("rect"), (eye) => eye.dataset.fill)).toEqual([
-      "#141414",
-      "#141414",
+      LOGO_AVATAR_EYE_INK,
+      LOGO_AVATAR_EYE_INK,
     ]);
     expect(view.querySelector("img")).toBeNull();
     expect(view.querySelector("ellipse")).toBeNull();
@@ -312,27 +329,27 @@ describe("BotAvatar", () => {
     expect(view.querySelectorAll("rect")).toHaveLength(2);
     expect(view.querySelector("ellipse")).toBeNull();
   });
-  it("draws the explicitly selected Rakazo set as paths and gradients without a raster image", () => {
-    const view = render("#3EC5A8", "rakazo");
-    expect(bodies(view)).toContain(LOGO_BODY_PATH);
+  it("draws the explicitly selected Ella set as paths and gradients without a raster image", () => {
+    const view = render("#3EC5A8", "ella");
+    expect(bodies(view)).toContain(LOGO_AVATAR_ART[0].path);
     expect(bodies(view)).not.toContain(organicAvatarPath(avatarIdentitySeed("bot-1")));
     expect(view.querySelector("img, image")).toBeNull();
     expect(view.querySelectorAll("ellipse")).toHaveLength(2);
     expect(view.querySelector("radialGradient")).not.toBeNull();
   });
 
-  it("keeps a custom picture when the stored set is Rakazo", () => {
-    const view = render("data:image/png;base64,abc", "rakazo");
+  it("keeps a custom picture when the stored set is Ella", () => {
+    const view = render("data:image/png;base64,abc", "ella");
     expect(view.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,abc");
     expect(bodies(view)).toEqual([]);
   });
 
-  it("keeps an explicitly selected original shape when the stored set is Rakazo", () => {
-    const view = render("#8B5CF6::shape_3", "rakazo");
+  it("keeps an explicitly selected original shape when the stored set is Ella", () => {
+    const view = render("#8B5CF6::shape_3", "ella");
     expect(bodies(view)).toEqual([shippedBotAvatarShapePath(3)]);
   });
   it("updates native SVG hosts with finite six-value matrices and numeric eye props", () => {
-    render("#3EC5A8", "rakazo");
+    render("#3EC5A8", "ella");
     const updates = nativeProps.map((sample) => sample());
     const matrices = updates.flatMap((update) =>
       Array.isArray(update.matrix) ? [update.matrix] : [],
@@ -346,11 +363,11 @@ describe("BotAvatar", () => {
     expect(updates.every((update) => !("transform" in update))).toBe(true);
   });
 
-  it("keeps eyes legible on a saved dark body in the light theme", () => {
-    const view = render("#101014", "rakazo");
+  it("keeps eyes dark on the cream face with a saved dark accent", () => {
+    const view = render("#101014", "ella");
     expect(
       Array.from(view.querySelectorAll("ellipse"), (eye) => eye.getAttribute("data-fill")),
-    ).toEqual(["#FFF", "#FFF"]);
+    ).toEqual([LOGO_AVATAR_EYE_INK, LOGO_AVATAR_EYE_INK]);
   });
 
   it.each([

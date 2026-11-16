@@ -3,18 +3,18 @@ import type {
   MessageBlock,
   ThreadMessage,
   ThreadMessagePage,
-} from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+} from "@ella/contracts";
+import { MessageBlock as MessageBlockSchema } from "@ella/contracts";
 import {
   BACKGROUND_RUN_TRIGGERS,
   callIdFromClientNonce,
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
-} from "@rakazo/core";
-import { messageReplyPreview } from "@rakazo/core/message-quote";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { loadMessageAuthors } from "@rakazo/db";
+} from "@ella/core";
+import { messageReplyPreview } from "@ella/core/message-quote";
+import type { Prisma, PrismaClient } from "@ella/db";
+import { loadMessageAuthors } from "@ella/db";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
 

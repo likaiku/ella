@@ -1,5 +1,4 @@
-import { BOT_COLOR_LIST } from "@rakazo/contracts";
-import { contrastRatio, seededLogoAvatarColor } from "@rakazo/core";
+import { contrastRatio, LOGO_AVATAR_ART, seededLogoAvatarColor } from "@ella/core";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { BotAvatar } from "./bot-avatar.js";
@@ -13,7 +12,7 @@ describe("logo-derived avatar prototype", () => {
         `data-color="${expected}"`,
       );
       expect(
-        renderToString(<BotAvatar color="" identity={identity} avatarSet="rakazo" />),
+        renderToString(<BotAvatar color="" identity={identity} avatarSet="ella" />),
       ).toContain(`data-color="${expected}"`);
     }
   });
@@ -22,16 +21,17 @@ describe("logo-derived avatar prototype", () => {
     expect(html).toContain('data-vector-body="true"');
     expect(html).not.toContain("<image");
     expect(html).not.toContain("<filter");
-    // The two light windows contain vector gradients only, never an image or baked eyes.
-    expect([...html.matchAll(/<mask\b/g)]).toHaveLength(2);
-    expect(html).toContain("mask-type:luminance");
-    expect(html).not.toContain("orange-bot.png");
+    for (const layer of LOGO_AVATAR_ART) {
+      expect(html).toContain(layer.path);
+    }
     expect(html).toContain("logo-avatar-gaze");
+    expect(html).toContain("scale(1.02 0.87)");
+    expect(html).toContain('data-hover-blink="true"');
     expect(html).toContain('role="img"');
     expect(html).toContain('aria-label="Inbox is reading"');
   });
 
-  it("gives repeated avatars unique local mask and gradient references", () => {
+  it("gives repeated avatars unique local gradient references", () => {
     const html = renderToString(
       <>
         <LogoAvatar />
@@ -49,14 +49,18 @@ describe("logo-derived avatar prototype", () => {
     expect(html).toContain('aria-hidden="true"');
   });
 
+  it("keeps the static app logo out of pointer animations", () => {
+    expect(renderToString(<LogoAvatar motion={false} />)).toContain('data-hover-blink="false"');
+  });
+
   it("leaves an uploaded avatar intact", () => {
-    const html = renderToString(<BotAvatar color="data:image/png;base64,abc" avatarSet="rakazo" />);
+    const html = renderToString(<BotAvatar color="data:image/png;base64,abc" avatarSet="ella" />);
     expect(html).toContain('src="data:image/png;base64,abc"');
     expect(html).not.toContain("bot-avatar-body.png");
   });
 
   it("leaves a manually selected shape intact", () => {
-    const html = renderToString(<BotAvatar color="#8B5CF6::shape_3" avatarSet="rakazo" />);
+    const html = renderToString(<BotAvatar color="#8B5CF6::shape_3" avatarSet="ella" />);
     expect(html).toContain("bot-character-eyes");
     expect(html).not.toContain("bot-avatar-body.png");
   });
@@ -68,24 +72,15 @@ describe("logo-derived avatar prototype", () => {
     expect(html).not.toContain("<image");
   });
 
-  it("retains a supplied body colour and uses light eyes on a dark body", () => {
+  it("retains a supplied accent and keeps the animated eyes legible on the cream face", () => {
     const html = renderToString(<LogoAvatar identity="dark-bot" avatarValue="#101014" />);
-    expect(html).toContain('data-color="#101014"');
+    expect(html).toContain('stroke="#101014"');
     const eyeInk = html.match(
       /<linearGradient[^>]*id="logo-eye[^>]*>[\s\S]*?stop-color="([^"]+)"/,
     )?.[1];
     expect(eyeInk).toBeDefined();
-    expect(contrastRatio("#101014", eyeInk!)).toBeGreaterThanOrEqual(3);
-    expect(html).toContain("radialGradient");
-    expect(html).not.toContain("feColorMatrix");
-  });
-
-  it.each(BOT_COLOR_LIST)("keeps $name eyes legible", ({ hex }) => {
-    const html = renderToString(<LogoAvatar identity="contrast-sample" avatarValue={hex} />);
-    const eyeInk = html.match(
-      /<linearGradient[^>]*id="logo-eye[^>]*>[\s\S]*?stop-color="([^"]+)"/,
-    )?.[1];
-    expect(eyeInk).toBeDefined();
-    expect(contrastRatio(hex, eyeInk!)).toBeGreaterThanOrEqual(3);
+    for (const shade of LOGO_AVATAR_ART[1].colors) {
+      expect(contrastRatio(shade, eyeInk!)).toBeGreaterThanOrEqual(3);
+    }
   });
 });

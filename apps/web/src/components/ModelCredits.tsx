@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ORPCError } from "@orpc/client";
-import type { BillingStatus, ByokInterval, ByokTier, HeldCreditAmount } from "@rakazo/contracts";
+import type { BillingStatus, ByokInterval, ByokTier, HeldCreditAmount } from "@ella/contracts";
 import {
   ByokIntervalSchema,
   ByokTierSchema,
@@ -14,7 +14,7 @@ import {
   isCancelledTrial,
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,8 +42,8 @@ import {
   SelectValue,
   ToggleGroup,
   ToggleGroupItem,
-} from "@rakazo/ui-web";
-import { cn } from "@rakazo/ui-web/lib/utils";
+} from "@ella/ui-web";
+import { cn } from "@ella/ui-web/lib/utils";
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -484,7 +484,7 @@ export function CreditChoice({
         <AccountMenu disabled={pending} signingOut={signingOut} onLogOut={() => void logOut()} />
       )}
       <h1 className={cn("text-heading1 font-medium", tiers.length > 1 && "text-center")}>
-        <Trans>Choose how to use Rakazo</Trans>
+        <Trans>Choose how to use Ella</Trans>
       </h1>
       {tiers.length > 1 ? (
         <TierPlans
@@ -1060,7 +1060,7 @@ export function ModelCreditsSettings({
             })
           }
         >
-          <Trans>Use Rakazo credits</Trans>
+          <Trans>Use Ella credits</Trans>
         </Button>
       ) : null}
       {status.canManage && status.funding !== "byok" && (!recurring || status.cancelAtPeriodEnd) ? (

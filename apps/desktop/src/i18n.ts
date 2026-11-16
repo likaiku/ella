@@ -1,5 +1,5 @@
-import type { TextDirection } from "@rakazo/core";
-import { matchUiLocale, textDirectionForLocale, translate } from "@rakazo/core";
+import type { TextDirection } from "@ella/core";
+import { matchUiLocale, textDirectionForLocale, translate } from "@ella/core";
 import type { IpcMainInvokeEvent } from "electron";
 import type { AppTarget } from "./app-frame.js";
 import { fromAppFrame } from "./app-frame.js";
@@ -39,7 +39,8 @@ export type DesktopLocale = "en" | keyof typeof CATALOGS;
 const DESKTOP_LOCALES = ["en", ...Object.keys(CATALOGS)] as DesktopLocale[];
 const LANGUAGE_TAG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
 
-let activeLocale: DesktopLocale = "en";
+const DEFAULT_DESKTOP_LOCALE: DesktopLocale = "zh-CN";
+let activeLocale: DesktopLocale = DEFAULT_DESKTOP_LOCALE;
 let reportedLocale: string | null = null;
 /** The language last written to disk, so the same one is not written twice. */
 let writtenLocale: string | null = null;
@@ -78,22 +79,15 @@ export function isLanguageTag(value: unknown): value is string {
   return typeof value === "string" && value.length <= 35 && LANGUAGE_TAG.test(value);
 }
 
-/** The language chosen in the app beats the system's; one the desktop has no catalog for is English. */
-export function resolveDesktopLocale(
-  reported: string | null,
-  systemLanguage: string | undefined,
-): DesktopLocale {
-  return matchUiLocale(reported ?? systemLanguage, DESKTOP_LOCALES);
+/** The last language chosen in the app, or Simplified Chinese on first launch. */
+export function resolveDesktopLocale(reported: string | null): DesktopLocale {
+  return reported ? matchUiLocale(reported, DESKTOP_LOCALES) : DEFAULT_DESKTOP_LOCALE;
 }
 
-/** Before any server page loads: the last language the app reported, else the system's. */
-export function startDesktopLocale(
-  saved: string | null,
-  systemLanguage: string | undefined,
-): DesktopLocale {
+export function startDesktopLocale(saved: string | null): DesktopLocale {
   reportedLocale = isLanguageTag(saved) ? saved : null;
   writtenLocale = reportedLocale;
-  activeLocale = resolveDesktopLocale(reportedLocale, systemLanguage);
+  activeLocale = resolveDesktopLocale(reportedLocale);
   return activeLocale;
 }
 
@@ -112,7 +106,7 @@ export function createLocaleHandler(
   ): Promise<void> => {
     if (!fromAppFrame(getTarget(), event) || !isLanguageTag(locale)) return Promise.resolve();
     reportedLocale = locale;
-    const next = resolveDesktopLocale(locale, undefined);
+    const next = resolveDesktopLocale(locale);
     if (next !== activeLocale) {
       activeLocale = next;
       onChange();

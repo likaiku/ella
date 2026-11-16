@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 
-import * as core from "@rakazo/core";
+import * as core from "@ella/core";
 import {
   AiConsentBlocked,
   MODEL_REQUIRED_SEND_ERROR,
   reduceThreadSnapshot,
   resolveComposerSendPlan,
-} from "@rakazo/core";
+} from "@ella/core";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { act, createElement, useMemo } from "react";

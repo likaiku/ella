@@ -1,5 +1,5 @@
-import { resolvePersonaColorDef, shouldShowBotSenderName } from "@rakazo/core";
-import { botColors, darkTokens } from "@rakazo/ui-tokens";
+import { resolvePersonaColorDef, shouldShowBotSenderName } from "@ella/core";
+import { botColors, darkTokens } from "@ella/ui-tokens";
 import type { ComponentProps } from "react";
 import { createContext } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -32,7 +32,7 @@ vi.mock("./network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("./artifact-open", () => ({ openMobileArtifact: vi.fn() }));
 vi.mock("./native", () => ({ native: {}, useResolvedAppearance: () => "dark" }));
 
-vi.mock("@rakazo/chat-ui/native", () => ({
+vi.mock("@ella/chat-ui/native", () => ({
   MarkdownLongPressContext: createContext(undefined),
   ChatMarkdown: () => null,
   withBlockMentions: <T,>(blocks: T) => blocks,

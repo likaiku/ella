@@ -10,8 +10,8 @@ import type {
   SemanticMemoryResponse,
   SemanticMemoryResult,
   SemanticMemorySaveRequest,
-} from "@rakazo/adapter-kit";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/adapter-kit";
+import { getLogger } from "@ella/logging";
 import type { HindsightConnectionConfig } from "./hindsight-client.js";
 import {
   deleteHindsightDocument,
@@ -50,7 +50,7 @@ const RECALL_MAX_TOKENS = 4_096;
 const MAX_RECALL_BANKS = 10;
 const RECALL_BANK = /^[^\s/?#%\\,]{1,256}$/;
 // Space IDs include legacy identifiers, so the whole generated namespace is reserved.
-const RESERVED_BANK = /^rakazo-/i;
+const RESERVED_BANK = /^ella-/i;
 /** A failing extra bank is skipped this long; used only for recall. */
 const EXTRA_BANK_COOLDOWN_MS = 5 * 60_000;
 /** An extra bank still silent after this much of the recall timeout counts as failing. */
@@ -112,12 +112,12 @@ function conversationContext(request: SemanticMemoryConversationRequest): string
     ...new Set(request.turns.flatMap((turn) => (turn.speaker ? [turn.speaker] : []))),
   ];
   if (request.conversation === "group") {
-    return `Group chat in Rakazo with ${joinNames([...new Set([request.userName, request.botName, ...speakers])])}`;
+    return `Group chat in Ella with ${joinNames([...new Set([request.userName, request.botName, ...speakers])])}`;
   }
   if (speakers.length) {
-    return `Conversation in Rakazo with ${joinNames([...new Set([request.userName, request.botName, ...speakers])])}`;
+    return `Conversation in Ella with ${joinNames([...new Set([request.userName, request.botName, ...speakers])])}`;
   }
-  return `Chat in Rakazo between ${request.userName} and ${request.botName}, an AI assistant`;
+  return `Chat in Ella between ${request.userName} and ${request.botName}, an AI assistant`;
 }
 
 /**
@@ -156,9 +156,9 @@ function parseRecallBanks(value: string | undefined): string[] {
   if (banks.some((bank) => bank === "." || bank === "..")) {
     throw new Error("recallBanks may not include . or ..");
   }
-  // Rakazo's own banks are recalled automatically; another Space's must never be named.
+  // Ella's own banks are recalled automatically; another Space's must never be named.
   if (banks.some((bank) => RESERVED_BANK.test(bank))) {
-    throw new Error("Bank names starting with rakazo- are reserved.");
+    throw new Error("Bank names starting with ella- are reserved.");
   }
   if (banks.length > MAX_RECALL_BANKS) throw new Error("recallBanks may list at most 10 banks");
   return banks;
@@ -284,7 +284,7 @@ function ownBank(spaceId: string, botId: string): string {
 
 /** The Space's team bank, which bots that share memory also write to and recall from. */
 function teamBank(spaceId: string): string {
-  return `rakazo-${createHash("sha256").update(spaceId).digest("hex")}`;
+  return `ella-${createHash("sha256").update(spaceId).digest("hex")}`;
 }
 
 function writeBanks(spaceId: string, botId: string, scope: DurableMemoryScope): string[] {
@@ -294,7 +294,7 @@ function writeBanks(spaceId: string, botId: string, scope: DurableMemoryScope): 
 
 /** One appended document per conversation history. */
 function sessionId(threadId: string, generation: number, botId: string): string {
-  return `rakazo-${threadId}-${generation}-${botId}`;
+  return `ella-${threadId}-${generation}-${botId}`;
 }
 
 /** A stable UUID v4-shaped digest, so a retried job reuses the same operation id. */
@@ -549,7 +549,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     const item = {
       content: truncateUtf8(content, MAX_CONTENT_BYTES),
       context:
-        "A fact a Rakazo AI assistant chose to remember about the people it works for and their work",
+        "A fact a Ella AI assistant chose to remember about the people it works for and their work",
       timestamp: new Date().toISOString(),
     };
     // The same fact saved again by the same operation, as a retried tool call does, reuses its id,
@@ -564,7 +564,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
         {
           items: [item],
           async: false,
-          operation_id: operationUuid(`rakazo-save:${bank}:${context.operationId}:${fact}`),
+          operation_id: operationUuid(`ella-save:${bank}:${context.operationId}:${fact}`),
         },
         signal,
       );
@@ -613,7 +613,7 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
     };
     const appended = { ...item, document_id: session, update_mode: "append" };
     // A bank keeping no document text stores each turn in its own document.
-    const separate = { ...item, document_id: `rakazo-turn-${request.runId}` };
+    const separate = { ...item, document_id: `ella-turn-${request.runId}` };
     const write = async (bank: string): Promise<StoredTurn> => {
       const key = bankKey(this.stateKey, bank);
       const store = async (stored: object, kind: string): Promise<StoredTurn> => {
@@ -627,12 +627,12 @@ export class HindsightMemoryProvider implements SemanticMemoryProvider {
         );
         return retained.ok ? { ok: true, value: operationId } : retained;
       };
-      if (banksWithoutAppend.has(key)) return store(separate, "rakazo-turn-document");
-      const stored = await store(appended, "rakazo-turn");
+      if (banksWithoutAppend.has(key)) return store(separate, "ella-turn-document");
+      const stored = await store(appended, "ella-turn");
       // A bank keeping no document text refuses appends with a 400; the bank is remembered only
       // once the turn fits in its own document, so another bad request never sticks.
       if (stored.ok || stored.status !== 400) return stored;
-      const separated = await store(separate, "rakazo-turn-document");
+      const separated = await store(separate, "ella-turn-document");
       if (separated.ok) banksWithoutAppend.add(key);
       return separated;
     };

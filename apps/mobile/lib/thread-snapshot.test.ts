@@ -1,4 +1,4 @@
-import { reduceLiveMessageBlocks, withLiveStreamingProgress } from "@rakazo/core";
+import { reduceLiveMessageBlocks, withLiveStreamingProgress } from "@ella/core";
 import { describe, expect, it } from "vitest";
 import type { MobileSnapshot } from "./mobile-types";
 import { reconcileVisibleThreadSnapshot } from "./thread-snapshot";

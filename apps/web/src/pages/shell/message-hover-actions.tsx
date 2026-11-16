@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { MessageReaction, ThreadMessage } from "@rakazo/contracts";
-import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
-import { canMarkMessageUnread, copyableMessageText } from "@rakazo/core";
+import type { MessageReaction, ThreadMessage } from "@ella/contracts";
+import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@ella/contracts";
+import { canMarkMessageUnread, copyableMessageText } from "@ella/core";
 import {
   CopyTextFallback,
   DropdownMenu,
@@ -12,7 +12,7 @@ import {
   PopoverContent,
   PopoverTrigger,
   useCopyText,
-} from "@rakazo/ui-web";
+} from "@ella/ui-web";
 import { Check, Copy, MessageSquareDot, MoreHorizontal, Reply, Smile } from "lucide-react";
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../components/MessageHoverMetadata";

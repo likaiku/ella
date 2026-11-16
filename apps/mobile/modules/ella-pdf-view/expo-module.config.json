@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["EllaPdfViewModule"]
+  },
+  "android": {
+    "modules": ["com.ella.pdfview.EllaPdfViewModule"]
+  }
+}

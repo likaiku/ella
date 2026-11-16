@@ -25,7 +25,7 @@ import {
   spaceCanRunCatalogModel,
   validateConnectedModelChoice,
   withLiveModelSettings,
-} from "@rakazo/adapters";
+} from "@ella/adapters";
 import type {
   Actor,
   ModelCatalogEntry,
@@ -33,15 +33,15 @@ import type {
   ModelRoleChoice,
   ModelRoleSettings,
   ModelRoleView,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   appContract,
   canonicalPiProviderId,
   hasLab,
   modelSupportsRole,
   OPENAI_COMPATIBLE_PROVIDER_ID,
-} from "@rakazo/contracts";
-import { createGroupRepos, createRepos, recordSecurityEvent, runAsTenant } from "@rakazo/db";
+} from "@ella/contracts";
+import { createGroupRepos, createRepos, recordSecurityEvent, runAsTenant } from "@ella/db";
 import { createAgentImportServices } from "../agent-import-services.js";
 import { createAgentSkillsService } from "../agent-skills.js";
 import { createBotRemoval } from "../bot-removal.js";
@@ -197,7 +197,7 @@ export function createRouterContext(deps: RouterDeps) {
           ? {
               ...entry,
               managed: true,
-              billing: runsOnHostedCredits(auth, entry) ? "Uses Rakazo credits" : entry.billing,
+              billing: runsOnHostedCredits(auth, entry) ? "Uses Ella credits" : entry.billing,
             }
           : entry,
       );

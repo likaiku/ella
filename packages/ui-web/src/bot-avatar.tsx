@@ -1,29 +1,32 @@
-import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, BOT_COLORS } from "@rakazo/contracts";
-import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
+import type { BotAvatarSet, BotColorDef } from "@ella/contracts";
+import { BOT_COLOR_LIST, BOT_COLORS } from "@ella/contracts";
+import type { AvatarEyes, LogoAvatarActivity } from "@ella/core";
 import {
   ACTIVE_RUN_STATUSES,
   avatarEyeRects,
   avatarIdentitySeed,
   botEyeTone,
   DEFAULT_BOT_AVATAR_COLOR,
-  ORGANIC_AVATAR_EYES,
+  LOGO_AVATAR_EYE_INK,
+  LOGO_AVATAR_ORGANIC_EYES,
+  LOGO_AVATAR_ORGANIC_TRANSFORM,
+  logoAvatarShellPath,
   ORGANIC_AVATAR_VIEWBOX,
   organicAvatarEyeTilt,
-  organicAvatarPath,
   resolvePersonaColorDef,
   SHIPPED_BOT_AVATAR_EYES,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
   SHIPPED_BOT_AVATAR_SHAPES,
   SHIPPED_BOT_AVATAR_VIEWBOX,
   shippedBotAvatarShapePath,
-} from "@rakazo/core";
-import type { ComponentProps, CSSProperties } from "react";
+} from "@ella/core";
+import type { ComponentProps } from "react";
 import { memo, useEffect, useId, useMemo, useSyncExternalStore } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
+import { LogoAvatarBody } from "./logo-avatar-body.js";
 import "./styles.css";
 
 export type { BotColorDef };
@@ -109,16 +112,16 @@ export const BotAvatar = memo(function BotAvatar({
   if (parsed.isImage && parsed.imageUrl) {
     return (
       <div
-        className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
+        className={cn("ella-bot-avatar relative shrink-0 select-none", className)}
         data-working={isWorking}
         style={{ width: size, height: size }}
       >
-        <div className="rakazo-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
+        <div className="ella-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
           <img src={parsed.imageUrl} alt="" className="h-full w-full object-cover" />
         </div>
         {isWorking ? (
           <svg
-            className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
+            className="ella-bot-avatar-ring ella-bot-avatar-ring-working absolute pointer-events-none"
             style={{
               inset: -4,
               width: size + 8,
@@ -143,7 +146,7 @@ export const BotAvatar = memo(function BotAvatar({
     );
   }
 
-  if (parsed.shapeIndex === undefined && avatarSet === "rakazo") {
+  if (parsed.shapeIndex === undefined && avatarSet === "ella") {
     const Avatar = activity === undefined ? LiveLogoAvatar : LogoAvatar;
     return (
       <Avatar
@@ -171,7 +174,7 @@ export const BotAvatar = memo(function BotAvatar({
   return (
     <div
       className={cn(
-        "rakazo-bot-avatar bot-avatar-container relative inline-flex items-center justify-center shrink-0 select-none",
+        "ella-bot-avatar bot-avatar-container relative inline-flex items-center justify-center shrink-0 select-none",
         className,
       )}
       style={{
@@ -181,7 +184,7 @@ export const BotAvatar = memo(function BotAvatar({
       data-working={isWorking}
     >
       <svg
-        className="rakazo-bot-avatar-ring absolute pointer-events-none"
+        className="ella-bot-avatar-ring absolute pointer-events-none"
         style={{
           inset: -4,
           width: size + 8,
@@ -239,7 +242,7 @@ export const BotAvatar = memo(function BotAvatar({
   );
 });
 
-/** Only live Rakazo consumers subscribe to public activity updates. */
+/** Only live Ella consumers subscribe to public activity updates. */
 function LiveLogoAvatar({
   status,
   ...props
@@ -274,15 +277,17 @@ function OrganicAvatar({
   }, [ref, visible]);
   const seed = avatarIdentitySeed(identity || color || DEFAULT_BOT_AVATAR_COLOR);
   const duration = `${4.8 + (seed % 24) / 10}s`;
-  const shapeA = organicAvatarPath(seed);
-  const shapeB = organicAvatarPath(seed, 0.42);
+  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const shapeA = logoAvatarShellPath();
+  const shapeB = logoAvatarShellPath(seed % 2 ? -2 : 2);
+  const eyes = LOGO_AVATAR_ORGANIC_EYES;
 
   return (
     <svg
       ref={ref}
       viewBox={ORGANIC_AVATAR_VIEWBOX}
       aria-hidden="true"
-      className={cn("rakazo-organic-avatar overflow-visible select-none", className)}
+      className={cn("ella-organic-avatar overflow-visible select-none", className)}
       data-working={isWorking}
       data-paused={!visible}
       data-shape-family={seed % 10}
@@ -294,39 +299,42 @@ function OrganicAvatar({
       }}
     >
       {(["idle", "working"] as const).map((mode) => (
-        <path
+        <g
           key={mode}
-          className={`rakazo-organic-avatar-body rakazo-organic-avatar-body-${mode}`}
-          d={shapeA}
-          fill={color}
-          style={
-            {
-              "--rakazo-organic-path": `path("${shapeA}")`,
-              filter:
-                mode === "working"
-                  ? `drop-shadow(0 0 ${Math.round(size * 0.16)}px ${color})`
-                  : "drop-shadow(0 2px 3px rgba(0,0,0,.34))",
-            } as CSSProperties
-          }
+          className={`ella-organic-avatar-body ella-organic-avatar-body-${mode}`}
+          style={{
+            filter:
+              mode === "working"
+                ? `drop-shadow(0 0 ${Math.round(size * 0.16)}px ${color})`
+                : "drop-shadow(0 2px 3px rgba(0,0,0,.34))",
+          }}
         >
-          {/* Only a working body morphs. A late <animate> joins the svg clock mid-loop. */}
-          {!reducedMotion && mode === "working" && isWorking ? (
-            <animate
-              attributeName="d"
-              values={`${shapeA};${shapeB};${shapeA}`}
-              dur={duration}
-              repeatCount="indefinite"
+          <g transform={LOGO_AVATAR_ORGANIC_TRANSFORM}>
+            <LogoAvatarBody
+              id={`${id}-${mode}`}
+              accent={color}
+              shellAnimation={
+                !reducedMotion && mode === "working" && isWorking ? (
+                  <animate
+                    attributeName="d"
+                    values={`${shapeA};${shapeB};${shapeA}`}
+                    dur={duration}
+                    repeatCount="indefinite"
+                  />
+                ) : null
+              }
             />
-          ) : null}
-        </path>
+          </g>
+        </g>
       ))}
       <g transform={`rotate(${organicAvatarEyeTilt(seed)})`}>
         {(["idle", "working"] as const).map((mode) => (
           <g
             key={mode}
-            className={`rakazo-organic-avatar-eyes rakazo-organic-avatar-eyes-${mode} ${eyeFill(color)}`}
+            className={`ella-organic-avatar-eyes ella-organic-avatar-eyes-${mode}`}
+            fill={LOGO_AVATAR_EYE_INK}
           >
-            <BarEyes eyes={ORGANIC_AVATAR_EYES} />
+            <BarEyes eyes={eyes} />
           </g>
         ))}
       </g>
@@ -410,13 +418,10 @@ export function BotShapePreview({
 export function Wordmark({ className }: { className?: string }) {
   return (
     <div className={cn("flex items-center gap-3", className)}>
-      <div className="flex h-11 w-11 items-center justify-center gap-1.5 rounded-full bg-card">
-        <span className="h-4 w-[7px] rounded-full bg-primary" />
-        <span className="h-4 w-[7px] rounded-full bg-primary" />
-      </div>
+      <LogoAvatar size={44} motion={false} />
       {/* off-scale: wordmark sized to the 44px logo mark */}
       <span className="font-[Aeonik,ui-sans-serif] text-[28px] tracking-tight text-foreground">
-        Rakazo
+        Ella
       </span>
     </div>
   );

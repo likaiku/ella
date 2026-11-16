@@ -1,6 +1,6 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { JobPublisher } from "@ella/adapter-kit";
+import type { PrismaClient } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { clearRoutineBackoff } from "./routine-backoff.js";
 
 /**

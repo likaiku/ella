@@ -5,12 +5,12 @@ import type {
   MessagingSurface,
   SandboxProvider,
   SecretStore,
-} from "@rakazo/adapter-kit";
-import type { MessagingDelivery, MessagingInstallations, TeamChat } from "@rakazo/adapters";
-import { applyMessagingOutboundStatus, createMessagingTeamChatHistory } from "@rakazo/adapters";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/adapter-kit";
+import type { MessagingDelivery, MessagingInstallations, TeamChat } from "@ella/adapters";
+import { applyMessagingOutboundStatus, createMessagingTeamChatHistory } from "@ella/adapters";
+import type { PrismaClient, ThreadEvents } from "@ella/db";
+import { provisionMessagingIdentity, runAsSystem } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import type { Hono } from "hono";
 import { storeInboundAttachment } from "./artifacts.js";
 import type { AppEnv } from "./env.js";

@@ -1,13 +1,13 @@
-import type { BackgroundJob, BackgroundJobHandlers } from "@rakazo/adapter-kit";
+import type { BackgroundJob, BackgroundJobHandlers } from "@ella/adapter-kit";
 import {
   MESSAGING_SEND_MAX_ATTEMPTS,
   messagingSendJob,
   messagingSendJobKey,
   RetryJobLaterError,
   routineWakeupJob,
-} from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
-import { asSystem, createDb, createPool, currentDbContext, runAsTenant } from "@rakazo/db";
+} from "@ella/adapter-kit";
+import type { PrismaClient } from "@ella/db";
+import { asSystem, createDb, createPool, currentDbContext, runAsTenant } from "@ella/db";
 import { Pool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {

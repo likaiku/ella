@@ -1,13 +1,13 @@
-import type { AccountExportRecord } from "@rakazo/contracts";
+import type { AccountExportRecord } from "@ella/contracts";
 import {
   ACCOUNT_EXPORT_MAX_HOME_FILE_BYTES,
   AccountExportManifestSchema,
   AccountExportRecordSchema,
   accountExportPaths,
-} from "@rakazo/contracts";
-import type { AccountExportSource } from "@rakazo/db";
-import { currentDbContext } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/contracts";
+import type { AccountExportSource } from "@ella/db";
+import { currentDbContext } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { Unzip, UnzipInflate } from "fflate";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
@@ -46,7 +46,7 @@ const botRecord = (id: string): Extract<AccountExportRecord, { type: "bot" }> =>
   description: "",
   instructions: "Be brief",
   color: "blue",
-  avatarSet: "rakazo",
+  avatarSet: "ella",
   notifyOnFinish: true,
   pinned: false,
   position: 0,

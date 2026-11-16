@@ -4,15 +4,15 @@ import type {
   NotificationProvider,
   ProductAnalytics,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
-import { runContinueJob } from "@rakazo/adapter-kit";
-import { notifyMemberMessage } from "@rakazo/adapters";
-import type { Actor, GroupMember, MessageBlock, ReplyPreview } from "@rakazo/contracts";
+} from "@ella/adapter-kit";
+import { runContinueJob } from "@ella/adapter-kit";
+import { notifyMemberMessage } from "@ella/adapters";
+import type { Actor, GroupMember, MessageBlock, ReplyPreview } from "@ella/contracts";
 import {
   GROUP_MEMBER_MIN,
   MessageBlock as MessageBlockSchema,
   resolveBotAvatarSet,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -26,9 +26,9 @@ import {
   QUEUE_HOLDING_RUN_STATUSES,
   resolveGroupTargetBotIds,
   runReadsThreadHistory,
-} from "@rakazo/core";
-import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-quote";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@ella/core";
+import { deriveMessageQuote, messageReplyPreview } from "@ella/core/message-quote";
+import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
 import {
   answerWaitingRunWithTextInTransaction,
   appendEventInTransaction,
@@ -47,8 +47,8 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
   withTransactionRetry,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
 import {
   buildSendPrompt,
   buildUserMessageBlocks,
@@ -71,6 +71,7 @@ export type ThreadTarget =
       groupId: string;
       threadId: string;
       groupName: string;
+      spaceOwnerApprovals?: boolean;
       members: GroupMember[];
       memberBotIds: string[];
     };
@@ -412,6 +413,7 @@ export async function resolveThreadTarget(
       groupId: group.id,
       threadId: group.thread.id,
       groupName: group.name,
+      spaceOwnerApprovals: group.spaceOwnerApprovals,
       members,
       memberBotIds: members.map((member) => member.botId),
     };

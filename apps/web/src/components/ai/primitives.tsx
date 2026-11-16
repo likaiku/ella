@@ -1,4 +1,4 @@
-import { cn } from "@rakazo/ui-web";
+import { cn } from "@ella/ui-web";
 import { useEffect, useState } from "react";
 import "./beautiful-ui.css";
 

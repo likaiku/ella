@@ -43,7 +43,7 @@ vi.mock("./api", () => ({
   captureApiRequestContext: async (spaceId: string) => ({
     apiBase: "https://example.invalid",
     headers: {
-      "x-rakazo-space-id": spaceId,
+      "x-ella-space-id": spaceId,
       ...(fake.locked ? {} : { authorization: "Bearer fake-session" }),
     },
     sessionGeneration: fake.generation,
@@ -167,7 +167,7 @@ describe("mobile incoming calls", () => {
         answered: { callId: "call-1" },
         session: 1,
         requestContext: expect.objectContaining({
-          headers: expect.objectContaining({ "x-rakazo-space-id": "space-1" }),
+          headers: expect.objectContaining({ "x-ella-space-id": "space-1" }),
         }),
       }),
     );
@@ -211,7 +211,7 @@ describe("mobile incoming calls", () => {
     { botId: orgBot.id, callId },
     {
       requestContext: expect.objectContaining({
-        headers: expect.objectContaining({ "x-rakazo-space-id": orgBot.spaceId }),
+        headers: expect.objectContaining({ "x-ella-space-id": orgBot.spaceId }),
       }),
     },
   ];

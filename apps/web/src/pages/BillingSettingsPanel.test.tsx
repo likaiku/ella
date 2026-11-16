@@ -16,7 +16,7 @@ vi.mock("@lingui/react/macro", () => {
     ),
   };
 });
-vi.mock("@rakazo/ui-web", () => {
+vi.mock("@ella/ui-web", () => {
   const Button = ({
     variant: _variant,
     size: _size,
@@ -76,13 +76,13 @@ const status = {
 const requests: Array<{ url: string; spaceId: string | null }> = [];
 
 beforeEach(() => {
-  localStorage.setItem("rakazo:space-id", "space-a");
+  localStorage.setItem("ella:space-id", "space-a");
   vi.stubGlobal(
     "fetch",
     vi.fn(async (request: Request, init?: RequestInit) => {
       requests.push({
         url: request.url,
-        spaceId: new Headers(init?.headers ?? request.headers).get("x-rakazo-space-id"),
+        spaceId: new Headers(init?.headers ?? request.headers).get("x-ella-space-id"),
       });
       return Response.json({
         json: request.url.endsWith("/billing/endTrial") ? {} : status,
@@ -123,9 +123,9 @@ it("sends the panel's confirmations to the space it opened for", async () => {
   });
 
   // Another tab selects another organization while this panel stays open.
-  localStorage.setItem("rakazo:space-id", "space-b");
+  localStorage.setItem("ella:space-id", "space-b");
   act(() => {
-    window.dispatchEvent(new StorageEvent("storage", { key: "rakazo:space-id" }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "ella:space-id" }));
   });
 
   await act(async () => {
@@ -148,7 +148,7 @@ it("acts on the window's space when another tab switched before the panel opened
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   // This window shows space-a; another tab selected space-b before Billing opened here.
   const client = createSpaceRpc("space-a");
-  localStorage.setItem("rakazo:space-id", "space-b");
+  localStorage.setItem("ella:space-id", "space-b");
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);

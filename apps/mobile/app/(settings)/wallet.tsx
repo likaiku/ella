@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { Me, PaymentWalletStatus } from "@rakazo/contracts";
+import type { Me, PaymentWalletStatus } from "@ella/contracts";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { Alert, AppState, Linking, ScrollView, StyleSheet } from "react-native";

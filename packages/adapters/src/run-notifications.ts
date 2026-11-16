@@ -1,5 +1,5 @@
-import type { NotificationMessage } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { NotificationMessage } from "@ella/adapter-kit";
+import type { MessageBlock } from "@ella/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   displayName,
@@ -8,10 +8,10 @@ import {
   redactSecrets,
   truncatedPlainText,
   truncatePlainText,
-} from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { countUnreadInboxChats, membersSnoozing } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/core";
+import type { PrismaClient, ThreadEvents } from "@ella/db";
+import { countUnreadInboxChats, membersSnoozing } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import type { ExecutorDeps } from "./executor-deps.js";
 import { notificationIdentity } from "./notification-identity.js";
 import { messageBlocksText } from "./run-replies.js";
@@ -70,7 +70,7 @@ export async function notifyRun(
     routineId?: string | null;
   },
   message: NotificationMessage,
-  options: { retryOnFailure?: boolean } = {},
+  options: { retryOnFailure?: boolean; reviewerUserId?: string } = {},
 ) {
   if (
     (!deps.notifications && !deps.events.publishChatAlert) ||
@@ -84,8 +84,8 @@ export async function notifyRun(
     return null;
   });
   if (!notice?.enabled) return;
-  // A reply is news to everyone in the Space. Only the person whose run it is can answer its
-  // questions, take its screen, or fix what made it fail, and a reply to another bot is theirs.
+  // Replies are shared. Questions, takeovers, and failures belong to the run member.
+  // An eligible channel approval also goes to its designated reviewer.
   const recipients =
     message.kind === "completion" && run.trigger !== "bot_message"
       ? await spaceMemberIds(deps.prisma, run.spaceId).catch((error) => {
@@ -93,7 +93,7 @@ export async function notifyRun(
           getLogger().error("notification recipients", error);
           return [run.userId];
         })
-      : [run.userId];
+      : [...new Set([run.userId, ...(options.reviewerUserId ? [options.reviewerUserId] : [])])];
   await deliverChatNotice(deps, {
     spaceId: run.spaceId,
     recipients,

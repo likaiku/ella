@@ -1,5 +1,5 @@
-import type { Routine, RpcInput } from "@rakazo/contracts";
-import { fetchFresh, writeSaved } from "@rakazo/core/query";
+import type { Routine, RpcInput } from "@ella/contracts";
+import { fetchFresh, writeSaved } from "@ella/core/query";
 import type { QueryFunction } from "@tanstack/react-query";
 import { hashKey, useQuery } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";

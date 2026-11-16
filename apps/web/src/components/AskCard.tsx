@@ -1,18 +1,21 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
-import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
+import { ChatMarkdown } from "@ella/chat-ui/web";
+import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@ella/contracts";
+import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@ella/contracts";
 import {
+  approvalDetailLabel,
+  approvalDetailRows,
   isApprovalAskBlock,
   isQuestionAskBlock,
   isSecretAskBlock,
   receiptItems,
   resolveAskChoice,
   selectedAskActionLabel,
-} from "@rakazo/core";
-import { Button, cn, Textarea } from "@rakazo/ui-web";
+} from "@ella/core";
+import { Button, cn, Textarea } from "@ella/ui-web";
 import { Check } from "lucide-react";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import type { RpcClient } from "../lib/rpc";
 import { rpc as selectedSpaceRpc } from "../lib/rpc";
@@ -120,6 +123,7 @@ export type AskCardProps = {
   block: AskBlock;
   canAnswer: boolean;
   answerIsSeparate?: boolean;
+  review?: { author: ReactNode; history: ReactNode };
   canDismiss: boolean;
   /** A login card answers with its fields and an empty `text`; `remember` false uses it once. */
   onAnswer: (text: string, fields?: LoginFieldInput[], remember?: false) => Promise<void>;
@@ -142,10 +146,11 @@ function PromptAskCard({
   block,
   canAnswer,
   answerIsSeparate,
+  review,
   onAnswer,
   rpc = selectedSpaceRpc,
 }: AskCardProps) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState(block.instructionUpdate?.after ?? "");
   const [acceptedAnswer, setAcceptedAnswer] = useState<string>();
@@ -163,6 +168,7 @@ function PromptAskCard({
         action.id === "allow" ? [action, { id: "edit", label: t`Edit` }] : [action],
       )
     : askActions;
+  const fields = review ? approvalDetailRows(block.detail) : null;
   const optionQuestion =
     !approvalActions && !block.instructionUpdate && Boolean(askActions?.length);
   const chosenOption =
@@ -252,19 +258,45 @@ function PromptAskCard({
             : undefined
       }
       className={cn(
-        "w-full min-w-0 max-w-xl px-5 py-4",
+        review
+          ? "flex min-h-full w-full min-w-0 flex-col border-0 bg-transparent p-0"
+          : "w-full min-w-0 max-w-xl px-5 py-4",
         answeredQuestion && "opacity-50 [&_button:disabled]:opacity-100",
       )}
     >
-      <div className="text-body-lg leading-[1.5] text-foreground">
+      <div
+        className={
+          review
+            ? "text-lg font-semibold leading-snug text-foreground"
+            : "text-body-lg leading-[1.5] text-foreground"
+        }
+      >
         {block.instructionUpdate ? (
           <Trans>Update instructions?</Trans>
         ) : (
           <ChatMarkdown>{block.text}</ChatMarkdown>
         )}
       </div>
+      {review?.author}
       {block.receipt ? (
         <AskReceiptView receipt={block.receipt} />
+      ) : fields ? (
+        <dl
+          className="mt-5 divide-y divide-border border-y border-border"
+          data-testid="approval-fields"
+        >
+          {fields.map(({ key, value }, index) => (
+            <div
+              key={index}
+              className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3 py-2.5 text-body-sm"
+            >
+              <dt className="break-words text-muted-foreground">
+                {approvalDetailLabel(key, i18n.locale)}
+              </dt>
+              <dd className="break-words text-end font-mono text-foreground">{value}</dd>
+            </div>
+          ))}
+        </dl>
       ) : block.detail ? (
         <pre
           data-testid="ask-detail"
@@ -277,6 +309,7 @@ function PromptAskCard({
           {block.detail}
         </pre>
       ) : null}
+      {review?.history}
       {block.instructionUpdate && editing && canAnswer && !answered ? (
         <form
           className="mt-3 space-y-2"
@@ -341,17 +374,28 @@ function PromptAskCard({
               )}
         </div>
       ) : !canAnswer ? (
-        <div className="mt-3.5 text-body font-medium text-muted-foreground">
-          <Trans>No longer active</Trans>
-        </div>
+        review ? null : (
+          <div className="mt-3.5 text-body font-medium text-muted-foreground">
+            <Trans>No longer active</Trans>
+          </div>
+        )
       ) : displayActions?.length ? (
-        <div className="mt-3.5 flex flex-wrap gap-2">
-          {displayActions.map((action) => (
+        <div
+          className={
+            review
+              ? "mt-auto flex flex-wrap gap-2 border-t border-border pt-3"
+              : "mt-3.5 flex flex-wrap gap-2"
+          }
+        >
+          {(review ? [...displayActions].reverse() : displayActions).map((action) => (
             <Button
               key={action.id}
               variant={action.id === "allow" ? "default" : "outline"}
               // Wraps long site names like the other cards' buttons.
-              className="h-auto min-h-8 min-w-0 whitespace-normal py-1 text-start"
+              className={cn(
+                "h-auto min-h-8 min-w-0 whitespace-normal py-1 text-start",
+                review && "min-h-10 flex-1",
+              )}
               disabled={submitting}
               onClick={() =>
                 action.id === "edit" && block.instructionUpdate

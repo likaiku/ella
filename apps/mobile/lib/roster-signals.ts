@@ -1,4 +1,4 @@
-import { abortableDelay, isRetryableError, reconnectDelayMs, retryDelayMs } from "@rakazo/core";
+import { abortableDelay, isRetryableError, reconnectDelayMs, retryDelayMs } from "@ella/core";
 import { useEffect, useRef, useState } from "react";
 import { subscribeSpaceSelection } from "./api";
 import { subscribeRosterSignals } from "./api-live";

@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@ella/db";
 import { personSpeakerName } from "./history-speakers.js";
 
 /**

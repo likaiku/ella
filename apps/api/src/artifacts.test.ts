@@ -1,8 +1,8 @@
-import type { ArtifactStore } from "@rakazo/adapter-kit";
-import type { Actor } from "@rakazo/contracts";
-import { attachmentComputerPath } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { IsolationError } from "@rakazo/db";
+import type { ArtifactStore } from "@ella/adapter-kit";
+import type { Actor } from "@ella/contracts";
+import { attachmentComputerPath } from "@ella/core";
+import type { PrismaClient } from "@ella/db";
+import { IsolationError } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   ArtifactListCursorError,

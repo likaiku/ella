@@ -1,13 +1,14 @@
-import { parseBotAvatarValue } from "@rakazo/contracts";
-import type { LogoAvatarActivity } from "@rakazo/core";
+import { parseBotAvatarValue } from "@ella/contracts";
+import type { LogoAvatarActivity } from "@ella/core";
 import {
+  LOGO_AVATAR_ART,
   LOGO_AVATAR_BODY_Y,
+  LOGO_AVATAR_EYE_INK,
   LOGO_AVATAR_EYES,
   LOGO_AVATAR_VIEWBOX,
-  logoAvatarEyeInk,
+  logoAvatarPose,
   logoAvatarTraits,
-} from "@rakazo/core";
-import { botEyeColor, tokens } from "@rakazo/ui-tokens";
+} from "@ella/core";
 import type { CSSProperties } from "react";
 import { memo, useId, useMemo } from "react";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
@@ -57,18 +58,19 @@ export const LogoAvatar = memo(function LogoAvatar({
     canMove && visible && !reducedMotion,
     canMove,
   );
-  const eyeInk = logoAvatarEyeInk(traits.color, tokens);
+  const eyeInk = LOGO_AVATAR_EYE_INK;
   return (
     <svg
       ref={ref}
       viewBox={LOGO_AVATAR_VIEWBOX}
       width={size}
       height={size}
-      className={cn("rakazo-logo-avatar shrink-0", className)}
+      className={cn("ella-logo-avatar shrink-0", className)}
       data-activity={activity}
       data-working={activity !== "idle" && activity !== "error"}
       data-vector-body="true"
       data-motion={canMove}
+      data-hover-blink={motion}
       data-small={size < 24}
       data-compact={size <= 38}
       data-paused={!visible}
@@ -76,10 +78,35 @@ export const LogoAvatar = memo(function LogoAvatar({
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
+      onPointerMove={
+        motion && !reducedMotion
+          ? (event) => {
+              if (event.pointerType !== "mouse") return;
+              const avatar = event.currentTarget;
+              const bounds = avatar.getBoundingClientRect();
+              avatar.style.setProperty(
+                "--logo-pointer-x",
+                `${(event.clientX - bounds.left - bounds.width / 2) * (8 / size)}px`,
+              );
+              avatar.style.setProperty(
+                "--logo-pointer-y",
+                `${(event.clientY - bounds.top - bounds.height / 2) * (6 / size)}px`,
+              );
+            }
+          : undefined
+      }
+      onPointerLeave={
+        motion
+          ? ({ currentTarget }) => {
+              currentTarget.style.removeProperty("--logo-pointer-x");
+              currentTarget.style.removeProperty("--logo-pointer-y");
+            }
+          : undefined
+      }
       style={
         {
           "--logo-task-stroke": Math.max(2.4, 100 / Math.max(1, size)),
-          "--logo-eye-light": eyeInk === botEyeColor ? tokens.foreground : botEyeColor,
+          "--logo-eye-light": LOGO_AVATAR_ART[1].colors[0],
           "--logo-blink-name": `logo-avatar-blink-${traits.blinkVariant}`,
           "--logo-blink-duration": `${traits.blinkMs}ms`,
           "--logo-blink-delay": `${traits.blinkDelayMs}ms`,
@@ -119,41 +146,47 @@ export const LogoAvatar = memo(function LogoAvatar({
             }}
           >
             <g className="logo-avatar-body">
-              <g transform={`translate(0 ${LOGO_AVATAR_BODY_Y})`}>
-                <LogoAvatarBody
-                  id={`${id}-${layer.key}`}
-                  color={traits.color}
-                  originalOrange={traits.originalOrange}
-                />
-                <g className="logo-avatar-gaze">
-                  <g className="logo-avatar-scan">
-                    {[eyes.leftCx, eyes.rightCx].map((x, index) => (
-                      <g
-                        className={`logo-avatar-eye-lid logo-avatar-eye-${index}`}
-                        key={x}
-                        style={{ transformOrigin: `${x}px ${eyes.cy}px` }}
-                      >
+              <g transform={logoAvatarPose(layer.activity)}>
+                <g transform={`translate(0 ${LOGO_AVATAR_BODY_Y})`}>
+                  <LogoAvatarBody
+                    id={`${id}-${layer.key}`}
+                    accent={avatarValue ? traits.color : undefined}
+                  />
+                  <g className="logo-avatar-gaze">
+                    <g className="logo-avatar-scan">
+                      {[eyes.leftCx, eyes.rightCx].map((x, index) => (
                         <g
-                          className="logo-avatar-eye"
+                          className="logo-avatar-eye-hover"
+                          key={x}
                           style={{ transformOrigin: `${x}px ${eyes.cy}px` }}
                         >
-                          <ellipse
-                            cx={x}
-                            cy={eyes.cy}
-                            rx={eyes.width / 2}
-                            ry={eyes.height / 2}
-                            fill={`url(#logo-eye-${id})`}
-                          />
-                          <ellipse
-                            className="logo-avatar-glint"
-                            cx={x - 1.2}
-                            cy={eyes.cy - 3.6}
-                            rx="1.4"
-                            ry="2.2"
-                          />
+                          <g
+                            className={`logo-avatar-eye-lid logo-avatar-eye-${index}`}
+                            style={{ transformOrigin: `${x}px ${eyes.cy}px` }}
+                          >
+                            <g
+                              className="logo-avatar-eye"
+                              style={{ transformOrigin: `${x}px ${eyes.cy}px` }}
+                            >
+                              <ellipse
+                                cx={x}
+                                cy={eyes.cy}
+                                rx={eyes.width / 2}
+                                ry={eyes.height / 2}
+                                fill={`url(#logo-eye-${id})`}
+                              />
+                              <ellipse
+                                className="logo-avatar-glint"
+                                cx={x - 1.2}
+                                cy={eyes.cy - 3.6}
+                                rx="1.4"
+                                ry="2.2"
+                              />
+                            </g>
+                          </g>
                         </g>
-                      </g>
-                    ))}
+                      ))}
+                    </g>
                   </g>
                 </g>
               </g>

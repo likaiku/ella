@@ -1,4 +1,4 @@
-import { phoneCallSettings, resolveEncryptionKey, uploadSizeFromEnv } from "@rakazo/core";
+import { phoneCallSettings, resolveEncryptionKey, uploadSizeFromEnv } from "@ella/core";
 import { describe, expect, it } from "vitest";
 import { resolveDeploymentModel } from "./deployment-model.js";
 import { deploymentLabsFromEnv } from "./labs-env.js";
@@ -43,7 +43,7 @@ describe("runRuntimeEnvFromProcess", () => {
     { NODE_ENV: "test" },
     {
       NODE_ENV: "test",
-      DATA_DIR: "/var/rakazo",
+      DATA_DIR: "/var/ella",
       ENCRYPTION_KEY: "offline-encryption-key-at-least-32-chars",
       COMPOSIO_API_KEY: " composio-key ",
       CURSOR_API_KEY: " cursor-key ",

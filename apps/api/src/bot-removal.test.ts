@@ -1,11 +1,11 @@
-import type { createRepos } from "@rakazo/db";
+import type { createRepos } from "@ella/db";
 import { expect, it, vi } from "vitest";
 import { createBotRemoval } from "./bot-removal.js";
 import type { RouterDeps } from "./router.js";
 
 const { destroyBot } = vi.hoisted(() => ({ destroyBot: vi.fn() }));
-vi.mock("@rakazo/adapters", () => ({ destroyBot }));
-vi.mock("@rakazo/db", () => ({ requireSpaceOwner: vi.fn() }));
+vi.mock("@ella/adapters", () => ({ destroyBot }));
+vi.mock("@ella/db", () => ({ requireSpaceOwner: vi.fn() }));
 
 it("returns the transaction's removed group IDs without consulting a preview", async () => {
   const actor = {

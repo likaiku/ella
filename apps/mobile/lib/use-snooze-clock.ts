@@ -1,4 +1,4 @@
-import { nextChatWake } from "@rakazo/core";
+import { nextChatWake } from "@ella/core";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 

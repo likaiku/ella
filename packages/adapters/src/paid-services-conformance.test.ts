@@ -1,4 +1,4 @@
-import type { AdapterContext, PaidServiceProvider } from "@rakazo/adapter-kit";
+import type { AdapterContext, PaidServiceProvider } from "@ella/adapter-kit";
 import { describe, expect, it } from "vitest";
 import { FakePaidServiceProvider } from "./paid-services-factory.js";
 import { TregPaidServiceProvider } from "./treg-paid-services.js";

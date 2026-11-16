@@ -1,5 +1,5 @@
-import type { SignupAttribution as Attribution } from "@rakazo/contracts";
-import { SIGNUP_ATTRIBUTION_COOKIE, SignupAttribution } from "@rakazo/contracts";
+import type { SignupAttribution as Attribution } from "@ella/contracts";
+import { SIGNUP_ATTRIBUTION_COOKIE, SignupAttribution } from "@ella/contracts";
 import { getDomain } from "tldts";
 import { signupAttributionFromCookie } from "./signup-attribution.js";
 

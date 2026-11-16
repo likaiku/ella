@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
-import type { Bot, ChatAlert } from "@rakazo/contracts";
-import { TAKEOVER_COMPUTER_PENDING_STATE } from "@rakazo/core";
+import type { Bot, ChatAlert } from "@ella/contracts";
+import { TAKEOVER_COMPUTER_PENDING_STATE } from "@ella/core";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";

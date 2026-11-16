@@ -1,12 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown } from "@rakazo/chat-ui/web";
-import type { BotAvatarSet } from "@rakazo/contracts";
+import { ChatMarkdown } from "@ella/chat-ui/web";
+import type { BotAvatarSet } from "@ella/contracts";
 import {
   loadPeerHistory,
   newestPageCards,
   pageCardSuperseded,
   peerConversations,
-} from "@rakazo/core";
+} from "@ella/core";
 import {
   BotAvatar,
   Button,
@@ -15,7 +15,7 @@ import {
   DialogContent,
   DialogTitle,
   Spinner,
-} from "@rakazo/ui-web";
+} from "@ella/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { XIcon } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef } from "react";

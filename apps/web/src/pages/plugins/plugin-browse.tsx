@@ -1,14 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ConnectionCatalogItem, PluginMarketplaceEntry } from "@rakazo/contracts";
-import { CATALOG_SEARCH_QUERY_MAX_LENGTH, SUBMIT_PLUGIN_URL } from "@rakazo/contracts";
+import type { ConnectionCatalogItem, PluginMarketplaceEntry } from "@ella/contracts";
+import { CATALOG_SEARCH_QUERY_MAX_LENGTH, SUBMIT_PLUGIN_URL } from "@ella/contracts";
 import {
   CONNECTION_CATALOG_PAGE_SIZE,
   catalogItemKey,
   isRecommendedPlugin,
   managedAppFor,
   OTHER_PLUGINS,
-} from "@rakazo/core";
-import { Button, SectionHeading, Spinner } from "@rakazo/ui-web";
+} from "@ella/core";
+import { Button, SectionHeading, Spinner } from "@ella/ui-web";
 import { ArrowUpRight, Search } from "lucide-react";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import {

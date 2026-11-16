@@ -1,5 +1,5 @@
-import type { PluginMarketplaceEntry, PluginPart } from "@rakazo/contracts";
-import { PluginPartSchema } from "@rakazo/contracts";
+import type { PluginMarketplaceEntry, PluginPart } from "@ella/contracts";
+import { PluginPartSchema } from "@ella/contracts";
 
 export const PLUGIN_CATEGORIES = [
   "productivity",

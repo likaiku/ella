@@ -1,4 +1,4 @@
-import type { Connection, ConnectionCatalogItem } from "@rakazo/contracts";
+import type { Connection, ConnectionCatalogItem } from "@ella/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
   catalogItemAccounts,

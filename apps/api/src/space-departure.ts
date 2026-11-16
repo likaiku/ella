@@ -1,8 +1,8 @@
-import type { JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
-import { runContinueJob } from "@rakazo/adapter-kit";
-import { expireComputerControl, stopCancelledGroupRuns } from "@rakazo/adapters";
-import type { PrismaClient, SpaceDeparture, ThreadEvents } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { JobPublisher, SandboxProvider } from "@ella/adapter-kit";
+import { runContinueJob } from "@ella/adapter-kit";
+import { expireComputerControl, stopCancelledGroupRuns } from "@ella/adapters";
+import type { PrismaClient, SpaceDeparture, ThreadEvents } from "@ella/db";
+import { getLogger } from "@ella/logging";
 
 /**
  * After someone leaves a Space, is removed, or deletes their account: tell clients their runs

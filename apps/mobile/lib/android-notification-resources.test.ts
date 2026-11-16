@@ -7,22 +7,22 @@ import { UI_LOCALES } from "./ui-locale";
 const resources = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "..",
-  "modules/rakazo-notifications/android/src/main/res",
+  "modules/ella-notifications/android/src/main/res",
 );
 const keys = [
-  "rakazo_channel_live",
-  "rakazo_channel_messages",
-  "rakazo_channel_scheduled",
-  "rakazo_channel_attention",
-  "rakazo_live_one",
-  "rakazo_live_many",
-  "rakazo_live_working",
-  "rakazo_scheduled_title",
-  "rakazo_replied_group",
-  "rakazo_replied",
-  "rakazo_attention_failed",
-  "rakazo_attention_takeover",
-  "rakazo_attention_input",
+  "ella_channel_live",
+  "ella_channel_messages",
+  "ella_channel_scheduled",
+  "ella_channel_attention",
+  "ella_live_one",
+  "ella_live_many",
+  "ella_live_working",
+  "ella_scheduled_title",
+  "ella_replied_group",
+  "ella_replied",
+  "ella_attention_failed",
+  "ella_attention_takeover",
+  "ella_attention_input",
 ];
 
 const resourceDirectories = {

@@ -2,16 +2,16 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { RPCHandler } from "@orpc/server/fetch";
-import type { AdapterContext, ComputerRef, JobPublisher, PortableFile } from "@rakazo/adapter-kit";
-import { SandboxDamagedError, SandboxRateLimitError } from "@rakazo/adapter-kit";
+import type { AdapterContext, ComputerRef, JobPublisher, PortableFile } from "@ella/adapter-kit";
+import { SandboxDamagedError, SandboxRateLimitError } from "@ella/adapter-kit";
 import {
   createIdleComputerSweeper,
   FakeSandboxProvider,
   LocalAgentHomeStore,
   provisionComputer,
-} from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+} from "@ella/adapters";
+import type { Actor } from "@ella/contracts";
+import type { PrismaClient } from "@ella/db";
 import {
   asSystem,
   createDb,
@@ -19,7 +19,7 @@ import {
   reconcileComputerRuns,
   runAsSystem,
   runAsTenant,
-} from "@rakazo/db";
+} from "@ella/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "./router.js";
 import { createRouter } from "./router.js";

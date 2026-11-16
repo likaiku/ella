@@ -1,9 +1,9 @@
-import type { MessageBlock, ReplyMode } from "@rakazo/contracts";
+import type { MessageBlock, ReplyMode } from "@ella/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   isBackgroundRunTrigger,
   isConversationalRun,
-} from "@rakazo/core";
+} from "@ella/core";
 import { NO_RESPONSE } from "./silent-reply.js";
 import { messageUserMaxLength } from "./user-progress.js";
 

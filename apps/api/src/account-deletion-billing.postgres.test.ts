@@ -1,10 +1,10 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ArtifactStore, JobPublisher } from "@rakazo/adapter-kit";
-import { BillingEmulator } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { ArtifactStore, JobPublisher } from "@ella/adapter-kit";
+import { BillingEmulator } from "@ella/adapters";
+import type { Actor } from "@ella/contracts";
+import type { PrismaClient, ThreadEvents } from "@ella/db";
 import {
   asSystem,
   createDb,
@@ -12,7 +12,7 @@ import {
   runAsSystem,
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
   SpaceDeletionInProgressError,
-} from "@rakazo/db";
+} from "@ella/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { deleteAccountContent } from "./account-deletion.js";
 import { createBillingService } from "./billing.js";
@@ -59,14 +59,14 @@ class FailingCancelEmulator extends BillingEmulator {
 describePostgres("account deletion billing ordering (PostgreSQL)", () => {
   const stamp = `${process.pid}-${Date.now()}`;
   const userId = `acct-billing-${stamp}`;
-  const email = `acct-billing-${stamp}@rakazo.test`;
+  const email = `acct-billing-${stamp}@ella.test`;
   const organizationIds: string[] = [];
   let prisma: PrismaClient, db: ReturnType<typeof createDb>, root: string;
 
   beforeAll(async () => {
     db = createDb(databaseUrl!);
     prisma = db.prisma;
-    root = await mkdtemp(path.join(tmpdir(), "rakazo-acct-billing-"));
+    root = await mkdtemp(path.join(tmpdir(), "ella-acct-billing-"));
     await asSystem(prisma).user.create({
       data: { id: userId, name: "Account billing", email, emailVerified: false },
     });

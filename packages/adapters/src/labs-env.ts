@@ -1,5 +1,5 @@
-import type { LabFeature } from "@rakazo/contracts";
-import { LAB_FEATURES } from "@rakazo/contracts";
+import type { LabFeature } from "@ella/contracts";
+import { LAB_FEATURES } from "@ella/contracts";
 
 const BOARD_ENV = "TICKET_BOARD_ENABLED";
 

@@ -1,5 +1,5 @@
-import type { Actor } from "@rakazo/contracts";
-import type { RosterChange } from "@rakazo/db";
+import type { Actor } from "@ella/contracts";
+import type { RosterChange } from "@ella/db";
 
 type RosterScope = (actor: Actor, input: unknown, output: unknown) => RosterChange;
 

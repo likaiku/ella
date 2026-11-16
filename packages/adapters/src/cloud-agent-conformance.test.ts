@@ -1,4 +1,4 @@
-import type { AdapterContext, CloudAgentProvider } from "@rakazo/adapter-kit";
+import type { AdapterContext, CloudAgentProvider } from "@ella/adapter-kit";
 import { describe, expect, it } from "vitest";
 import { CursorCloudAgentEmulator, EmulatorCloudAgentProvider } from "./cloud-agent-emulator.js";
 import { cloudAgentsEnabled, createCloudAgentConnection } from "./cloud-agent-factory.js";

@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
-import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { CodexLiveCatalog } from "@rakazo/adapters";
+import { SecretStoreUnavailableError } from "@ella/adapter-kit";
+import type { CodexLiveCatalog } from "@ella/adapters";
 import {
   buildModelConnectPlaintext,
   CHATGPT_OAUTH_PROVIDER,
@@ -21,14 +21,14 @@ import {
   verifyCatalogProviderApiKey,
   verifyOpenAiCompatibleApiKey,
   withModelSettings,
-} from "@rakazo/adapters";
+} from "@ella/adapters";
 import type {
   Actor,
   ModelConnectInput,
   ModelSettingsSave,
   SettingsScope,
   ThinkingLevel,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   canonicalPiProviderId,
   MAX_MODEL_SETTINGS_PER_CONNECTION,
@@ -36,8 +36,8 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   storedPiProviderIds,
   usableModelId,
-} from "@rakazo/contracts";
-import { catalogEntryFor, clampCatalogThinkingLevel, modelSettingsDefaults } from "@rakazo/core";
+} from "@ella/contracts";
+import { catalogEntryFor, clampCatalogThinkingLevel, modelSettingsDefaults } from "@ella/core";
 import {
   deleteUnreferencedCredentialSecret,
   findNewestUserModelCredential,
@@ -48,7 +48,7 @@ import {
   saveModelPreference,
   withTransactionRetry,
   writeModelRole,
-} from "@rakazo/db";
+} from "@ella/db";
 import { mayUsePrivateEndpoint } from "./mcp-servers.js";
 import { assertNoDanglingModelPins } from "./model-pins.js";
 import type { RouterDeps } from "./router.js";

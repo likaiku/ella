@@ -6,21 +6,21 @@ import type {
   JobPublisher,
   SandboxProvider,
   SecretStore,
-} from "@rakazo/adapter-kit";
+} from "@ella/adapter-kit";
 import {
   isSandboxProviderOutage,
   routineJobKey,
   runContinueJob,
   runJobKey,
-} from "@rakazo/adapter-kit";
-import type { Actor, Bot, ComputerMode } from "@rakazo/contracts";
+} from "@ella/adapter-kit";
+import type { Actor, Bot, ComputerMode } from "@ella/contracts";
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   GROUP_MEMBER_MIN,
-} from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+} from "@ella/contracts";
+import { ACTIVE_RUN_STATUSES } from "@ella/core";
+import type { Prisma, PrismaClient } from "@ella/db";
 import {
   cancelRunsInTransaction,
   clearEndedRunState,
@@ -35,8 +35,8 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
   withTransactionRetry,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { BrowserStoppedReleaseError } from "./computer-screens.js";
 import { toComputerRef } from "./computer-support.js";
 import {

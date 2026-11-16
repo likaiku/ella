@@ -1,5 +1,5 @@
-import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
-import { BUILTIN_TOOL_NAMES } from "@rakazo/contracts";
+import type { ActionApprovalRule as StoredActionApprovalRule } from "@ella/contracts";
+import { BUILTIN_TOOL_NAMES } from "@ella/contracts";
 
 export { isSecretAskBlock } from "./ask-kind.js";
 

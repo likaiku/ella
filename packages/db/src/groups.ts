@@ -1,6 +1,6 @@
-import type { Actor, Group, GroupMember, SpaceGroup } from "@rakazo/contracts";
-import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@rakazo/contracts";
-import { displayName } from "@rakazo/core";
+import type { Actor, Group, GroupMember, SpaceGroup } from "@ella/contracts";
+import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@ella/contracts";
+import { displayName } from "@ella/core";
 import { cancelRunsInTransaction } from "./cancel-runs.js";
 import type { Prisma, PrismaClient } from "./client.js";
 import { expireComputerExecutionLeases, restoreBotUnderComputerQuota } from "./computers.js";
@@ -19,6 +19,7 @@ import { readStateFor, snoozedUntilFor, unreadFor } from "./thread-reads.js";
 import { withTransactionRetry } from "./transaction-retry.js";
 
 type GroupRecord = {
+  spaceOwnerApprovals: boolean;
   id: string;
   spaceId: string;
   userId: string;
@@ -79,6 +80,7 @@ function mapGroup(group: GroupRecord): Group {
     pinned: group.pinned,
     sectionId: group.sectionId,
     archivedAt: group.archivedAt?.toISOString() ?? null,
+    spaceOwnerApprovals: group.spaceOwnerApprovals,
     members: mapGroupMembers(group.members),
     threadId: group.thread.id,
     preview,
@@ -462,6 +464,7 @@ export function createGroupRepos(prisma: PrismaClient) {
         name?: string;
         botIds?: string[];
         expectedBotIds?: string[];
+        spaceOwnerApprovals?: boolean;
         pinned?: boolean;
         sectionId?: string | null;
       },
@@ -481,6 +484,14 @@ export function createGroupRepos(prisma: PrismaClient) {
           },
         });
         if (!current?.thread) throw new IsolationError();
+        if (
+          input.spaceOwnerApprovals !== undefined &&
+          !(await tx.spaceMember.findFirst({
+            where: { spaceId: actor.spaceId, userId: actor.userId, role: "owner" },
+            select: { id: true },
+          }))
+        )
+          throw new IsolationError();
         if (input.expectedBotIds) {
           const expected = new Set(input.expectedBotIds);
           const active = current.members.filter((member) => member.bot.archivedAt === null);
@@ -544,6 +555,7 @@ export function createGroupRepos(prisma: PrismaClient) {
             updatedAt: new Date(),
             pinned: input.pinned,
             sectionId: input.sectionId,
+            spaceOwnerApprovals: input.spaceOwnerApprovals,
           },
         });
         const loaded = await tx.chatGroup.findFirstOrThrow({

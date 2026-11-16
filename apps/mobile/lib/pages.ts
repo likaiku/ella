@@ -1,5 +1,5 @@
-import type { PageDetail, PageVisibility } from "@rakazo/contracts";
-import { isServerUnreachable, pageViewerDocument } from "@rakazo/core";
+import type { PageDetail, PageVisibility } from "@ella/contracts";
+import { isServerUnreachable, pageViewerDocument } from "@ella/core";
 import { rpc } from "./api";
 import { getActiveUiLocale } from "./i18n";
 import { loadPageRuntime } from "./page-runtime";

@@ -1,5 +1,5 @@
-import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
-import { isCiphertext } from "@rakazo/db";
+import type { AdapterContext, SecretStore } from "@ella/adapter-kit";
+import { isCiphertext } from "@ella/db";
 import { INFISICAL_REF_PREFIX } from "./infisical-secret-store.js";
 import { deleteSecretBestEffort } from "./secret-store-factory.js";
 

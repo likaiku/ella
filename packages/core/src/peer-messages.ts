@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@ella/contracts";
 import { foldPeerReplies } from "./message-visibility.js";
 import { isPeerReplyBlock, unreturnedPeerReplies } from "./peer-exchanges.js";
 

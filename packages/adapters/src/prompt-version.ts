@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { FLEET_WRITE_TOOL_NAMES, RUN_TRIGGERS } from "@rakazo/contracts";
+import { FLEET_WRITE_TOOL_NAMES, RUN_TRIGGERS } from "@ella/contracts";
 import {
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
-} from "@rakazo/core";
+} from "@ella/core";
 import { builtinAgentTools } from "./builtin-tools.js";
 import { teamWorkspaceInstruction } from "./computer-support.js";
 import { HISTORY_FORMAT_VERSION } from "./pi-runtime-history.js";

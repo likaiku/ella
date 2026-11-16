@@ -1,14 +1,14 @@
 import { getHeapStatistics } from "node:v8";
-import type { BackgroundJobHandlers } from "@rakazo/adapter-kit";
+import type { BackgroundJobHandlers } from "@ella/adapter-kit";
 import {
   HISTORY_COMPACT_MAX_ATTEMPTS,
   historyCompactJob,
   messagingReplyJob,
   teamChatAmbientJob,
-} from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
-import { DatabaseOutage, databaseCapacityBackoffMs } from "@rakazo/db";
-import { createLogger, createTestSink, installLogger, wrapJobPayload } from "@rakazo/logging";
+} from "@ella/adapter-kit";
+import type { PrismaClient } from "@ella/db";
+import { DatabaseOutage, databaseCapacityBackoffMs } from "@ella/db";
+import { createLogger, createTestSink, installLogger, wrapJobPayload } from "@ella/logging";
 import type * as GraphileWorker from "graphile-worker";
 import type { JobHelpers, Runner } from "graphile-worker";
 import { makeWorkerUtils } from "graphile-worker";
@@ -867,7 +867,7 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
     const first = mockRunner();
     run.mockResolvedValueOnce(first.runner);
     const sink = createTestSink();
-    installLogger(createLogger({ service: "rakazo-worker", sinks: [sink] }));
+    installLogger(createLogger({ service: "ella-worker", sinks: [sink] }));
     const host = new GraphileJobWorkerHost({} as Pool, {
       sleep: async () => undefined,
     });
@@ -907,7 +907,7 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
       });
     } finally {
       await host.stop();
-      installLogger(createLogger({ service: "rakazo-worker", level: "off", sinks: [] }));
+      installLogger(createLogger({ service: "ella-worker", level: "off", sinks: [] }));
     }
 
     expect(sink.events).toEqual([

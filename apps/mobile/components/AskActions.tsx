@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
-import { resolveAskChoice } from "@rakazo/core";
+import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@ella/contracts";
+import { resolveAskChoice } from "@ella/core";
 import { useState } from "react";
 import type { ViewProps } from "react-native";
 import { Alert, TextInput, View } from "react-native";
@@ -15,6 +15,7 @@ export function AskActions({
   actions,
   site,
   approval,
+  review,
   instructions,
   disabled,
   selectedAnswer,
@@ -25,6 +26,7 @@ export function AskActions({
   actions: AskAction[];
   site?: string;
   approval: boolean;
+  review?: boolean;
   instructions?: string;
   disabled?: boolean;
   selectedAnswer?: string;
@@ -60,7 +62,7 @@ export function AskActions({
   }
 
   return (
-    <View style={{ marginTop: 12, gap: 6 }}>
+    <View style={{ marginTop: review ? 0 : 12, gap: 6 }}>
       {editing ? (
         <TextInput
           accessibilityLabel={t`Instructions`}
@@ -76,11 +78,11 @@ export function AskActions({
           flexDirection: approval ? "row" : "column",
           // Option buttons stack full width; a wrapping column sizes its line to the
           // widest button's own width, which collapses stretched buttons.
-          flexWrap: approval ? "wrap" : "nowrap",
+          flexWrap: approval && !review ? "wrap" : "nowrap",
           gap: 6,
         }}
       >
-        {displayActions.map((action) => {
+        {(review ? [...displayActions].reverse() : displayActions).map((action) => {
           const emphasized = action.id === "allow" || action.id === "always";
           if (instructions !== undefined)
             return (
@@ -117,7 +119,8 @@ export function AskActions({
               onAccessibilityAction={onAccessibilityAction}
               label={askActionLabel(action, { approval, site })}
               prominence={emphasized ? "primary" : "secondary"}
-              fill={!approval}
+              fill={review || !approval}
+              style={review ? { flex: emphasized ? 1.4 : 1, minWidth: 0 } : undefined}
               selected={
                 approval || selectedAnswer === undefined
                   ? undefined

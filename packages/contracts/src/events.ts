@@ -131,6 +131,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     kind: z.literal("ask"),
     text: z.string(),
     approvalEffectId: Id.optional(),
+    spaceOwnerReview: z.boolean().optional(),
     instructionUpdate: z
       .object({
         botId: Id,

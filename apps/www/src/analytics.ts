@@ -1,4 +1,4 @@
-import { rememberSignupAttribution } from "@rakazo/core/signup-attribution";
+import { rememberSignupAttribution } from "@ella/core/signup-attribution";
 
 rememberSignupAttribution(window);
 

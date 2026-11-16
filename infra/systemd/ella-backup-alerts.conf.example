@@ -1,0 +1,9 @@
+# Optional drop-in: /etc/systemd/system/ella-backup.service.d/alerts.conf
+[Unit]
+OnFailure=ella-backup-alert.service
+
+[Service]
+ExecStartPost=-/usr/local/sbin/ella-host-alert backup-failure ""
+ReadWritePaths=/var/lib/ella/alerts
+StateDirectory=ella/alerts
+StateDirectoryMode=0700

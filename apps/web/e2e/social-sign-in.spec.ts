@@ -79,7 +79,7 @@ test("sign-in offers Google and Apple before email", async ({ page }, testInfo) 
   await page.emulateMedia({ colorScheme: "light" });
 
   await page.goto("/sign-up");
-  await expect(page.getByRole("heading", { name: "Create your Rakazo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Create your Ella" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue with Apple" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue with email" })).toBeVisible();
@@ -111,7 +111,7 @@ test("returning people see the sign-in method they used last", async ({ page }, 
 });
 
 test("a successful email sign-up is remembered for the next sign-in", async ({ page }) => {
-  await signup(page, `last-used-${Date.now()}@rakazo.test`, "password12", "Last Used QA");
+  await signup(page, `last-used-${Date.now()}@ella.test`, "password12", "Last Used QA");
   const cookie = (await page.context().cookies()).find(({ name }) => name === LAST_SIGN_IN_COOKIE);
   expect(cookie?.value).toBe("email");
   expect(cookie?.httpOnly).toBe(false);
@@ -142,7 +142,7 @@ test("one provider spans the chooser row", async ({ page }, testInfo) => {
 test("sign-in hides the chooser when none are configured", async ({ page }, testInfo) => {
   await mockSignedOut(page, []);
   await page.goto("/sign-in");
-  await expect(page.getByRole("heading", { name: "Sign in to Rakazo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to Ella" })).toBeVisible();
   await expect(page.getByText("Welcome back")).toHaveCount(0);
   await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
@@ -186,7 +186,7 @@ test("linked social accounts use a supported deletion confirmation method", asyn
 }, testInfo) => {
   await signup(
     page,
-    `social-confirmation-${Date.now()}@rakazo.test`,
+    `social-confirmation-${Date.now()}@ella.test`,
     "password12",
     "Confirmation QA",
   );

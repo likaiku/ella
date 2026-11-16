@@ -44,6 +44,25 @@ describe("answerableAskMessageIds", () => {
     ).toEqual(new Set(["question", "approval"]));
   });
 
+  it("offers a channel connector approval to the space owner", () => {
+    const snapshot = {
+      activeRuns: [{ id: "run", status: "waiting_input", userId: "requester" }],
+      messages: [
+        {
+          id: "approval",
+          runId: "run",
+          blocks: [{ kind: "ask", approvalEffectId: "effect", spaceOwnerReview: true }],
+        },
+        { id: "question", runId: "run", blocks: [{ kind: "ask" }] },
+      ],
+    };
+    expect(answerableAskMessageIds(snapshot, "member")).toEqual(new Set());
+    expect(answerableAskMessageIds(snapshot, "requester")).toEqual(new Set(["question"]));
+    expect(
+      answerableAskMessageIds({ ...snapshot, canReviewSpaceOwnerApprovals: true }, "reviewer"),
+    ).toEqual(new Set(["approval"]));
+  });
+
   it("ignores answered prompts and prompts from non-waiting runs", () => {
     expect(
       answerableAskMessageIds({

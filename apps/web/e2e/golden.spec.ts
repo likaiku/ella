@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { CONNECTION_LABEL_MAX_LENGTH } from "@rakazo/contracts";
+import { CONNECTION_LABEL_MAX_LENGTH } from "@ella/contracts";
 import {
   activeBotId,
   captureScreenshot,
@@ -22,7 +22,7 @@ test.describe.configure({ mode: "serial" });
 
 test("takeover, routine, plugins, and export are reachable", async ({ page }, testInfo) => {
   const stamp = Date.now();
-  await signup(page, `flow-${stamp}@rakazo.test`, "password12", "Flow");
+  await signup(page, `flow-${stamp}@ella.test`, "password12", "Flow");
   await completeOnboarding(page);
 
   const composer = page.getByPlaceholder(/Message/);
@@ -350,7 +350,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     );
   });
   const stamp = Date.now();
-  const email = `shell-${stamp}@rakazo.test`;
+  const email = `shell-${stamp}@ella.test`;
   await signup(page, email, "password12", "Shell");
   await completeOnboarding(page);
   await page.evaluate(() => {

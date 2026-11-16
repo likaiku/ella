@@ -1,6 +1,6 @@
 import { setImmediate } from "node:timers/promises";
-import type { ProcessEvent } from "@rakazo/adapter-kit";
-import { redactSecrets } from "@rakazo/core";
+import type { ProcessEvent } from "@ella/adapter-kit";
+import { redactSecrets } from "@ella/core";
 import { redactShellStreams } from "./agent-environment.js";
 import { automated } from "./automated-messages.js";
 import { shortenPlainText } from "./context-selection.js";

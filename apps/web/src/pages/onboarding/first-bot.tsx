@@ -1,12 +1,12 @@
 import { Trans } from "@lingui/react/macro";
-import { BOT_COLOR_LIST } from "@rakazo/contracts";
-import { Button } from "@rakazo/ui-web";
+import { BOT_COLOR_LIST } from "@ella/contracts";
+import { Button } from "@ella/ui-web";
 import { rpc } from "../../lib/rpc";
 
 const FIRST_BOT_NAME = "Chief";
 const FIRST_BOT_COLOR = BOT_COLOR_LIST.find((color) => color.id === "orange")!.hex;
 const FIRST_BOT_SPAWN_KEY = "onboarding:first";
-const FIRST_BOT_LOCK = "rakazo:onboarding-first-bot";
+const FIRST_BOT_LOCK = "ella:onboarding-first-bot";
 
 /** Survives StrictMode remounts; concurrent first-bot creates share one in-flight attempt. */
 let firstBotEnsure: Promise<{ id: string }> | null = null;

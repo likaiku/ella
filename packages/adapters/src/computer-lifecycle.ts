@@ -5,7 +5,7 @@ import type {
   ComputerRef,
   JobPublisher,
   SandboxProvider,
-} from "@rakazo/adapter-kit";
+} from "@ella/adapter-kit";
 import {
   computerControlExpireJobKey,
   SandboxAllowanceUsedError,
@@ -13,8 +13,8 @@ import {
   SandboxSizeUnavailableError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
-} from "@rakazo/adapter-kit";
-import type { ComputerSize, ComputerUpdate } from "@rakazo/contracts";
+} from "@ella/adapter-kit";
+import type { ComputerSize, ComputerUpdate } from "@ella/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   abortableDelay,
@@ -22,8 +22,8 @@ import {
   isRetryableError,
   parseScreenLeaseId,
   screenLeaseId,
-} from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+} from "@ella/core";
+import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
 import {
   expireComputerExecutionLeases,
   isUniqueViolation,
@@ -33,8 +33,8 @@ import {
   recordComputerRunStart,
   spaceTakesWork,
   withTransactionRetry,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
 import {
   clearInactiveUserComputerControl,
   endTeachingWithLease,

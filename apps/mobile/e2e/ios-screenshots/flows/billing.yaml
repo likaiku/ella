@@ -1,11 +1,11 @@
-appId: com.rakazo.app
+appId: com.ella.app
 name: Billing
 ---
 - runFlow:
     file: ../subflows/sign-in.yaml
     env:
-      RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_EMAIL}
-- openLink: "rakazo:///billing"
+      ELLA_ACTIVE_EMAIL: ${ELLA_SCREENSHOT_EMAIL}
+- openLink: "ella:///billing"
 - extendedWaitUntil:
     visible: ".*Renews.*|.*Plan.*"
     timeout: 15000
@@ -19,14 +19,14 @@ name: Billing
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 02-billing-tiers
-- openLink: "rakazo:///wallet"
+- openLink: "ella:///wallet"
 - extendedWaitUntil:
     visible: "Disconnect"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 03-wallet
-- openLink: "rakazo:///spending-limit"
+- openLink: "ella:///spending-limit"
 - extendedWaitUntil:
     visible: "Amount.*"
     timeout: 15000

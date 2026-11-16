@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { tokensForAppearance } from "@rakazo/ui-tokens";
+import { tokensForAppearance } from "@ella/ui-tokens";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -234,7 +234,7 @@ it.each(["in", "up"])("offers a provider before the email form in %s mode", asyn
   expect(button("Continue with Example")).toBeDefined();
   expect(button("Continue with email")).toBeDefined();
   expect(host.textContent).toContain("or");
-  expect(host.textContent).toContain(mode === "in" ? "Welcome back" : "Create your Rakazo");
+  expect(host.textContent).toContain(mode === "in" ? "Welcome back" : "Create your Ella");
   await press("Continue with email");
   expect(input("Email")).not.toBeNull();
   expect(button("Back")).toBeDefined();

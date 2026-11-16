@@ -1,12 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { BOT_COLOR_LIST, signInProviders } from "@rakazo/contracts";
+import { signInProviders } from "@ella/contracts";
 import {
   credentialIssue,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   signupRequiresEmailVerification,
   suggestEmailCorrection,
-} from "@rakazo/core";
+} from "@ella/core";
+import { PRODUCT_NAME } from "@ella/ui-tokens";
 import {
   Button,
   Input,
@@ -15,7 +16,7 @@ import {
   InputOTPSlot,
   Label,
   LogoAvatar,
-} from "@rakazo/ui-web";
+} from "@ella/ui-web";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -81,17 +82,15 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   );
   const passwordFieldId = mode === "in" ? "current-password" : "new-password";
   const title =
-    sent || codeStep ? (
-      <Trans>Check your email</Trans>
-    ) : presented && mode === "in" ? (
-      <Trans>Welcome back</Trans>
-    ) : mode === "in" ? (
-      <Trans>Sign in to Rakazo</Trans>
-    ) : mode === "up" ? (
-      <Trans>Create your Rakazo</Trans>
-    ) : (
-      <Trans>Reset your password</Trans>
-    );
+    sent || codeStep
+      ? t`Check your email`
+      : presented && mode === "in"
+        ? t`Welcome back`
+        : mode === "in"
+          ? t`Sign in to Ella`.replace("Ella", PRODUCT_NAME)
+          : mode === "up"
+            ? t`Create your Ella`.replace("Ella", PRODUCT_NAME)
+            : t`Reset your password`;
 
   useEffect(() => {
     setEmailStep(false);
@@ -638,7 +637,7 @@ export function AuthFrame({
   return (
     <div
       className="flex min-h-full flex-col bg-background text-foreground"
-      data-rakazo-surface="auth"
+      data-ella-surface="auth"
     >
       <div className="app-drag flex items-center gap-2 px-5 py-[18px]">
         <WindowChrome />
@@ -654,11 +653,7 @@ export function AuthFrame({
         >
           {leading ? <div className="mb-4 self-start">{leading}</div> : null}
           <div className={surface ? "flex w-full flex-col items-center" : "contents"}>
-            <LogoAvatar
-              size={74}
-              avatarValue={BOT_COLOR_LIST.find((color) => color.id === "orange")?.hex}
-              motion={false}
-            />
+            <LogoAvatar size={74} motion={false} />
             <h1
               aria-live="polite"
               className={

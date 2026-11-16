@@ -6,9 +6,9 @@ import type {
   Space,
   SpaceMemoryConfig,
   UsageSummary,
-} from "@rakazo/contracts";
-import { parseLabs } from "@rakazo/contracts";
-import { writeSaved } from "@rakazo/core/query";
+} from "@ella/contracts";
+import { parseLabs } from "@ella/contracts";
+import { writeSaved } from "@ella/core/query";
 import { useQuery } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useCallback } from "react";

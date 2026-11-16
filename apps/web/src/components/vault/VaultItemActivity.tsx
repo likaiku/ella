@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { SettingsScope } from "@rakazo/contracts";
-import { Button } from "@rakazo/ui-web";
+import type { SettingsScope } from "@ella/contracts";
+import { Button } from "@ella/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { useSpaceQueries } from "../../lib/query";

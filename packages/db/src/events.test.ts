@@ -1,14 +1,14 @@
-import type { RealtimeFanout } from "@rakazo/adapter-kit";
+import type { RealtimeFanout } from "@ella/adapter-kit";
 import {
   BOT_SECRET_VALUE_MAX_LENGTH,
   encodeLoginSecret,
   STEP_SCREENSHOT_MIME_TYPES,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   TAKEOVER_COMPUTER_DONE_STATE,
   TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
-} from "@rakazo/core";
+} from "@ella/core";
 import { describe, expect, it, vi } from "vitest";
 import { commitBotUpdate } from "./bot-update.js";
 import type { PrismaClient } from "./client.js";
@@ -2338,7 +2338,12 @@ describe("answerRunInput approvals", () => {
         type: "approval.decided",
         userId: "user-1",
         spaceId: "workspace-1",
-        metadata: { decision: "allow", effectKind: "connector_write", runId: "run-1" },
+        metadata: {
+          decision: "allow",
+          effectKind: "connector_write",
+          effectId: "effect-1",
+          runId: "run-1",
+        },
       }),
     });
 
@@ -2357,54 +2362,95 @@ describe("answerRunInput approvals", () => {
     });
   });
 
-  it("leaves an approval to the run's own user in a shared space", async () => {
-    const tx = {
-      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
-      message: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: "message-1",
-          blocks: [
-            {
-              kind: "ask",
-              approvalEffectId: "effect-1",
-              text: "Review before writing",
-              status: "pending",
-              actions: [
-                { id: "allow", label: "Allow once" },
-                { id: "deny", label: "Deny" },
-              ],
-            },
-          ],
-        }),
-        update: vi.fn(),
-      },
-      run: {
-        findFirst: vi.fn().mockResolvedValue({ botId: "bot-1", userId: "user-1" }),
-        updateMany: vi.fn(),
-      },
-      externalEffect: { findFirst: vi.fn(), update: vi.fn() },
-    };
-    const prisma = {
-      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
-    } as unknown as PrismaClient;
-
-    await expect(
-      answerRunInput(
-        prisma,
-        {
-          spaceId: "workspace-1",
-          threadId: "thread-1",
-          runId: "run-1",
-          messageId: "message-1",
-          answeredByUserId: "user-2",
-          answer: "allow",
+  it.each([
+    { enabled: false, owner: true, answer: "allow", accepted: false },
+    { enabled: true, owner: false, answer: "allow", accepted: false },
+    { enabled: true, owner: true, answer: "always", accepted: false },
+    { enabled: true, owner: true, answer: "allow", accepted: true },
+    { enabled: true, owner: true, answer: "deny", accepted: true },
+  ])(
+    "decides a channel connector action as the space owner ($enabled, $owner, $answer)",
+    async ({ enabled, owner, answer, accepted }) => {
+      const tx = {
+        $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+        message: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: "message-1",
+            blocks: [
+              {
+                kind: "ask",
+                approvalEffectId: "effect-1",
+                spaceOwnerReview: enabled,
+                text: "Review before writing",
+                status: "pending",
+                actions: [
+                  { id: "allow", label: "Allow once" },
+                  { id: "deny", label: "Deny" },
+                ],
+              },
+            ],
+          }),
+          update: vi.fn(),
         },
-        new TestFanout(),
-      ),
-    ).resolves.toBe(false);
-    expect(tx.externalEffect.update).not.toHaveBeenCalled();
-    expect(tx.run.updateMany).not.toHaveBeenCalled();
-  });
+        run: {
+          findFirst: vi.fn().mockResolvedValue({ botId: "bot-1", userId: "user-1" }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
+        },
+        spaceMember: { findFirst: vi.fn().mockResolvedValue(owner ? { id: "member" } : null) },
+        externalEffect: {
+          findFirst: vi.fn().mockResolvedValue({ id: "effect-1", kind: "connector_write" }),
+          update: vi.fn(),
+        },
+        thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
+        event: { create: vi.fn().mockResolvedValue(event(10)) },
+      };
+      const prisma = {
+        $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+      } as unknown as PrismaClient;
+
+      await expect(
+        answerRunInput(
+          prisma,
+          {
+            spaceId: "workspace-1",
+            threadId: "thread-1",
+            runId: "run-1",
+            messageId: "message-1",
+            answeredByUserId: "user-2",
+            answer,
+          },
+          new TestFanout(),
+        ),
+      ).resolves.toBe(accepted);
+      if (!accepted) {
+        expect(tx.externalEffect.update).not.toHaveBeenCalled();
+        expect(tx.run.updateMany).not.toHaveBeenCalled();
+        return;
+      }
+      expect(tx.spaceMember.findFirst).toHaveBeenCalledWith({
+        where: {
+          spaceId: "workspace-1",
+          userId: "user-2",
+          role: "owner",
+          space: {
+            chatGroups: {
+              some: {
+                spaceOwnerApprovals: true,
+                archivedAt: null,
+                thread: { id: "thread-1" },
+              },
+            },
+          },
+        },
+        select: { id: true },
+      });
+      expect(tx.externalEffect.update).toHaveBeenCalledWith({
+        where: { id: "effect-1" },
+        data: { status: answer === "allow" ? "approved" : "denied" },
+      });
+    },
+  );
 
   it("leaves an Ask first sign-in to the run's own user in a group thread", async () => {
     const effect = {

@@ -3,15 +3,15 @@ import type {
   ModelCredential,
   ModelHeaderRow,
   ThinkingLevel,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   modelHeadersInput,
   modelRoutingForm,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   openAiCompatibleProbeSuccessMessage,
-} from "@rakazo/contracts";
-import type { ConnectionFormFields } from "@rakazo/core";
-import { createModelProbe, initialModelProbeState, savedCompatibleModelIds } from "@rakazo/core";
+} from "@ella/contracts";
+import type { ConnectionFormFields } from "@ella/core";
+import { createModelProbe, initialModelProbeState, savedCompatibleModelIds } from "@ella/core";
 import { useMemo, useRef, useState } from "react";
 import type { ModelCatalogEntry } from "../../lib/model-auth";
 import type { ModelPreflightFailure } from "../../lib/model-connection-preflight";

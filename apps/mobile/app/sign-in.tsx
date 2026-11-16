@@ -1,12 +1,13 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { signInProviders } from "@rakazo/contracts";
+import { signInProviders } from "@ella/contracts";
 import {
   credentialIssue,
   MAX_PASSWORD_LENGTH,
   PASSWORD_RULES,
   suggestEmailCorrection,
-} from "@rakazo/core";
+} from "@ella/core";
+import { PRODUCT_NAME } from "@ella/ui-tokens";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useState } from "react";
 import {
@@ -337,11 +338,11 @@ export default function SignIn() {
                     : presented && mode === "in"
                       ? t`Welcome back`
                       : presented && mode === "up"
-                        ? t`Create your Rakazo`
+                        ? t`Create your Ella`.replace("Ella", PRODUCT_NAME)
                         : mode === "in"
-                          ? t`Sign in to Rakazo`
+                          ? t`Sign in to Ella`.replace("Ella", PRODUCT_NAME)
                           : mode === "up"
-                            ? t`Sign up for Rakazo`
+                            ? t`Sign up for Ella`.replace("Ella", PRODUCT_NAME)
                             : t`Reset your password`}
                 </Text>
                 {presented ? (
@@ -354,7 +355,7 @@ export default function SignIn() {
                     }}
                   >
                     {mode === "in"
-                      ? t`Sign in to continue to Rakazo`
+                      ? t`Sign in to continue to Ella`.replace("Ella", PRODUCT_NAME)
                       : t`Persistent AI teammates that do real work`}
                   </Text>
                 ) : null}

@@ -1,6 +1,6 @@
-import type { RealtimeFanout } from "@rakazo/adapter-kit";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
-import { releasedTakeoverComputerBlocks } from "@rakazo/core";
+import type { RealtimeFanout } from "@ella/adapter-kit";
+import { MessageBlock as MessageBlockSchema } from "@ella/contracts";
+import { releasedTakeoverComputerBlocks } from "@ella/core";
 import type { Prisma, PrismaClient } from "./client.js";
 import { notifyRealtime } from "./event-stream.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";

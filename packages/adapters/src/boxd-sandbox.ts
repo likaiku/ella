@@ -16,13 +16,13 @@ import type {
   ScreenRequest,
   TerminalRequest,
   WorkspaceExportLimits,
-} from "@rakazo/adapter-kit";
+} from "@ella/adapter-kit";
 import {
   SandboxRateLimitError,
   SandboxUnavailableError,
   WorkspaceTooLargeError,
-} from "@rakazo/adapter-kit";
-import { boundedSandboxCommandTimeoutMs } from "@rakazo/core";
+} from "@ella/adapter-kit";
+import { boundedSandboxCommandTimeoutMs } from "@ella/core";
 import {
   BASE_SNAPSHOT_BUILD_TIMEOUT_MS,
   BaseSnapshotCache,
@@ -53,10 +53,10 @@ import {
 
 const DISPLAY_START = 20;
 const HOME = "/home/boxd";
-const WORKSPACE = `${HOME}/rakazo-home`;
+const WORKSPACE = `${HOME}/ella-home`;
 const BROWSER_PROFILES = `${WORKSPACE}/.browser-profiles`;
 /** Outside the workspace so checkpoints never carry it. */
-const COMMAND_ENV = `${HOME}/.rakazo-command-env`;
+const COMMAND_ENV = `${HOME}/.ella-command-env`;
 /** The desktop gateway serves every screen and terminal on this port, each behind its own token. */
 const SCREEN_PORT = 6100;
 const SCREEN_PROXY = "screen";
@@ -178,13 +178,13 @@ export class BoxdSandboxProvider implements SandboxProvider {
       }
     }
     const fromSnapshot = await this.computerSnapshot(context.signal);
-    const name = `rakazo-${randomUUID().replaceAll("-", "").slice(0, 20)}`;
+    const name = `ella-${randomUUID().replaceAll("-", "").slice(0, 20)}`;
     const params = {
       name,
       ...(this.org ? { org: this.org } : {}),
       // Bots run untrusted code: no boxd credentials inside, and no route to other machines.
       isolated: true,
-      // Rakazo's idle sleep stops the computer; boxd's own counts only network traffic and would
+      // Ella's idle sleep stops the computer; boxd's own counts only network traffic and would
       // freeze a long command that prints nothing.
       config: { autoSuspendTimeout: 0 },
     };
@@ -216,7 +216,7 @@ export class BoxdSandboxProvider implements SandboxProvider {
     // A save already in progress, from another process or an earlier run, may finish it.
     if ((await this.settledSnapshot(name, signal)) === "ready") return { name, built: false };
     const machine = await this.client.machines.create({
-      name: `rakazo-snapshot-${randomUUID().replaceAll("-", "").slice(0, 12)}`,
+      name: `ella-snapshot-${randomUUID().replaceAll("-", "").slice(0, 12)}`,
       ...(this.org ? { org: this.org } : {}),
       isolated: true,
       config: { autoSuspendTimeout: 0 },

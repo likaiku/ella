@@ -1,9 +1,9 @@
-import type { ConnectorCatalogItem } from "@rakazo/adapter-kit";
-import { planLiveConnectionSync } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError, recordSecurityEvent } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { ConnectorCatalogItem } from "@ella/adapter-kit";
+import { planLiveConnectionSync } from "@ella/adapters";
+import type { Actor } from "@ella/contracts";
+import type { Prisma, PrismaClient } from "@ella/db";
+import { IsolationError, recordSecurityEvent } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import {
   beginConnection,
   completeConnection,

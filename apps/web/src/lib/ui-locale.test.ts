@@ -1,4 +1,4 @@
-import { APP_LOCALE_LABELS } from "@rakazo/core";
+import { APP_LOCALE_LABELS } from "@ella/core";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   normalizeUiLocale,
@@ -95,22 +95,16 @@ describe("normalizeUiLocale", () => {
 
 describe("resolveUiLocale", () => {
   it("resolves Polish from browser, environment and saved preferences", () => {
-    expect(resolveUiLocale({ stored: null, envDefault: null, navigatorLanguage: "pl-PL" })).toBe(
-      "pl",
-    );
-    expect(resolveUiLocale({ stored: null, envDefault: "pl", navigatorLanguage: "en" })).toBe("pl");
-    expect(resolveUiLocale({ stored: "pl", envDefault: "de", navigatorLanguage: "en" })).toBe("pl");
-    expect(resolveUiLocale({ stored: "en", envDefault: "pl", navigatorLanguage: "pl-PL" })).toBe(
-      "en",
-    );
+    expect(resolveUiLocale({ stored: null, envDefault: "pl" })).toBe("pl");
+    expect(resolveUiLocale({ stored: "pl", envDefault: "de" })).toBe("pl");
+    expect(resolveUiLocale({ stored: "en", envDefault: "pl" })).toBe("en");
   });
 
-  it("prefers the saved choice over env and navigator", () => {
+  it("prefers the saved choice over the deployment default", () => {
     expect(
       resolveUiLocale({
         stored: "ko",
         envDefault: "de",
-        navigatorLanguage: "en-US",
       }),
     ).toBe("ko");
   });
@@ -120,68 +114,19 @@ describe("resolveUiLocale", () => {
       resolveUiLocale({
         stored: null,
         envDefault: "de-AT",
-        navigatorLanguage: "ko-KR",
       }),
     ).toBe("de");
   });
 
-  it("uses navigator.language next, then English", () => {
-    expect(
-      resolveUiLocale({
-        stored: null,
-        envDefault: null,
-        navigatorLanguage: "ko-KR",
-      }),
-    ).toBe("ko");
-    expect(
-      resolveUiLocale({
-        stored: null,
-        envDefault: null,
-        navigatorLanguage: "zh-CN",
-      }),
-    ).toBe("zh-CN");
-    expect(
-      resolveUiLocale({
-        stored: null,
-        envDefault: null,
-        navigatorLanguage: "es-MX",
-      }),
-    ).toBe("es");
-    expect(
-      resolveUiLocale({
-        stored: null,
-        envDefault: null,
-        navigatorLanguage: "ru-RU",
-      }),
-    ).toBe("ru");
-    expect(
-      resolveUiLocale({
-        stored: null,
-        envDefault: null,
-        navigatorLanguage: "fr-FR",
-      }),
-    ).toBe("fr");
-    expect(
-      resolveUiLocale({
-        stored: null,
-        envDefault: null,
-        navigatorLanguage: "nl-NL",
-      }),
-    ).toBe("nl");
-    expect(
-      resolveUiLocale({
-        stored: null,
-        envDefault: null,
-        navigatorLanguage: null,
-      }),
-    ).toBe("en");
+  it("defaults a fresh profile to Simplified Chinese", () => {
+    expect(resolveUiLocale({ stored: null, envDefault: null })).toBe("zh-CN");
   });
 
   it("reads localStorage via the storage helper", () => {
     const storage = {
       getItem: (key: string) => (key === UI_LOCALE_STORAGE_KEY ? "de" : null),
     };
-    expect(resolveUiLocale({ storage, envDefault: null, navigatorLanguage: null })).toBe("de");
+    expect(resolveUiLocale({ storage, envDefault: null })).toBe("de");
   });
 });
 
@@ -192,14 +137,14 @@ describe("blocked storage", () => {
     else Reflect.deleteProperty(globalThis, "localStorage");
   });
 
-  it("falls back to the browser language and skips saving when reading storage throws", () => {
+  it("uses Simplified Chinese and skips saving when reading storage throws", () => {
     Object.defineProperty(globalThis, "localStorage", {
       configurable: true,
       get() {
         throw new DOMException("Access is denied for this document.", "SecurityError");
       },
     });
-    expect(resolveUiLocale({ envDefault: null, navigatorLanguage: "de-DE" })).toBe("de");
+    expect(resolveUiLocale({ envDefault: null })).toBe("zh-CN");
     expect(() => persistUiLocale("de")).not.toThrow();
   });
 });
@@ -217,18 +162,9 @@ describe("persistUiLocale", () => {
 });
 
 describe("Traditional Chinese preferences", () => {
-  it("uses the device locale and lets a saved choice override it", () => {
-    expect(resolveUiLocale({ stored: null, envDefault: null, navigatorLanguage: "zh-TW" })).toBe(
-      "zh-TW",
-    );
-    expect(resolveUiLocale({ stored: "zh-TW", envDefault: "en", navigatorLanguage: "zh-CN" })).toBe(
-      "zh-TW",
-    );
-    expect(
-      resolveUiLocale({ stored: "zh-CN", envDefault: "zh-TW", navigatorLanguage: "zh-TW" }),
-    ).toBe("zh-CN");
-    expect(resolveUiLocale({ stored: null, envDefault: "zh-TW", navigatorLanguage: "en" })).toBe(
-      "zh-TW",
-    );
+  it("honors Traditional Chinese when saved or configured", () => {
+    expect(resolveUiLocale({ stored: "zh-TW", envDefault: "en" })).toBe("zh-TW");
+    expect(resolveUiLocale({ stored: "zh-CN", envDefault: "zh-TW" })).toBe("zh-CN");
+    expect(resolveUiLocale({ stored: null, envDefault: "zh-TW" })).toBe("zh-TW");
   });
 });

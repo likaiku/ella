@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { SandboxRateLimitError, SandboxSizeUnavailableError } from "@rakazo/adapter-kit";
-import type { ComputerSize } from "@rakazo/contracts";
-import { COMPUTER_SIZE_SPECS } from "@rakazo/contracts";
+import { SandboxRateLimitError, SandboxSizeUnavailableError } from "@ella/adapter-kit";
+import type { ComputerSize } from "@ella/contracts";
+import { COMPUTER_SIZE_SPECS } from "@ella/contracts";
 import { shellQuote } from "./computer-support.js";
 import type {
   CommandResult,

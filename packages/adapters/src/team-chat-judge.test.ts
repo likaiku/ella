@@ -1,4 +1,4 @@
-import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
+import { createLogger, createTestSink, getLogger, installLogger } from "@ella/logging";
 import { describe, expect, it, vi } from "vitest";
 import {
   ModelTeamChatEngagementJudge as Judge,

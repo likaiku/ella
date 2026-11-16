@@ -1,12 +1,12 @@
-import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
-import { appConnectCard, matchAppCatalog, matchesAppConnection } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { AdapterContext, ManagedConnectorProvider } from "@ella/adapter-kit";
+import type { MessageBlock } from "@ella/contracts";
+import { appConnectCard, matchAppCatalog, matchesAppConnection } from "@ella/core";
+import type { PrismaClient, ThreadEvents } from "@ella/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
-} from "@rakazo/db";
+} from "@ella/db";
 
 const RECENT_MESSAGES = 50;
 

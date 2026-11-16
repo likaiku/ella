@@ -1,32 +1,32 @@
-appId: com.rakazo.app
+appId: com.ella.app
 name: Workspace
 ---
 - runFlow:
     file: ../subflows/sign-in.yaml
     env:
-      RAKAZO_ACTIVE_EMAIL: ${RAKAZO_SCREENSHOT_EMAIL}
-- openLink: "rakazo:///board"
+      ELLA_ACTIVE_EMAIL: ${ELLA_SCREENSHOT_EMAIL}
+- openLink: "ella:///board"
 - extendedWaitUntil:
     visible: ".*Draft the launch announcement.*"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 01-board
-- openLink: "rakazo:///approvals"
+- openLink: "ella:///approvals"
 - extendedWaitUntil:
     visible: ".*example.com.*"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 02-approval-rules
-- openLink: "rakazo:///approval-rule-add"
+- openLink: "ella:///approval-rule-add"
 - extendedWaitUntil:
     visible: "Browser act"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 02b-add-approval-rule
-- openLink: "rakazo:///vault"
+- openLink: "ella:///vault"
 - extendedWaitUntil:
     visible: ".*deploy_token.*"
     timeout: 15000
@@ -52,21 +52,21 @@ name: Workspace
     timeout: 3000
 - takeScreenshot: 07-vault-new-card
 - tapOn: "Cancel"
-- openLink: "rakazo:///archived-bots"
+- openLink: "ella:///archived-bots"
 - extendedWaitUntil:
     visible: ".*Archived fixture.*"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 08-archived-bots
-- openLink: "rakazo:///space?spaceId=${RAKAZO_SCREENSHOT_TEAM_SPACE_ID}"
+- openLink: "ella:///space?spaceId=${ELLA_SCREENSHOT_TEAM_SPACE_ID}"
 - extendedWaitUntil:
     visible: ".*Customize.*"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 09-space-settings
-- openLink: "rakazo:///space-members?spaceId=${RAKAZO_SCREENSHOT_TEAM_SPACE_ID}"
+- openLink: "ella:///space-members?spaceId=${ELLA_SCREENSHOT_TEAM_SPACE_ID}"
 - extendedWaitUntil:
     visible: "Owner"
     timeout: 15000

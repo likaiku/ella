@@ -1,14 +1,14 @@
 import { ORPCError } from "@orpc/server";
-import { MEMORY_REVISION_CONFLICT_ERROR } from "@rakazo/adapter-kit";
+import { MEMORY_REVISION_CONFLICT_ERROR } from "@ella/adapter-kit";
 import {
   buildAgentMemoryPrompt,
   isScratchpadStatus,
   listScratchpadItems,
   mapScratchpadItem,
   readAgentMemory,
-} from "@rakazo/adapters";
-import { isDeletableMemoryDocument } from "@rakazo/contracts";
-import { findSpaceMemoryConfig, IsolationError } from "@rakazo/db";
+} from "@ella/adapters";
+import { isDeletableMemoryDocument } from "@ella/contracts";
+import { findSpaceMemoryConfig, IsolationError } from "@ella/db";
 import {
   disconnectMemoryProvider,
   persistMemoryProviderConfig,

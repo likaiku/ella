@@ -74,7 +74,7 @@ export const AgentImportSourceSchema = z.enum([
 export type AgentImportSource = z.infer<typeof AgentImportSourceSchema>;
 
 /**
- * Why an item may not work in Rakazo. Items with a warning start unticked;
+ * Why an item may not work in Ella. Items with a warning start unticked;
  * `unsupported_command` cannot run at all and cannot be selected.
  */
 export const AgentImportWarningSchema = z.enum([

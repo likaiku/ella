@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
+import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@ella/contracts";
 import { notifyManager } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
@@ -37,6 +37,7 @@ const { push, back, replace, params, rpcCalls, saved } = vi.hoisted(() => ({
     label: "Fixture",
     held: null as Promise<void> | null,
     failMe: false,
+    failCredentials: false,
     failConnect: false,
     apiProtocol: undefined as string | undefined,
     reasoning: false,
@@ -64,7 +65,7 @@ vi.mock("./api-live", () => ({}));
 vi.mock("./api", () => ({
   currentApiBase: () => "https://app.example.test",
   captureApiRequestContext: async (spaceId = "space-fixture") => ({
-    headers: { "x-rakazo-space-id": spaceId },
+    headers: { "x-ella-space-id": spaceId },
   }),
   selectedSpaceId: () => "space-fixture",
   rpc: async (
@@ -75,6 +76,7 @@ vi.mock("./api", () => ({
     rpcCalls.push([procedure, input, options]);
     if (saved.held) await saved.held;
     if (saved.failMe && procedure === "me") throw new Error("offline");
+    if (saved.failCredentials && procedure === "models/credentials") throw new Error("offline");
     if (procedure === "me")
       return {
         userId: "user-fixture",
@@ -450,7 +452,7 @@ it("hands a connected model back to the slot that asked for it", async () => {
 });
 
 describe("a Space's model override", () => {
-  const otherSpace = { headers: { "x-rakazo-space-id": "space-other" } };
+  const otherSpace = { headers: { "x-ella-space-id": "space-other" } };
 
   it("edits that Space's lists in that Space and leaves connections to the account", async () => {
     params.spaceId = "space-other";
@@ -579,7 +581,7 @@ it("moves bots off their own model onto the main model, keeping failed ones list
       [
         "bots/update",
         { botId: "bot-inbox", modelProvider: null, modelId: null, thinkingLevel: null },
-        { requestContext: { headers: { "x-rakazo-space-id": "space-fixture" } } },
+        { requestContext: { headers: { "x-ella-space-id": "space-fixture" } } },
       ],
     ]);
     expect(container.textContent).toContain("1 bot now uses the space default.");
@@ -701,6 +703,31 @@ it("saves a model's own limits and capabilities from its Manage model screen", a
   }
 });
 
+it("reopens the model form after a failed load and reuses the catalog", async () => {
+  params.credentialId = "credential-fixture";
+  params.modelId = "model-fixture";
+  saved.failCredentials = true;
+  try {
+    await remount(async () => {
+      await act(async () => root.render(createElement(ModelSettingsScreen)));
+    });
+    expect(container.textContent).toContain("Could not load model settings");
+    const retry = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Retry",
+    );
+    expect(retry).toBeDefined();
+    rpcCalls.length = 0;
+    saved.failCredentials = false;
+    await act(async () => retry!.click());
+    expect(field("Context limit")).not.toBeNull();
+    expect(rpcCalls.map(([procedure]) => procedure)).toEqual(["models/credentials"]);
+  } finally {
+    saved.failCredentials = false;
+    delete params.credentialId;
+    delete params.modelId;
+  }
+});
+
 it("leaves a removed model's settings and preserves the selected Space", async () => {
   params.credentialId = "credential-fixture";
   params.modelId = "removed-model";
@@ -737,7 +764,7 @@ it("reads and saves a Space override's model settings in that Space", async () =
     for (const procedure of ["models/credentials", "models/list", "models/saveModelSettings"])
       expect(
         rpcCalls.find(([called]) => called === procedure)?.[2]?.requestContext?.headers,
-      ).toEqual({ "x-rakazo-space-id": "space-override" });
+      ).toEqual({ "x-ella-space-id": "space-override" });
   } finally {
     delete params.credentialId;
     delete params.modelId;
@@ -773,11 +800,11 @@ it("keeps setup help and API key collapsible for generic compatible servers", as
   const row = (name: string) =>
     [...container.querySelectorAll("button")].find((button) => button.textContent === name)!;
   expect(field("API key")).toBeNull();
-  expect(container.textContent).not.toContain("Rakazo adds /v1");
+  expect(container.textContent).not.toContain("Ella adds /v1");
   await act(async () => row("Setup help").click());
-  expect(container.textContent).toContain("Rakazo adds /v1");
+  expect(container.textContent).toContain("Ella adds /v1");
   await act(async () => row("Setup help").click());
-  expect(container.textContent).not.toContain("Rakazo adds /v1");
+  expect(container.textContent).not.toContain("Ella adds /v1");
   await act(async () => row("API key").click());
   expect(field("API key")).not.toBeNull();
   await act(async () => row("API key").click());

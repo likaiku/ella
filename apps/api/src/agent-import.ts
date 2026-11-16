@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import type { SecretStore } from "@rakazo/adapter-kit";
-import type { AgentImportSettings, ImportedMcpServer } from "@rakazo/adapters";
+import type { SecretStore } from "@ella/adapter-kit";
+import type { AgentImportSettings, ImportedMcpServer } from "@ella/adapters";
 import {
   BUILTIN_AGENT_SKILLS,
   isCatalogModelChoice,
   readAgentImportSettings,
   readGrokBotImportSettings,
-} from "@rakazo/adapters";
+} from "@ella/adapters";
 import type {
   Actor,
   AgentImportCreateInput,
@@ -23,14 +23,14 @@ import type {
   CreateRoutineInput as CreateRoutineInputType,
   McpServerConfigInput,
   MessageBlock,
-} from "@rakazo/contracts";
+} from "@ella/contracts";
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   CreateRoutineInput,
   isValidTimeZone,
   MEMORY_INDEX_PATH,
-} from "@rakazo/contracts";
-import type { SkillFiles } from "@rakazo/core";
+} from "@ella/contracts";
+import type { SkillFiles } from "@ella/core";
 import {
   combineImportedInstructions,
   parseAgentImport,
@@ -38,15 +38,15 @@ import {
   readGrokBotExportJson,
   renameRoutineSkillMentions,
   resolveAgentImportNames,
-} from "@rakazo/core";
-import type { McpServer as McpServerRow, Prisma, PrismaClient, Routine } from "@rakazo/db";
+} from "@ella/core";
+import type { McpServer as McpServerRow, Prisma, PrismaClient, Routine } from "@ella/db";
 import {
   appendEventInTransaction,
   availableInSpace,
   createThreadMessageInTransaction,
   isUniqueViolation,
-} from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
 
 type Reader = Pick<Prisma.TransactionClient, "memoryDocument" | "agentSkill" | "mcpServer">;
 type Stored = Awaited<ReturnType<SecretStore["put"]>> | null;

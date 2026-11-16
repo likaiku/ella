@@ -1,4 +1,4 @@
-import type { SearchHit } from "@rakazo/contracts";
+import type { SearchHit } from "@ella/contracts";
 import { textBoundary, truncatePlainText } from "./markdown-plain.js";
 
 const URL_PATTERN = /https?:\/\/[^\s<>"'`\]][^\s<>"'`]*/gi;

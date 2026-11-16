@@ -1,0 +1,11 @@
+[Unit]
+Description=Notify operators when a production backup fails
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ella-host-alert backup-failure "Nightly backup failed. Inspect ella-backup.service on the server."
+StateDirectory=ella/alerts
+StateDirectoryMode=0700
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ella/alerts
+PrivateTmp=true

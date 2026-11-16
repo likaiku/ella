@@ -1,11 +1,11 @@
 import * as timers from "node:timers/promises";
-import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
+import { EmailRecipientRejectedError } from "@ella/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { ResendEmailProvider } from "./resend-email.js";
 
 vi.mock("node:timers/promises", { spy: true });
 
-const config = { apiKey: "fake-api-key", from: "Rakazo <hello@example.test>" };
+const config = { apiKey: "fake-api-key", from: "Ella <hello@example.test>" };
 const message = { to: "user@example.test", subject: "Reset password", text: "Reset link" };
 
 function provider(request: typeof fetch, timeoutMs = 1_000) {

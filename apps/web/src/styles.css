@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "@rakazo/ui-web/styles.css";
+@import "@ella/ui-web/styles.css";
 
 @source "../../packages/ui-web/src/**/*.{ts,tsx}";
 @source "./src/**/*.{ts,tsx}";
@@ -120,4 +120,19 @@ body,
 ::highlight(rk-find-current) {
   background-color: var(--primary);
   color: var(--primary-foreground);
+}
+
+[data-workspace-navigation] {
+  --foreground: var(--sidebar-foreground);
+  --muted-foreground: color-mix(in srgb, var(--sidebar-foreground) 76%, var(--sidebar));
+  --faint-foreground: color-mix(in srgb, var(--sidebar-foreground) 62%, var(--sidebar));
+  --border: var(--sidebar-border);
+  --card: var(--sidebar-accent);
+  --accent: var(--sidebar-accent);
+  --accent-foreground: var(--sidebar-accent-foreground);
+  --input: var(--sidebar-border);
+  --ring: var(--sidebar-foreground);
+  --unread: var(--sidebar-foreground);
+  --status-working: var(--sidebar-foreground);
+  color: var(--sidebar-foreground);
 }

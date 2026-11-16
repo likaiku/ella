@@ -1,5 +1,5 @@
-import type { Actor, MessageBlock, SearchHit } from "@rakazo/contracts";
-import { GROUP_MEMBER_MIN } from "@rakazo/contracts";
+import type { Actor, MessageBlock, SearchHit } from "@ella/contracts";
+import { GROUP_MEMBER_MIN } from "@ella/contracts";
 import {
   displayName,
   escapeJsonSearchWildcards,
@@ -7,15 +7,15 @@ import {
   extractLinksFromText,
   matchesSearchQuery,
   snippetAroundMatch,
-} from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+} from "@ella/core";
+import type { PrismaClient } from "@ella/db";
 import {
   contentEncryptionOf,
   INDEXED_MESSAGE,
   LISTED_ARTIFACT,
   Prisma,
   UNINDEXED_MESSAGE,
-} from "@rakazo/db";
+} from "@ella/db";
 
 const SEARCH_LIMIT = 25;
 /** Cap name matches so content hits (messages/files/links/routines) keep most of the budget. */

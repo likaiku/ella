@@ -1,6 +1,6 @@
-import type { Routine, RpcInput } from "@rakazo/contracts";
-import type { RoutineDraft } from "@rakazo/core";
-import { cronFromPreset, draftFromRoutine, isOneShotRoutineCrons } from "@rakazo/core";
+import type { Routine, RpcInput } from "@ella/contracts";
+import type { RoutineDraft } from "@ella/core";
+import { cronFromPreset, draftFromRoutine, isOneShotRoutineCrons } from "@ella/core";
 import type { RoutineWebTrigger } from "./routine";
 import { routineTriggerNames } from "./routine";
 

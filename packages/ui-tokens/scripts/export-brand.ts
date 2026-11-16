@@ -5,14 +5,12 @@ import { darkTokens } from "../src/index.ts";
 
 const root = new URL("../../../", import.meta.url);
 const path = (name: string) => fileURLToPath(new URL(name, root));
-const source = path("packages/ui-tokens/assets/Rakazo.icon/Assets/orange-bot.png");
+const source = path("packages/ui-tokens/assets/Ella.icon/Assets/lilac-bot.png");
 
-// Match the Icon Composer portrait: the character sits 90 points below center.
 const portrait = await sharp(source).resize(1024, 1024).png().toBuffer();
 async function framed(background: string) {
-  return sharp({ create: { width: 1024, height: 1114, channels: 4, background } })
-    .composite([{ input: portrait, top: 90, left: 0 }])
-    .extract({ left: 0, top: 0, width: 1024, height: 1024 })
+  return sharp({ create: { width: 1024, height: 1024, channels: 4, background } })
+    .composite([{ input: portrait }])
     .png()
     .toBuffer();
 }
@@ -63,14 +61,37 @@ for (const app of ["web", "www"]) {
   await ico(rounded, `${publicDir}/favicon.ico`, [16, 32, 48]);
 }
 await mkdir(path("apps/www/public/brand"), { recursive: true });
-await png(rounded, "apps/www/public/brand/rakazo-mark.png", 256);
+await png(rounded, "apps/www/public/brand/ella-mark.png", 256);
 await png(rounded, "apps/mobile/assets/favicon.png", 128);
 await png(square, "apps/desktop/assets/icon.png", 1024);
+await png(rounded, "apps/desktop/assets/icon-macos.png", 1024);
 await ico(rounded, "apps/desktop/assets/icon.ico", [16, 32, 48, 64, 128, 256]);
+await sharp(square).removeAlpha().png().toFile(path("apps/mobile/assets/icon.png"));
+
+const adaptiveForeground = await sharp(portrait)
+  .resize(840, 840)
+  .extend({ top: 92, bottom: 92, left: 92, right: 92, background: "transparent" })
+  .png()
+  .toBuffer();
+await writeFile(path("apps/mobile/assets/adaptive-icon.png"), adaptiveForeground);
+
+// The monochrome layer keeps the two eyes as cutouts for Android's themed icon.
+const eyeCutouts = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect x="393" y="457" width="51" height="102" rx="25"/><rect x="575" y="457" width="51" height="102" rx="25"/></svg>',
+);
+const adaptiveAlpha = await sharp(adaptiveForeground)
+  .composite([{ input: eyeCutouts, blend: "dest-out" }])
+  .png()
+  .toBuffer();
+const monoMask = await sharp(adaptiveAlpha).extractChannel("alpha").png().toBuffer();
+await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "white" } })
+  .joinChannel(monoMask)
+  .png()
+  .toFile(path("apps/mobile/assets/monochrome-icon.png"));
 
 // The splash shows the character alone, with no plate, so it sits on either splash colour.
 // Keep the existing transparent padding so its visual size stays stable.
-await sharp(await roundedCorners(await framed("transparent")))
+await sharp(portrait)
   .resize(620, 620)
   .extend({ top: 202, bottom: 202, left: 202, right: 202, background: "transparent" })
   .png()

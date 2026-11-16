@@ -1,72 +1,72 @@
 export const ES_MESSAGES: Record<string, string> = {
   "Hi {name},": "Hola, {name}:",
   "Hi there,": "Hola:",
-  "Verify your Rakazo email": "Verifica tu correo para Rakazo",
+  "Verify your Ella email": "Verifica tu correo para Ella",
   "Verify email": "Verificar correo",
-  "Then return to Rakazo to sign in.": "Luego vuelve a Rakazo para iniciar sesión.",
+  "Then return to Ella to sign in.": "Luego vuelve a Ella para iniciar sesión.",
   "This link expires in one hour. If you did not register, ignore this email.":
     "Este enlace vence en una hora. Si no te registraste, ignora este correo.",
-  "Your Rakazo sign-in code": "Tu código para iniciar sesión en Rakazo",
-  "Enter this code to sign in to Rakazo:": "Introduce este código para iniciar sesión en Rakazo:",
+  "Your Ella sign-in code": "Tu código para iniciar sesión en Ella",
+  "Enter this code to sign in to Ella:": "Introduce este código para iniciar sesión en Ella:",
   "This code expires in ten minutes. If you did not request it, ignore this email.":
     "Este código vence en diez minutos. Si no lo pediste, ignora este correo.",
-  "Reset your Rakazo password": "Restablece tu contraseña de Rakazo",
-  "Reset your Rakazo password:": "Restablece tu contraseña de Rakazo:",
+  "Reset your Ella password": "Restablece tu contraseña de Ella",
+  "Reset your Ella password:": "Restablece tu contraseña de Ella:",
   "Reset password": "Restablecer contraseña",
   "This link expires in one hour. If you did not request this, you can ignore this email.":
     "Este enlace vence en una hora. Si no lo pediste, puedes ignorar este correo.",
-  "Confirm Rakazo account deletion": "Confirma la eliminación de tu cuenta de Rakazo",
-  "Enter this code in Rakazo to delete your account:":
-    "Introduce este código en Rakazo para eliminar tu cuenta:",
+  "Confirm Ella account deletion": "Confirma la eliminación de tu cuenta de Ella",
+  "Enter this code in Ella to delete your account:":
+    "Introduce este código en Ella para eliminar tu cuenta:",
   "This code expires in ten minutes. If you did not request deletion, ignore this email.":
     "Este código vence en diez minutos. Si no pediste eliminar tu cuenta, ignora este correo.",
-  "Your Rakazo confirmation code": "Tu código de confirmación de Rakazo",
-  "Enter this code in Rakazo to confirm it's you:":
-    "Introduce este código en Rakazo para confirmar que eres tú:",
-  "Welcome to Rakazo": "Te damos la bienvenida a Rakazo",
-  "Welcome to Rakazo. The people who get the most out of it do three things:":
-    "Te damos la bienvenida a Rakazo. Quienes más partido le sacan hacen tres cosas:",
+  "Your Ella confirmation code": "Tu código de confirmación de Ella",
+  "Enter this code in Ella to confirm it's you:":
+    "Introduce este código en Ella para confirmar que eres tú:",
+  "Welcome to Ella": "Te damos la bienvenida a Ella",
+  "Welcome to Ella. The people who get the most out of it do three things:":
+    "Te damos la bienvenida a Ella. Quienes más partido le sacan hacen tres cosas:",
   "Get the apps": "Descarga las apps",
-  "Rakazo runs on {platforms}, so your bots can reach you wherever you are.":
-    "Rakazo funciona en {platforms}, para que tus bots puedan contactarte estés donde estés.",
+  "Ella runs on {platforms}, so your bots can reach you wherever you are.":
+    "Ella funciona en {platforms}, para que tus bots puedan contactarte estés donde estés.",
   "Join the community": "Únete a la comunidad",
   "See what others are building, get help fast, and tell us what to build next on {discord}.":
     "Mira lo que crean otros, consigue ayuda rápido y cuéntanos qué crear después en {discord}.",
   "Star us on GitHub": "Danos una estrella en GitHub",
-  "Rakazo is open source. {star} helps more people find it.":
-    "Rakazo es de código abierto. {star} ayuda a que más gente lo encuentre.",
+  "Ella is open source. {star} helps more people find it.":
+    "Ella es de código abierto. {star} ayuda a que más gente lo encuentre.",
   "A star on GitHub": "Una estrella en GitHub",
   "Questions? Just reply. I read every one.": "¿Preguntas? Responde a este correo. Leo todos.",
   Unsubscribe: "Cancelar suscripción",
   "Invite a friend": "Invita a un amigo",
-  "Invite a friend to Rakazo: they get {weeks} weeks free, and you earn a free month when they start a qualifying subscription with a new card.":
-    "Invita a un amigo a Rakazo: recibe {weeks} semanas gratis y tú ganas un mes gratis cuando empiece una suscripción válida con una tarjeta nueva.",
-  "Open Rakazo": "Abre Rakazo",
+  "Invite a friend to Ella: they get {weeks} weeks free, and you earn a free month when they start a qualifying subscription with a new card.":
+    "Invita a un amigo a Ella: recibe {weeks} semanas gratis y tú ganas un mes gratis cuando empiece una suscripción válida con una tarjeta nueva.",
+  "Open Ella": "Abre Ella",
   "and choose Invite friends for your link.": "y elige Invitar amigos para obtener tu enlace.",
-  "We received your Rakazo plugin": "Recibimos tu plugin de Rakazo",
-  "Confirm your Rakazo page claim": "Confirma tu solicitud de página en Rakazo",
+  "We received your Ella plugin": "Recibimos tu plugin de Ella",
+  "Confirm your Ella page claim": "Confirma tu solicitud de página en Ella",
   "Confirm claim": "Confirmar solicitud",
   "We review every claim once it's confirmed and will email you when it's done.":
     "Revisamos cada solicitud una vez confirmada y te escribiremos cuando terminemos.",
   "This link expires in one day. If you did not claim a page, ignore this email.":
     "Este enlace vence en un día. Si no reclamaste ninguna página, ignora este correo.",
-  "Your Rakazo page claim: {name}": "Tu solicitud de página en Rakazo: {name}",
+  "Your Ella page claim: {name}": "Tu solicitud de página en Ella: {name}",
   "Your changes to the {name} page are approved.":
     "Tus cambios en la página de {name} están aprobados.",
   "We couldn't approve your changes to the {name} page.":
     "No pudimos aprobar tus cambios en la página de {name}.",
-  "Thanks for submitting a plugin to the Rakazo marketplace.":
-    "Gracias por enviar un plugin al marketplace de Rakazo.",
+  "Thanks for submitting a plugin to the Ella marketplace.":
+    "Gracias por enviar un plugin al marketplace de Ella.",
   "We review every submission and will email you when it's done.":
     "Revisamos cada envío y te escribiremos cuando terminemos.",
   "If you did not submit a plugin, ignore this email.":
     "Si no enviaste ningún plugin, ignora este correo.",
-  "{name} is in the Rakazo marketplace": "{name} ya está en el marketplace de Rakazo",
-  "Your Rakazo plugin submission: {name}": "Tu envío de plugin a Rakazo: {name}",
-  "{name} is now listed in the Rakazo plugin marketplace.":
-    "{name} ya aparece en el marketplace de plugins de Rakazo.",
-  "We couldn't list {name} in the Rakazo plugin marketplace.":
-    "No pudimos publicar {name} en el marketplace de plugins de Rakazo.",
+  "{name} is in the Ella marketplace": "{name} ya está en el marketplace de Ella",
+  "Your Ella plugin submission: {name}": "Tu envío de plugin a Ella: {name}",
+  "{name} is now listed in the Ella plugin marketplace.":
+    "{name} ya aparece en el marketplace de plugins de Ella.",
+  "We couldn't list {name} in the Ella plugin marketplace.":
+    "No pudimos publicar {name} en el marketplace de plugins de Ella.",
   "Your saved computer files will be deleted":
     "Se eliminarán los archivos guardados de tu ordenador",
   "Your saved computer files will be deleted on {date} unless you resubscribe.":

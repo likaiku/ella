@@ -1,14 +1,14 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
-import { runContinueJob } from "@rakazo/adapter-kit";
-import type { LabFeature } from "@rakazo/contracts";
+import type { JobPublisher } from "@ella/adapter-kit";
+import { runContinueJob } from "@ella/adapter-kit";
+import type { LabFeature } from "@ella/contracts";
 import {
   hasLab,
   isTicketCompletedStatus,
   resolveLabs,
   TicketStatusSchema,
-} from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+} from "@ella/contracts";
+import type { PrismaClient } from "@ella/db";
+import { getLogger } from "@ella/logging";
 
 /** Assignment wakes only its current owner, without posting a chat message. */
 export async function wakeTicketAssignee(

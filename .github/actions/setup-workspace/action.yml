@@ -14,7 +14,7 @@ inputs:
     required: false
     default: "none"
   filter:
-    description: Optional pnpm --filter argument (for example @rakazo/desktop...).
+    description: Optional pnpm --filter argument (for example @ella/desktop...).
     required: false
     default: ""
 runs:
@@ -72,11 +72,11 @@ runs:
         fi
         filter_args=()
         if [[ -n "${SETUP_FILTER}" ]]; then
-          filter_args=(--filter "${SETUP_FILTER}" --filter rakazo)
+          filter_args=(--filter "${SETUP_FILTER}" --filter ella)
         fi
         pnpm install --frozen-lockfile "${filter_args[@]}"
         if [[ "${SETUP_ELECTRON}" == "true" ]]; then
-          install_js="$(pnpm --filter @rakazo/desktop exec node -p "require('path').join(require('path').dirname(require.resolve('electron/package.json')), 'install.js')")"
+          install_js="$(pnpm --filter @ella/desktop exec node -p "require('path').join(require('path').dirname(require.resolve('electron/package.json')), 'install.js')")"
           if [[ -z "$install_js" ]]; then
             echo "electron/install.js not found after pnpm install" >&2
             exit 1

@@ -8,12 +8,12 @@ import {
 } from "./pi-local-provider.js";
 
 const ENV_KEYS = [
-  "RAKAZO_LOCAL_MODELS",
-  "RAKAZO_LOCAL_MODELS_URL",
-  "RAKAZO_LOCAL_CONTEXT_WINDOW",
-  "RAKAZO_LOCAL_MAX_TOKENS",
-  "RAKAZO_LOCAL_TOKENS_PER_MINUTE",
-  "RAKAZO_LOCAL_REASONING_MODELS",
+  "ELLA_LOCAL_MODELS",
+  "ELLA_LOCAL_MODELS_URL",
+  "ELLA_LOCAL_CONTEXT_WINDOW",
+  "ELLA_LOCAL_MAX_TOKENS",
+  "ELLA_LOCAL_TOKENS_PER_MINUTE",
+  "ELLA_LOCAL_REASONING_MODELS",
 ] as const;
 
 const saved = new Map<string, string | undefined>();
@@ -28,8 +28,8 @@ afterEach(() => {
 });
 
 function setModels(value: string | undefined) {
-  if (value === undefined) delete process.env.RAKAZO_LOCAL_MODELS;
-  else process.env.RAKAZO_LOCAL_MODELS = value;
+  if (value === undefined) delete process.env.ELLA_LOCAL_MODELS;
+  else process.env.ELLA_LOCAL_MODELS = value;
 }
 
 describe("local model provider", () => {
@@ -58,10 +58,10 @@ describe("local model provider", () => {
   });
 
   it("defaults to the Ollama endpoint and honours an override", () => {
-    delete process.env.RAKAZO_LOCAL_MODELS_URL;
+    delete process.env.ELLA_LOCAL_MODELS_URL;
     expect(localBaseUrl()).toBe("http://127.0.0.1:11434/v1");
 
-    process.env.RAKAZO_LOCAL_MODELS_URL = "http://127.0.0.1:1234/v1";
+    process.env.ELLA_LOCAL_MODELS_URL = "http://127.0.0.1:1234/v1";
     setModels("some-local-model");
     expect(localBaseUrl()).toBe("http://127.0.0.1:1234/v1");
     expect(localProvider()?.getModels()[0]?.baseUrl).toBe("http://127.0.0.1:1234/v1");
@@ -69,23 +69,23 @@ describe("local model provider", () => {
 
   it("rejects an invalid or non-HTTP endpoint", () => {
     for (const bad of ["not-a-url", "file:///tmp/model.sock", "ftp://127.0.0.1/models"]) {
-      process.env.RAKAZO_LOCAL_MODELS_URL = bad;
+      process.env.ELLA_LOCAL_MODELS_URL = bad;
       expect(() => localBaseUrl(), `endpoint "${bad}"`).toThrow(
-        /RAKAZO_LOCAL_MODELS_URL must be an absolute HTTP\(S\) URL/,
+        /ELLA_LOCAL_MODELS_URL must be an absolute HTTP\(S\) URL/,
       );
     }
   });
 
   it("defaults token limits when unset, and honours valid overrides", () => {
     setModels("qwen3:4b");
-    delete process.env.RAKAZO_LOCAL_CONTEXT_WINDOW;
-    delete process.env.RAKAZO_LOCAL_MAX_TOKENS;
+    delete process.env.ELLA_LOCAL_CONTEXT_WINDOW;
+    delete process.env.ELLA_LOCAL_MAX_TOKENS;
     let model = localProvider()?.getModels()[0];
     expect(model?.contextWindow).toBe(32_768);
     expect(model?.maxTokens).toBe(4_096);
 
-    process.env.RAKAZO_LOCAL_CONTEXT_WINDOW = "8192";
-    process.env.RAKAZO_LOCAL_MAX_TOKENS = "512";
+    process.env.ELLA_LOCAL_CONTEXT_WINDOW = "8192";
+    process.env.ELLA_LOCAL_MAX_TOKENS = "512";
     model = localProvider()?.getModels()[0];
     expect(model?.contextWindow).toBe(8192);
     expect(model?.maxTokens).toBe(512);
@@ -96,28 +96,28 @@ describe("local model provider", () => {
     // A typo must not masquerade as the default, and a negative or fractional
     // window must not reach the model definition.
     for (const bad of ["abc", "-5", "0", "3.7", "Infinity", "1e400"]) {
-      process.env.RAKAZO_LOCAL_CONTEXT_WINDOW = bad;
+      process.env.ELLA_LOCAL_CONTEXT_WINDOW = bad;
       expect(() => localProvider(), `context window "${bad}"`).toThrow(
-        /RAKAZO_LOCAL_CONTEXT_WINDOW must be a positive integer/,
+        /ELLA_LOCAL_CONTEXT_WINDOW must be a positive integer/,
       );
     }
-    delete process.env.RAKAZO_LOCAL_CONTEXT_WINDOW;
+    delete process.env.ELLA_LOCAL_CONTEXT_WINDOW;
 
-    process.env.RAKAZO_LOCAL_MAX_TOKENS = "-1";
-    expect(() => localProvider()).toThrow(/RAKAZO_LOCAL_MAX_TOKENS must be a positive integer/);
-    delete process.env.RAKAZO_LOCAL_MAX_TOKENS;
+    process.env.ELLA_LOCAL_MAX_TOKENS = "-1";
+    expect(() => localProvider()).toThrow(/ELLA_LOCAL_MAX_TOKENS must be a positive integer/);
+    delete process.env.ELLA_LOCAL_MAX_TOKENS;
 
     for (const bad of ["abc", "-5", "0", "3.7"]) {
-      process.env.RAKAZO_LOCAL_TOKENS_PER_MINUTE = bad;
+      process.env.ELLA_LOCAL_TOKENS_PER_MINUTE = bad;
       expect(() => localProvider(), `tokens per minute "${bad}"`).toThrow(
-        /RAKAZO_LOCAL_TOKENS_PER_MINUTE must be a positive integer/,
+        /ELLA_LOCAL_TOKENS_PER_MINUTE must be a positive integer/,
       );
     }
   });
 
   it("marks only the exact model ids the operator declares as reasoning", () => {
     setModels("qwen3:4b, llama3.1:8b, qwen3");
-    process.env.RAKAZO_LOCAL_REASONING_MODELS = " qwen3:4b , ,unknown-model";
+    process.env.ELLA_LOCAL_REASONING_MODELS = " qwen3:4b , ,unknown-model";
     const [listed, plain, prefix] = localProvider()?.getModels() ?? [];
     expect(listed).toMatchObject({
       reasoning: true,

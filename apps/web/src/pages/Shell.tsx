@@ -5,8 +5,8 @@ import type {
   SpaceMemoryConfig,
   ThreadMessage,
   VoiceStatus,
-} from "@rakazo/contracts";
-import { DEFAULT_NEW_BOT_AVATAR_SET, hasLab } from "@rakazo/contracts";
+} from "@ella/contracts";
+import { DEFAULT_NEW_BOT_AVATAR_SET, hasLab } from "@ella/contracts";
 import {
   activeThreadRuns,
   answerableAskMessageIds,
@@ -22,11 +22,11 @@ import {
   newClientId,
   otherAuthor,
   workingRoutineName,
-} from "@rakazo/core";
-import { writeSaved } from "@rakazo/core/query";
-import type { GroupAvatarMember } from "@rakazo/ui-web";
-import { Button } from "@rakazo/ui-web";
-import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
+} from "@ella/core";
+import { writeSaved } from "@ella/core/query";
+import type { GroupAvatarMember } from "@ella/ui-web";
+import { Button } from "@ella/ui-web";
+import { useIsMobile } from "@ella/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import {
@@ -69,6 +69,7 @@ import { errorText } from "../lib/user-error";
 import { HostComputerPrompt } from "./HostComputerPrompt";
 import { RoutineList } from "./RoutineList";
 import { ArchivedChats } from "./shell/archived-chats";
+import { ChannelApprovalPanel } from "./shell/channel-approval-panel";
 import type { ChatMenuState, ChatMenuTarget } from "./shell/chat-context-menu";
 import { ChatContextMenu } from "./shell/chat-context-menu";
 import { ChatFindBar } from "./shell/chat-find-bar";
@@ -273,6 +274,7 @@ function SpaceShell() {
   useEffect(() => desktopBridge()?.settings?.onOpen(() => openSettingsRef.current("general")), []);
 
   const inGroup = Boolean(groupId);
+  const [approvalMessageId, setApprovalMessageId] = useState<string>();
   const chatPanelOpen = inGroup
     ? panel === "group-settings"
     : panel === "computer" ||
@@ -610,12 +612,47 @@ function SpaceShell() {
       ? snapshot
       : null;
   const currentRuns = activeThreadRuns(activeSnapshot);
-  const answerableAskIds = useMemo(() => answerableAskMessageIds(activeSnapshot), [activeSnapshot]);
+  const answerableAskIds = useMemo(
+    () => answerableAskMessageIds(activeSnapshot, userId),
+    [activeSnapshot, userId],
+  );
   const dismissableAskIds = useMemo(
     () => dismissableAskMessageIds(activeSnapshot, userId),
     [activeSnapshot, userId],
   );
   const workingRuns = currentRuns.filter((run) => isRunWorking(run.status));
+  const approvalMessages = activeSnapshot?.groupId
+    ? activeSnapshot.messages.filter((message) =>
+        message.blocks.some(
+          (block) => block.kind === "ask" && block.spaceOwnerReview && block.approvalEffectId,
+        ),
+      )
+    : [];
+  const approvalMessage =
+    approvalMessages.find((message) => message.id === approvalMessageId) ??
+    approvalMessages.findLast((message) => answerableAskIds.has(message.id)) ??
+    approvalMessages.at(-1);
+  const approvalBlock = approvalMessage?.blocks.find(
+    (block) => block.kind === "ask" && block.spaceOwnerReview && block.approvalEffectId,
+  );
+  const approvalResponse =
+    approvalMessage?.runId && approvalBlock?.kind === "ask" && approvalBlock.answer === "allow"
+      ? activeSnapshot?.messages.findLast(
+          (message) =>
+            message.runId === approvalMessage.runId &&
+            message.seq > approvalMessage.seq &&
+            message.role === "bot" &&
+            message.blocks.some((block) => block.kind === "text" && block.text.trim()),
+        )
+      : undefined;
+
+  const openApproval = useCallback(
+    (id?: string) => {
+      setApprovalMessageId(id);
+      setPanel("group-approval");
+    },
+    [setPanel],
+  );
   const transcriptRunning = workingRuns.length > 0;
   const composerRunning = currentRuns.some((run) => isActive(run.status));
   const transcript = useMemo(
@@ -960,6 +997,7 @@ function SpaceShell() {
       ) : null}
       <ShellSidebar
         isMobile={isMobileSidebar}
+        workspaceName={spaces.find((space) => space.id === currentSpaceId)?.name}
         mobileOpen={mobileSidebarOpen}
         setMobileOpen={setMobileSidebarOpen}
         density={botsSidebarDensity}
@@ -1087,6 +1125,16 @@ function SpaceShell() {
             voiceReady={Boolean(voiceStatus?.ready)}
             inCall={Boolean(active) && call?.botId === active?.id}
             panelOpen={chatPanelOpen}
+            approvalOpen={panel === "group-approval"}
+            onToggleApproval={
+              approvalMessage
+                ? () => {
+                    if (panel === "group-approval") setPanel(null);
+                    else openApproval();
+                  }
+                : undefined
+            }
+            workspaceName={spaces.find((space) => space.id === currentSpaceId)?.name}
             onOpenNavigation={() => setMobileSidebarOpen(true)}
             onTogglePanel={toggleChatPanel}
             onCall={(bot) => {
@@ -1133,6 +1181,8 @@ function SpaceShell() {
               onLoadOlder={loadOlder}
               onOpenBot={openBot}
               onAnswer={composer.answerMessage}
+              onOpenApproval={inGroup ? openApproval : undefined}
+              channelLayout={inGroup}
               onReply={replyToMessage}
               onMarkUnread={markMessageUnread}
               onQuote={quoteMessage}
@@ -1237,6 +1287,9 @@ function SpaceShell() {
       />
 
       <ShellSidePanel
+        canManageSpaceOwnerApprovals={
+          spaces.find((space) => space.id === bootstrapMe?.spaceId)?.canRename
+        }
         rpc={rpc}
         panel={panel}
         setPanel={setPanel}
@@ -1253,6 +1306,27 @@ function SpaceShell() {
         discardChatAttachments={composer.discardThreadAttachments}
         computer={computer}
         computerOpen={computerOpen}
+        approvalPanel={
+          panel === "group-approval" && approvalMessage && approvalBlock?.kind === "ask" ? (
+            <ChannelApprovalPanel
+              key={approvalMessage.id}
+              message={approvalMessage}
+              block={approvalBlock}
+              bot={approvalMessage.botId ? resolveTranscriptBot(approvalMessage.botId) : undefined}
+              canAnswer={answerableAskIds.has(approvalMessage.id)}
+              waiting={currentRuns.some(
+                (run) => run.id === approvalMessage.runId && run.status === "waiting_input",
+              )}
+              response={approvalResponse}
+              onAnswer={(answer) => composer.answerMessage(approvalMessage, answer)}
+              onClose={() => setPanel(null)}
+              onJump={(messageId) => {
+                setPanel(null);
+                jumpToReplyMessage(messageId);
+              }}
+            />
+          ) : undefined
+        }
         computerPanel={
           active ? (
             <ComputerPanel

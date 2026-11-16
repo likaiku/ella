@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { SecretStore } from "@rakazo/adapter-kit";
-import { forgetPageShareSecrets } from "@rakazo/adapters";
-import type { Actor, PageDetail, PageSummary, PageVisibility, SharedPage } from "@rakazo/contracts";
-import { pageShareTokenFromSlug, pageShareUrl } from "@rakazo/contracts";
-import { escapeSearchWildcards } from "@rakazo/core";
-import type { PageShareSecret, Prisma, PrismaClient } from "@rakazo/db";
-import { IsolationError, isRecordNotFound, runAsSystem } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { SecretStore } from "@ella/adapter-kit";
+import { forgetPageShareSecrets } from "@ella/adapters";
+import type { Actor, PageDetail, PageSummary, PageVisibility, SharedPage } from "@ella/contracts";
+import { pageShareTokenFromSlug, pageShareUrl } from "@ella/contracts";
+import { escapeSearchWildcards } from "@ella/core";
+import type { PageShareSecret, Prisma, PrismaClient } from "@ella/db";
+import { IsolationError, isRecordNotFound, runAsSystem } from "@ella/db";
+import { getLogger } from "@ella/logging";
 
 const PAGE_SHARE_SECRET_KIND = "page_share";
 const DEFAULT_LIST_LIMIT = 30;

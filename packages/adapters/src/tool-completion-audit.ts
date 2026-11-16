@@ -1,8 +1,8 @@
-import type { AgentToolCompletion } from "@rakazo/adapter-kit";
-import { redactSecrets } from "@rakazo/core";
-import type { ThreadEvents } from "@rakazo/db";
-import { RunHistoryWriteError } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { AgentToolCompletion } from "@ella/adapter-kit";
+import { redactSecrets } from "@ella/core";
+import type { ThreadEvents } from "@ella/db";
+import { RunHistoryWriteError } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import { isToolPauseResult } from "./approval-effect.js";
 import { sanitizeConnectorError } from "./connector-safety.js";
 import type { ToolRefusal } from "./tool-refusal.js";

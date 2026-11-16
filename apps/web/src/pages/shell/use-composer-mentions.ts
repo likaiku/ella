@@ -1,10 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, Connection, ConnectionCatalogItem, Group, Routine } from "@rakazo/contracts";
+import type { Bot, Connection, ConnectionCatalogItem, Group, Routine } from "@ella/contracts";
 import {
   buildComposerMentionOptions,
   createRoutineMentionBatcher,
   mentionConnectorsFrom,
-} from "@rakazo/core";
+} from "@ella/core";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { connectedAppMarks } from "../../lib/connected-apps";

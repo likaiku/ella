@@ -1,12 +1,12 @@
-import type { ModelCallObserver } from "@rakazo/adapter-kit";
-import { HOSTED_MODEL_CREDITS_REQUIRED_ERROR } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { ModelCallObserver } from "@ella/adapter-kit";
+import { HOSTED_MODEL_CREDITS_REQUIRED_ERROR } from "@ella/core";
+import type { PrismaClient } from "@ella/db";
 import {
   creditAccount,
   organizationForMember,
   recordModelCreditReceipt,
   reserveModelCredits,
-} from "@rakazo/db";
+} from "@ella/db";
 
 export class HostedModelCreditsRequiredError extends Error {}
 

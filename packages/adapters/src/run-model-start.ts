@@ -1,9 +1,9 @@
-import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { isModelCredentialRejected } from "@rakazo/adapter-kit";
-import type { ModelRoleChoice } from "@rakazo/contracts";
-import { MISSING_MODEL_RUN_ERROR, MODEL_ACCESS_REQUIRED_RUN_ERROR } from "@rakazo/core";
-import { memberHasModelAccess } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import type { AgentRunRequest } from "@ella/adapter-kit";
+import { isModelCredentialRejected } from "@ella/adapter-kit";
+import type { ModelRoleChoice } from "@ella/contracts";
+import { MISSING_MODEL_RUN_ERROR, MODEL_ACCESS_REQUIRED_RUN_ERROR } from "@ella/core";
+import { memberHasModelAccess } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import type { ExecutorDeps } from "./executor-deps.js";
 import { HostedModelCreditsRequiredError } from "./model-credit-observer.js";
 import type { DeploymentModelDefaults } from "./model-roles.js";

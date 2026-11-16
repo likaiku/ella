@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
+import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@ella/chat-ui/web";
 import type {
   BotAvatarSet,
   ComputerReleaseReason,
@@ -8,11 +8,11 @@ import type {
   MessageBlock,
   MessageReaction,
   ThreadMessage,
-} from "@rakazo/contracts";
-import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
-import { isPeerReceiptBlocks, isToolActivityBlock, otherAuthor } from "@rakazo/core";
-import { BotAvatar, Button, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { UserRound } from "lucide-react";
+} from "@ella/contracts";
+import type { ChildBotBlock, PeerExchange } from "@ella/core";
+import { isPeerReceiptBlocks, isToolActivityBlock, otherAuthor } from "@ella/core";
+import { BotAvatar, Button, cn, resolvePersonaColorDef } from "@ella/ui-web";
+import { ChevronRight, ShieldCheck, UserRound } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
 import { ArtifactFileCard } from "../../components/ArtifactFileCard";
 import { AskCard } from "../../components/AskCard";
@@ -65,6 +65,8 @@ export const MessageView = memo(function MessageView({
   pages,
   isPageSuperseded,
   onAnswer,
+  onOpenApproval,
+  channelLayout = false,
   onOpenBot,
   onOpenPeerMessages,
   peerExchange,
@@ -110,6 +112,8 @@ export const MessageView = memo(function MessageView({
     dismiss?: boolean,
     remember?: false,
   ) => Promise<void>;
+  onOpenApproval?: (messageId: string) => void;
+  channelLayout?: boolean;
   onOpenBot: (botId: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
   /** The adjacent receipts represented by this peer line. */
@@ -194,7 +198,12 @@ export const MessageView = memo(function MessageView({
   );
   const speak = () => onSpeak(message);
   const replyBotId = message.replyPreview?.botId ?? replyParent?.botId;
-  const author = message.role === "user" ? otherAuthor(message.author, meId) : undefined;
+  const author =
+    message.role === "user"
+      ? channelLayout
+        ? message.author
+        : otherAuthor(message.author, meId)
+      : undefined;
   const replyAuthor = otherAuthor(message.replyPreview?.author ?? replyParent?.author, meId);
   const speakerBot = message.botId ? peerBot?.(message.botId) : undefined;
   const speakerColorDef = useMemo(
@@ -219,7 +228,10 @@ export const MessageView = memo(function MessageView({
         </div>
       ) : author ? (
         <div
-          className="mb-1.5 text-end text-body-sm font-semibold tracking-tight text-muted-foreground"
+          className={cn(
+            "mb-1.5 text-body-sm font-semibold tracking-tight text-muted-foreground",
+            channelLayout ? "text-start" : "text-end",
+          )}
           dir="auto"
         >
           {author.name}
@@ -343,7 +355,7 @@ export const MessageView = memo(function MessageView({
       <div
         className={cn(
           "relative flex flex-col gap-2",
-          message.role === "user" && !peerReceipt && "items-end",
+          message.role === "user" && !peerReceipt && !channelLayout && "items-end",
         )}
       >
         {blocks.map((block, i) => {
@@ -365,7 +377,10 @@ export const MessageView = memo(function MessageView({
             return (
               <div
                 key={i}
-                className="flex items-center justify-center gap-2 py-1 text-body text-muted-foreground"
+                className={cn(
+                  "flex min-w-0 flex-wrap items-center gap-2 py-1 text-body text-muted-foreground",
+                  channelLayout ? "justify-start" : "justify-center",
+                )}
               >
                 <span>
                   ↪ {to} ← {from}
@@ -573,16 +588,21 @@ export const MessageView = memo(function MessageView({
             return (
               <div
                 key={i}
-                className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
+                className={cn(
+                  "relative flex w-fit max-w-full [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap",
+                  channelLayout ? "justify-start" : "justify-end",
+                )}
               >
                 <div
                   data-testid="message-user-bubble"
                   data-quote-message-id={quoteMessageId}
                   className={cn(
                     "max-w-full whitespace-pre-wrap wrap-anywhere rounded-2xl px-[18px] py-3 text-body-lg",
-                    author
-                      ? "bg-muted text-foreground/90"
-                      : "bg-chat-user text-chat-user-foreground",
+                    channelLayout
+                      ? "border border-border bg-card text-foreground"
+                      : author
+                        ? "bg-muted text-foreground/90"
+                        : "bg-chat-user text-chat-user-foreground",
                   )}
                   dir="auto"
                 >
@@ -645,17 +665,47 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "ask") {
             return (
               <div key={i} className="relative w-full min-w-0">
-                <AskCard
-                  block={block}
-                  answerIsSeparate={separateAnswers?.has(block)}
-                  canAnswer={canAnswer}
-                  canDismiss={canDismiss}
-                  onAnswer={(text, fields, remember) =>
-                    onAnswer(message, text, fields, undefined, remember)
-                  }
-                  onDismiss={() => onAnswer(message, "", undefined, true)}
-                  rpc={rpc}
-                />
+                {onOpenApproval && block.spaceOwnerReview && block.approvalEffectId ? (
+                  <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-border bg-accent p-3">
+                    <ShieldCheck
+                      size={18}
+                      className="shrink-0 text-accent-foreground"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1 break-words text-body font-medium">
+                      <span className="block">{block.text}</span>
+                      <span className="mt-0.5 block text-label font-normal text-muted-foreground">
+                        {block.status === "answered"
+                          ? block.answer === "deny"
+                            ? t`Denied`
+                            : t`Allowed once`
+                          : t`Pending`}
+                      </span>
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="shrink-0 text-accent-foreground"
+                      data-testid="channel-approval-link"
+                      onClick={() => onOpenApproval(message.id)}
+                    >
+                      <Trans>Details</Trans>
+                      <ChevronRight size={14} aria-hidden="true" />
+                    </Button>
+                  </div>
+                ) : (
+                  <AskCard
+                    block={block}
+                    answerIsSeparate={separateAnswers?.has(block)}
+                    canAnswer={canAnswer}
+                    canDismiss={canDismiss}
+                    onAnswer={(text, fields, remember) =>
+                      onAnswer(message, text, fields, undefined, remember)
+                    }
+                    onDismiss={() => onAnswer(message, "", undefined, true)}
+                    rpc={rpc}
+                  />
+                )}
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
             );
