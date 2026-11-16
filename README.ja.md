@@ -2,23 +2,20 @@
 
 [English](./README.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
-[![GitHub stars](https://img.shields.io/github/stars/elie222/ella?labelColor=black&style=for-the-badge&color=2563EB)](https://github.com/elie222/ella/stargazers)
-[![Discord コミュニティに参加](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?labelColor=black&style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/RWwKa2Sn7h)
-[![App Store で iPhone 版をダウンロード](https://img.shields.io/badge/App%20Store-Download%20for%20iPhone-black?labelColor=black&style=for-the-badge&logo=apple&logoColor=white)](https://apps.apple.com/app/ella/id6801531099)
-[![Google Play で Android 版をダウンロード](https://img.shields.io/badge/Google%20Play-Get%20the%20app-black?labelColor=black&style=for-the-badge&logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=com.ella.app)
+[![GitHub stars](https://img.shields.io/github/stars/likaiku/ella?labelColor=black&style=for-the-badge&color=2563EB)](https://github.com/likaiku/ella/stargazers)
 
-![Ella：本当に自分のものにできる AI チームメイト](./docs/readme-hero.png)
+![Ella：本当に自分のものにできる AI チームメイト](./docs/readme-hero.svg)
 
 Ella は、Grok Bot のオープンソースかつセルフホスト可能な代替ツールです。
 
 メモリ、ルーティン、アプリ、コンピューターを持つ常駐型の AI チームメイト。自分のマシンで、自分のモデルを使って動かせます。
 
-[Web](https://app.ella.com)、[デスクトップ](https://ella.com/download/)、[iPhone](https://apps.apple.com/app/ella/id6801531099)、
-[Android](https://play.google.com/store/apps/details?id=com.ella.app) で利用できます。
+[Web](./docs/self-host.md)、[デスクトップ](./docs/desktop-release.md)、
+[iPhone / Android](./docs/mobile-release.md) で利用できます。すべて自分のマシン上でセルフホストします。
 
 Meta Muse、OpenAI Dots、Instinct、OpenClaw、Hermes Agent、Claude Duet の代替ツールでもあります。
 
-詳しくは [ella.com](https://ella.com) をご覧ください。
+詳しくは[セルフホストガイド](./docs/self-host.md) をご覧ください。
 
 このドキュメントは[英語版 README](./README.md) の日本語訳です。リンク先のドキュメントは現在英語のみです。
 
@@ -105,7 +102,7 @@ Docker Engine、Compose プラグイン、curl、OpenSSL が必要です。リ�
 
 ```bash
 mkdir -p ella && cd ella &&
-curl -fsSLO https://raw.githubusercontent.com/elie222/ella/main/infra/compose/install-images.sh &&
+curl -fsSLO https://raw.githubusercontent.com/likaiku/ella/main/infra/compose/install-images.sh &&
 bash install-images.sh
 ```
 
@@ -149,7 +146,7 @@ Node.js 24.x 系の 24.15.0 以降、または Node.js 26 以降と、
 pnpm 12、Docker が必要です。Node.js 25.x はサポートしていません。
 
 ```bash
-git clone https://github.com/elie222/ella.git
+git clone https://github.com/likaiku/ella.git
 cd ella
 cp .env.example .env
 ```
@@ -320,35 +317,12 @@ pnpm test:e2e
 
 ## Ella と他製品の比較
 
-- [Grok Bot](https://ella.com/grok-bot-alternative/)
-- [Muse](https://ella.com/muse-alternative/)
-- [Dots](https://ella.com/dots-alternative/)
-- [Instinct](https://ella.com/instinct-alternative/)
-- [OpenClaw](https://ella.com/openclaw-alternative/)
-- [Hermes Agent](https://ella.com/hermes-alternative/)
-- [すべての比較](https://ella.com/alternatives/)
-
-## 謝辞
-
-- [Inbox Zero](https://getinboxzero.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [PromptLayer](https://promptlayer.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [ConnectorMap](https://connectormap.luinbytes.dev/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [CodeRabbit](https://www.coderabbit.ai/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [Greptile](https://www.greptile.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [Snyk](https://snyk.io/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-
-## 技術スタック
-
-- TypeScript
-- React 19、Vite、Tailwind CSS
-- Electron、Expo
-- Hono、oRPC
-- PostgreSQL、Prisma
-- Better Auth
-- Graphile Worker
-- Pi
-- Docker、E2B、Daytona、CreateOS、Boat
-- Composio、Pipedream Connect、MCP、OpenAPI 連携
+- Grok Bot
+- Muse
+- Dots
+- Instinct
+- OpenClaw
+- Hermes Agent
 
 ## コントリビュート
 
@@ -357,4 +331,5 @@ pnpm test:e2e
 
 Ella は [Apache License 2.0](./LICENSE) のもとでライセンスされています。
 
-質問やアイデアは [Ella Discord コミュニティ](https://discord.gg/RWwKa2Sn7h)でお気軽にどうぞ。
+質問やアイデアは [GitHub Issues](https://github.com/likaiku/ella/issues) でお気軽にどうぞ。
+

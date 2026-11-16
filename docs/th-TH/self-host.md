@@ -12,7 +12,7 @@
 
 ```bash
 mkdir -p ella && cd ella &&
-curl -fsSLO https://raw.githubusercontent.com/elie222/ella/main/infra/compose/install-images.sh &&
+curl -fsSLO https://raw.githubusercontent.com/likaiku/ella/main/infra/compose/install-images.sh &&
 bash install-images.sh
 ```
 

@@ -140,9 +140,9 @@ this repository that is:
 
 | Image                             | Contents                                                                |
 | --------------------------------- | ----------------------------------------------------------------------- |
-| `ghcr.io/elie222/ella/app`      | api, worker, web, and sandbox supervisor — one image, multiple commands |
-| `ghcr.io/elie222/ella/computer` | Linux desktop used as each bot computer                                 |
-| `ghcr.io/elie222/ella/updater`  | the updater sidecar, plus the Docker CLI                                |
+| `ghcr.io/likaiku/ella/app`      | api, worker, web, and sandbox supervisor — one image, multiple commands |
+| `ghcr.io/likaiku/ella/computer` | Linux desktop used as each bot computer                                 |
+| `ghcr.io/likaiku/ella/updater`  | the updater sidecar, plus the Docker CLI                                |
 
 `infra/compose/docker-compose.images.yml` is the no-checkout path for those app and computer tags
 plus Postgres. The supervisor runs from the app image on the internal network only (not a separate

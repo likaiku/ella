@@ -39,7 +39,7 @@ The Electron desktop app is a client of the same API. Docker remains the default
 Native file reads and workspace exports are limited to 8 MiB per file. A larger workspace file fails the checkpoint and preserves the previous saved workspace; local files remain on the computer. Writes are bounded by the 12 MiB encoded request limit.
 
 - **Published images** (`docker-compose.images.yml`) default to `SANDBOX_PROVIDER=docker` with a
-  local supervisor and published `ghcr.io/elie222/ella/computer` image. No E2B account required.
+  local supervisor and published `ghcr.io/likaiku/ella/computer` image. No E2B account required.
   Optional: set `e2b`, `novita`, `daytona`, `createos`, or `boat` plus the matching API key for remote computers.
 - **Docker** is the quick-start default for published images and for a source checkout / full local
   Compose stack. Workspace bots share a persistent Team Computer by default; Private computers are
@@ -139,7 +139,7 @@ The API and worker talk to the Kubernetes API with their own service account (or
 | Variable                                             | Default                                | Notes                                                                 |
 | ---------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------- |
 | `KUBERNETES_SANDBOX_NAMESPACE`                       | `ella-sandboxes`                     | Namespace for computer pods; it must exist                            |
-| `KUBERNETES_SANDBOX_COMPUTER_IMAGE`                  | `ghcr.io/elie222/ella/computer:edge` | Pin a digest in production                                            |
+| `KUBERNETES_SANDBOX_COMPUTER_IMAGE`                  | `ghcr.io/likaiku/ella/computer:edge` | Pin a digest in production                                            |
 | `KUBERNETES_SANDBOX_RUNTIME_CLASS_NAME`              | unset                                  | For example `kata` or `gvisor` for a VM or user-space kernel boundary |
 | `KUBERNETES_SANDBOX_CPU_LIMIT` / `_MEMORY_LIMIT`     | unset                                  | Container limits, such as `2` and `4Gi`                               |
 | `KUBERNETES_SANDBOX_POD_LABELS` / `_POD_ANNOTATIONS` | unset                                  | JSON objects of strings, merged into every pod                        |
@@ -308,7 +308,7 @@ involved.
 | `INCUS_SANDBOX_CLIENT_CERT` / `_CLIENT_KEY`                    | none                                   | PEM client certificate and key; `\n` escapes are accepted. API and worker only                                           |
 | `INCUS_SANDBOX_SERVER_CERT`                                    | unset                                  | The server's own certificate (`incus info` shows it), trusted exactly. Unset uses the system CAs and the URL's host name |
 | `INCUS_SANDBOX_PROJECT`                                        | `default`                              | Use a project of its own, below                                                                                          |
-| `INCUS_SANDBOX_COMPUTER_IMAGE`                                 | `ghcr.io/elie222/ella/computer:edge` | Pin a release tag or digest in production                                                                                |
+| `INCUS_SANDBOX_COMPUTER_IMAGE`                                 | `ghcr.io/likaiku/ella/computer:edge` | Pin a release tag or digest in production                                                                                |
 | `INCUS_SANDBOX_CPU_LIMIT` / `_MEMORY_LIMIT` / `_PROCESS_LIMIT` | `2` / `2GiB` / `2048`                  | Incus `limits.cpu`, `limits.memory` and `limits.processes` of each computer                                              |
 
 Computers without the URL, certificate or key fall back to `none`.
@@ -384,7 +384,7 @@ system service started; no Docker, supervisor or socket is involved.
 | Variable                  | Default                                | Notes                                        |
 | ------------------------- | -------------------------------------- | -------------------------------------------- |
 | `LOCAL_VM_CLI`            | `container`                            | Path to the `container` CLI                  |
-| `LOCAL_VM_COMPUTER_IMAGE` | `ghcr.io/elie222/ella/computer:edge` | Must include `nft`; older images are refused |
+| `LOCAL_VM_COMPUTER_IMAGE` | `ghcr.io/likaiku/ella/computer:edge` | Must include `nft`; older images are refused |
 | `LOCAL_VM_CPUS`           | `2`                                    | CPUs of each VM                              |
 | `LOCAL_VM_MEMORY`         | `2g`                                   | Memory of each VM                            |
 

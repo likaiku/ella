@@ -2,7 +2,7 @@
 
 ## Reporting vulnerabilities
 
-Email **security@ella.com** only. Do not open public GitHub issues for security bugs.
+Contact the maintainer privately via GitHub (**[@likaiku](https://github.com/likaiku)**) only. Do not open public GitHub issues for security bugs.
 
 Please include:
 
@@ -14,8 +14,8 @@ We will acknowledge your report and work on a fix. Please do not file a public i
 
 ## Other contact
 
-- General support: **support@ella.com**
-- Maintainer: **elie@ella.com**
+- General support: [GitHub Issues](https://github.com/likaiku/ella/issues)
+- Maintainer: **[@likaiku](https://github.com/likaiku)**
 
 ## Scope
 

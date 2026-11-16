@@ -1,15 +1,12 @@
 # Ella
 
-[![GitHub stars](https://img.shields.io/github/stars/elie222/ella?labelColor=black&style=for-the-badge&color=2563EB)](https://github.com/elie222/ella/stargazers)
-[![Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?labelColor=black&style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/RWwKa2Sn7h)
-[![Download on the App Store](https://img.shields.io/badge/App%20Store-Download%20for%20iPhone-black?labelColor=black&style=for-the-badge&logo=apple&logoColor=white)](https://apps.apple.com/app/ella/id6801531099)
-[![Get Android on Google Play](https://img.shields.io/badge/Google%20Play-Get%20the%20app-black?labelColor=black&style=for-the-badge&logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=com.ella.app)
+[![GitHub stars](https://img.shields.io/github/stars/likaiku/ella?labelColor=black&style=for-the-badge&color=2563EB)](https://github.com/likaiku/ella/stargazers)
 
-![Ella — AI teammates you actually own](./docs/readme-hero.png)
+![Ella — AI teammates you actually own](./docs/readme-hero.svg)
 
 Ella เป็น AI agent โอเพนซอร์สสำหรับ bot ที่ทำงานต่อเนื่องและผู้ช่วยที่ self-host บนเครื่องคุณ มีบนเว็บ เดสก์ท็อป Electron และมือถือ นำโมเดลและ computer provider มาเองหรือรันทั้งสแต็ก local ได้
 
-รายละเอียดเพิ่มที่ [ella.com](https://ella.com)
+รายละเอียดเพิ่มที่ [คู่มือ self-host](./docs/th-TH/self-host.md)
 
 ## เริ่มเร็ว (published images)
 
@@ -17,7 +14,7 @@ Ella เป็น AI agent โอเพนซอร์สสำหรับ bot 
 
 ```bash
 mkdir -p ella && cd ella &&
-curl -fsSLO https://raw.githubusercontent.com/elie222/ella/main/infra/compose/install-images.sh &&
+curl -fsSLO https://raw.githubusercontent.com/likaiku/ella/main/infra/compose/install-images.sh &&
 bash install-images.sh
 ```
 
@@ -62,4 +59,4 @@ bash install-images.sh
 - [คอมพิวเตอร์ของ bot](./docs/th-TH/computer.md)
 - [ความจำ](./docs/th-TH/memory.md)
 
-คำถามและไอเดียพูดคุยได้ใน [ชุมชน Discord ของ Ella](https://discord.gg/RWwKa2Sn7h)
+คำถามและไอเดียพูดคุยได้ใน [GitHub Issues ของ Ella](https://github.com/likaiku/ella/issues)

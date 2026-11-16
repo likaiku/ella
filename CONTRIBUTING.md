@@ -132,6 +132,6 @@ capability config, fixtures, logs, or snapshots; use the encrypted secret store 
 
 | Address                                           | Use for                                               |
 | ------------------------------------------------- | ----------------------------------------------------- |
-| [security@ella.com](mailto:security@ella.com) | Vulnerabilities only — see [SECURITY.md](SECURITY.md) |
-| [support@ella.com](mailto:support@ella.com)   | User and support questions                            |
-| [elie@ella.com](mailto:elie@ella.com)         | Maintainer                                            |
+| [GitHub Issues](https://github.com/likaiku/ella/issues) | User and support questions                            |
+| Private message to [@likaiku](https://github.com/likaiku) | Vulnerabilities only — see [SECURITY.md](SECURITY.md) |
+| [@likaiku](https://github.com/likaiku)         | Maintainer                                            |

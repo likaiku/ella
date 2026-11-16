@@ -91,7 +91,7 @@ scores once processed. Managed publishing can delay release after approval.
 
 ## Android APK
 
-Android users should install [Ella from Google Play](https://play.google.com/store/apps/details?id=com.ella.app).
+Android users can install the rolling APK from GitHub releases:
 For manual installation, an APK remains available.
 `release-mobile` publishes it, or run the `release-android-apk` workflow from
 `main` on its own. It builds the `android-apk` EAS profile, signed with the
@@ -99,7 +99,7 @@ project's managed keystore, and replaces the rolling `android` GitHub release,
 so the download link stays the same:
 
 ```text
-https://github.com/elie222/ella/releases/download/android/ella.apk
+https://github.com/likaiku/ella/releases/download/android/ella.apk
 ```
 
 The APK uses the production update channel, so JavaScript changes reach it

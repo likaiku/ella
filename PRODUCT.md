@@ -9,7 +9,7 @@ Update the relevant section when a product decision changes; Git history preserv
 
 The recorded decisions below carry forward the existing product requirements from VISION.md without a new implementation audit.
 They define expected behavior, not proof that every path already conforms.
-The subagent section separately records the intended change agreed during review of [PR #3101](https://github.com/elie222/ella/pull/3101); it is not a claim that the change has shipped.
+The subagent section separately records the intended change agreed during review of [PR #3101](https://github.com/likaiku/ella/pull/3101); it is not a claim that the change has shipped.
 Keep implementation gaps explicit when adding a capability, and keep technical plans and verification evidence in the relevant PR or technical documentation.
 
 ## Conversation

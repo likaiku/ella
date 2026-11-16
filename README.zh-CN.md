@@ -2,23 +2,20 @@
 
 [English](./README.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
-[![GitHub stars](https://img.shields.io/github/stars/elie222/ella?labelColor=black&style=for-the-badge&color=2563EB)](https://github.com/elie222/ella/stargazers)
-[![加入 Discord 社区](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?labelColor=black&style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/RWwKa2Sn7h)
-[![在 App Store 下载 iPhone 版](https://img.shields.io/badge/App%20Store-Download%20for%20iPhone-black?labelColor=black&style=for-the-badge&logo=apple&logoColor=white)](https://apps.apple.com/app/ella/id6801531099)
-[![在 Google Play 下载 Android 版](https://img.shields.io/badge/Google%20Play-Get%20the%20app-black?labelColor=black&style=for-the-badge&logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=com.ella.app)
+[![GitHub stars](https://img.shields.io/github/stars/likaiku/ella?labelColor=black&style=for-the-badge&color=2563EB)](https://github.com/likaiku/ella/stargazers)
 
-![Ella：由你掌控的 AI 队友](./docs/readme-hero.png)
+![Ella：由你掌控的 AI 队友](./docs/readme-hero.svg)
 
 Ella 是 Grok Bot 的开源、自托管替代方案。
 
 长期在线的 AI 队友，各自拥有记忆、例行任务、应用和计算机。在自己的机器上运行，使用自己的模型。
 
-可在[网页](https://app.ella.com)、[桌面端](https://ella.com/download/)、[iPhone](https://apps.apple.com/app/ella/id6801531099) 和
-[Android](https://play.google.com/store/apps/details?id=com.ella.app) 上使用。
+可在[网页](./docs/self-host.md)、[桌面端](./docs/desktop-release.md)和
+[iPhone 或 Android](./docs/mobile-release.md) 上使用——全部部署在你自己的机器上。
 
 它也是 Meta Muse、OpenAI Dots、Instinct、OpenClaw、Hermes Agent 和 Claude Duet 的替代方案。
 
-详情见 [ella.com](https://ella.com)。
+详情见[自托管指南](./docs/zh-CN/self-host.md)。
 
 本文是 [英文 README](./README.md) 的简体中文译文。[自托管指南](./docs/zh-CN/self-host.md)已提供中文。
 
@@ -105,7 +102,7 @@ Gmail、Slack、GitHub、Notion、Linear 等数千个应用，以及你自己的
 
 ```bash
 mkdir -p ella && cd ella &&
-curl -fsSLO https://raw.githubusercontent.com/elie222/ella/main/infra/compose/install-images.sh &&
+curl -fsSLO https://raw.githubusercontent.com/likaiku/ella/main/infra/compose/install-images.sh &&
 bash install-images.sh
 ```
 
@@ -147,7 +144,7 @@ bash install-images.sh
 不支持 Node.js 25.x。
 
 ```bash
-git clone https://github.com/elie222/ella.git
+git clone https://github.com/likaiku/ella.git
 cd ella
 cp .env.example .env
 ```
@@ -327,38 +324,13 @@ Ella 启动后，你可以像使用 Grok Bot 一样，通过聊天设置和管�
 Muse、Dots、Instinct 和 Claude Duet 是托管式助手；OpenClaw 和 Hermes Agent 则同样是可以自行运行的开源智能体。
 后两者的文档介绍了安装器、配置文件和网关。Hermes Desktop 无需命令行即可开始第一次聊天；消息网关则是独立进程。
 
-- [Grok Bot](https://ella.com/grok-bot-alternative/)
-- [Muse](https://ella.com/muse-alternative/)
-- [Dots](https://ella.com/dots-alternative/)
-- [Instinct](https://ella.com/instinct-alternative/)，可通过短信或电话交流的个人助手
-- [OpenClaw](https://ella.com/openclaw-alternative/)
-- [Hermes Agent](https://ella.com/hermes-alternative/)，Nous Research 的开源智能体
-- [Claude Duet](https://ella.com/claude-duet-alternative/)，Anthropic 的主动式个人智能体
-- [全部对比](https://ella.com/alternatives/)
-- [自托管指南](https://ella.com/self-hosted-ai-agent/)
-
-## 致谢
-
-- [Inbox Zero](https://getinboxzero.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [PromptLayer](https://promptlayer.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [ConnectorMap](https://connectormap.luinbytes.dev/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [CodeRabbit](https://www.coderabbit.ai/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [Greptile](https://www.greptile.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [Snyk](https://snyk.io/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [Incredibuild](https://www.incredibuild.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-
-## 技术栈
-
-- TypeScript
-- React 19、Vite 和 Tailwind CSS
-- Electron 和 Expo
-- Hono 和 oRPC
-- PostgreSQL 和 Prisma
-- Better Auth
-- Graphile Worker
-- Pi
-- Docker、E2B、Daytona、CreateOS 和 Boat
-- Composio、Pipedream Connect、MCP 和 OpenAPI 集成
+- Grok Bot
+- Muse
+- Dots
+- Instinct，可通过短信或电话交流的个人助手
+- OpenClaw
+- Hermes Agent，Nous Research 的开源智能体
+- Claude Duet，Anthropic 的主动式个人智能体
 
 ## 参与贡献
 
@@ -367,4 +339,5 @@ Muse、Dots、Instinct 和 Claude Duet 是托管式助手；OpenClaw 和 Hermes 
 
 Ella 采用 [Apache License 2.0](./LICENSE) 许可证。
 
-欢迎在 [Ella Discord 社区](https://discord.gg/RWwKa2Sn7h)交流问题与想法。
+欢迎在 [GitHub Issues](https://github.com/likaiku/ella/issues)交流问题与想法。
+

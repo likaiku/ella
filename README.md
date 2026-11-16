@@ -2,25 +2,22 @@
 
 [English](./README.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
-[![GitHub stars](https://img.shields.io/github/stars/elie222/ella?labelColor=black&style=for-the-badge&color=2563EB)](https://github.com/elie222/ella/stargazers)
-[![Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?labelColor=black&style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/RWwKa2Sn7h)
-[![Download on the App Store](https://img.shields.io/badge/App%20Store-Download%20for%20iPhone-black?labelColor=black&style=for-the-badge&logo=apple&logoColor=white)](https://apps.apple.com/app/ella/id6801531099)
-[![Get Android on Google Play](https://img.shields.io/badge/Google%20Play-Get%20the%20app-black?labelColor=black&style=for-the-badge&logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=com.ella.app)
+[![GitHub stars](https://img.shields.io/github/stars/likaiku/ella?labelColor=black&style=for-the-badge&color=2563EB)](https://github.com/likaiku/ella/stargazers)
 
-![Ella — AI teammates you actually own](./docs/readme-hero.png)
+![Ella — AI teammates you actually own](./docs/readme-hero.svg)
 
 Ella is an open source, self-hosted alternative to Grok Bot.
 
 Persistent AI teammates with their own memory, routines, apps, and computer. Run it on your own
 machine, with your own model.
 
-Use it on the [web](https://app.ella.com), [desktop](https://ella.com/download/), [iPhone](https://apps.apple.com/app/ella/id6801531099), and
-[Android](https://play.google.com/store/apps/details?id=com.ella.app).
+Use it on the [web](./docs/self-host.md), [desktop](./docs/desktop-release.md), and
+[iPhone or Android](./docs/mobile-release.md) — self-hosted on your own machine.
 
 It is also an alternative to Meta Muse, OpenAI Dots, Instinct, OpenClaw, Hermes Agent, and Claude
 Duet.
 
-Learn more at [ella.com](https://ella.com).
+Learn more in the [self-hosting guide](./docs/self-host.md).
 
 ## Features
 
@@ -105,7 +102,7 @@ You need Docker Engine, the Compose plugin, curl, and OpenSSL. No clone or Node 
 
 ```bash
 mkdir -p ella && cd ella &&
-curl -fsSLO https://raw.githubusercontent.com/elie222/ella/main/infra/compose/install-images.sh &&
+curl -fsSLO https://raw.githubusercontent.com/likaiku/ella/main/infra/compose/install-images.sh &&
 bash install-images.sh
 ```
 
@@ -149,7 +146,7 @@ You need Node.js 24.15.0 or newer in the 24.x line, or Node.js 26+; pnpm 12;
 and Docker. Node.js 25.x is not supported.
 
 ```bash
-git clone https://github.com/elie222/ella.git
+git clone https://github.com/likaiku/ella.git
 cd ella
 cp .env.example .env
 ```
@@ -361,23 +358,12 @@ Chinese guides cover [self-hosting](./docs/zh-CN/self-host.md), [models](./docs/
 
 ## How Ella compares
 
-- [Grok Bot](https://ella.com/grok-bot-alternative/)
-- [Muse](https://ella.com/muse-alternative/)
-- [Dots](https://ella.com/dots-alternative/)
-- [Instinct](https://ella.com/instinct-alternative/)
-- [OpenClaw](https://ella.com/openclaw-alternative/)
-- [Hermes Agent](https://ella.com/hermes-alternative/)
-- [All comparisons](https://ella.com/alternatives/)
-
-## Thanks
-
-- [Inbox Zero](https://getinboxzero.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [PromptLayer](https://promptlayer.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [ConnectorMap](https://connectormap.luinbytes.dev/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [CodeRabbit](https://www.coderabbit.ai/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [Greptile](https://www.greptile.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [Snyk](https://snyk.io/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
-- [Incredibuild](https://www.incredibuild.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
+- Grok Bot
+- Muse
+- Dots
+- Instinct
+- OpenClaw
+- Hermes Agent
 
 ## Stack
 
@@ -400,4 +386,5 @@ issue.
 
 Ella is licensed under the [Apache License 2.0](./LICENSE).
 
-Questions and ideas are welcome in the [Ella Discord community](https://discord.gg/RWwKa2Sn7h).
+Questions and ideas are welcome in [GitHub issues](https://github.com/likaiku/ella/issues).
+

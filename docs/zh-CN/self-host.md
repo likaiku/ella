@@ -17,7 +17,7 @@ Ella 需要持续运行的后端服务，不是静态网站；`apps/www` 中的�
 
 ```bash
 mkdir -p ella && cd ella &&
-curl -fsSLO https://raw.githubusercontent.com/elie222/ella/main/infra/compose/install-images.sh &&
+curl -fsSLO https://raw.githubusercontent.com/likaiku/ella/main/infra/compose/install-images.sh &&
 bash install-images.sh
 ```
 
@@ -138,7 +138,7 @@ docker compose --env-file .env -f infra/compose/docker-compose.yml \
 
 ## 报告问题
 
-镜像版可以生成诊断报告，附到[自托管问题](https://github.com/elie222/ella/issues/new?template=self-host.yml)中：
+镜像版可以生成诊断报告，附到[自托管问题](https://github.com/likaiku/ella/issues/new?template=self-host.yml)中：
 
 ```bash
 docker compose -f docker-compose.images.yml exec api node dist/cli/diagnostics.js

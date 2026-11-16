@@ -40,7 +40,7 @@ Setup:
 
 1. Create the directory if needed and enter it.
 2. Download and inspect this installer (do not clone the repository):
-   https://raw.githubusercontent.com/elie222/ella/main/infra/compose/install-images.sh
+   https://raw.githubusercontent.com/likaiku/ella/main/infra/compose/install-images.sh
    If that host is unreachable, use a mirror URL (e.g. set `ELLA_INSTALLER_URL` to
    `https://example.com/mirror/ella/infra/compose/install-images.sh` and curl that instead).
 3. Run `bash install-images.sh --prepare-only`. It downloads the Compose and environment example
@@ -72,7 +72,7 @@ Use this for development, Docker sandboxes on the host, or Electron.
 ```text
 Set up Ella locally and leave it running in a usable state.
 
-Repository: https://github.com/elie222/ella.git
+Repository: https://github.com/likaiku/ella.git
 
 Work like a careful onboarding engineer: perform the setup yourself, explain only decisions or blockers, and verify the product through the UI rather than stopping after dependency installation.
 

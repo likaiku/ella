@@ -4,8 +4,9 @@ Chat with your bots, answer their questions, watch their computers and take call
 
 ## Install
 
-- iPhone, iPhone Duo and iPad: [App Store](https://apps.apple.com/app/ella/id6801531099).
-- Android: [Google Play](https://play.google.com/store/apps/details?id=com.ella.app).
+- iPhone, iPhone Duo and iPad: build from source — see [mobile releases](./mobile-release.md).
+- Android: build from source, or grab the rolling APK from
+  [GitHub releases](https://github.com/likaiku/ella/releases/download/android/ella.apk).
 
 You can also choose **Get the mobile app** from the account menu in the web or desktop app.
 
