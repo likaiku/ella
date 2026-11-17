@@ -30,7 +30,10 @@ runs:
         DIGESTS_DIRECTORY: ${{ inputs.digests-directory }}
         TAGS: ${{ steps.meta.outputs.tags }}
       run: bash "$ACTION_PATH/publish.sh"
+    # Build provenance attestations are unavailable for user-owned private
+    # repositories, so only public mirrors persist one.
     - name: Attest the published image
+      if: github.event.repository.visibility == 'public'
       uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
       with:
         subject-name: ${{ inputs.image }}
