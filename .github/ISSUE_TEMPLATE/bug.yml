@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        For **security vulnerabilities**, email [security@ella.com](mailto:security@ella.com) — do not use this form. See [SECURITY.md](https://github.com/elie222/ella/blob/main/SECURITY.md).
+        For **security vulnerabilities**, email [security@ella.com](mailto:security@ella.com) — do not use this form. See [SECURITY.md](https://github.com/likaiku/ella/blob/main/SECURITY.md).
 
   - type: checkboxes
     id: not-security

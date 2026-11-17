@@ -65,7 +65,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     this.fetchTimeoutMs = options.fetchTimeoutMs ?? 15_000;
     this.maxBufferBytes = options.maxBufferBytes ?? 5 * 1024 * 1024;
     this.userAgent =
-      options.userAgent ?? "Ella/0.1 (+https://github.com/elie222/ella; web tools)";
+      options.userAgent ?? "Ella/0.1 (+https://github.com/likaiku/ella; web tools)";
   }
 
   describe() {

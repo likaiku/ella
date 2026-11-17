@@ -18,12 +18,7 @@ import { messages as zhTW } from "@ella/i18n/locales/zh-TW/messages.po";
 import { useSyncExternalStore } from "react";
 import { installPluralRules } from "./plural-rules";
 import type { UiLocale } from "./ui-locale";
-import {
-  DEFAULT_UI_LOCALE,
-  htmlLangForLocale,
-  resolveUiLocale,
-  UI_LOCALE_STORAGE_KEY,
-} from "./ui-locale";
+import { htmlLangForLocale, resolveUiLocale, UI_LOCALE_STORAGE_KEY } from "./ui-locale";
 
 const catalogs: Record<UiLocale, Messages> = {
   en,
@@ -45,9 +40,9 @@ const catalogs: Record<UiLocale, Messages> = {
 
 installPluralRules();
 i18n.load(catalogs);
-i18n.activate(DEFAULT_UI_LOCALE);
+i18n.activate("en");
 
-let activeLocale: UiLocale = DEFAULT_UI_LOCALE;
+let activeLocale: UiLocale = "en";
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -123,7 +118,7 @@ export async function bootstrapI18n(): Promise<UiLocale> {
     typeof process !== "undefined" && typeof process.env.EXPO_PUBLIC_DEFAULT_UI_LOCALE === "string"
       ? process.env.EXPO_PUBLIC_DEFAULT_UI_LOCALE
       : null;
-  const locale = resolveUiLocale({ stored, envDefault });
+  const locale = resolveUiLocale({ stored, envDefault, deviceLanguage: await deviceLanguage() });
   activateUiLocale(locale);
   await applyDirection(locale);
   return locale;

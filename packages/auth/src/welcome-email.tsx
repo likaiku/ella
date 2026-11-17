@@ -74,7 +74,7 @@ export function welcomeEmail(
       <Text style={{ marginTop: 0 }}>
         {withNodes(say("Ella is open source. {star} helps more people find it."), {
           star: (
-            <Link href="https://github.com/elie222/ella" style={linkStyle}>
+            <Link href="https://github.com/likaiku/ella" style={linkStyle}>
               {say("A star on GitHub")}
             </Link>
           ),

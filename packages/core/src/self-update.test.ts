@@ -18,7 +18,7 @@ import {
 describe("normalizeRepoUrl", () => {
   it("accepts the official repository and https forks", () => {
     expect(normalizeRepoUrl(OFFICIAL_REPO_URL)).toEqual({
-      url: "https://github.com/elie222/ella",
+      url: "https://github.com/likaiku/ella",
     });
     expect(normalizeRepoUrl("  https://github.com/me/ella.git/  ")).toEqual({
       url: "https://github.com/me/ella.git",
@@ -69,18 +69,18 @@ describe("normalizeRepoUrl", () => {
 
 describe("repoIdentity", () => {
   it("treats every spelling of the same remote as one repository", () => {
-    const identity = "github.com/elie222/ella";
-    expect(repoIdentity("https://github.com/elie222/ella")).toBe(identity);
-    expect(repoIdentity("https://github.com/elie222/ella.git")).toBe(identity);
-    expect(repoIdentity("git@github.com:elie222/ella.git")).toBe(identity);
-    expect(repoIdentity("ssh://git@github.com/Elie222/Ella")).toBe(identity);
+    const identity = "github.com/likaiku/ella";
+    expect(repoIdentity("https://github.com/likaiku/ella")).toBe(identity);
+    expect(repoIdentity("https://github.com/likaiku/ella.git")).toBe(identity);
+    expect(repoIdentity("git@github.com:likaiku/ella.git")).toBe(identity);
+    expect(repoIdentity("ssh://git@github.com/Likaiku/Ella")).toBe(identity);
     expect(repoIdentity("not a url")).toBeNull();
   });
 
   it("only calls the real upstream official", () => {
-    expect(isOfficialRepoUrl("git@github.com:elie222/ella.git")).toBe(true);
+    expect(isOfficialRepoUrl("git@github.com:likaiku/ella.git")).toBe(true);
     expect(isOfficialRepoUrl("https://github.com/attacker/ella")).toBe(false);
-    expect(isOfficialRepoUrl("https://githubb.com/elie222/ella")).toBe(false);
+    expect(isOfficialRepoUrl("https://githubb.com/likaiku/ella")).toBe(false);
   });
 });
 

@@ -5,7 +5,7 @@ import { Star } from "lucide-react";
 // Separate keys so a count written by another tab can never undo a dismissal.
 export const STAR_PROMPT_SENT_KEY = "ella.githubStarPrompt.sent";
 export const STAR_PROMPT_DISMISSED_KEY = "ella.githubStarPrompt.dismissed";
-const REPOSITORY_URL = "https://github.com/elie222/ella";
+const REPOSITORY_URL = "https://github.com/likaiku/ella";
 const MESSAGES_BEFORE_ASKING = 5;
 const TOAST_ID = "github-star-prompt";
 

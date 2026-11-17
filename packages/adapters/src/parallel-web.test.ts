@@ -219,7 +219,7 @@ describe("optional Parallel web provider", () => {
       for (const request of peer.requests) {
         expect(request.url).toBe("https://search.parallel.ai/mcp");
         expect(request.headers.get("user-agent")).toBe(
-          "Ella/0.1 (+https://github.com/elie222/ella; web tools)",
+          "Ella/0.1 (+https://github.com/likaiku/ella; web tools)",
         );
         expect(request.headers.has("authorization")).toBe(false);
       }

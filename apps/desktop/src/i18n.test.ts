@@ -59,35 +59,42 @@ function appFrame(url = "https://app.example.com/bots") {
 }
 
 afterEach(() => {
-  startDesktopLocale("en");
+  startDesktopLocale(null, "en-US");
 });
 
 describe("desktop language", () => {
   it.each([
-    ["es-MX", "es"],
-    ["en", "en"],
-    ["pl-PL", "pl"],
-    ["zh-TW", "zh-TW"],
-    ["it", "en"],
-    [null, "zh-CN"],
-  ] as const)("resolves saved locale %s to %s", (saved, expected) => {
-    expect(resolveDesktopLocale(saved)).toBe(expected);
+    ["es", "en-US", "es"],
+    ["en", "es-CL", "en"],
+    [null, "es-419", "es"],
+    [null, "es_ES", "es"],
+    ["pl", "en-US", "pl"],
+    [null, "pl-PL", "pl"],
+    [null, "pl_PL", "pl"],
+    ["en", "pl-PL", "en"],
+    // The app offers languages the desktop has no catalog for yet; those read English.
+    ["it", "es-CL", "en"],
+    [null, "it-IT", "en"],
+    [null, undefined, "en"],
+  ] as const)("resolves reported %s on a %s system to %s", (reported, system, expected) => {
+    expect(resolveDesktopLocale(reported, system)).toBe(expected);
   });
 
   it("starts in the saved language, ignoring a saved value that is not a language tag", () => {
-    expect(startDesktopLocale("es-MX")).toBe("es");
+    expect(startDesktopLocale("es-MX", "en-US")).toBe("es");
     expect(t("Check for Updates…")).toBe("Buscar actualizaciones…");
     expect(t("Ella {version} is ready to install.", { version: "1.2.0" })).toBe(
       "Ella 1.2.0 está listo para instalarse.",
     );
     expect(desktopMessages()).toBe(ES_MESSAGES);
 
-    expect(startDesktopLocale("es; rm -rf /")).toBe("zh-CN");
-    expect(desktopMessages()).toBe(CATALOGS["zh-CN"]);
+    expect(startDesktopLocale("es; rm -rf /", "en-US")).toBe("en");
+    expect(t("Check for Updates…")).toBe("Check for Updates…");
+    expect(desktopMessages()).toEqual({});
   });
 
   it("uses the Polish catalog at startup and interpolates native messages", () => {
-    expect(startDesktopLocale("pl-PL")).toBe("pl");
+    expect(startDesktopLocale("pl-PL", "en-US")).toBe("pl");
     expect(desktopMessages()).toBe(PL_MESSAGES);
     expect(t("Check for Updates…")).toBe("Sprawdź aktualizacje…");
     expect(t("Ella {version} is ready to install.", { version: "1.2.0" })).toBe(
@@ -96,7 +103,7 @@ describe("desktop language", () => {
   });
 
   it("saves a language the app window reports and rebuilds the menus when it changes", async () => {
-    startDesktopLocale("en");
+    startDesktopLocale(null, "en-US");
     const { event, target } = appFrame();
     const save = vi.fn(async () => undefined);
     const onChange = vi.fn();
@@ -123,7 +130,7 @@ describe("desktop language", () => {
   });
 
   it("refuses reports from other windows, subframes, origins and non-tags", async () => {
-    startDesktopLocale("en");
+    startDesktopLocale(null, "en-US");
     const { event, target } = appFrame();
     const save = vi.fn(async () => undefined);
     const onChange = vi.fn();
@@ -145,7 +152,7 @@ describe("desktop language", () => {
   });
 
   it("keeps error messages English for reports and shows their translated detail", () => {
-    startDesktopLocale("es");
+    startDesktopLocale("es", undefined);
     const error = withDetail(new Error("Page failed to load."), t("Page failed to load."));
     expect(error.message).toBe("Page failed to load.");
     expect(errorDetail(error)).toBe(ES_MESSAGES["Page failed to load."]);
@@ -154,7 +161,7 @@ describe("desktop language", () => {
   });
 
   it("keeps the last report when an earlier save finishes later", async () => {
-    startDesktopLocale("en");
+    startDesktopLocale(null, "en-US");
     const { event, target } = appFrame();
     const saved: string[] = [];
     let releaseFirst!: () => void;
@@ -182,7 +189,7 @@ describe("desktop language", () => {
   });
 
   it("saves the same language again after a failed save", async () => {
-    startDesktopLocale("en");
+    startDesktopLocale(null, "en-US");
     const { event, target } = appFrame();
     const save = vi
       .fn(async (_locale: string) => undefined)
@@ -200,7 +207,7 @@ describe("desktop language", () => {
   });
 
   it("skips writing a report a later one already replaced", async () => {
-    startDesktopLocale(null);
+    startDesktopLocale(null, "en-US");
     const { event, target } = appFrame();
     const save = vi.fn(async (_locale: string) => undefined);
     const handle = createLocaleHandler(
@@ -227,11 +234,13 @@ describe("desktop language", () => {
           (locale) => writeUiLocale(userData, locale),
           () => undefined,
         );
-        startDesktopLocale(await readUiLocale(userData));
+        startDesktopLocale(await readUiLocale(userData), "en-US");
         await handle(event, locale);
 
-        startDesktopLocale("en");
-        expect(startDesktopLocale(await readUiLocale(userData))).toBe(locale.split("-")[0]);
+        startDesktopLocale(null, "en-US");
+        expect(startDesktopLocale(await readUiLocale(userData), "en-US")).toBe(
+          locale.split("-")[0],
+        );
       } finally {
         await rm(userData, { recursive: true, force: true });
       }

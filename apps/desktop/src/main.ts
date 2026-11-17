@@ -548,7 +548,10 @@ app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
   installSessionPermissions(session.defaultSession, permissionTarget);
   const userDataDir = app.getPath("userData");
-  startDesktopLocale(await readUiLocale(userDataDir));
+  startDesktopLocale(
+    await readUiLocale(userDataDir),
+    app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
+  );
   desktop.desktopUpdater = new DesktopUpdateController(
     updaterEnvironment,
     // Loaded only when a packaged build actually checks for updates.

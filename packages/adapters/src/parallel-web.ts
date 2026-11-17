@@ -16,7 +16,7 @@ import { clampMaxChars, clampMaxResults, clampOffset, pageWindow } from "./web-l
 import { assertSafeWebUrl, withAbort } from "./web-ssrf.js";
 
 const ENDPOINT = "https://search.parallel.ai/mcp";
-const USER_AGENT = "Ella/0.1 (+https://github.com/elie222/ella; web tools)";
+const USER_AGENT = "Ella/0.1 (+https://github.com/likaiku/ella; web tools)";
 const MAX_SNIPPET_CHARS = 8_000;
 const pageSchema = z.object({
   url: z.string().max(8_192),

@@ -16,7 +16,7 @@ test("asks for a GitHub star after a few messages", async ({ page }, testInfo) =
   await expect(prompt).toBeVisible();
   await expect(prompt.getByRole("link", { name: "Star on GitHub" })).toHaveAttribute(
     "href",
-    "https://github.com/elie222/ella",
+    "https://github.com/likaiku/ella",
   );
   await captureScreenshot(page, testInfo, "github-star-prompt");
 

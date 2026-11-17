@@ -363,7 +363,7 @@ services:
     profiles: [pitr]
     # Tagged with a hash of Dockerfile.pitr, pitr-agent.sh, and apt-security.sh, so a deploy
     # builds it once per change instead of on every run (compose-service.test.ts checks the hash).
-    image: ella-pitr:01b2ca5aac855fdd
+    image: ella-pitr:df5a9a323eca19d8
     build:
       context: .
       dockerfile: Dockerfile.pitr
@@ -420,7 +420,7 @@ services:
   # container gets the owner login: the API and worker connect as ella_app, which row-level
   # security binds, so code running in either cannot find a login that bypasses it.
   migrate:
-    image: ${ELLA_IMAGE:-ghcr.io/elie222/ella/app}:${ELLA_IMAGE_TAG:-local}
+    image: ${ELLA_IMAGE:-ghcr.io/likaiku/ella/app}:${ELLA_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -452,7 +452,7 @@ services:
     # The default tag is `local`, which no registry serves, so a fresh install builds from the
     # checkout via `up -d --build` instead of failing on a `pull` of an image that does not exist
     # yet. Once a release is published, pin ELLA_IMAGE_TAG to it and the pull path takes over.
-    image: ${ELLA_IMAGE:-ghcr.io/elie222/ella/app}:${ELLA_IMAGE_TAG:-local}
+    image: ${ELLA_IMAGE:-ghcr.io/likaiku/ella/app}:${ELLA_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -559,7 +559,7 @@ services:
       start_interval: 1s
 
   worker:
-    image: ${ELLA_IMAGE:-ghcr.io/elie222/ella/app}:${ELLA_IMAGE_TAG:-local}
+    image: ${ELLA_IMAGE:-ghcr.io/likaiku/ella/app}:${ELLA_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -607,7 +607,7 @@ services:
         condition: service_healthy
 
   web:
-    image: ${ELLA_IMAGE:-ghcr.io/elie222/ella/app}:${ELLA_IMAGE_TAG:-local}
+    image: ${ELLA_IMAGE:-ghcr.io/likaiku/ella/app}:${ELLA_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -671,7 +671,7 @@ services:
     profiles: [updater]
     # Pinned separately from the application image: the updater does not recreate itself, so moving
     # its own version is an operator action, not something an update can do underneath itself.
-    image: ${ELLA_UPDATER_IMAGE:-ghcr.io/elie222/ella/updater}:${ELLA_UPDATER_IMAGE_TAG:-local}
+    image: ${ELLA_UPDATER_IMAGE:-ghcr.io/likaiku/ella/updater}:${ELLA_UPDATER_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/updater/Dockerfile
@@ -692,7 +692,7 @@ services:
       ELLA_UPDATER_TOKEN: ${ELLA_UPDATER_TOKEN:-}
       ELLA_UPDATER_HOST: "0.0.0.0"
       ELLA_UPDATER_PORT: "7092"
-      ELLA_IMAGE: ${ELLA_IMAGE:-ghcr.io/elie222/ella/app}
+      ELLA_IMAGE: ${ELLA_IMAGE:-ghcr.io/likaiku/ella/app}
       # `-p` is available to Compose interpolation but is not injected into containers unless it is
       # declared here. The sidecar must target the project the operator actually started.
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-ella-prod}

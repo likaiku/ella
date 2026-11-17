@@ -105,7 +105,7 @@ describe("fetchLinuxUpdateSignature", () => {
       "signature\n",
     );
     expect(fetchUrl).toHaveBeenCalledWith(
-      "https://github.com/elie222/ella/releases/download/v1.2.3/Ella-1.2.3.AppImage.sig",
+      "https://github.com/likaiku/ella/releases/download/v1.2.3/Ella-1.2.3.AppImage.sig",
       expect.any(AbortSignal),
     );
   });

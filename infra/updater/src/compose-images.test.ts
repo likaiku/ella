@@ -37,7 +37,7 @@ const publishWorkflow = parse(readFileSync(publishWorkflowFile, "utf8")) as {
 };
 
 const appServices = ["api", "worker", "web", "supervisor", "migrate"] as const;
-const FIRST_PARTY_IMAGE = /ghcr\.io\/elie222\/ella\/([a-z0-9][a-z0-9._-]*)/g;
+const FIRST_PARTY_IMAGE = /ghcr\.io\/likaiku\/ella\/([a-z0-9][a-z0-9._-]*)/g;
 
 function firstPartyImageNames(value: unknown): string[] {
   if (typeof value !== "string") return [];
@@ -62,10 +62,10 @@ describe("the images compose file", () => {
       "worker",
     ]);
     for (const service of appServices) {
-      expect(compose.services[service]?.image).toContain("ghcr.io/elie222/ella/app");
+      expect(compose.services[service]?.image).toContain("ghcr.io/likaiku/ella/app");
       expect(compose.services[service]?.image).toContain("ELLA_IMAGE_TAG");
     }
-    expect(compose.services.computer?.image).toContain("ghcr.io/elie222/ella/computer");
+    expect(compose.services.computer?.image).toContain("ghcr.io/likaiku/ella/computer");
     expect(compose.services.computer?.image).toContain("ELLA_COMPUTER_IMAGE_TAG");
     expect(compose.services.postgres?.image).toMatch(
       /^\$\{POSTGRES_IMAGE:-postgres:16@sha256:[0-9a-f]{64}\}$/,
@@ -77,7 +77,7 @@ describe("the images compose file", () => {
     expect(firstPartyImageNames(null)).toEqual([]);
     expect(firstPartyImageNames(true)).toEqual([]);
     expect(firstPartyImageNames(7091)).toEqual([]);
-    expect(firstPartyImageNames("ghcr.io/elie222/ella/computer:edge")).toEqual(["computer"]);
+    expect(firstPartyImageNames("ghcr.io/likaiku/ella/computer:edge")).toEqual(["computer"]);
   });
 
   it("only references first-party images that the publish matrix publishes", () => {

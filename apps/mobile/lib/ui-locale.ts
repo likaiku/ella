@@ -28,7 +28,6 @@ export const UI_LOCALES = AppLocaleSchema.options.filter((locale): locale is UiL
 );
 
 export const UI_LOCALE_STORAGE_KEY = "ella.uiLocale";
-export const DEFAULT_UI_LOCALE: UiLocale = "zh-CN";
 
 export function htmlLangForLocale(locale: string): string {
   return locale === "zh-CN" ? "zh-CN" : locale;
@@ -42,11 +41,15 @@ export function normalizeUiLocale(raw: string | null | undefined): UiLocale {
 export type ResolveUiLocaleOptions = {
   stored?: string | null;
   envDefault?: string | null;
+  deviceLanguage?: string | null;
 };
 
-/** Saved choice, then deployment preference, then Simplified Chinese. */
+/**
+ * Order: saved choice → `EXPO_PUBLIC_DEFAULT_UI_LOCALE` → device language → English.
+ */
 export function resolveUiLocale(options: ResolveUiLocaleOptions = {}): UiLocale {
   if (options.stored) return normalizeUiLocale(options.stored);
   if (options.envDefault) return normalizeUiLocale(options.envDefault);
-  return DEFAULT_UI_LOCALE;
+  if (options.deviceLanguage) return normalizeUiLocale(options.deviceLanguage);
+  return "en";
 }

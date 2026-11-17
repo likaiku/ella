@@ -11,7 +11,7 @@ download_ref=main
 if [[ "$image_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   download_ref="$image_tag"
 fi
-DOWNLOAD_BASE="${ELLA_DOWNLOAD_BASE:-https://raw.githubusercontent.com/elie222/ella/${download_ref}/infra/compose}"
+DOWNLOAD_BASE="${ELLA_DOWNLOAD_BASE:-https://raw.githubusercontent.com/likaiku/ella/${download_ref}/infra/compose}"
 while [[ "$DOWNLOAD_BASE" == */ ]]; do
   DOWNLOAD_BASE="${DOWNLOAD_BASE%/}"
 done

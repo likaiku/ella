@@ -67,7 +67,7 @@ test("unavailable computers say so plainly and link setup help", async ({ page }
   await expect(hint.getByRole("button", { name: "Open computer settings" })).toBeVisible();
   await expect(hint.getByRole("link", { name: "Setup help" })).toHaveAttribute(
     "href",
-    "https://github.com/elie222/ella/blob/main/docs/self-host-sandbox-providers.md",
+    "https://github.com/likaiku/ella/blob/main/docs/self-host-sandbox-providers.md",
   );
   await expect(preview.getByTestId("computer-preview-open")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "computers-unavailable-preview");

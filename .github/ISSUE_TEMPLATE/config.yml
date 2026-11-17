@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: Security vulnerabilities
-    url: https://github.com/elie222/ella/blob/main/SECURITY.md
+    url: https://github.com/likaiku/ella/blob/main/SECURITY.md
     about: Report security issues to security@ella.com — do not open a public issue.
   - name: User support
     url: mailto:support@ella.com

@@ -78,15 +78,15 @@ describe("graphical computer spec", () => {
     // Explicit "" stands for unset, so exported ELLA_COMPUTER_IMAGE* values cannot leak in.
     expect(resolveComputerImage("", "")).toBe("ella/computer:local");
     expect(resolveComputerImage("", "edge")).toBe("ella/computer:local");
-    expect(resolveComputerImage("ghcr.io/elie222/ella/computer", "edge")).toBe(
-      "ghcr.io/elie222/ella/computer:edge",
+    expect(resolveComputerImage("ghcr.io/likaiku/ella/computer", "edge")).toBe(
+      "ghcr.io/likaiku/ella/computer:edge",
     );
-    expect(resolveComputerImage("ghcr.io/elie222/ella/computer", "")).toBe(
-      "ghcr.io/elie222/ella/computer",
+    expect(resolveComputerImage("ghcr.io/likaiku/ella/computer", "")).toBe(
+      "ghcr.io/likaiku/ella/computer",
     );
     // Compose already appends the tag, so a tagged or pinned image is never tagged twice.
-    expect(resolveComputerImage("ghcr.io/elie222/ella/computer:edge", "edge")).toBe(
-      "ghcr.io/elie222/ella/computer:edge",
+    expect(resolveComputerImage("ghcr.io/likaiku/ella/computer:edge", "edge")).toBe(
+      "ghcr.io/likaiku/ella/computer:edge",
     );
     expect(resolveComputerImage("registry.example.com:5000/ella/computer", "v1.2.3")).toBe(
       "registry.example.com:5000/ella/computer:v1.2.3",
@@ -512,7 +512,7 @@ describe("graphical computer spec", () => {
   });
 
   it("pulls a missing computer image only from a registry the name spells out", () => {
-    expect(isRegistryQualifiedImage("ghcr.io/elie222/ella/computer:edge")).toBe(true);
+    expect(isRegistryQualifiedImage("ghcr.io/likaiku/ella/computer:edge")).toBe(true);
     expect(isRegistryQualifiedImage("registry.test/ella/computer@sha256:0123")).toBe(true);
     expect(isRegistryQualifiedImage("localhost:5000/ella/computer")).toBe(true);
     expect(isRegistryQualifiedImage("localhost/ella/computer:local")).toBe(true);

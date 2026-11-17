@@ -24,7 +24,7 @@ sources:
   - label: "xAI pricing"
     href: "https://x.ai/pricing"
   - label: "Ella source"
-    href: "https://github.com/elie222/ella"
+    href: "https://github.com/likaiku/ella"
 related:
   - href: "/claude-duet-alternative/"
     title: "Open source Claude Duet alternative"

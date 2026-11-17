@@ -58,7 +58,7 @@ services:
   # container with the project, which is how it finds the `web` screen proxy to
   # join each bot network.
   supervisor:
-    image: ${ELLA_IMAGE:-ghcr.io/elie222/ella/app}:${ELLA_IMAGE_TAG:-local}
+    image: ${ELLA_IMAGE:-ghcr.io/likaiku/ella/app}:${ELLA_IMAGE_TAG:-local}
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile

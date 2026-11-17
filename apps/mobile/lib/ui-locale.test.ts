@@ -73,14 +73,37 @@ describe("htmlLangForLocale", () => {
 });
 
 describe("resolveUiLocale", () => {
-  it("defaults a fresh profile to Simplified Chinese", () => {
-    expect(resolveUiLocale({ stored: null, envDefault: null })).toBe("zh-CN");
+  it("prefers the saved choice over env and device language", () => {
+    expect(
+      resolveUiLocale({
+        stored: "zh-CN",
+        envDefault: "zh-CN",
+        deviceLanguage: "en-US",
+      }),
+    ).toBe("zh-CN");
   });
 
-  it("uses deployment defaults until the user chooses a language", () => {
-    expect(resolveUiLocale({ envDefault: "pl-PL" })).toBe("pl");
-    expect(resolveUiLocale({ envDefault: "zh-TW" })).toBe("zh-TW");
-    expect(resolveUiLocale({ stored: "zh-TW", envDefault: "en" })).toBe("zh-TW");
-    expect(resolveUiLocale({ stored: "en", envDefault: "pl-PL" })).toBe("en");
+  it("uses the env default, then device language, then English", () => {
+    expect(
+      resolveUiLocale({
+        stored: null,
+        envDefault: "zh-CN",
+        deviceLanguage: "en-US",
+      }),
+    ).toBe("zh-CN");
+    expect(
+      resolveUiLocale({
+        stored: null,
+        envDefault: null,
+        deviceLanguage: "zh-CN",
+      }),
+    ).toBe("zh-CN");
+    expect(
+      resolveUiLocale({
+        stored: null,
+        envDefault: null,
+        deviceLanguage: null,
+      }),
+    ).toBe("en");
   });
 });

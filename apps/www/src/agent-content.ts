@@ -82,11 +82,11 @@ ${getHomeCopy("en")
 
 ${home.cta.copy}
 
-- [Agent setup prompt](https://github.com/elie222/ella/blob/main/SETUP_PROMPT.md)
+- [Agent setup prompt](https://github.com/likaiku/ella/blob/main/SETUP_PROMPT.md)
 - [Self-hosting guide](https://ella.com/self-hosted-ai-agent/)
-- [Full self-hosting reference](https://github.com/elie222/ella/blob/main/docs/self-host.md)
+- [Full self-hosting reference](https://github.com/likaiku/ella/blob/main/docs/self-host.md)
 - [OpenClaw comparison](https://ella.com/openclaw-alternative/)
-- [Source code](https://github.com/elie222/ella)
+- [Source code](https://github.com/likaiku/ella)
 
 ## Site index
 
@@ -120,9 +120,9 @@ The project started from a simple premise: useful agents should be understandabl
 
 Ella targets the web, macOS, Windows, Linux, iOS, and Android. The source is available under the Apache-2.0 license and accepts public issues and contributions on GitHub. Inbox Zero Inc. maintains the project and offers support at hello@ella.com.
 
-- [Source code](https://github.com/elie222/ella)
+- [Source code](https://github.com/likaiku/ella)
 - [Self-hosting guide](https://ella.com/self-hosted-ai-agent/)
-- [Full self-hosting reference](https://github.com/elie222/ella/blob/main/docs/self-host.md)
+- [Full self-hosting reference](https://github.com/likaiku/ella/blob/main/docs/self-host.md)
 - [Support](https://ella.com/support/)
 `;
 
@@ -142,7 +142,7 @@ export const SUPPORT_MARKDOWN = `# Ella support
 
 For help with the Ella mobile app or a hosted Ella account, email [hello@ella.com](mailto:hello@ella.com). Include the email address on the account, what you expected to happen, and any error message you saw. Never send passwords, API keys, access tokens, or other secrets.
 
-For self-hosted Ella, start with the [self-hosting guide](https://ella.com/self-hosted-ai-agent/). The [full reference](https://github.com/elie222/ella/blob/main/docs/self-host.md) is on GitHub. Open reproducible bugs and feature requests in the [public GitHub repository](https://github.com/elie222/ella/issues). Report vulnerabilities only to [security@ella.com](mailto:security@ella.com).
+For self-hosted Ella, start with the [self-hosting guide](https://ella.com/self-hosted-ai-agent/). The [full reference](https://github.com/likaiku/ella/blob/main/docs/self-host.md) is on GitHub. Open reproducible bugs and feature requests in the [public GitHub repository](https://github.com/likaiku/ella/issues). Report vulnerabilities only to [security@ella.com](mailto:security@ella.com).
 
 Hosted users can permanently delete their account and associated personal Space data from the Account screen in the Ella app, or on the web at [app.ella.com](https://app.ella.com) under Settings → Account. Without access to the app, email [hello@ella.com](mailto:hello@ella.com) from the account's email address to ask us to delete it. Sign-in security records are kept for up to 90 days.
 `;
@@ -195,10 +195,10 @@ Ella Cloud at https://app.ella.com is in beta. Self-hosting is also available. D
 
 ## How an agent should use Ella
 
-1. Read the [setup prompt](https://github.com/elie222/ella/blob/main/SETUP_PROMPT.md) before changing the user's machine.
-2. Use the [self-hosting guide](https://ella.com/self-hosted-ai-agent/) for setup. The [GitHub guide](https://github.com/elie222/ella/blob/main/docs/self-host.md) is the full reference for backups, upgrades, and production layout.
+1. Read the [setup prompt](https://github.com/likaiku/ella/blob/main/SETUP_PROMPT.md) before changing the user's machine.
+2. Use the [self-hosting guide](https://ella.com/self-hosted-ai-agent/) for setup. The [GitHub guide](https://github.com/likaiku/ella/blob/main/docs/self-host.md) is the full reference for backups, upgrades, and production layout.
 3. Confirm deployment choices and any host-level commands with the user, and keep secrets in local environment configuration rather than tracked files.
-4. Use the [public issue tracker](https://github.com/elie222/ella/issues) for reproducible bugs. Send vulnerabilities only to [security@ella.com](mailto:security@ella.com).
+4. Use the [public issue tracker](https://github.com/likaiku/ella/issues) for reproducible bugs. Send vulnerabilities only to [security@ella.com](mailto:security@ella.com).
 
 ## Canonical resources
 
@@ -212,10 +212,10 @@ Ella Cloud at https://app.ella.com is in beta. Self-hosting is also available. D
 - [Download](https://ella.com/download/): desktop, mobile, and web apps.
 - [About](https://ella.com/about/)
 - [Brand](https://ella.com/brand/)
-- [Source](https://github.com/elie222/ella)
+- [Source](https://github.com/likaiku/ella)
 - [Self-hosting guide](https://ella.com/self-hosted-ai-agent/): requirements, Docker install, source setup, and desktop and mobile connections.
 - [Self-hosting Markdown](https://ella.com/self-hosted-ai-agent.md): the setup guide with language-tagged code examples.
-- [Full self-hosting reference](https://github.com/elie222/ella/blob/main/docs/self-host.md)
+- [Full self-hosting reference](https://github.com/likaiku/ella/blob/main/docs/self-host.md)
 - [OpenClaw comparison](https://ella.com/openclaw-alternative/)
 - [Docs](https://ella.com/docs/): getting started, using Ella, and self-hosting. Each page has a Markdown version.
 - [Integrations](https://ella.com/integrations/): every app a bot can connect to. [Markdown list](https://ella.com/integrations.md); each app page has a Markdown version with its actions.
@@ -224,7 +224,7 @@ Ella Cloud at https://app.ella.com is in beta. Self-hosting is also available. D
 - [Voice providers for AI agents](https://ella.com/voice-providers/): ElevenLabs, OpenAI, Cartesia, Fish Audio, xAI, self-hosted speech servers and macOS voices compared, most with a page of their own. Each page has a Markdown version.
 - [Submit a plugin](https://ella.com/plugins/submit/): list a plugin in the Ella marketplace. [Markdown with the API](https://ella.com/plugins/submit.md).
 - [Blog](https://ella.com/blog/)
-- [Releases](https://github.com/elie222/ella/releases)
+- [Releases](https://github.com/likaiku/ella/releases)
 - [Support](https://ella.com/support/)
 - [Privacy](https://ella.com/privacy/)
 - [Terms](https://ella.com/terms/)
