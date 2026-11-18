@@ -1,6 +1,3 @@
-import { MenuView } from "@expo/ui/community/menu";
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { BillingStatus, ByokInterval } from "@ella/contracts";
 import {
   AI_PRIVACY_URL,
@@ -10,6 +7,9 @@ import {
 } from "@ella/contracts";
 import { canDeleteOrganization } from "@ella/core";
 import { botColors, botEyeColor, typeScale } from "@ella/ui-tokens";
+import { MenuView } from "@expo/ui/community/menu";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";

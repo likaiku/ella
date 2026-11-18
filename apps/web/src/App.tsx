@@ -1,8 +1,8 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { LinkFavicons } from "@ella/chat-ui/web";
 import { LinkFaviconsContext, RemoteImagesContext } from "@ella/chat-ui/web";
 import { analyticsScreen } from "@ella/core";
 import { Button } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Suspense,
   useEffect,
@@ -66,6 +66,12 @@ const ArtifactsPage = lazyComponent(() =>
   import("./pages/Artifacts").then((module) => module.ArtifactsPage),
 );
 const BoardPage = lazyComponent(() => import("./pages/Board").then((module) => module.BoardPage));
+const AdminLayout = lazyComponent(() =>
+  import("./pages/admin/AdminLayout").then((module) => module.AdminLayout),
+);
+const AdminOverviewPage = lazyComponent(() =>
+  import("./pages/admin/AdminOverviewPage").then((module) => module.AdminOverviewPage),
+);
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/AdminPluginsPage").then((module) => module.AdminPluginsPage),
 );
@@ -249,15 +255,13 @@ function SessionApp() {
                 }
               />
               <Route
-                path="/admin/plugins"
-                element={
-                  user ? (
-                    <AdminPluginsPage />
-                  ) : (
-                    <Navigate to="/sign-in?next=/admin/plugins" replace />
-                  )
-                }
-              />
+                path="/admin"
+                element={user ? <AdminLayout /> : <Navigate to="/sign-in?next=/admin" replace />}
+              >
+                <Route index element={<AdminOverviewPage />} />
+                <Route path="plugins" element={<AdminPluginsPage />} />
+                <Route path="access" element={<AdminAccessPage />} />
+              </Route>
               <Route
                 path="/invite/:token"
                 element={
@@ -266,12 +270,6 @@ function SessionApp() {
                   ) : (
                     <Navigate to={`/sign-in?next=${encodeURIComponent(pathname)}`} replace />
                   )
-                }
-              />
-              <Route
-                path="/admin/access"
-                element={
-                  user ? <AdminAccessPage /> : <Navigate to="/sign-in?next=/admin/access" replace />
                 }
               />
               <Route

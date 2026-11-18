@@ -751,8 +751,7 @@ describe("runtime context policy", () => {
       contextStrategy: "snapshots",
     }).prepareContext(context, model);
     const reply = prepared.messages.filter(
-      (message) =>
-        (message as Message & { ellaMessageId?: string }).ellaMessageId === "message-22",
+      (message) => (message as Message & { ellaMessageId?: string }).ellaMessageId === "message-22",
     );
     expect(reply.map((message) => message.role)).toEqual([
       "assistant",

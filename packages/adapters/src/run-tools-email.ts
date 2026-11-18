@@ -1,9 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import {
-  BOT_EMAIL_NAME_TAKEN,
-  BotEmailNameSchema,
-  BotEmailRecipientSchema,
-} from "@ella/contracts";
+import { BOT_EMAIL_NAME_TAKEN, BotEmailNameSchema, BotEmailRecipientSchema } from "@ella/contracts";
 import { attachmentComputerPath, matchesSearchQuery, redactSecrets } from "@ella/core";
 import { claimBotEmailName, contentEncryptionOf, reserveBotEmailSend } from "@ella/db";
 import { z } from "zod";

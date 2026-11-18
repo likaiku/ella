@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { Actor } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import {
@@ -7,6 +6,7 @@ import {
   setThreadSnoozeFor,
   setThreadUnreadFor,
 } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import type { ThreadTarget } from "./thread-target.js";
 
 /** The actor's own read state for a chat. */

@@ -1,5 +1,3 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type {
   CapabilityInstall,
   Connection,
@@ -15,6 +13,8 @@ import {
   installedPluginParts,
   isCatalogItemConnected,
 } from "@ella/core";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { NativeStackNavigationOptions } from "expo-router";
 import {
   Redirect,

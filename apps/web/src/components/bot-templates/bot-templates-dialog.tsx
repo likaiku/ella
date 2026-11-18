@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import type { Bot, BotTemplateListing, ConnectionCatalogItem } from "@ella/contracts";
 import { isBotTemplateChanged } from "@ella/contracts";
@@ -13,6 +12,7 @@ import {
   SectionHeading,
   Spinner,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import {

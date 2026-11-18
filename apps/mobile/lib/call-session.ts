@@ -1,4 +1,3 @@
-import { ph, t } from "@lingui/core/macro";
 import type { BotAvatarSet } from "@ella/contracts";
 import type { CallExchange } from "@ella/core";
 import {
@@ -23,6 +22,7 @@ import {
   retryDelayMs,
   spokenMemory,
 } from "@ella/core";
+import { ph, t } from "@lingui/core/macro";
 import type { AudioRecorder } from "expo-audio";
 import { File } from "expo-file-system";
 import { useSyncExternalStore } from "react";

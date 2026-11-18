@@ -1,5 +1,3 @@
-import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@ella/contracts";
 import { resolveBotAvatarSet } from "@ella/contracts";
 import {
@@ -25,6 +23,8 @@ import {
   TabsTrigger,
 } from "@ella/ui-web";
 import { Button } from "@ella/ui-web/components/ui/button";
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { Check, Pencil, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
 import { useRef, useState } from "react";

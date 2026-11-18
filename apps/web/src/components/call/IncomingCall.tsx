@@ -1,7 +1,7 @@
-import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@ella/contracts";
 import { nextIncomingCall, respondToIncomingCall } from "@ella/core";
 import { BotAvatar, Button, defaultBotAvatarValue } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Phone, PhoneOff } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {

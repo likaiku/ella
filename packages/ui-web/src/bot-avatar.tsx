@@ -5,6 +5,7 @@ import {
   ACTIVE_RUN_STATUSES,
   avatarEyeRects,
   avatarIdentitySeed,
+  avatarPresence,
   botEyeTone,
   DEFAULT_BOT_AVATAR_COLOR,
   LOGO_AVATAR_EYE_INK,
@@ -20,9 +21,9 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   shippedBotAvatarShapePath,
 } from "@ella/core";
-import type { ComponentProps } from "react";
 import { memo, useEffect, useId, useMemo, useSyncExternalStore } from "react";
-import { useBotAvatarActivity } from "./bot-avatar-activity.js";
+import { AvatarPresenceOverlay, useAvatarPresenceNow } from "./avatar-presence.js";
+import { useBotAvatarLive } from "./bot-avatar-activity.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
@@ -86,6 +87,8 @@ export interface BotAvatarProps {
   size?: number;
   status?: string;
   identity?: string;
+  /** When the bot last did anything; a long-resting bot sleeps. */
+  lastActiveAt?: number | null;
   className?: string;
 }
 
@@ -96,13 +99,18 @@ export const BotAvatar = memo(function BotAvatar({
   size = 36,
   status,
   identity = "",
+  lastActiveAt,
   className,
 }: BotAvatarProps) {
-  const id = useId().replace(/[^a-zA-Z0-9-_]/g, "");
   const isWorking = ACTIVE_RUN_STATUSES.some((s) => s === status);
 
   const parsed = useMemo(() => parseBotAvatar(color, identity), [color, identity]);
   const effectiveId = identity || parsed.color || "agent";
+  const liveLogo = parsed.shapeIndex === undefined && !parsed.isImage && avatarSet === "ella";
+  const live = useBotAvatarLive(identity, status, liveLogo && activity === undefined);
+  const activeAt = lastActiveAt ?? live.lastActiveAt;
+  const presenceNow = useAvatarPresenceNow(activeAt != null);
+  const presence = avatarPresence({ status, lastActiveAt: activeAt, now: presenceNow });
 
   const colorDef = useMemo(
     () => resolvePersonaColorDef(effectiveId, parsed.color),
@@ -114,6 +122,7 @@ export const BotAvatar = memo(function BotAvatar({
       <div
         className={cn("ella-bot-avatar relative shrink-0 select-none", className)}
         data-working={isWorking}
+        data-presence={presence}
         style={{ width: size, height: size }}
       >
         <div className="ella-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
@@ -142,32 +151,43 @@ export const BotAvatar = memo(function BotAvatar({
             />
           </svg>
         ) : null}
+        <AvatarPresenceOverlay presence={presence} color={colorDef.hex} size={size} />
       </div>
     );
   }
 
   if (parsed.shapeIndex === undefined && avatarSet === "ella") {
-    const Avatar = activity === undefined ? LiveLogoAvatar : LogoAvatar;
     return (
-      <Avatar
-        avatarValue={color ? colorDef.hex : undefined}
-        identity={effectiveId}
-        size={size}
-        activity={activity}
-        status={status}
-        className={className}
-      />
+      <div
+        className={cn("ella-bot-avatar relative inline-flex shrink-0 select-none", className)}
+        data-presence={presence}
+        style={{ width: size, height: size }}
+      >
+        <LogoAvatar
+          avatarValue={color ? colorDef.hex : undefined}
+          identity={effectiveId}
+          size={size}
+          activity={activity ?? live.activity}
+        />
+        <AvatarPresenceOverlay presence={presence} color={colorDef.hex} size={size} />
+      </div>
     );
   }
   if (parsed.shapeIndex === undefined) {
     return (
-      <OrganicAvatar
-        color={colorDef.hex}
-        identity={effectiveId}
-        size={size}
-        isWorking={isWorking}
-        className={className}
-      />
+      <div
+        className={cn("ella-bot-avatar relative inline-flex shrink-0 select-none", className)}
+        data-presence={presence}
+        style={{ width: size, height: size }}
+      >
+        <OrganicAvatar
+          color={colorDef.hex}
+          identity={effectiveId}
+          size={size}
+          isWorking={isWorking}
+        />
+        <AvatarPresenceOverlay presence={presence} color={colorDef.hex} size={size} />
+      </div>
     );
   }
 
@@ -182,37 +202,8 @@ export const BotAvatar = memo(function BotAvatar({
         height: size,
       }}
       data-working={isWorking}
+      data-presence={presence}
     >
-      <svg
-        className="ella-bot-avatar-ring absolute pointer-events-none"
-        style={{
-          inset: -4,
-          width: size + 8,
-          height: size + 8,
-          filter: `drop-shadow(0 0 6px ${colorDef.hex}) drop-shadow(0 0 10px #ffffff)`,
-        }}
-        viewBox="0 0 48 48"
-        fill="none"
-        aria-hidden="true"
-      >
-        <circle
-          cx="24"
-          cy="24"
-          r="22"
-          stroke={`url(#${id}-ring)`}
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          strokeDasharray="45 80"
-        />
-        <circle cx="43" cy="24" r="2.8" fill="#ffffff" />
-        <defs>
-          <linearGradient id={`${id}-ring`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
-            <stop offset="60%" stopColor={colorDef.hex} stopOpacity="0.9" />
-            <stop offset="100%" stopColor={colorDef.hex} stopOpacity="0" />
-          </linearGradient>
-        </defs>
-      </svg>
       <svg
         viewBox={VIEWBOX}
         aria-hidden="true"
@@ -238,18 +229,10 @@ export const BotAvatar = memo(function BotAvatar({
           </g>
         </g>
       </svg>
+      <AvatarPresenceOverlay presence={presence} color={colorDef.hex} size={size} />
     </div>
   );
 });
-
-/** Only live Ella consumers subscribe to public activity updates. */
-function LiveLogoAvatar({
-  status,
-  ...props
-}: ComponentProps<typeof LogoAvatar> & { status?: string }) {
-  const activity = useBotAvatarActivity(props.identity ?? "", status);
-  return <LogoAvatar {...props} activity={activity} />;
-}
 
 function OrganicAvatar({
   color,

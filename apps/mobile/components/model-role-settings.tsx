@@ -1,7 +1,3 @@
-import type { MenuAction, MenuComponentRef } from "@expo/ui/community/menu";
-import { MenuView } from "@expo/ui/community/menu";
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type {
   ModelCatalogEntry,
   ModelCredential,
@@ -28,6 +24,10 @@ import {
   modelRoleListPatch,
   modelThinkingLevels,
 } from "@ella/core";
+import type { MenuAction, MenuComponentRef } from "@expo/ui/community/menu";
+import { MenuView } from "@expo/ui/community/menu";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { Href } from "expo-router";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";

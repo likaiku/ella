@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import type { IncomingBotCall, SpaceBot, SpaceNavigation } from "@ella/contracts";
 import type { ringingCall } from "@ella/core";
 import {
@@ -10,6 +9,7 @@ import {
   respondToIncomingCall,
   retryDelayMs,
 } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import * as Notifications from "expo-notifications";
 import { AppState, Platform } from "react-native";

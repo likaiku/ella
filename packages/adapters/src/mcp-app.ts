@@ -1,4 +1,3 @@
-import type { ClientCapabilities, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { ConnectorApp } from "@ella/adapter-kit";
 import {
   MCP_APP_ARGUMENTS_MAX_BYTES,
@@ -8,6 +7,7 @@ import {
   MCP_APP_RESULT_MAX_BYTES,
 } from "@ella/contracts";
 import { mcpAppCsp, redactSecrets } from "@ella/core";
+import type { ClientCapabilities, Tool } from "@modelcontextprotocol/sdk/types.js";
 
 /** Told to every MCP server at initialize: this client shows apps (MCP Apps, SEP-1865). */
 export const MCP_APP_CLIENT_CAPABILITIES: ClientCapabilities = {

@@ -1,7 +1,7 @@
-import { MenuView } from "@expo/ui/community/menu";
-import { useLingui } from "@lingui/react/macro";
 import type { OrganizationList } from "@ella/contracts";
 import { typeScale } from "@ella/ui-tokens";
+import { MenuView } from "@expo/ui/community/menu";
+import { useLingui } from "@lingui/react/macro";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { resolveMobileAppearance } from "../lib/appearance";
 import { native, useThemedStyles } from "../lib/native";

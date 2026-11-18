@@ -60,9 +60,7 @@ describe("development database selection", () => {
       branchDatabaseName("another_database", branch),
       branchDatabaseName("ella", "another-branch"),
     ]) {
-      expect(
-        branchDatabaseOwner({ name: forged, owner }, "ella", "fixture-repo"),
-      ).toBeUndefined();
+      expect(branchDatabaseOwner({ name: forged, owner }, "ella", "fixture-repo")).toBeUndefined();
     }
     for (const metadata of ["null", "{}", "invalid", JSON.stringify({ repo: "other", branch })]) {
       expect(

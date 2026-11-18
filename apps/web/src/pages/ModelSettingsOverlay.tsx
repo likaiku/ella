@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { SettingsScope } from "@ella/contracts";
 import {
   connectionDisplayName,
@@ -17,6 +16,7 @@ import {
   DropdownMenuItem,
   Spinner,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";

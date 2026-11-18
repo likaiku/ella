@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import { chatMermaidConfig } from "@ella/chat-ui/mermaid";
 import type { MermaidDiagramProps } from "@ella/chat-ui/native";
+import { useLingui } from "@lingui/react/macro";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView } from "react-native-webview";

@@ -49,8 +49,7 @@ async function isManagedSpaceContainer(
   try {
     const info = await docker.getContainer(item.Id).inspect();
     const infoLabels = info.Config?.Labels ?? {};
-    const managed =
-      infoLabels["ella.managed"] === "true" || info.Config?.Image === COMPUTER_IMAGE;
+    const managed = infoLabels["ella.managed"] === "true" || info.Config?.Image === COMPUTER_IMAGE;
     const infoSpaceId = infoLabels["ella.spaceId"] ?? infoLabels["ella.workspaceId"];
     return managed && infoSpaceId === spaceId;
   } catch {
@@ -70,11 +69,7 @@ export async function managedContainer(id: string, botId?: string, spaceId?: str
   return { container, info };
 }
 
-export function isEllaContainer(
-  info: Docker.ContainerInspectInfo,
-  botId: string,
-  spaceId: string,
-) {
+export function isEllaContainer(info: Docker.ContainerInspectInfo, botId: string, spaceId: string) {
   return isManagedComputer(info, botId, spaceId, COMPUTER_IMAGE);
 }
 

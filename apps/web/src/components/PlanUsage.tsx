@@ -1,8 +1,8 @@
-import { useLingui } from "@lingui/react/macro";
 import type { PlanLimitWindow } from "@ella/contracts";
 import { modelCreditsUsd, planUsagePercent } from "@ella/contracts";
 import { formatTimeUntil } from "@ella/core";
 import { Progress } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useSpaceQueries } from "../lib/query";
 import { useBilling } from "./SubscriptionGate";

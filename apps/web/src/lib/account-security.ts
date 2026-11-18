@@ -1,6 +1,6 @@
-import { t } from "@lingui/core/macro";
 import { accountSecuritySchema, legacyAccountSecurity } from "@ella/contracts";
 import { readBoundedJsonResponse } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import { authErrorText } from "./user-error";
 
 export async function fetchAccountSecurity() {

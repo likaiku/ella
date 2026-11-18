@@ -1,23 +1,26 @@
-import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@ella/contracts";
-import type { AvatarEyes, AvatarMotionMode, LogoAvatarActivity } from "@ella/core";
+import type { AvatarEyes, AvatarMotionMode, AvatarPresence, LogoAvatarActivity } from "@ella/core";
 import {
+  AVATAR_FAILED_SHAKE_SECONDS,
   AVATAR_LID_CLOSE,
   AVATAR_MOTION_UNITS,
   AVATAR_TYPING_DOTS,
   avatarClip,
   avatarClock,
+  avatarFailedShake,
   avatarFrame,
   avatarIdentitySeed,
   avatarLifeState,
   avatarPokeFrame,
+  avatarPresence,
+  avatarPresenceDot,
+  avatarPresenceDotCount,
   avatarRestingBlink,
   avatarSchedulePose,
+  avatarSleepZ,
   avatarThinkingDot,
-  avatarWorkingDot,
   botAvatarActivity,
   botEyeInk,
-  isRunWorking,
   LOGO_AVATAR_EYE_INK,
   LOGO_AVATAR_ORGANIC_EYES,
   LOGO_AVATAR_ORGANIC_TRANSFORM,
@@ -27,16 +30,24 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   usesLogoAvatar,
 } from "@ella/core";
-import { memo, useSyncExternalStore } from "react";
-import { Image, Pressable, View } from "react-native";
+import { useLingui } from "@lingui/react/macro";
+import { memo, useEffect, useSyncExternalStore } from "react";
+import { Image, Pressable, Text, View } from "react-native";
+import type { SharedValue } from "react-native-reanimated";
 import Animated, {
+  cancelAnimation,
+  Easing,
   useAnimatedProps,
   useAnimatedStyle,
   useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
 } from "react-native-reanimated";
 import Svg, { G, Path, Rect } from "react-native-svg";
 import type { AvatarLife } from "../lib/avatar-life";
 import { useAvatarOnScreen, useLife, usePoke, useSettling } from "../lib/avatar-life";
+import { useAvatarPresenceNow } from "../lib/avatar-presence";
 import { mobileBotAvatarPresentation } from "../lib/bot-avatar";
 import { mobileLogoAvatarActivity } from "../lib/logo-avatar-activity";
 import { useMobileTokens } from "../lib/native";
@@ -45,6 +56,22 @@ import { LogoAvatarBody } from "./logo-avatar-body";
 import { NativeSymbol } from "./native-symbol";
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
+const AnimatedText = Animated.createAnimatedComponent(Text);
+
+const noPresenceSubscription = () => () => {};
+
+/** The caller's last-seen time, or the live activity store's, for a sleeping avatar. */
+function useObservedLastActive(
+  identity: string | undefined,
+  explicit: number | null | undefined,
+  enabled: boolean,
+): number | null {
+  return useSyncExternalStore(
+    enabled ? mobileLogoAvatarActivity.subscribe : noPresenceSubscription,
+    () => explicit ?? (enabled ? mobileLogoAvatarActivity.getLastActiveAt(identity ?? "") : null),
+    () => explicit ?? null,
+  );
+}
 
 /** How far (0–1) the face has turned into the typing dots, for a morph of 0–1. */
 function morphGrow(morph: number): number {
@@ -127,6 +154,8 @@ export interface BotAvatarProps {
   motion?: AvatarMotionMode;
   composing?: boolean;
   pokeable?: boolean;
+  /** When the bot last did anything; a long-resting bot sleeps. */
+  lastActiveAt?: number | null;
 }
 
 /** Missing set metadata deliberately preserves every existing avatar. */
@@ -147,6 +176,7 @@ function EllaBotAvatar({
   muted = false,
   motion = "static",
   pokeable = false,
+  lastActiveAt,
 }: BotAvatarProps) {
   const liveActivity = useSyncExternalStore(
     mobileLogoAvatarActivity.subscribe,
@@ -160,9 +190,17 @@ function EllaBotAvatar({
         ? "writing"
         : liveActivity),
   );
-  const working = isRunWorking(status) && resolved !== "writing" && motion !== "running";
+  const observedLastActive = useObservedLastActive(identity, lastActiveAt, true);
+  const presence = avatarPresence({
+    status,
+    lastActiveAt: observedLastActive,
+    now: useAvatarPresenceNow(observedLastActive != null),
+  });
+  const showDots =
+    avatarPresenceDotCount(presence) > 0 && resolved !== "writing" && motion !== "running";
+  const shake = useFailedShake(presence, size);
   return (
-    <View style={{ width: size, height: size }}>
+    <Animated.View style={[{ width: size, height: size }, shake]}>
       <LogoAvatar
         color={color}
         identity={identity}
@@ -170,33 +208,204 @@ function EllaBotAvatar({
         activity={resolved}
         motion={motion}
         pokeable={pokeable}
+        sleeping={presence === "asleep"}
       />
-      {working ? <WorkingDot size={size} muted={muted} /> : null}
+      {showDots ? <PresenceDots presence={presence} color={color} size={size} /> : null}
+      {presence === "asleep" ? <SleepZs size={size} /> : null}
       {muted ? <MutedBadge size={size} /> : null}
+    </Animated.View>
+  );
+}
+
+/** The failed turn's single “no” shake, played once whenever a bot fails. */
+function useFailedShake(presence: AvatarPresence, size: number) {
+  const reduced = useReducedMotion();
+  const progress = useSharedValue(0);
+  useEffect(() => {
+    progress.value = 0;
+    if (presence !== "failed" || reduced) return;
+    progress.value = withTiming(AVATAR_FAILED_SHAKE_SECONDS, {
+      duration: AVATAR_FAILED_SHAKE_SECONDS * 1000,
+      easing: Easing.linear,
+    });
+  }, [presence, reduced, progress]);
+  return useAnimatedStyle(() => {
+    if (presence !== "failed") return { transform: [] };
+    const shake = avatarFailedShake(reduced ? 0 : progress.value);
+    return {
+      transform: [{ translateX: shake.translateX * size * 0.01 }, { rotate: `${shake.rotate}deg` }],
+    };
+  });
+}
+
+/** Three pulsing dots beside a working bot, a single held dot beside one waiting on you. */
+function PresenceDots({
+  presence,
+  color,
+  size,
+}: {
+  presence: AvatarPresence;
+  color: string;
+  size: number;
+}) {
+  const count = avatarPresenceDotCount(presence);
+  const reduced = useReducedMotion();
+  const { t } = useLingui();
+  const seconds = useSharedValue(0);
+  useEffect(() => {
+    seconds.value = 0;
+    if (!count || reduced) return;
+    seconds.value = withRepeat(
+      withTiming(12, { duration: 12_000, easing: Easing.linear }),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(seconds);
+  }, [count, reduced, seconds]);
+  if (count === 0) return null;
+  const dot = Math.max(3, Math.round(size * 0.11));
+  const gap = Math.max(2, Math.round(dot * 0.55));
+  return (
+    <View
+      accessible
+      accessibilityLabel={presence === "waiting" ? t`Waiting for you` : t`Working`}
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        right: -dot - 1,
+        top: Math.round(size * 0.04),
+        flexDirection: "row",
+      }}
+    >
+      {Array.from({ length: count }, (_, index) => (
+        <PresenceDot
+          key={index}
+          index={index}
+          count={count}
+          color={color}
+          size={dot}
+          gap={gap}
+          seconds={seconds}
+          reduced={reduced}
+        />
+      ))}
     </View>
   );
 }
 
-function WorkingDot({ size, muted }: { size: number; muted: boolean }) {
-  const tokens = useMobileTokens();
-  const { t } = useLingui();
-  const dot = avatarWorkingDot(size);
+function PresenceDot({
+  index,
+  count,
+  color,
+  size,
+  gap,
+  seconds,
+  reduced,
+}: {
+  index: number;
+  count: number;
+  color: string;
+  size: number;
+  gap: number;
+  seconds: SharedValue<number>;
+  reduced: boolean;
+}) {
+  const style = useAnimatedStyle(() => {
+    const frame = reduced
+      ? { opacity: count > 1 ? 0.75 : 0.6, scale: 1, lift: 0 }
+      : avatarPresenceDot(index, count, seconds.value);
+    return {
+      opacity: frame.opacity,
+      transform: [{ translateY: frame.lift * (size / 2) }, { scale: frame.scale }],
+    };
+  });
+  return (
+    <Animated.View
+      style={[
+        {
+          width: size,
+          height: size,
+          marginLeft: index === 0 ? 0 : gap,
+          borderRadius: size,
+          backgroundColor: color,
+        },
+        style,
+      ]}
+    />
+  );
+}
+
+/** The drifting “z”s of a sleeping bot. */
+function SleepZs({ size }: { size: number }) {
+  const reduced = useReducedMotion();
+  const seconds = useSharedValue(0);
+  useEffect(() => {
+    seconds.value = 0;
+    if (reduced) return;
+    seconds.value = withRepeat(
+      withTiming(6.4, { duration: 6400, easing: Easing.linear }),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(seconds);
+  }, [reduced, seconds]);
   return (
     <View
-      accessibilityLabel={t`Working`}
+      pointerEvents="none"
       style={{
         position: "absolute",
-        right: muted ? undefined : dot.inset - dot.ring,
-        left: muted ? dot.inset - dot.ring : undefined,
-        bottom: dot.inset - dot.ring,
-        width: dot.diameter + dot.ring * 2,
-        height: dot.diameter + dot.ring * 2,
-        borderRadius: size,
-        borderWidth: dot.ring,
-        borderColor: tokens.background,
-        backgroundColor: tokens.workingDot,
+        right: -size * 0.06,
+        top: -size * 0.04,
+        width: size * 0.5,
+        height: size * 0.6,
       }}
-    />
+    >
+      {[0, 1].map((index) => (
+        <SleepZ key={index} index={index} size={size} seconds={seconds} reduced={reduced} />
+      ))}
+    </View>
+  );
+}
+
+function SleepZ({
+  index,
+  size,
+  seconds,
+  reduced,
+}: {
+  index: number;
+  size: number;
+  seconds: SharedValue<number>;
+  reduced: boolean;
+}) {
+  const style = useAnimatedStyle(() => {
+    const frame = reduced
+      ? { opacity: index === 0 ? 0.8 : 0.4, x: 0.05 + index * 0.06, y: -index * 0.12, scale: 0.7 }
+      : avatarSleepZ(seconds.value, index);
+    return {
+      opacity: frame.opacity,
+      transform: [
+        { translateX: frame.x * size },
+        { translateY: frame.y * size },
+        { scale: frame.scale },
+      ],
+    };
+  });
+  return (
+    <AnimatedText
+      style={[
+        {
+          position: "absolute",
+          bottom: 0,
+          left: 0,
+          fontSize: Math.max(8, Math.round(size * 0.3)),
+          fontWeight: "600",
+        },
+        style,
+      ]}
+    >
+      <Text>z</Text>
+    </AnimatedText>
   );
 }
 
@@ -252,6 +461,7 @@ function LegacyBotAvatar({
   motion = "static",
   composing = false,
   pokeable = false,
+  lastActiveAt,
 }: {
   color: string;
   size?: number;
@@ -271,12 +481,18 @@ function LegacyBotAvatar({
   composing?: boolean;
   /** A tap plays a little reaction (the activity mark). */
   pokeable?: boolean;
+  /** When the bot last did anything; a long-resting bot sleeps. */
+  lastActiveAt?: number | null;
 }) {
   const tokens = useMobileTokens();
   const state = avatarLifeState(status, composing);
-  // The working dot marks a bot at work, not one writing its reply; a running avatar is
-  // itself that sign, so it carries none.
-  const isWorking = isRunWorking(status) && !composing && motion !== "running";
+  const observedLastActive = useObservedLastActive(identity, lastActiveAt, false);
+  const presence = avatarPresence({
+    status,
+    lastActiveAt: observedLastActive,
+    now: useAvatarPresenceNow(observedLastActive != null),
+  });
+  const shake = useFailedShake(presence, size);
   const parsed = mobileBotAvatarPresentation(color);
   const fillColor = parsed.kind === "shape" || parsed.kind === "color" ? parsed.color : color;
   const eyeColor = botEyeInk(fillColor, tokens);
@@ -328,14 +544,17 @@ function LegacyBotAvatar({
       />
     );
   const avatar = (
-    <View style={{ width: size, height: size }}>
+    <Animated.View style={[{ width: size, height: size }, shake]}>
       {picture}
       {parsed.kind !== "image" && clock !== "still" ? (
         <ThinkingDots color={fillColor} size={size} life={life} />
       ) : null}
-      {isWorking ? <WorkingDot size={size} muted={muted} /> : null}
+      {presence !== "idle" && presence !== "failed" && !composing && motion !== "running" ? (
+        <PresenceDots presence={presence} color={fillColor} size={size} />
+      ) : null}
+      {presence === "asleep" ? <SleepZs size={size} /> : null}
       {muted ? <MutedBadge size={size} /> : null}
-    </View>
+    </Animated.View>
   );
   // A tap is a little toy, not an action, so it stays out of the accessibility tree.
   return pokeable ? (

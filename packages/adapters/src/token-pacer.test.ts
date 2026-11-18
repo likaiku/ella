@@ -99,9 +99,9 @@ describe("pacerTokensPerMinute", () => {
   });
   it("rejects a limit that is not a positive integer", () => {
     for (const value of ["0", "-1", "1.5", "lots"]) {
-      expect(() =>
-        pacerTokensPerMinute("local", { ELLA_LOCAL_TOKENS_PER_MINUTE: value }),
-      ).toThrow("ELLA_LOCAL_TOKENS_PER_MINUTE must be a positive integer");
+      expect(() => pacerTokensPerMinute("local", { ELLA_LOCAL_TOKENS_PER_MINUTE: value })).toThrow(
+        "ELLA_LOCAL_TOKENS_PER_MINUTE must be a positive integer",
+      );
     }
   });
 });

@@ -82,10 +82,7 @@ describe("DaytonaSandboxProvider", () => {
       const script = parse(command).at(-1);
       let actual =
         typeof script === "string" && command.startsWith("bash -c ")
-          ? script.replace(
-              "/usr/local/bin/ella-page-browser act",
-              `node -e ${shellQuote(helper)}`,
-            )
+          ? script.replace("/usr/local/bin/ella-page-browser act", `node -e ${shellQuote(helper)}`)
           : command;
       if (actual.includes("ELLA_BROWSER_ARGS_STDIN")) {
         const slot = actual.match(/slot="\$dir\/([^"/]+)"/)?.[1];

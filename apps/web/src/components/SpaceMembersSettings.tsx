@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { SpaceMember, SpaceMembers } from "@ella/contracts";
 import { accountDisplay } from "@ella/core";
 import {
@@ -14,6 +13,7 @@ import {
   InputGroupInput,
   toast,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Copy, MoreHorizontal, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSpaceRpc } from "../lib/space-rpc";

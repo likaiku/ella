@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type {
   SpendingCurrency,
   SpendingLimit,
@@ -8,6 +7,7 @@ import type {
 } from "@ella/contracts";
 import { SPENDING_CURRENCIES } from "@ella/contracts";
 import { formatMinorAmount, parseLimitInput } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { Alert, Platform, ScrollView, StyleSheet, View } from "react-native";

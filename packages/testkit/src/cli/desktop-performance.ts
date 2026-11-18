@@ -5,14 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { brotliCompressSync, gzipSync } from "node:zlib";
-import { serve } from "@hono/node-server";
-import type { ElectronApplication, Page } from "@playwright/test";
-import { _electron as electron, expect } from "@playwright/test";
 import type { createApp } from "@ella/api/app";
 import { abortableDelay } from "@ella/core";
 import { loadRootEnv } from "@ella/core/node/load-root-env";
 import type { PrismaClient } from "@ella/db";
 import { createThreadMessage } from "@ella/db";
+import { serve } from "@hono/node-server";
+import type { ElectronApplication, Page } from "@playwright/test";
+import { _electron as electron, expect } from "@playwright/test";
 import type { PerformanceReport } from "../performance-report.js";
 import {
   PERFORMANCE_REPORT_SCHEMA_VERSION,
@@ -488,8 +488,7 @@ async function measureInteractions(app: ElectronApplication, page: Page) {
   );
   const keyPaintMs = await page.evaluate(
     () =>
-      (window as typeof window & { __ellaKeyPaintSamples?: number[] }).__ellaKeyPaintSamples ??
-      [],
+      (window as typeof window & { __ellaKeyPaintSamples?: number[] }).__ellaKeyPaintSamples ?? [],
   );
   const typingAfter = await cdpMetrics(session);
 

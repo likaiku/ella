@@ -1,6 +1,6 @@
+import { tokensForAppearance } from "@ella/ui-tokens";
 import { Host, Switch } from "@expo/ui/jetpack-compose";
 import { alpha } from "@expo/ui/jetpack-compose/modifiers";
-import { tokensForAppearance } from "@ella/ui-tokens";
 import { Pressable, View } from "react-native";
 import { systemGreen, useResolvedAppearance } from "../lib/native";
 import type { NativeSwitchProps } from "../lib/native-controls";

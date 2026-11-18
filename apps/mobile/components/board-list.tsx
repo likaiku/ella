@@ -1,7 +1,7 @@
-import { MenuView } from "@expo/ui/community/menu";
-import { useLingui } from "@lingui/react/macro";
 import type { Ticket, TicketStatus } from "@ella/contracts";
 import { TICKET_STATUSES } from "@ella/contracts";
+import { MenuView } from "@expo/ui/community/menu";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text } from "react-native";
 import type { BoardSection } from "../lib/board";

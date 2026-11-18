@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type {
   CapabilityInstall,
   Connection,
@@ -12,6 +11,7 @@ import {
   isCatalogItemConnected,
 } from "@ella/core";
 import { fetchFresh, writeSaved } from "@ella/core/query";
+import { useLingui } from "@lingui/react/macro";
 import { queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { connectedAppMarks } from "../../lib/connected-apps";

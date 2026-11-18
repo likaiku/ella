@@ -6,11 +6,7 @@ import {
   toComputerRef,
 } from "@ella/adapters";
 import type { Actor, MessageBlock } from "@ella/contracts";
-import {
-  ACTIVE_RUN_STATUSES,
-  BACKGROUND_HELPER_TRIGGER,
-  parseMessagingCommand,
-} from "@ella/core";
+import { ACTIVE_RUN_STATUSES, BACKGROUND_HELPER_TRIGGER, parseMessagingCommand } from "@ella/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
 import {
   appendEventInTransaction,

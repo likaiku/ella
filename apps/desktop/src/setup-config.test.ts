@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
+  ELLA_CLOUD_URL,
   isEllaHealth,
   managedLocalOpenUrl,
   maySendDesktopStackToken,
@@ -10,7 +11,6 @@ import {
   parseSetupInput,
   parseStoredSetup,
   probeFailureMessage,
-  ELLA_CLOUD_URL,
   readProbeJson,
   resolveStartupTarget,
   safeExternalUrl,

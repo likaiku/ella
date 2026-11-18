@@ -505,12 +505,9 @@ describe("rollback", () => {
 
 describe("managed env assignments", () => {
   it("replaces a managed key in place and leaves everything else alone", () => {
-    const contents = [
-      "# deployment",
-      "POSTGRES_PASSWORD=secret",
-      "ELLA_IMAGE_TAG=v1.0.0",
-      "",
-    ].join("\n");
+    const contents = ["# deployment", "POSTGRES_PASSWORD=secret", "ELLA_IMAGE_TAG=v1.0.0", ""].join(
+      "\n",
+    );
     expect(upsertEnvAssignments(contents, { ELLA_IMAGE_TAG: "v1.1.0" })).toBe(
       ["# deployment", "POSTGRES_PASSWORD=secret", "ELLA_IMAGE_TAG=v1.1.0", ""].join("\n"),
     );
@@ -538,10 +535,9 @@ describe("managed env assignments", () => {
   });
 
   it("rewrites every duplicate managed assignment so the last value cannot win", () => {
-    const result = upsertEnvAssignments(
-      "ELLA_IMAGE_TAG=stale\nA=1\nELLA_IMAGE_TAG=still-stale\n",
-      { ELLA_IMAGE_TAG: "sha-0123456789abcdef0123456789abcdef01234567" },
-    );
+    const result = upsertEnvAssignments("ELLA_IMAGE_TAG=stale\nA=1\nELLA_IMAGE_TAG=still-stale\n", {
+      ELLA_IMAGE_TAG: "sha-0123456789abcdef0123456789abcdef01234567",
+    });
     expect(result.match(/ELLA_IMAGE_TAG=sha-/g)).toHaveLength(2);
     expect(result).not.toContain("stale");
   });
@@ -612,12 +608,9 @@ describe("managed env assignments", () => {
   );
 
   it("preserves a leading BOM when rewriting managed duplicates", () => {
-    const result = upsertEnvAssignments(
-      "\uFEFFELLA_IMAGE_TAG=v1.1.0\nELLA_IMAGE_TAG = v1.2.0\n",
-      {
-        ELLA_IMAGE_TAG: "v2.0.0",
-      },
-    );
+    const result = upsertEnvAssignments("\uFEFFELLA_IMAGE_TAG=v1.1.0\nELLA_IMAGE_TAG = v1.2.0\n", {
+      ELLA_IMAGE_TAG: "v2.0.0",
+    });
     expect(result).toBe("\uFEFFELLA_IMAGE_TAG=v2.0.0\nELLA_IMAGE_TAG=v2.0.0\n");
     expect(parse(result).ELLA_IMAGE_TAG).toBe("v2.0.0");
   });

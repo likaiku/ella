@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { i18n } from "@lingui/core";
 import type { AgentSkillCatalogEntry, BillingStatus, ThreadMessage } from "@ella/contracts";
 import type { ComposerMention } from "@ella/core";
 import { MODEL_REQUIRED_SEND_ERROR, resolveComposerSendPlan } from "@ella/core";
+import { i18n } from "@lingui/core";
 import type { ComponentProps, ReactNode } from "react";
 import { act, createRef } from "react";
 import type { Root } from "react-dom/client";
@@ -1233,9 +1233,7 @@ it("keeps a dictation still being transcribed in the chat it was recorded in", a
     act(() => onFinal("and a hotel"));
     await act(async () => {});
     expect(onSend).not.toHaveBeenCalled();
-    expect(localStorage.getItem("ella.composerDraft.bot:bot-1")).toBe(
-      "earlier draft and a hotel",
-    );
+    expect(localStorage.getItem("ella.composerDraft.bot:bot-1")).toBe("earlier draft and a hotel");
     expect(localStorage.getItem("ella.composerDraft.bot:bot-2")).toBeNull();
   } finally {
     state.mockRestore();
@@ -1372,9 +1370,7 @@ it("keeps late dictated words that landed during a send that then fails", async 
     await act(async () => finish(false));
     expect(returned.value).toBe("not sent new words");
     type(returned, "not sent new words please");
-    expect(localStorage.getItem("ella.composerDraft.bot:bot-1")).toBe(
-      "not sent new words please",
-    );
+    expect(localStorage.getItem("ella.composerDraft.bot:bot-1")).toBe("not sent new words please");
   } finally {
     state.mockRestore();
     listen.mockRestore();

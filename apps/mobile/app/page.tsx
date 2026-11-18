@@ -1,8 +1,8 @@
-import { useLingui } from "@lingui/react/macro";
 import { useNativeLinkConfirm } from "@ella/chat-ui/native";
 import type { PageDetail } from "@ella/contracts";
 import { pageCopyRequest, pageCopyResult, pageLinkRequest, pageReplyText } from "@ella/core";
 import { webTokensForAppearance } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";

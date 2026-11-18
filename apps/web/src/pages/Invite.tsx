@@ -1,7 +1,7 @@
-import { Trans } from "@lingui/react/macro";
-import { ORPCError } from "@orpc/client";
 import type { SpaceInvitePreview } from "@ella/contracts";
 import { Button, cn } from "@ella/ui-web";
+import { Trans } from "@lingui/react/macro";
+import { ORPCError } from "@orpc/client";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { SharedSpaceRules } from "../components/SharedSpaceRules";

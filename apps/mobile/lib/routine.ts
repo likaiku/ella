@@ -1,6 +1,6 @@
-import { ph, t } from "@lingui/core/macro";
 import type { Routine } from "@ella/contracts";
 import { formatCron } from "@ella/core";
+import { ph, t } from "@lingui/core/macro";
 import { cronLabels } from "./cron";
 
 /** Triggers set up on web. Mobile lists them and can remove them, but not add or edit them. */

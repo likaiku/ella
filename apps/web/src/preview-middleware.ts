@@ -510,14 +510,8 @@ export function webServerSettings(read: (name: string) => string | undefined, lo
       ),
     imageTag: read("ELLA_IMAGE_TAG") ?? "edge",
     appPolicy: appContentSecurityPolicy({
-      scriptSrc: parseContentSecuritySources(
-        "ELLA_CSP_SCRIPT_SRC",
-        read("ELLA_CSP_SCRIPT_SRC"),
-      ),
-      connectSrc: parseContentSecuritySources(
-        "ELLA_CSP_CONNECT_SRC",
-        read("ELLA_CSP_CONNECT_SRC"),
-      ),
+      scriptSrc: parseContentSecuritySources("ELLA_CSP_SCRIPT_SRC", read("ELLA_CSP_SCRIPT_SRC")),
+      connectSrc: parseContentSecuritySources("ELLA_CSP_CONNECT_SRC", read("ELLA_CSP_CONNECT_SRC")),
       crisp: parseCrispWebsiteId(read("CRISP_WEBSITE_ID")) !== null,
     }),
   };

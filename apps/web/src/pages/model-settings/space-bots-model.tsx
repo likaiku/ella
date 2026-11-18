@@ -1,7 +1,7 @@
-import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@ella/contracts";
 import { botsWithOwnModel } from "@ella/core";
 import { Button, Popover, PopoverContent, PopoverTrigger, toast } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Bot as BotIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSpaceRpc } from "../../lib/space-rpc";

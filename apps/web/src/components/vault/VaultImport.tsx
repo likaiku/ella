@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   BotSecretMetadata,
   VaultCsv,
@@ -8,6 +7,7 @@ import type {
 import { newVaultImportRows, vaultImportCounts, vaultImportProblems } from "@ella/contracts";
 import { vaultImportProblemLines, vaultImportText } from "@ella/i18n/vault";
 import { Button } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { SettingsPageHeader } from "../SettingsPageHeader";
 

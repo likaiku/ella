@@ -1,5 +1,5 @@
-import { t } from "@lingui/core/macro";
 import type { RpcInput, RpcOutput, RpcPath } from "@ella/contracts";
+import { t } from "@lingui/core/macro";
 import type { DataTag, QueryFunction, QueryKey } from "@tanstack/react-query";
 import { QueryClient } from "@tanstack/react-query";
 import type { RpcArgs } from "./api";

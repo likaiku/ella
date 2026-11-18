@@ -249,9 +249,10 @@ describe("screen frame reports", () => {
     expect(screenFrameMessage({ ellaScreen: "connected" })).toEqual({
       ellaScreen: "connected",
     });
-    expect(screenFrameMessage({ ellaScreen: "failed", detail: "  Failed to connect  " })).toEqual(
-      { ellaScreen: "failed", detail: "Failed to connect" },
-    );
+    expect(screenFrameMessage({ ellaScreen: "failed", detail: "  Failed to connect  " })).toEqual({
+      ellaScreen: "failed",
+      detail: "Failed to connect",
+    });
     expect(
       screenFrameMessage({ ellaScreen: "failed", detail: "x".repeat(300) })?.detail,
     ).toHaveLength(200);

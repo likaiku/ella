@@ -1,4 +1,3 @@
-import { Trans } from "@lingui/react/macro";
 import type {
   IntegrationCatalogResult,
   IntegrationCatalogSurface,
@@ -13,6 +12,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@ella/ui-web";
+import { Trans } from "@lingui/react/macro";
 import { useState } from "react";
 import { ViewTitle } from "./parts";
 

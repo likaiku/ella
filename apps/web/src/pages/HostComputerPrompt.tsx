@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Me } from "@ella/contracts";
 import {
   Button,
@@ -8,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 import { sandboxCheckFailureMessage } from "../lib/computer-sandbox";
 import { desktopBridge } from "../lib/desktop";

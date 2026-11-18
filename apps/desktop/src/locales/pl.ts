@@ -129,8 +129,7 @@ export const PL_MESSAGES: Record<string, string> = {
   "Invalid custom headers": "Nieprawidłowe nagłówki niestandardowe",
   "That address redirects elsewhere. Enter the final Ella server address.":
     "Ten adres przekierowuje w inne miejsce. Wpisz docelowy adres serwera Ella.",
-  "That address did not respond like a Ella server.":
-    "Ten adres nie odpowiedział jak serwer Ella.",
+  "That address did not respond like a Ella server.": "Ten adres nie odpowiedział jak serwer Ella.",
   "The server answered with HTTP {status}.": "Serwer odpowiedział kodem HTTP {status}.",
   "Timed out reaching that address.": "Przekroczono czas oczekiwania na połączenie z tym adresem.",
   "Nothing is listening at that address yet.": "Pod tym adresem nie działa jeszcze żadna usługa.",

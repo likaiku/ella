@@ -1,5 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import type { SecretStore } from "@ella/adapter-kit";
+import { SecretStoreUnavailableError } from "@ella/adapter-kit";
+import {
+  isLocalhostOrLoopbackIp,
+  MCP_OAUTH_CLIENT_REQUIRED,
+  mcpOAuthEnvReferences,
+  parseMcpOAuthAuthorizationParams,
+} from "@ella/contracts";
+import { readBoundedResponseBytes } from "@ella/core";
+import type { Prisma, PrismaClient } from "@ella/db";
+import { availableInSpace, itemSecretIn, runAsSystem } from "@ella/db";
+import { getLogger } from "@ella/logging";
 import type {
   OAuthClientProvider,
   OAuthDiscoveryState,
@@ -18,18 +30,6 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { SecretStore } from "@ella/adapter-kit";
-import { SecretStoreUnavailableError } from "@ella/adapter-kit";
-import {
-  isLocalhostOrLoopbackIp,
-  MCP_OAUTH_CLIENT_REQUIRED,
-  mcpOAuthEnvReferences,
-  parseMcpOAuthAuthorizationParams,
-} from "@ella/contracts";
-import { readBoundedResponseBytes } from "@ella/core";
-import type { Prisma, PrismaClient } from "@ella/db";
-import { availableInSpace, itemSecretIn, runAsSystem } from "@ella/db";
-import { getLogger } from "@ella/logging";
 import { advisoryLock } from "./advisory-lock.js";
 import { sanitizeConnectorError } from "./connector-safety.js";
 import { MCP_DYNAMIC_REGISTRATION_UNSUPPORTED, needsMcpOAuthClient } from "./mcp-server-health.js";

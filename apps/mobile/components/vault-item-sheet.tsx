@@ -1,5 +1,3 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { BotSecretMetadata, ContactFields, VaultUse } from "@ella/contracts";
 import {
   cardExpiry,
@@ -9,6 +7,8 @@ import {
   vaultKind,
 } from "@ella/contracts";
 import { vaultBotsLine } from "@ella/i18n/vault";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";

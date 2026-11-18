@@ -1,6 +1,6 @@
+import { memberName, resolvePersonaColorDef } from "@ella/core";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { memberName, resolvePersonaColorDef } from "@ella/core";
 import { useNavigation, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";

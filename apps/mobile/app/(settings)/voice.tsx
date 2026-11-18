@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { VoiceCatalogEntry, VoiceCredential, VoiceInfo, VoiceStatus } from "@ella/contracts";
 import {
   DEFAULT_COMPATIBLE_STT_MODEL,
@@ -7,6 +6,7 @@ import {
   voiceConnectionForm,
 } from "@ella/contracts";
 import { fetchFresh, writeSaved } from "@ella/core/query";
+import { useLingui } from "@lingui/react/macro";
 import { isCancelledError } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";

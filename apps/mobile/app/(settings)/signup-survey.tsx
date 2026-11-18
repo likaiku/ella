@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import type { SignupSurvey as SignupSurveyAnswers } from "@ella/contracts";
 import { signupSurveyAsksTeamSize } from "@ella/contracts";
+import { useLingui } from "@lingui/react/macro";
 import { useContext, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,

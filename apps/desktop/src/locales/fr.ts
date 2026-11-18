@@ -74,8 +74,7 @@ export const FR_MESSAGES: Record<string, string> = {
     "Impossible d’ouvrir la connexion dans le navigateur. Fermez les autres tentatives de connexion et réessayez.",
   "Sign-in callback rejected. Return to Ella to retry.":
     "La réponse de connexion a été refusée. Revenez à Ella pour réessayer.",
-  "You can close this tab and return to Ella.":
-    "Vous pouvez fermer cet onglet et revenir à Ella.",
+  "You can close this tab and return to Ella.": "Vous pouvez fermer cet onglet et revenir à Ella.",
   "Set up Ella": "Configurer Ella",
   "Quit Ella": "Quitter Ella",
   "Welcome to Ella": "Bienvenue dans Ella",

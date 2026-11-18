@@ -134,9 +134,7 @@ describe("the updater compose service", () => {
     expect(updater.environment?.ELLA_COMPOSE_FILE).toBe(
       interpolated("ELLA_COMPOSE_FILE", "infra/compose/docker-compose.prod.yml"),
     );
-    expect(updater.environment?.ELLA_UPDATE_SERVICES).toBe(
-      interpolated("ELLA_UPDATE_SERVICES"),
-    );
+    expect(updater.environment?.ELLA_UPDATE_SERVICES).toBe(interpolated("ELLA_UPDATE_SERVICES"));
     expect(updater.environment?.COMPOSE_PATH_SEPARATOR).toBe(
       interpolated("COMPOSE_PATH_SEPARATOR"),
     );

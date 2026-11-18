@@ -1,11 +1,11 @@
 import path from "node:path";
-import { lingui } from "@lingui/vite-plugin";
 import { buildIdAt } from "@ella/contracts/client-build";
 import {
   COMPUTER_SCREEN_PREFIX,
   COMPUTER_SCREEN_RUNTIME_PATH,
   contentSecurityPolicyFor,
 } from "@ella/contracts/content-security-policy";
+import { lingui } from "@lingui/vite-plugin";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";

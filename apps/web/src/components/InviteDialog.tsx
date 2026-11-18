@@ -1,4 +1,3 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { BillingStatus } from "@ella/contracts";
 import { DEFAULT_NEW_BOT_AVATAR_SET, INVITED_TRIAL_WEEKS } from "@ella/contracts";
 import { INVITE_AVATAR_COLORS } from "@ella/core";
@@ -11,6 +10,7 @@ import {
   DialogTitle,
   Input,
 } from "@ella/ui-web";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { CalendarPlus, Check, Copy, Gift } from "lucide-react";
 import { useCopyText } from "../lib/copy-text";
 

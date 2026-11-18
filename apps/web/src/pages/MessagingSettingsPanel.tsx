@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { MessagingChannelMembership, MessagingInstallationsStatus } from "@ella/contracts";
 import { isRetryableError, messagingConnectOptions } from "@ella/core";
 import { fetchFresh, writeSaved } from "@ella/core/query";
@@ -12,6 +11,7 @@ import {
   NativeSelectOption,
   SectionHeading,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";

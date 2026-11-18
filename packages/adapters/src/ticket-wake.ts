@@ -1,12 +1,7 @@
 import type { JobPublisher } from "@ella/adapter-kit";
 import { runContinueJob } from "@ella/adapter-kit";
 import type { LabFeature } from "@ella/contracts";
-import {
-  hasLab,
-  isTicketCompletedStatus,
-  resolveLabs,
-  TicketStatusSchema,
-} from "@ella/contracts";
+import { hasLab, isTicketCompletedStatus, resolveLabs, TicketStatusSchema } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import { getLogger } from "@ella/logging";
 

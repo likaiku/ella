@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet, LabFeature, SpaceMemoryConfig, UsageSummary } from "@ella/contracts";
 import {
   Button,
@@ -8,6 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { ChevronLeft, ChevronRight, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApprovalRulesSettings } from "../components/ApprovalRulesSettings";
@@ -64,6 +64,7 @@ export function SettingsOverlay({
   sandboxProvider,
   onSandboxProviderChange,
   canConfigureComputers = false,
+  isAdmin = false,
   computerSettingsEnabled = false,
   messagingEnabled = false,
   paymentWalletProvider = null,
@@ -102,6 +103,8 @@ export function SettingsOverlay({
   onSandboxProviderChange?: (sandboxProvider: string) => void;
   /** Admins choose where new computers run. */
   canConfigureComputers?: boolean;
+  /** Admins get a link to the plugin admin console. */
+  isAdmin?: boolean;
   computerSettingsEnabled?: boolean;
   messagingEnabled?: boolean;
   /** The wallet this deployment lets bots spend from; none hides Wallet. */
@@ -396,6 +399,7 @@ export function SettingsOverlay({
                       <GeneralSettingsPanels
                         email={email}
                         name={name}
+                        isAdmin={isAdmin}
                         onNameSaved={onNameSaved}
                         timezone={timezone}
                         onTimezoneChange={onTimezoneChange}

@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type {
   AgentImportFile,
   AgentImportMemoryDestination,
@@ -26,6 +25,7 @@ import {
   openAgentImportArchive,
   parseGrokBotExport,
 } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
 import { readAgentDocument } from "../../lib/agent-document";
 import { agentImportErrorText, grokBotErrorText } from "../../lib/agent-import-errors";

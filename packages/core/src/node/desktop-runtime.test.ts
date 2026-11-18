@@ -108,9 +108,7 @@ function fixture() {
           // Lifecycle processes are stubbed here; the opt-in Docker smoke runs the real commands.
           "flock() { :; }",
           `bash() { return ${failLifecycle ? 1 : 0}; }`,
-          script
-            .replaceAll("/tmp/ella/desktop-assignments", root)
-            .replaceAll("/tmp/ella", root),
+          script.replaceAll("/tmp/ella/desktop-assignments", root).replaceAll("/tmp/ella", root),
         ].join("\n"),
       ],
       { encoding: "utf8", timeout: 5000, input },
@@ -179,9 +177,7 @@ describe("shared Linux desktop lifecycle", () => {
       const f = fixture();
       expect(f.ensure("a").status).toBe(0);
       const relocate = (command: string) =>
-        command
-          .replaceAll("/tmp/ella/desktop-assignments", f.root)
-          .replaceAll("/tmp/ella", f.root);
+        command.replaceAll("/tmp/ella/desktop-assignments", f.root).replaceAll("/tmp/ella", f.root);
       const ready = path.join(f.root, "helper-ready");
       const releasing = path.join(f.root, "release-ready");
       const helper = spawn("bash", [

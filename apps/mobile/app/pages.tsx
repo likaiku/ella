@@ -1,8 +1,8 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { PageIcon } from "@ella/chat-ui/native";
 import type { PageSummary } from "@ella/contracts";
 import { PAGE_TITLE_MAX_LENGTH } from "@ella/contracts";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";

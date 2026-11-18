@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Group } from "@ella/contracts";
 import {
   BotAvatar,
@@ -9,6 +8,7 @@ import {
   ContextMenuTrigger,
   GroupAvatar,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ArchiveRestore, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { createSpaceRpc } from "../../lib/rpc";

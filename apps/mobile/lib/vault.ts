@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import type {
   BotSecretMetadata,
   CardSummary,
@@ -25,6 +24,7 @@ import {
   VAULT_KINDS,
   vaultKind,
 } from "@ella/contracts";
+import { t } from "@lingui/core/macro";
 
 export type CredentialAuth = NonNullable<BotSecretMetadata["auth"]>;
 export type CredentialType = CredentialAuth["type"];

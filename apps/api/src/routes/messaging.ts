@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { displayName } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import {
@@ -9,6 +8,7 @@ import {
   runAsSystem,
   spaceIsShared,
 } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import type { RouterContext } from "./context.js";
 
 export function messagingRoutes(ctx: RouterContext) {

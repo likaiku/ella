@@ -1,7 +1,7 @@
-import { t } from "@lingui/core/macro";
 import type { UserDeviceSummary } from "@ella/contracts";
 import { USER_DEVICE_PATH, userDeviceListSchema } from "@ella/contracts";
 import { readBoundedJsonResponse } from "@ella/core";
+import { t } from "@lingui/core/macro";
 
 export async function listUserDevices(): Promise<UserDeviceSummary[]> {
   const response = await fetch(USER_DEVICE_PATH, { signal: AbortSignal.timeout(8_000) });

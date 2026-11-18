@@ -1,5 +1,3 @@
-import { i18n } from "@lingui/core";
-import { useLingui } from "@lingui/react/macro";
 import type {
   BotAvatarSet,
   ComputerReleaseReason,
@@ -24,6 +22,8 @@ import {
 } from "@ella/core";
 import type { GroupAvatarMember } from "@ella/ui-web";
 import { Button, cn, Spinner } from "@ella/ui-web";
+import { i18n } from "@lingui/core";
+import { useLingui } from "@lingui/react/macro";
 import { ArrowDown } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {

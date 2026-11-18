@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { RoutineRun, RoutineRunCursor } from "@ella/contracts";
 import {
   formatRoutineRunAt,
@@ -11,6 +10,7 @@ import {
 } from "@ella/core";
 import { translateRunError } from "@ella/i18n/run-error";
 import { Button, SectionHeading, Spinner } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";

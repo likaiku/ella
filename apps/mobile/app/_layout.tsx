@@ -1,6 +1,3 @@
-import { i18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
-import { useLingui } from "@lingui/react/macro";
 import type { LinkFavicons } from "@ella/chat-ui/native";
 import {
   CodeCopyButtonContext,
@@ -11,6 +8,9 @@ import {
 } from "@ella/chat-ui/native";
 import { analyticsScreen } from "@ella/core";
 import { PRODUCT_NAME } from "@ella/ui-tokens";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import { useLingui } from "@lingui/react/macro";
 import {
   DarkTheme,
   Stack,

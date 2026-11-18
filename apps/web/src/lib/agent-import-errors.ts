@@ -1,7 +1,7 @@
-import { t } from "@lingui/core/macro";
 import { agentImportErrorReason } from "@ella/contracts";
 import type { GrokBotExportErrorCode } from "@ella/core";
 import { translateRunError } from "@ella/i18n/run-error";
+import { t } from "@lingui/core/macro";
 
 function errorProvider(error: unknown): string {
   const data = error && typeof error === "object" && "data" in error ? error.data : undefined;

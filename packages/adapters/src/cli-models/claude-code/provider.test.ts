@@ -638,9 +638,7 @@ describe.skipIf(process.platform === "win32")("Claude Code CLI provider", () => 
   it("refuses every request until the run runtime allows it", async () => {
     const cli = fakeClaude("reply");
     configureProvider(undefined);
-    expect((await run(hello)).message.errorMessage).toMatch(
-      /only inside the Ella API and worker/,
-    );
+    expect((await run(hello)).message.errorMessage).toMatch(/only inside the Ella API and worker/);
     configureProvider(async () => PERSONAL_CLI_SHARED_REFUSAL);
     expect((await run(hello)).message.errorMessage).toBe(PERSONAL_CLI_SHARED_REFUSAL);
     expect(cli.started()).toBe(false);

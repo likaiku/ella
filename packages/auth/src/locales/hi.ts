@@ -51,8 +51,7 @@ export const HI_MESSAGES: Record<string, string> = {
     "अगर आपने कोई प्लगइन नहीं भेजा है, तो इस ईमेल को अनदेखा करें।",
   "{name} is in the Ella marketplace": "{name} Ella मार्केटप्लेस में है",
   "Your Ella plugin submission: {name}": "आपका Ella प्लगइन सबमिशन: {name}",
-  "{name} is now listed in the Ella plugin marketplace.":
-    "{name} अब Ella प्लगइन मार्केटप्लेस में लिस्ट है।",
+  "{name} is now listed in the Ella plugin marketplace.": "{name} अब Ella प्लगइन मार्केटप्लेस में लिस्ट है।",
   "We couldn't list {name} in the Ella plugin marketplace.":
     "हम {name} को Ella प्लगइन मार्केटप्लेस में लिस्ट नहीं कर सके।",
   "Confirm your Ella page claim": "Ella पर अपने पेज दावे की पुष्टि करें",

@@ -1,7 +1,7 @@
-import { useLingui } from "@lingui/react/macro";
 import { withConnectionName } from "@ella/contracts";
 import type { ChatModelChoice } from "@ella/core";
 import { groupModelChoices, modelChoiceSearchText } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useNavigation } from "expo-router";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { ListViewToken } from "react-native";

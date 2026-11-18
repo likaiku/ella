@@ -1,7 +1,7 @@
-import { useLingui } from "@lingui/react/macro";
 import type { Bot, Routine, ThinkingLevel, ThreadSnapshot } from "@ella/contracts";
 import { isIdentityConfirmationRequired } from "@ella/contracts";
 import { cronFromPreset } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { REVEAL_MS } from "../../components/vault/VaultItemDetail";

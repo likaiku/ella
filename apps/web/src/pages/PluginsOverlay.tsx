@@ -1,4 +1,3 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type {
   CapabilityInstall,
   ConnectionCatalogItem,
@@ -27,6 +26,7 @@ import {
   Input,
   Spinner,
 } from "@ella/ui-web";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { ChevronDown, ChevronRight, LayoutTemplate, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { IntegrationSetup } from "../components/integrations/IntegrationSetup";
@@ -62,14 +62,21 @@ export function PluginsOverlay({
   onOpenMcp,
   onOpenTemplates,
   activeBotId,
+  pluginMarketplaceEnabled = true,
+  pluginGithubInstallEnabled = true,
 }: {
   onConnectedAppsChange?: (apps: ReturnType<typeof connectedAppMarks>) => void;
   onClose: () => void;
   onOpenMcp?: () => void;
   onOpenTemplates?: () => void;
   activeBotId?: string;
+  /** Both default to on for servers that predate the deployment switches. */
+  pluginMarketplaceEnabled?: boolean;
+  pluginGithubInstallEnabled?: boolean;
 }) {
   const { t } = useLingui();
+  const githubInstallEnabled = pluginGithubInstallEnabled;
+  const publicMarketplaceEnabled = pluginMarketplaceEnabled;
   const [confirmingSource, setConfirmingSource] = useState<string | null>(null);
   const spaceCount = useOwnSpaces().length;
   const [sourceError, setSourceError] = useState<string | null>(null);
@@ -376,7 +383,7 @@ export function PluginsOverlay({
             {browsing || view === "manage" ? (
               <AddMenu
                 presets={sourcePresets}
-                onGithub={() => openAddView("github")}
+                onGithub={githubInstallEnabled ? () => openAddView("github") : undefined}
                 onSource={beginSource}
                 onBrowseMcp={() => {
                   setPublicCatalogQuery("");
@@ -568,6 +575,7 @@ export function PluginsOverlay({
               state={state}
               tileContext={tileContext}
               onOpenPlugin={openPlugin}
+              showSubmit={publicMarketplaceEnabled}
               onSearchPublic={(publicQuery) => {
                 setPublicCatalogQuery(publicQuery);
                 openAddView("browseMcp");

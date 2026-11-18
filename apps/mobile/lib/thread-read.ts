@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import type { ReadBoundary } from "@ella/core";
 import { createChatQueues, settleReadBoundary } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useNavigation } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { Alert, AppState } from "react-native";

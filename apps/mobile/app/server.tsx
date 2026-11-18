@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import type { ModelHeaderRow } from "@ella/contracts";
 import { serverHeadersFromRows } from "@ella/contracts";
+import { useLingui } from "@lingui/react/macro";
 import { Stack, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput } from "react-native";

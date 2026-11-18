@@ -356,12 +356,7 @@ describe("graphical computer spec", () => {
       expect(() => resolveComputerMounts(value)).toThrow(/must not contain \.\./);
 
     const protectedPaths = ["/opt/ella/data", "/home/op/.docker/run/docker.sock", undefined];
-    for (const source of [
-      "/opt/ella/data",
-      "/opt/ella/data/homes/bot",
-      "/opt/ella",
-      "/home/op",
-    ])
+    for (const source of ["/opt/ella/data", "/opt/ella/data/homes/bot", "/opt/ella", "/home/op"])
       expect(() => resolveComputerMounts(`${source}:/mnt/x`, protectedPaths)).toThrow(
         /protected host path/,
       );
@@ -2177,11 +2172,7 @@ describe("graphical computer spec", () => {
 });
 
 describe("computer resource limits", () => {
-  const KEYS = [
-    "ELLA_COMPUTER_MEMORY",
-    "ELLA_COMPUTER_CPUS",
-    "ELLA_COMPUTER_PIDS_LIMIT",
-  ] as const;
+  const KEYS = ["ELLA_COMPUTER_MEMORY", "ELLA_COMPUTER_CPUS", "ELLA_COMPUTER_PIDS_LIMIT"] as const;
   const saved = new Map<string, string | undefined>();
 
   beforeEach(() => {
@@ -2414,9 +2405,7 @@ describe("computer home storage", () => {
         path.resolve(import.meta.dirname, "../../computer/start.sh"),
         "utf8",
       );
-      const loop = start.match(
-        /while true; do[\s\S]*?done >\/tmp\/ella\/control\.log 2>&1 &/,
-      )?.[0];
+      const loop = start.match(/while true; do[\s\S]*?done >\/tmp\/ella\/control\.log 2>&1 &/)?.[0];
       expect(loop).toBeDefined();
       const result = spawnSync(
         "bash",

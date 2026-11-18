@@ -1,4 +1,3 @@
-import { expect, test } from "@playwright/test";
 import type {
   AgentSkillCatalogEntry,
   BotMcpServer,
@@ -6,6 +5,7 @@ import type {
   McpServer,
 } from "@ella/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@ella/contracts";
+import { expect, test } from "@playwright/test";
 import {
   activeBotId,
   captureScreenshot,

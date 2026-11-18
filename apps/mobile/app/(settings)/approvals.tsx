@@ -1,5 +1,3 @@
-import { MenuView } from "@expo/ui/community/menu";
-import { useLingui } from "@lingui/react/macro";
 import type { ActionApprovalRule } from "@ella/contracts";
 import {
   APPROVAL_RULE_EFFECTS,
@@ -7,6 +5,8 @@ import {
   approvalRuleEffectChoices,
   approvalRuleLabel,
 } from "@ella/core";
+import { MenuView } from "@expo/ui/community/menu";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";

@@ -26,22 +26,32 @@ async function renderAvatar(bot: { id: string; color: string; avatarSet?: string
   const { default: sharp } = await import("sharp");
   const image = sharp(bytes, { limitInputPixels: 16_777_216 }).rotate();
   // A drawn avatar is two-tone art, which JPEG quality 30 softens around every edge. A small
-  // palette PNG stays sharp within the same payload budget; saved photos keep JPEG.
-  const encode = (size: number) => {
+  // palette PNG stays sharp within the same payload budget; saved photos keep JPEG. Detailed
+  // artwork can exceed the budget at 16 colours, so a lower quantization quality shrinks the
+  // palette instead of dropping the larger portrait.
+  const encode = (size: number, paletteQuality?: number) => {
     const resized = image
       .clone()
       .resize(size, size, { fit: "cover" })
       .flatten({ background: "white" });
     return (
       drawn
-        ? resized.png({ palette: true, colours: 16, effort: 10 })
+        ? resized.png({
+            palette: true,
+            effort: 10,
+            ...(paletteQuality === undefined
+              ? { colours: 16 }
+              : { quality: paletteQuality, dither: 0, compressionLevel: 9 }),
+          })
         : resized.jpeg({ quality: 30, mozjpeg: true })
     ).toBuffer();
   };
   const fits = async (sizes: number[]) => {
     for (const size of sizes) {
-      const avatar = await encode(size);
-      if (avatar.length <= MAX_AVATAR_BYTES) return avatar.toString("base64");
+      for (const quality of drawn ? [undefined, 6] : [undefined]) {
+        const avatar = await encode(size, quality);
+        if (avatar.length <= MAX_AVATAR_BYTES) return avatar.toString("base64");
+      }
     }
     return undefined;
   };

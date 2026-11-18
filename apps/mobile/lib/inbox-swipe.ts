@@ -1,6 +1,6 @@
+import type { SnoozePreset } from "@ella/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import type { SnoozePreset } from "@ella/core";
 
 export type InboxChatKind = "bot" | "group";
 export type InboxRowAction = "read" | "unread" | "archive" | "pin" | "unpin" | "delete";

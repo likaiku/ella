@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection } from "@ella/contracts";
 import type { SnoozePreset } from "@ella/core";
 import { SNOOZE_PRESETS, snoozePresetTime } from "@ella/core";
@@ -10,6 +9,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import {
   Archive,
   Bell,

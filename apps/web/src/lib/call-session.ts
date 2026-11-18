@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import type { BotAvatarSet, ProductEvent, ThreadMessage, ThreadSnapshot } from "@ella/contracts";
 import type { CallExchange } from "@ella/core";
 import {
@@ -22,6 +21,7 @@ import {
   speechFromBlocks,
   spokenMemory,
 } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import { getGlobalBroadcastChannel } from "better-auth/client";
 import { useSyncExternalStore } from "react";
 import { pickUp } from "./call-pickup.js";

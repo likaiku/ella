@@ -1,5 +1,3 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type {
   Bot,
   ExternalConversation,
@@ -9,6 +7,8 @@ import type {
   MessagingStatus,
 } from "@ella/contracts";
 import { messagingConnectOptions, messagingProviderName } from "@ella/core";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { AppState, Linking, ScrollView, StyleSheet, Text, View } from "react-native";

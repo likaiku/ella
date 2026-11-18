@@ -1,15 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
 import { PassThrough } from "node:stream";
-import type * as KubernetesClient from "@kubernetes/client-node";
-import type {
-  ConfigurationOptions,
-  CoreV1Api,
-  Exec,
-  V1Pod,
-  V1PodSpec,
-  V1Status,
-} from "@kubernetes/client-node";
 import type {
   AdapterContext,
   CommandRequest,
@@ -27,6 +18,15 @@ import type {
   TerminalRequest,
 } from "@ella/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@ella/core/node/desktop-runtime";
+import type * as KubernetesClient from "@kubernetes/client-node";
+import type {
+  ConfigurationOptions,
+  CoreV1Api,
+  Exec,
+  V1Pod,
+  V1PodSpec,
+  V1Status,
+} from "@kubernetes/client-node";
 import type { RawExecEvent } from "./exec-computer.js";
 import { ExecComputer, COMPUTER_IMAGE_WORKSPACE as WORKSPACE } from "./exec-computer.js";
 import { LinuxDesktop, onBotScreen } from "./linux-desktop.js";

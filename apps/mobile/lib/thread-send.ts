@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { LoginFieldInput, MessageReaction } from "@ella/contracts";
 import type { SlashActionId } from "@ella/core";
 import {
@@ -8,6 +7,7 @@ import {
   pageReply,
   resolveComposerSendPlan,
 } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useNavigation, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";

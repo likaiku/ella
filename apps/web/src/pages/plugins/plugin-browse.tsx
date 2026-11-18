@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { ConnectionCatalogItem, PluginMarketplaceEntry } from "@ella/contracts";
 import { CATALOG_SEARCH_QUERY_MAX_LENGTH, SUBMIT_PLUGIN_URL } from "@ella/contracts";
 import {
@@ -9,6 +8,7 @@ import {
   OTHER_PLUGINS,
 } from "@ella/core";
 import { Button, SectionHeading, Spinner } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ArrowUpRight, Search } from "lucide-react";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import {
@@ -32,12 +32,15 @@ export function PluginBrowse({
   state,
   tileContext,
   onOpenPlugin,
+  showSubmit,
   onSearchPublic,
 }: {
   browse: CatalogBrowse;
   state: PluginConnections;
   tileContext: TileContext;
   onOpenPlugin: (selection: PluginSelection) => void;
+  /** Whether the public marketplace, and the form that submits to it, are shown. */
+  showSubmit: boolean;
   /** Opens the public MCP catalog searched for the query. */
   onSearchPublic: (query: string) => void;
 }) {
@@ -344,7 +347,7 @@ export function PluginBrowse({
             : null}
         </>
       )}
-      {catalogLoaded && !category ? (
+      {catalogLoaded && showSubmit && !category ? (
         <div className="mt-10 flex justify-center">
           <a
             href={SUBMIT_PLUGIN_URL}

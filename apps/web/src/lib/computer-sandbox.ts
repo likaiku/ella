@@ -1,5 +1,5 @@
-import { t } from "@lingui/core/macro";
 import type { Me } from "@ella/contracts";
+import { t } from "@lingui/core/macro";
 import { rpc } from "./rpc";
 import { errorText } from "./user-error";
 

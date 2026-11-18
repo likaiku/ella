@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import type { BotAvatarSet } from "@ella/contracts";
 import {
@@ -16,6 +15,7 @@ import {
   DialogTitle,
   Spinner,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { XIcon } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef } from "react";

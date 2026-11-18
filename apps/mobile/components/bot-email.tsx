@@ -1,7 +1,7 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { BotEmailAddress, BotEmailAddresses } from "@ella/contracts";
 import { parseBotEmailName, suggestedEmailName } from "@ella/contracts";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import * as Clipboard from "expo-clipboard";
 import { useFocusEffect } from "expo-router";
 import type { ReactElement } from "react";

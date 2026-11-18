@@ -1,7 +1,3 @@
-import type { MenuAction } from "@expo/ui/community/menu";
-import { MenuView } from "@expo/ui/community/menu";
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@ella/contracts";
 import type {
   buildComposerMentionOptions,
@@ -26,6 +22,10 @@ import {
   truncateSlashDescription,
 } from "@ella/core";
 import { MAX_FONT_SCALE } from "@ella/ui-tokens";
+import type { MenuAction } from "@expo/ui/community/menu";
+import { MenuView } from "@expo/ui/community/menu";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { Ref } from "react";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { TextInputInstance, ViewStyle } from "react-native";

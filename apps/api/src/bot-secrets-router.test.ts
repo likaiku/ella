@@ -1,8 +1,8 @@
-import { RPCHandler } from "@orpc/server/fetch";
 import { SecretStoreUnavailableError } from "@ella/adapter-kit";
 import type { Actor, BotSecretMetadata } from "@ella/contracts";
 import { encodeLoginSecret, newVaultImportRows, parseVaultCsv } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
+import { RPCHandler } from "@orpc/server/fetch";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "./router.js";
 import { createRouter } from "./router.js";

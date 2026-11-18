@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@ella/adapter-kit";
 import type { AgentImportSettings, ImportedMcpServer } from "@ella/adapters";
 import {
@@ -47,6 +46,7 @@ import {
   isUniqueViolation,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 
 type Reader = Pick<Prisma.TransactionClient, "memoryDocument" | "agentSkill" | "mcpServer">;
 type Stored = Awaited<ReturnType<SecretStore["put"]>> | null;

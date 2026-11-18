@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerProviderSettings as Settings } from "@ella/contracts";
 import { Button, Field, FieldLabel, Input, NativeSelect, NativeSelectOption } from "@ella/ui-web";
 import {
@@ -6,6 +5,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@ella/ui-web/components/ui/collapsible";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useId, useState } from "react";
 import { rpc } from "../lib/rpc";
 import { errorText } from "../lib/user-error";

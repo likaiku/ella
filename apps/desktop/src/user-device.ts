@@ -9,11 +9,7 @@ import type {
   UserDevicePairRequest,
   UserDevicePairResponse,
 } from "@ella/contracts";
-import {
-  USER_DEVICE_PAIR_PATH,
-  USER_DEVICE_PATH,
-  USER_DEVICE_SESSION_PATH,
-} from "@ella/contracts";
+import { USER_DEVICE_PAIR_PATH, USER_DEVICE_PATH, USER_DEVICE_SESSION_PATH } from "@ella/contracts";
 import { secureHttpOrigin } from "@ella/contracts/network-host";
 import { readPrivateFile, writePrivateFile } from "./setup-store.js";
 

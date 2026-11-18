@@ -1,9 +1,9 @@
-import { useLingui } from "@lingui/react/macro";
 import { useLinkFavicon } from "@ella/chat-ui/web";
 import type { BotSecretMetadata, VaultKind } from "@ella/contracts";
 import { vaultItemSubtitle } from "@ella/contracts";
 import { registrableDomain } from "@ella/core/egress";
 import { cn } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import type { LucideIcon } from "lucide-react";
 import { Braces, CreditCard, KeyRound, MapPin, SquareTerminal } from "lucide-react";
 

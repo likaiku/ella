@@ -39,6 +39,7 @@ import type { LabFeature, ModelCredential, NavLink } from "@ella/contracts";
 import type { BoardEvents, PrismaClient, ThreadEvents } from "@ella/db";
 import type { BillingService } from "./billing.js";
 import { accountRoutes } from "./routes/account.js";
+import { adminRoutes } from "./routes/admin.js";
 import { availabilityRoutes } from "./routes/availability.js";
 import { boardsRoutes } from "./routes/boards.js";
 import { botsRoutes } from "./routes/bots.js";
@@ -190,5 +191,6 @@ export function createRouter(deps: RouterDeps) {
     ...pagesRoutes(ctx),
     ...paymentWalletRoutes(ctx),
     ...spendingLimitRoutes(ctx),
+    ...adminRoutes(ctx),
   });
 }

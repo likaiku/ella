@@ -48,9 +48,7 @@ describe("sentry sink", () => {
     expect(sentryConfigFromEnv({ SENTRY_DSN: DSN, GIT_SHA: "unknown" }).config?.release).toBe(
       undefined,
     );
-    expect(
-      (await createSentrySinkFromEnv("ella-api", { SENTRY_DSN: "bad" })).sink,
-    ).toBeUndefined();
+    expect((await createSentrySinkFromEnv("ella-api", { SENTRY_DSN: "bad" })).sink).toBeUndefined();
   });
 
   it("passes the root logger service to the SDK scope", async () => {

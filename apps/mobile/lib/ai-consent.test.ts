@@ -27,9 +27,9 @@ vi.mock("react-native", () => ({
   Linking: { openURL: native.openURL },
 }));
 
+import type { AiRecipient } from "@ella/contracts";
 import { i18n } from "@lingui/core";
 import { generateMessageId } from "@lingui/message-utils/generateMessageId";
-import type { AiRecipient } from "@ella/contracts";
 import { Alert } from "react-native";
 import { FOREGROUND_FALLBACK_MS, promptAiConsent } from "./ai-consent";
 import { resetI18nForTests } from "./i18n";

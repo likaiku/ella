@@ -1,10 +1,10 @@
-import { useLingui } from "@lingui/react/macro";
 import {
   defaultGroupName,
   GROUP_MEMBER_MAX,
   GROUP_MEMBER_MIN,
   GROUP_NAME_MAX_LENGTH,
 } from "@ella/contracts";
+import { useLingui } from "@lingui/react/macro";
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useContext, useEffect, useRef, useState } from "react";

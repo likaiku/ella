@@ -1,4 +1,3 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Disclosure,
@@ -11,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@ella/ui-web";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { Check, Copy } from "lucide-react";
 import { FoundModelPicker } from "../../components/FoundModelPicker";
 import {

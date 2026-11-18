@@ -1,5 +1,5 @@
-import { useLingui } from "@lingui/react/macro";
 import { MarkdownLinkPromptProvider } from "@ella/chat-ui/web";
+import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 import { useTrustedLinkSites } from "../lib/trusted-link-sites";

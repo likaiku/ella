@@ -75,12 +75,7 @@ test("opening and releasing the computer keep a view-only stream; a failed relea
 test("a person can take control while a Team bot works", async ({ page }, testInfo) => {
   const stamp = Date.now();
 
-  await signup(
-    page,
-    `active-team-control-${stamp}@ella.test`,
-    "password12",
-    "Active Team Control",
-  );
+  await signup(page, `active-team-control-${stamp}@ella.test`, "password12", "Active Team Control");
   await completeOnboarding(page);
   const chiefId = activeBotId(page);
 

@@ -47,9 +47,7 @@ vi.mock("./session", () => ({
 const CHALLENGE = "__Secure-better-auth.better-auth-passkey=token.c2lnbmF0dXJl%3D";
 const credential = { id: "cred", rawId: "cred", type: "public-key", response: {} };
 
-function challengeResponse(
-  body: unknown = { challenge: "challenge", rpId: "ella.example.test" },
-) {
+function challengeResponse(body: unknown = { challenge: "challenge", rpId: "ella.example.test" }) {
   return {
     response: new Response(null, {
       headers: { "set-cookie": `${CHALLENGE}; Path=/; HttpOnly; Secure; SameSite=Lax` },
@@ -93,7 +91,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("passkey availability", () => {
   it("needs a server this binary is associated with and a supporting device", async () => {
     await expect(passkeysAvailable(server("ella.example.test"))).resolves.toBe(true);
-    await expect(passkeysAvailable(server("RAKAZO.example.test"))).resolves.toBe(true);
+    await expect(passkeysAvailable(server("ELLA.example.test"))).resolves.toBe(true);
     await expect(passkeysAvailable(server("self-hosted.example.test"))).resolves.toBe(false);
     await expect(passkeysAvailable(server(null))).resolves.toBe(false);
     await expect(passkeysAvailable(undefined)).resolves.toBe(false);

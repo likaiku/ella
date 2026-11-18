@@ -1,6 +1,6 @@
-import { t } from "@lingui/core/macro";
 import { isLocalhostOrLoopbackIp } from "@ella/contracts";
 import { COMPUTER_SCREEN_PATH } from "@ella/contracts/content-security-policy";
+import { t } from "@lingui/core/macro";
 import { errorText } from "./user-error";
 
 export interface ComputerScreenResult {

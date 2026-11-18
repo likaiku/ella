@@ -1,8 +1,8 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { DEFAULT_NEW_BOT_AVATAR_SET, INVITED_TRIAL_WEEKS } from "@ella/contracts";
 import { INVITE_AVATAR_COLORS } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { ScrollView, Share, StyleSheet, Text, View } from "react-native";

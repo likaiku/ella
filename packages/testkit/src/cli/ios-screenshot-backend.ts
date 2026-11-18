@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { rm } from "node:fs/promises";
 import type { Server } from "node:http";
-import { serve } from "@hono/node-server";
 import {
   BillingEmulator,
   ComposioConnector,
@@ -12,6 +11,7 @@ import {
   ThirdPartyConnectorEmulator,
 } from "@ella/adapters";
 import { createDb } from "@ella/db";
+import { serve } from "@hono/node-server";
 import { createModelConnectionFixtureFetch } from "../model-connection-fixture.js";
 import { PluginMarketplaceFixture } from "../plugin-marketplace-fixture.js";
 import { disposableDatabaseEnv } from "./postgres.js";

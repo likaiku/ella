@@ -1,8 +1,8 @@
-import { ph, t } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/native";
 import type { ArtifactVersion, ArtifactWithContent } from "@ella/contracts";
 import { artifactPreviewKind } from "@ella/contracts";
+import { ph, t } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { File } from "expo-file-system";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import type { ReactNode } from "react";

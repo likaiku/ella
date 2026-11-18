@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, McpServer, McpTransport } from "@ella/contracts";
 import { deriveMcpSlug } from "@ella/core";
 import {
@@ -18,6 +17,7 @@ import {
   Toggle,
 } from "@ella/ui-web";
 import { Disclosure } from "@ella/ui-web/components/ui/disclosure";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ChevronLeft, X } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { AgentAccess } from "../components/integrations/agent-access";

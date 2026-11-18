@@ -1,4 +1,3 @@
-import { Trans } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -11,6 +10,7 @@ import {
   FieldLabel,
   Input,
 } from "@ella/ui-web";
+import { Trans } from "@lingui/react/macro";
 import { useId, useState } from "react";
 import { openOrganizationSpace, organizationsQuery } from "../lib/organizations";
 import { queryClient, useQueryUserId } from "../lib/query";

@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@ella/contracts";
 import { resolveAskChoice } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import type { ViewProps } from "react-native";
 import { Alert, TextInput, View } from "react-native";

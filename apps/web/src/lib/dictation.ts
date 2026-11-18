@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import {
   cancelResponseBody,
   MAX_TRANSCRIPTION_RESPONSE_BYTES,
@@ -8,6 +7,7 @@ import {
   VOICE_RESPONSE_TIMEOUT_MS,
   withAbort,
 } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import { desktopBridge } from "./desktop.js";
 import { DesktopSpeechRecognition } from "./desktop-speech.js";
 import { getActiveUiLocale } from "./i18n.js";

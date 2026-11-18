@@ -52,12 +52,7 @@ test(
   "model approvals use catalog labels and fit wide and narrow chats",
   { tag: "@nightly" },
   async ({ page }, testInfo) => {
-    await signup(
-      page,
-      `bot-management-model-${Date.now()}@ella.test`,
-      "password12",
-      "Bot Models",
-    );
+    await signup(page, `bot-management-model-${Date.now()}@ella.test`, "password12", "Bot Models");
     await completeOnboarding(page);
     await page.waitForURL(/\/app\/[^/]+$/);
     const chiefId = activeBotId(page);

@@ -1,5 +1,3 @@
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@ella/chat-ui/web";
 import type {
   BotAvatarSet,
@@ -12,6 +10,8 @@ import type {
 import type { ChildBotBlock, PeerExchange } from "@ella/core";
 import { isPeerReceiptBlocks, isToolActivityBlock, otherAuthor } from "@ella/core";
 import { BotAvatar, Button, cn, resolvePersonaColorDef } from "@ella/ui-web";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ChevronRight, ShieldCheck, UserRound } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
 import { ArtifactFileCard } from "../../components/ArtifactFileCard";

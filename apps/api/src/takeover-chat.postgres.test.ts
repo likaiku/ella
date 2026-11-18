@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { RPCHandler } from "@orpc/server/fetch";
 import type { AgentRunRequest, JobPublisher } from "@ella/adapter-kit";
 import { computerControlExpireJobKey, runJobKey } from "@ella/adapter-kit";
 import {
@@ -34,6 +33,7 @@ import {
   runAsTenant,
 } from "@ella/db";
 import { MarkdownMemoryStore } from "@ella/memory";
+import { RPCHandler } from "@orpc/server/fetch";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "./router.js";
 import { createRouter } from "./router.js";

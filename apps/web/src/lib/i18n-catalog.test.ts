@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { RUN_ERROR_LIMIT_MESSAGES } from "@ella/core";
 import { i18n, setupI18n } from "@lingui/core";
 import { formatter } from "@lingui/format-po";
-import { RUN_ERROR_LIMIT_MESSAGES } from "@ella/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import { UI_LOCALES } from "./ui-locale";
 

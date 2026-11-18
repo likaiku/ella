@@ -1,9 +1,5 @@
 import type { BrowserActStep, PageBrowserCommand, PageBrowserResult } from "@ella/adapter-kit";
-import {
-  browserResultForModel,
-  serializeToolResult,
-  TOOL_RESULT_TEXT_LIMIT,
-} from "@ella/adapters";
+import { browserResultForModel, serializeToolResult, TOOL_RESULT_TEXT_LIMIT } from "@ella/adapters";
 
 /** The site under test and a second site for cross-site frames, both served inside the computer. */
 export const SITE = "https://localhost:8443";

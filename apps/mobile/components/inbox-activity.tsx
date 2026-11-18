@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import type { RunActivityRow } from "@ella/contracts";
 import { activitySections } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import type { Href } from "expo-router";
 import type { ReactElement, ReactNode } from "react";
 import { useMemo } from "react";

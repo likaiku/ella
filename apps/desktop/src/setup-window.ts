@@ -8,7 +8,7 @@ import { developmentIcon, handleOnlyFrom, markOnce } from "./app-window.js";
 import { desktop } from "./desktop-state.js";
 import { dockerDownloadUrl, isDesktopSetupLink } from "./docker-cli.js";
 import { desktopDirection, desktopLocale, desktopMessages, t } from "./i18n.js";
-import { managedLocalOpenUrl, parseSetupInput, ELLA_CLOUD_URL } from "./setup-config.js";
+import { ELLA_CLOUD_URL, managedLocalOpenUrl, parseSetupInput } from "./setup-config.js";
 import { writeSetup } from "./setup-store.js";
 import { setupWindowOptions } from "./window-options.js";
 

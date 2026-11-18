@@ -1,5 +1,3 @@
-import { t } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import type { Artifact, Bot } from "@ella/contracts";
 import { artifactPreviewKind } from "@ella/contracts";
@@ -28,6 +26,8 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,

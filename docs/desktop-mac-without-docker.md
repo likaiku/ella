@@ -34,7 +34,7 @@ existed; the egress row shows the result with it.
 | Step                                                        | Result                                                                                                                                                               |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `container` 1.7.1 release package (Apple-signed, notarized) | Expanded with `pkgutil`; `container system start --install-root … --app-root … --log-root …` registered user launchd agents in 45 s, including kernel download       |
-| Pull `ghcr.io/likaiku/ella/computer:edge` (linux/arm64)   | 50 s, 1.58 GB unpacked                                                                                                                                               |
+| Pull `ghcr.io/likaiku/ella/computer:edge` (linux/arm64)     | 50 s, 1.58 GB unpacked                                                                                                                                               |
 | First computer VM, noVNC gateway ready                      | 11 s (includes the one-time 66 MB init image); later VMs 2–3 s                                                                                                       |
 | Host reaches VM screen gateway                              | `http://<vm-ip>:6080/embed.html` and per-bot `:6100` answered 200                                                                                                    |
 | Two computers on separate networks                          | Cannot reach each other; each reaches the internet                                                                                                                   |
@@ -57,13 +57,13 @@ behavior, and anything packaged or signed as part of the app.
 
 ## Server stack without Docker
 
-| Today (Docker Compose)                 | Mac without Docker                                                                                                                      |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Today (Docker Compose)                 | Mac without Docker                                                                                                                    |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `postgres:16` container, named volume  | The same image and digest as a VM through the computer runtime: `ella-postgres` VM, network and volume, 1 GB, `127.0.0.1:<port>` only |
-| `migrate` container (`pnpm db:deploy`) | Same migration code run by Electron-as-Node before the API starts                                                                       |
-| `api`, `worker` containers             | `dist/index.js` of each, run with `ELECTRON_RUN_AS_NODE=1` from the app binary (no separate Node)                                       |
-| `web` container (`vite preview`)       | The built web assets plus the existing screen/API proxy, served by a small Node process on loopback                                     |
-| `sandbox-supervisor` + Docker socket   | Gone. The API and worker call the `container` CLI (theirs or downloaded) through the `local-vm` provider                                |
+| `migrate` container (`pnpm db:deploy`) | Same migration code run by Electron-as-Node before the API starts                                                                     |
+| `api`, `worker` containers             | `dist/index.js` of each, run with `ELECTRON_RUN_AS_NODE=1` from the app binary (no separate Node)                                     |
+| `web` container (`vite preview`)       | The built web assets plus the existing screen/API proxy, served by a small Node process on loopback                                   |
+| `sandbox-supervisor` + Docker socket   | Gone. The API and worker call the `container` CLI (theirs or downloaded) through the `local-vm` provider                              |
 
 ### How the desktop app runs it
 

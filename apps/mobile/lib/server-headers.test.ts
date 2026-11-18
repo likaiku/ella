@@ -122,10 +122,7 @@ describe("server request headers", () => {
 
   it("ignores a damaged saved value", async () => {
     store.set("ella.api_base", SERVER);
-    store.set(
-      "ella.server_headers",
-      JSON.stringify({ apiBase: SERVER, headers: { origin: "x" } }),
-    );
+    store.set("ella.server_headers", JSON.stringify({ apiBase: SERVER, headers: { origin: "x" } }));
     await loadApiBase();
     expect(serverHeaders(SERVER)).toEqual({});
   });

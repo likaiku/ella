@@ -387,4 +387,3 @@ issue.
 Ella is licensed under the [Apache License 2.0](./LICENSE).
 
 Questions and ideas are welcome in [GitHub issues](https://github.com/likaiku/ella/issues).
-

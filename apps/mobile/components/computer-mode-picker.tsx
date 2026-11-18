@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import type { ComputerMode } from "@ella/contracts";
 import { BOT_COMPUTER_MODES } from "@ella/contracts";
+import { useLingui } from "@lingui/react/macro";
 import { Text, View } from "react-native";
 import { native, useMobileTokens } from "../lib/native";
 import { NativeSegmentedControl } from "./native-segmented-control";

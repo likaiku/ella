@@ -221,9 +221,7 @@ test("Honcho memory settings empty and filled", async ({ page }, testInfo) => {
   await expect(memory.getByRole("button", { name: "Connect", exact: true })).toBeDisabled();
   await captureScreenshot(page, testInfo, "memory-honcho-user-peer-reserved");
   await userPeer.fill("user-alex");
-  await expect(
-    memory.getByText("Recall from this peer; save to Ella’s own peers."),
-  ).toBeVisible();
+  await expect(memory.getByText("Recall from this peer; save to Ella’s own peers.")).toBeVisible();
   await expect(memory.getByRole("button", { name: "Connect", exact: true })).toBeEnabled();
   await memory
     .getByText("Recall from this peer; save to Ella’s own peers.")

@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import {
   isSignInRetryRequest,
   isTransientModelError,
@@ -50,6 +49,7 @@ import {
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { markExpectedFailure } from "@ella/logging/hono";
+import { ORPCError } from "@orpc/server";
 import { mayUsePrivateEndpoint } from "../mcp-servers.js";
 import { firstModelConnectAnalytics } from "../model-connect-analytics.js";
 import {

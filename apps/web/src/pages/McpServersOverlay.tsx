@@ -1,5 +1,3 @@
-import { t } from "@lingui/core/macro";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { BotMcpServer, McpServer } from "@ella/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@ella/contracts";
 import { isRetryableError } from "@ella/core";
@@ -18,6 +16,8 @@ import {
   DropdownMenuTrigger,
   toast,
 } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";

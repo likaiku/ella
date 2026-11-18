@@ -1,9 +1,9 @@
-import { t } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine } from "@ella/contracts";
 import type { CronLabels } from "@ella/core";
 import { ENGLISH_CRON_LABELS, formatCron } from "@ella/core";
 import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { LucideIcon } from "lucide-react";
 import {
   Clock,

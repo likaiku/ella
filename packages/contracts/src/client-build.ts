@@ -17,8 +17,7 @@ export type ClientKind = (typeof CLIENT_KINDS)[number];
 export type MinimumClientBuilds = Partial<Record<ClientKind, string>>;
 
 export const IOS_APP_STORE_URL = "https://apps.apple.com/app/ella/id6801531099";
-export const ANDROID_APK_URL =
-  "https://github.com/likaiku/ella/releases/download/android/ella.apk";
+export const ANDROID_APK_URL = "https://github.com/likaiku/ella/releases/download/android/ella.apk";
 export const ANDROID_APP_STORE_URL = "https://play.google.com/store/apps/details?id=com.ella.app";
 
 const BUILD_ID = /^\d{14}$/;

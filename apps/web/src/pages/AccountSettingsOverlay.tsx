@@ -1,10 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  AccountSecurity,
-  BotAvatarSet,
-  SignInProvider,
-  UsageSummary,
-} from "@ella/contracts";
+import type { AccountSecurity, BotAvatarSet, SignInProvider, UsageSummary } from "@ella/contracts";
 import {
   APP_LOCALE_LABELS,
   accountDisplay,
@@ -34,8 +28,10 @@ import {
   TableHeader,
   TableRow,
 } from "@ella/ui-web/components/ui/table";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { RefObject } from "react";
 import { useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { AccountAccess, LinkSsoRow } from "../components/AccountAccess";
 import { AccountDataSettings } from "../components/AccountDataSettings";
 import { SuccessPop } from "../components/ai/primitives";
@@ -69,6 +65,8 @@ import { authErrorText } from "../lib/user-error";
 export type SettingsGeneralProps = {
   email?: string | null;
   name: string;
+  /** Shows the deployment admin console link, which the server also guards. */
+  isAdmin?: boolean;
   onNameSaved?: () => Promise<void>;
   /** The user's saved IANA timezone, or null before one is set. */
   timezone?: string | null;
@@ -83,6 +81,7 @@ export type SettingsGeneralProps = {
 export function GeneralSettingsPanels({
   email,
   name,
+  isAdmin = false,
   onNameSaved,
   timezone = null,
   onTimezoneChange,
@@ -510,6 +509,31 @@ export function GeneralSettingsPanels({
             <LinkSsoRow key={provider.id} provider={provider} onSecurity={setAccountSecurity} />
           ))}
           <PasskeySettings />
+        </SettingsGroup>
+      ) : null}
+
+      {isAdmin ? (
+        <SettingsGroup title={<Trans>Admin</Trans>}>
+          <SettingsRow
+            label={
+              <>
+                <span className="text-body">
+                  <Trans>Deployment admin</Trans>
+                </span>
+                <p className="mt-0.5 text-body-sm text-muted-foreground">
+                  <Trans>Review plugins, list your own, and manage free access.</Trans>
+                </p>
+              </>
+            }
+            control={
+              <Link
+                to="/admin"
+                className="text-body-sm text-muted-foreground hover:text-foreground"
+              >
+                <Trans>Open</Trans>
+              </Link>
+            }
+          />
         </SettingsGroup>
       ) : null}
 

@@ -1,6 +1,6 @@
-import { t } from "@lingui/core/macro";
 import type { Connection, ConnectionCatalogItem, Me } from "@ella/contracts";
 import { ConnectionCatalogItemSchema, ConnectionSchema } from "@ella/contracts";
+import { t } from "@lingui/core/macro";
 import { Directory, File, Paths } from "expo-file-system";
 import { currentApiBase, rpc, selectedSpaceId } from "./api";
 import {

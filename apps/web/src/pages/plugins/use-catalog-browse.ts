@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { ConnectionCatalogItem, PluginMarketplaceEntry } from "@ella/contracts";
 import type { PluginCategory } from "@ella/core";
 import {
@@ -13,6 +12,7 @@ import {
   OTHER_PLUGINS,
   PLUGIN_CATEGORIES,
 } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useMemo, useState } from "react";
 import type { PluginConnections } from "./use-plugin-connections";
 

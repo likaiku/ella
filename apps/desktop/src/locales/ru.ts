@@ -119,8 +119,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Invalid custom headers": "Недопустимые пользовательские заголовки",
   "That address redirects elsewhere. Enter the final Ella server address.":
     "Этот адрес перенаправляет в другое место. Введите конечный адрес сервера Ella.",
-  "That address did not respond like a Ella server.":
-    "Этот адрес ответил не так, как сервер Ella.",
+  "That address did not respond like a Ella server.": "Этот адрес ответил не так, как сервер Ella.",
   "The server answered with HTTP {status}.": "Сервер ответил с кодом HTTP {status}.",
   "Timed out reaching that address.": "Истекло время ожидания ответа по этому адресу.",
   "Nothing is listening at that address yet.": "По этому адресу пока ничего не отвечает.",

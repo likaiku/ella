@@ -1,5 +1,3 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { Bot, BotAvatarSet, ComputerMode, ReplyMode, ThinkingLevel } from "@ella/contracts";
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
@@ -18,6 +16,8 @@ import {
   resolveSelectableModelId,
 } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { Voice } from "expo-speech";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";

@@ -1,6 +1,6 @@
-import { t } from "@lingui/core/macro";
 import { truncateReplyQuote } from "@ella/contracts";
 import { typeScale } from "@ella/ui-tokens";
+import { t } from "@lingui/core/macro";
 import { useMemo, useState } from "react";
 import { Modal, Platform, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

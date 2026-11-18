@@ -1,6 +1,3 @@
-import type { MenuAction } from "@expo/ui/community/menu";
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { ModelCatalogEntry, ModelCredential } from "@ella/contracts";
 import {
   canonicalPiProviderId,
@@ -8,6 +5,9 @@ import {
   MAX_MODEL_CONNECTION_LABEL,
 } from "@ella/contracts";
 import { connectionModels } from "@ella/core";
+import type { MenuAction } from "@expo/ui/community/menu";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { Alert, Platform } from "react-native";
 import { RowMenu } from "./model-role-settings";
 import { SettingsGroup, SettingsRow } from "./settings-group";

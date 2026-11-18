@@ -1,5 +1,5 @@
-import { Trans } from "@lingui/react/macro";
 import { Button, Field, FieldLabel, Input } from "@ella/ui-web";
+import { Trans } from "@lingui/react/macro";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import { ViewTitle } from "./parts";
 

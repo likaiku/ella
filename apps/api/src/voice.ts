@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { AdapterContext, SecretStore } from "@ella/adapter-kit";
 import { VoiceAccountError } from "@ella/adapter-kit";
 import {
@@ -46,6 +45,7 @@ import {
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { markExpectedFailure } from "@ella/logging/hono";
+import { ORPCError } from "@orpc/server";
 import type { Context, Hono } from "hono";
 import { readBoundedBody } from "./http-body.js";
 import type { SpeechSummarizer } from "./speech-summary.js";

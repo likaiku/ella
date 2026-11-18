@@ -1,8 +1,8 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { ComputerUpdate } from "@ella/contracts";
 import { COMPUTER_UPDATE_STAGES } from "@ella/contracts";
 import { computerUpdateNeedsAttention, computerUpdateStages } from "@ella/core";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { usePathname } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native";

@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import {
   ANDROID_APK_URL,
   buildIdAt,
@@ -6,6 +5,7 @@ import {
   formatClientBuild,
   IOS_APP_STORE_URL,
 } from "@ella/contracts";
+import { t } from "@lingui/core/macro";
 import * as Updates from "expo-updates";
 import type { AppStateStatus } from "react-native";
 import { Alert, AppState, Linking, Platform } from "react-native";

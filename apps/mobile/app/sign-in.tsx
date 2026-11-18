@@ -1,5 +1,3 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { signInProviders } from "@ella/contracts";
 import {
   credentialIssue,
@@ -8,6 +6,8 @@ import {
   suggestEmailCorrection,
 } from "@ella/core";
 import { PRODUCT_NAME } from "@ella/ui-tokens";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useState } from "react";
 import {

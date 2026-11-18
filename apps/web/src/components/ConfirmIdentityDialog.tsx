@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { AccountSecurity } from "@ella/contracts";
 import { identityConfirmationProviders, runWithIdentityConfirmation } from "@ella/contracts";
 import {
@@ -10,6 +9,7 @@ import {
   Input,
   Label,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   confirmIdentity,

@@ -1,6 +1,6 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet, ThreadMessage } from "@ella/contracts";
 import { BotAvatar, Button } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check, Clock3, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { AskBlock } from "../../components/AskCard";

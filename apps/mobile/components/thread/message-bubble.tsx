@@ -1,5 +1,3 @@
-import { ph, t } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@ella/chat-ui/native";
 import type { LoginFieldInput, MessageBlock } from "@ella/contracts";
 import { artifactPreviewKind, isAttachmentAudioMimeType } from "@ella/contracts";
@@ -13,6 +11,8 @@ import {
   selectedAskActionLabel,
 } from "@ella/core";
 import { fontWeight, typeScale } from "@ella/ui-tokens";
+import { ph, t } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { ComponentProps } from "react";
 import { memo, useContext, useMemo, useState } from "react";
 import type { TextProps } from "react-native";
@@ -431,7 +431,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           <ChannelApprovalCard
             block={askBlock}
             canAnswer={canAnswer}
-            arrivedAt={message.createdAt}
+            arrivedAt={message.createdAt ?? ""}
             bot={
               approvingBot
                 ? {

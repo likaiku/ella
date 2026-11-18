@@ -1,11 +1,4 @@
-import type {
-  Actor,
-  Bot,
-  BotAvatarSet,
-  BotSection,
-  MessageBlock,
-  SpaceBot,
-} from "@ella/contracts";
+import type { Actor, Bot, BotAvatarSet, BotSection, MessageBlock, SpaceBot } from "@ella/contracts";
 import {
   canonicalPiProviderId,
   DEFAULT_NEW_BOT_AVATAR_SET,

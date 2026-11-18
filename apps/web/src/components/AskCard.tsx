@@ -1,5 +1,3 @@
-import { t } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@ella/contracts";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@ella/contracts";
@@ -14,6 +12,8 @@ import {
   selectedAskActionLabel,
 } from "@ella/core";
 import { Button, cn, Textarea } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -267,7 +267,7 @@ function PromptAskCard({
       <div
         className={
           review
-            ? "text-lg font-semibold leading-snug text-foreground"
+            ? "text-heading3 font-semibold leading-snug text-foreground"
             : "text-body-lg leading-[1.5] text-foreground"
         }
       >

@@ -76,6 +76,7 @@ vi.mock("react-native-reanimated", () => {
       to,
       duration: config?.duration ?? 300,
     }),
+    withRepeat: (value: unknown) => value,
   };
 });
 vi.mock("react-native-svg", () => {
@@ -87,6 +88,7 @@ vi.mock("react-native", () => ({
   Pressable: ({ children, onPress }: { children?: ReactNode; onPress?: () => void }) =>
     createElement("button", { type: "button", onClick: onPress }, children),
   Image: () => null,
+  Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
 }));
 vi.mock("../components/native-symbol", () => ({ NativeSymbol: () => null }));

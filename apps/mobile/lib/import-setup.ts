@@ -1,5 +1,5 @@
-import { ph, t } from "@lingui/core/macro";
 import type { AgentImportNeed, AgentImportSetupItem, MessageBlock } from "@ella/contracts";
+import { ph, t } from "@lingui/core/macro";
 
 export type ImportSetupBlock = Extract<MessageBlock, { kind: "import_setup" }>;
 

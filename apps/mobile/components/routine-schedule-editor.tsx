@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { CronFreq, CronPreset, CronUnit } from "@ella/core";
 import {
   CRON_FREQS,
@@ -7,6 +6,7 @@ import {
   cronIntervalAmounts,
   localizedClock,
 } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useUiLocale } from "../lib/i18n";
 import { MenuPicker } from "./menu-picker";
 import { SettingsGroup, SettingsInputRow } from "./settings-group";

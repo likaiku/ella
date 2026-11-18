@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@ella/contracts";
 import { BotAvatar, Button, GroupAvatar } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Gift, Menu, PanelRight, Phone, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { IconTooltip } from "../../components/IconTooltip";

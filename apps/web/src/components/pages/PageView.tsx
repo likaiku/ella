@@ -1,7 +1,7 @@
-import { useLingui } from "@lingui/react/macro";
 import { PageIcon } from "@ella/chat-ui/web";
 import { PAGE_TITLE_MAX_LENGTH } from "@ella/contracts";
 import { cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Pencil, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";

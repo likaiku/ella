@@ -59,6 +59,8 @@ export function AppOverlays({
   setOverlay,
   activeBotId,
   stdioEnabled,
+  pluginMarketplaceEnabled,
+  pluginGithubInstallEnabled,
   onConnectedAppsChange,
   onOpenBot,
 }: {
@@ -66,6 +68,8 @@ export function AppOverlays({
   setOverlay: (next: ShellOverlay) => void;
   activeBotId: string | undefined;
   stdioEnabled: boolean;
+  pluginMarketplaceEnabled: boolean;
+  pluginGithubInstallEnabled: boolean;
   onConnectedAppsChange: (apps: ReturnType<typeof connectedAppMarks>) => void;
   onOpenBot: (bot: Bot) => void;
 }) {
@@ -79,6 +83,8 @@ export function AppOverlays({
           onClose={() => setOverlay(null)}
           onOpenMcp={() => setOverlay({ kind: "mcp" })}
           onOpenTemplates={openTemplates}
+          pluginMarketplaceEnabled={pluginMarketplaceEnabled}
+          pluginGithubInstallEnabled={pluginGithubInstallEnabled}
         />
       ) : null}
       {overlay?.kind === "skills" ? (
@@ -190,6 +196,7 @@ export function SettingsOverlays({
           sandboxProvider={bootstrapMe?.sandboxProvider}
           computerSettingsEnabled={bootstrapMe?.computerSettingsEnabled === true}
           canConfigureComputers={bootstrapMe?.isAdmin === true}
+          isAdmin={bootstrapMe?.isAdmin === true}
           onSandboxProviderChange={(sandboxProvider) =>
             setBootstrapMe((prev) => (prev ? { ...prev, sandboxProvider } : prev))
           }

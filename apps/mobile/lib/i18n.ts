@@ -1,5 +1,3 @@
-import type { Messages } from "@lingui/core";
-import { i18n } from "@lingui/core";
 import { messages as de } from "@ella/i18n/locales/de/messages.po";
 import { messages as en } from "@ella/i18n/locales/en/messages.po";
 import { messages as es } from "@ella/i18n/locales/es/messages.po";
@@ -15,6 +13,8 @@ import { messages as ru } from "@ella/i18n/locales/ru/messages.po";
 import { messages as tr } from "@ella/i18n/locales/tr/messages.po";
 import { messages as zhCN } from "@ella/i18n/locales/zh-CN/messages.po";
 import { messages as zhTW } from "@ella/i18n/locales/zh-TW/messages.po";
+import type { Messages } from "@lingui/core";
+import { i18n } from "@lingui/core";
 import { useSyncExternalStore } from "react";
 import { installPluralRules } from "./plural-rules";
 import type { UiLocale } from "./ui-locale";

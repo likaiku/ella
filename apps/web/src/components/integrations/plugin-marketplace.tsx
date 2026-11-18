@@ -1,4 +1,3 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useLinkFavicon } from "@ella/chat-ui/web";
 import type {
   CapabilityInstall,
@@ -10,6 +9,7 @@ import type {
 import { mcpServerConnection, mcpServerNeedsSignIn, PluginPreviewSchema } from "@ella/contracts";
 import { installedPluginParts } from "@ella/core";
 import { Button, Spinner } from "@ella/ui-web";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { ArrowUpRight, Check, ChevronLeft, FileText, Plug } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { connectMcpOauth } from "../../lib/mcp-connect";

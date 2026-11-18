@@ -1,5 +1,5 @@
-import { useLingui } from "@lingui/react/macro";
 import { botColors, typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import type { NativeStackNavigationProp } from "expo-router";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import {

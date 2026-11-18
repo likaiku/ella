@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import type { LabFeature } from "@ella/contracts";
 import { withLab } from "@ella/contracts";
+import { useLingui } from "@lingui/react/macro";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { Alert, ScrollView } from "react-native";

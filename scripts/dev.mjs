@@ -468,9 +468,7 @@ if (/^(1|true)$/i.test(setting("ELLA_DEV_TAILNET") ?? "")) {
   // Sign-in cookies and links follow this origin, so use the tailnet URL on this machine too.
   env.WEB_ORIGIN = tailnet.origin;
   env.BETTER_AUTH_URL = tailnet.origin;
-  env.ELLA_ALLOWED_HOSTS = [setting("ELLA_ALLOWED_HOSTS"), tailnet.host]
-    .filter(Boolean)
-    .join(",");
+  env.ELLA_ALLOWED_HOSTS = [setting("ELLA_ALLOWED_HOSTS"), tailnet.host].filter(Boolean).join(",");
 }
 
 if (tailnet) log(`Open ${tailnet.origin} from any device on your tailnet`);

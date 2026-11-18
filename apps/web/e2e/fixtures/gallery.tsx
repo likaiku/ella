@@ -1,9 +1,9 @@
-import { I18nProvider } from "@lingui/react";
 import type { MessageBlock, ThreadMessage } from "@ella/contracts";
 import { BOT_COLOR_LIST } from "@ella/contracts";
 import { instructionUpdateDiff } from "@ella/core";
 import type { GroupAvatarMember } from "@ella/ui-web";
 import { Button } from "@ella/ui-web";
+import { I18nProvider } from "@lingui/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";

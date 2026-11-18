@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import type { SettingsScope } from "@ella/contracts";
 import {
   ensureAiDataConsent,
@@ -9,6 +8,7 @@ import {
   VOICE_RESPONSE_TIMEOUT_MS,
   withAbort,
 } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import { createAudioPlayer, setAudioModeAsync, setIsAudioActiveAsync } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import type * as ExpoSpeech from "expo-speech";
@@ -710,10 +710,7 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
     await activateAudio();
     if (!onCall) await setAudioModeAsync(READ_ALOUD_AUDIO);
   });
-  const file = new File(
-    Paths.cache,
-    `ella-voice-${Date.now()}.${speechClipType(bytes).extension}`,
-  );
+  const file = new File(Paths.cache, `ella-voice-${Date.now()}.${speechClipType(bytes).extension}`);
   file.create({ overwrite: true });
   file.writeSync(bytesToBase64(bytes), { encoding: "base64" });
   const player = createAudioPlayer({ uri: file.uri }, { keepAudioSessionActive: onCall });

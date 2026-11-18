@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@ella/adapter-kit";
 import {
   classifyMemoryProviderSettings,
@@ -10,6 +9,7 @@ import {
 import type { Actor } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import { findSpaceMemoryConfig, Prisma, requireSpaceOwner, withTransactionRetry } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 
 export interface MemoryProviderConfigDeps {
   prisma: PrismaClient;

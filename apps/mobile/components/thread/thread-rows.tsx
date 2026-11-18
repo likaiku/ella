@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { ThreadItem } from "@ella/core";
 import {
   answerableAskMessageIds,
@@ -11,6 +10,7 @@ import {
   unreadDividerMessageId,
   voiceChatHoldsMessage,
 } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { ListRenderItemInfo } from "react-native";
 import { StyleSheet, View } from "react-native";

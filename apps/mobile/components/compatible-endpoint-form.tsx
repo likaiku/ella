@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import type { ModelApiProtocol, ModelHeaderRow } from "@ella/contracts";
 import { toggleEnabledModelId } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { native, useThemedStyles } from "../lib/native";

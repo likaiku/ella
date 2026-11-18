@@ -1,5 +1,3 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { ComputerMode, ComputerReleaseReason } from "@ella/contracts";
 import { isComputerAllowanceUsed } from "@ella/contracts";
 import type { ScreenPageState } from "@ella/core";
@@ -12,6 +10,8 @@ import {
   screenProbeUrl,
   waitForScreenPage,
 } from "@ella/core";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";

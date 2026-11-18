@@ -1,5 +1,5 @@
-import { t } from "@lingui/core/macro";
 import type { IdentityLabels } from "@ella/core";
+import { t } from "@lingui/core/macro";
 
 export function identityLabels(): IdentityLabels {
   return {

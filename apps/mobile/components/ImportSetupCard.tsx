@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { AgentImportSetupItem, AgentImportSetupState } from "@ella/contracts";
 import {
   importSetupStateInput,
@@ -8,6 +7,7 @@ import {
   isRetiredImportSetup,
 } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import type { Href } from "expo-router";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";

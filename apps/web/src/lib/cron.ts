@@ -1,6 +1,6 @@
-import { t } from "@lingui/core/macro";
 import type { CronFreq, CronLabels, CronUnit } from "@ella/core";
 import { ENGLISH_CRON_LABELS, localizedClock, polishInterval, russianInterval } from "@ella/core";
+import { t } from "@lingui/core/macro";
 
 /** A schedule frequency as the schedule menus name it. */
 export function cronFreqLabel(freq: CronFreq): string {

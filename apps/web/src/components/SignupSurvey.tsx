@@ -1,18 +1,11 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { SignupSurvey as SignupSurveyAnswers } from "@ella/contracts";
 import {
   SIGNUP_SURVEY_TEAM_SIZES,
   signupSurveyAsksTeamSize,
   signupSurveyTeamSizeLabel,
 } from "@ella/contracts";
-import {
-  Button,
-  Input,
-  OptionSelect,
-  Textarea,
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@ella/ui-web";
+import { Button, Input, OptionSelect, Textarea, ToggleGroup, ToggleGroupItem } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useId, useState } from "react";
 import { rpc } from "../lib/rpc";
 

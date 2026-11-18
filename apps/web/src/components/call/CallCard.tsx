@@ -1,5 +1,5 @@
-import { useLingui } from "@lingui/react/macro";
 import { BotAvatar, Button, cn, defaultBotAvatarValue } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Captions, ChevronDown, Mic, MicOff, PhoneOff, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";

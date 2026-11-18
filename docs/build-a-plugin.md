@@ -1,5 +1,7 @@
 # Build a plugin
 
+The Chinese development and admin guide is [plugin-development.zh-CN.md](plugin-development.zh-CN.md).
+
 ## Most plugins wrap an MCP server
 
 Host your tools, describe the connection in two JSON files, then publish them in a public

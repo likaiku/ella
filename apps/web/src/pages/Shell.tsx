@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   AgentSkillCatalogEntry,
   Bot,
@@ -27,6 +26,7 @@ import { writeSaved } from "@ella/core/query";
 import type { GroupAvatarMember } from "@ella/ui-web";
 import { Button } from "@ella/ui-web";
 import { useIsMobile } from "@ella/ui-web/hooks/use-mobile";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import {
@@ -1432,6 +1432,8 @@ function SpaceShell() {
           setOverlay={setOverlay}
           activeBotId={activeBotId.current}
           stdioEnabled={bootstrapMe?.mcpStdioEnabled === true}
+          pluginMarketplaceEnabled={bootstrapMe?.pluginMarketplaceEnabled !== false}
+          pluginGithubInstallEnabled={bootstrapMe?.pluginGithubInstallEnabled !== false}
           onConnectedAppsChange={setFooterLogos}
           onOpenBot={openCreatedBot}
         />

@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { BUILTIN_AGENT_SKILLS } from "@ella/adapters";
 import type { Actor, AgentSkill, AgentSkillSource } from "@ella/contracts";
 import type { SkillSource } from "@ella/core";
@@ -17,6 +16,7 @@ import {
   isUniqueViolation,
   spaceAvailability,
 } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import { assertNameFreeWhereAvailable, userAddedAvailability } from "./availability.js";
 
 type AgentSkillRow = {

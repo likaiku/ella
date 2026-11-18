@@ -348,8 +348,7 @@ class StartFailure extends Error {
 
 const downloadFailed = () =>
   t("Downloading Ella failed. Check the internet connection, then retry.");
-const servicesFailed = () =>
-  t("Ella services did not start. Check the output below, then retry.");
+const servicesFailed = () => t("Ella services did not start. Check the output below, then retry.");
 
 export class NativeStackController extends StackLifecycle {
   private background: AbortController | null = null;

@@ -62,7 +62,7 @@ normal environment/secret manager:
 | `APNS_VOIP_TEAM_ID`     | `<APPLE_TEAM_ID>`                                                                  |
 | `APNS_VOIP_PRIVATE_KEY` | Contents of the `.p8` file; literal `\n` escapes are accepted                      |
 | `APNS_VOIP_ENVIRONMENT` | `sandbox` for development signing, `production` for TestFlight/App Store (default) |
-| `APNS_VOIP_BUNDLE_ID`   | Your iOS bundle identifier; defaults to `com.ella.app`                           |
+| `APNS_VOIP_BUNDLE_ID`   | Your iOS bundle identifier; defaults to `com.ella.app`                             |
 
 Live Activities use the same APNs credentials for work-card updates. Self-hosters using the
 App Store build do not get Live Activities: sending updates requires APNs credentials authorized

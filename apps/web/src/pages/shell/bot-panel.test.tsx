@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
+import type { Bot, BotAvatarSet } from "@ella/contracts";
 import { i18n } from "@lingui/core";
 import { ORPCError } from "@orpc/client";
-import type { Bot, BotAvatarSet } from "@ella/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";

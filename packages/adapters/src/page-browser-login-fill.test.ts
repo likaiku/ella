@@ -73,9 +73,7 @@ function fieldValue(window: JSDOM["window"], label: string): string {
 }
 
 function filled(window: JSDOM["window"], label: string) {
-  return window.document
-    .querySelector(`[aria-label="${label}"]`)!
-    .hasAttribute("data-ella-filled");
+  return window.document.querySelector(`[aria-label="${label}"]`)!.hasAttribute("data-ella-filled");
 }
 
 describe("live page helper saved-login fill", () => {

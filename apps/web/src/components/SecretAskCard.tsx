@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import type { LoginFieldInput } from "@ella/contracts";
 import {
@@ -9,6 +8,7 @@ import {
 } from "@ella/contracts";
 import { secretAnswerErrorText } from "@ella/i18n/vault";
 import { Button, Input } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AskBlock, AskCardProps } from "./AskCard";

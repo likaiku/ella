@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import type { AgentSkillCatalogEntry, RpcPath } from "@ella/contracts";
 import type { ComposerMention, resolveComposerSendPlan } from "@ella/core";
 import {
@@ -6,6 +5,7 @@ import {
   isModelRequiredSendError,
   isServerUnreachable,
 } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { RpcOptions, rpc } from "./api";
 import type { PickedAttachment } from "./pick-attachments";

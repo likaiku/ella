@@ -86,8 +86,7 @@ export const PAGE_COPY_MAX_LENGTH = 20_000;
 export function pageCopyRequest(data: unknown): { id: string; text: string } | null {
   if (!data || typeof data !== "object") return null;
   const { type, id, text } = data as { type?: unknown; id?: unknown; text?: unknown };
-  if (type !== "ella-page:copy" || typeof id !== "string" || typeof text !== "string")
-    return null;
+  if (type !== "ella-page:copy" || typeof id !== "string" || typeof text !== "string") return null;
   if (id.length === 0 || id.length > 64 || text.length === 0) return null;
   return text.length <= PAGE_COPY_MAX_LENGTH ? { id, text } : null;
 }

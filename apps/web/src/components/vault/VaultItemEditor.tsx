@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   CardSecretValue,
   ContactFields,
@@ -31,6 +30,7 @@ import {
   NativeSelectOption,
   Switch,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComponentProps, ReactNode } from "react";
 import { useId, useRef, useState } from "react";
 import type { AgentAccess } from "../integrations/agent-access";

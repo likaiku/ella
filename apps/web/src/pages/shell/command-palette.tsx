@@ -1,5 +1,3 @@
-import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
 import { PageIcon } from "@ella/chat-ui/web";
 import type { Bot, PageSummary } from "@ella/contracts";
 import {
@@ -14,6 +12,8 @@ import {
   CommandShortcut,
   Kbd,
 } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { Check } from "lucide-react";
 import type { ComponentType } from "react";
 import { useEffect, useMemo, useState } from "react";

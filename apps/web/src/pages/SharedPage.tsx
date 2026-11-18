@@ -1,7 +1,7 @@
-import { Trans } from "@lingui/react/macro";
 import type { SharedPage } from "@ella/contracts";
 import { pageShareTokenFromSlug, SHARED_PAGE_PATH_PREFIX } from "@ella/contracts";
 import { Button, buttonVariants, Spinner } from "@ella/ui-web";
+import { Trans } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useParams } from "react-router-dom";

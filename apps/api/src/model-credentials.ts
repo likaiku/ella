@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { SecretStoreUnavailableError } from "@ella/adapter-kit";
 import type { CodexLiveCatalog } from "@ella/adapters";
 import {
@@ -49,6 +48,7 @@ import {
   withTransactionRetry,
   writeModelRole,
 } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import { mayUsePrivateEndpoint } from "./mcp-servers.js";
 import { assertNoDanglingModelPins } from "./model-pins.js";
 import type { RouterDeps } from "./router.js";

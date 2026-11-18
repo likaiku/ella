@@ -1,8 +1,8 @@
-import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/native";
 import type { MessageBlock } from "@ella/contracts";
 import { cloudAgentHttpsUrl, helperCardState, displayName as safeDisplayName } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
 import { Linking, Pressable, Text, View } from "react-native";

@@ -1,10 +1,5 @@
 import type { AgentRunRequest, SecretStore } from "@ella/adapter-kit";
-import type {
-  ModelRole,
-  ModelRoleChoice,
-  ModelRoleSettings,
-  SettingsScope,
-} from "@ella/contracts";
+import type { ModelRole, ModelRoleChoice, ModelRoleSettings, SettingsScope } from "@ella/contracts";
 import { backupChoiceKey, usableModelId } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import { appliedModelRole } from "@ella/db";

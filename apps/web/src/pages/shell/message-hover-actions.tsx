@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { MessageReaction, ThreadMessage } from "@ella/contracts";
 import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@ella/contracts";
 import { canMarkMessageUnread, copyableMessageText } from "@ella/core";
@@ -13,6 +12,7 @@ import {
   PopoverTrigger,
   useCopyText,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check, Copy, MessageSquareDot, MoreHorizontal, Reply, Smile } from "lucide-react";
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../components/MessageHoverMetadata";

@@ -55,6 +55,7 @@ export function createLogoAvatarActivityStore() {
   >();
   const sources = new Map<string, Set<string>>();
   const listeners = new Set<() => void>();
+  const lastActive = new Map<string, number>();
   let activities = new Map<string, LogoAvatarActivity>();
   let backgroundOnly = new Set<string>();
   let stamp = 0;
@@ -84,12 +85,14 @@ export function createLogoAvatarActivityStore() {
           if (PRIORITY[activity] > PRIORITY[selected]) selected = activity;
         }
         next.set(botId, selected);
+        lastActive.set(botId, Date.now());
       } else {
         const latest = foreground.reduce<(typeof foreground)[number] | undefined>(
           (previous, run) => (!previous || run.stamp > previous.stamp ? run : previous),
           undefined,
         );
         next.set(botId, latest?.signals.status === "failed" ? "error" : "idle");
+        if (latest?.signals.status === "failed") lastActive.set(botId, Date.now());
       }
     }
     if (
@@ -152,6 +155,10 @@ export function createLogoAvatarActivityStore() {
       if (known && (known !== "idle" || backgroundOnly.has(botId))) return known;
       return logoAvatarStatusActivity(status);
     },
+    /** When this bot was last seen doing something, for a sleeping avatar. */
+    getLastActiveAt(botId: string): number | null {
+      return lastActive.get(botId) ?? null;
+    },
     hydrate(source: string, snapshot: LogoAvatarActivitySnapshot) {
       const thread = own(source, snapshot.threadId);
       if (snapshot.cursor <= thread.cursor) return;
@@ -212,6 +219,7 @@ export function createLogoAvatarActivityStore() {
     clear() {
       threads.clear();
       sources.clear();
+      lastActive.clear();
       publish();
     },
   };

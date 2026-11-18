@@ -1,14 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type {
-  AdapterContext,
-  BackgroundJobPayloads,
-  CloudAgentSnapshot,
-} from "@ella/adapter-kit";
-import {
-  CloudAgentRequestRejected,
-  CloudAgentRetryLater,
-  runContinueJob,
-} from "@ella/adapter-kit";
+import type { AdapterContext, BackgroundJobPayloads, CloudAgentSnapshot } from "@ella/adapter-kit";
+import { CloudAgentRequestRejected, CloudAgentRetryLater, runContinueJob } from "@ella/adapter-kit";
 import type { MessageBlock } from "@ella/contracts";
 import { cloudAgentHttpsUrl } from "@ella/core";
 import type { CloudAgent } from "@ella/db";

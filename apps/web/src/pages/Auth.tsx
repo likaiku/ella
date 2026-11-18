@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { signInProviders } from "@ella/contracts";
 import {
   credentialIssue,
@@ -17,6 +16,7 @@ import {
   Label,
   LogoAvatar,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";

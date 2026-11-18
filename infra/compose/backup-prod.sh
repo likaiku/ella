@@ -27,7 +27,9 @@ done
 # and plaintext is streamed straight into age, so it never touches disk.
 age_args=()
 read -r -a recipients <<<"${ELLA_BACKUP_AGE_RECIPIENTS:-}"
-for recipient in "${recipients[@]}"; do age_args+=(-r "${recipient}"); done
+if ((${#recipients[@]})); then
+  for recipient in "${recipients[@]}"; do age_args+=(-r "${recipient}"); done
+fi
 RECIPIENTS_FILE="${ELLA_BACKUP_AGE_RECIPIENTS_FILE:-}"
 if [[ -n "${RECIPIENTS_FILE}" ]]; then
   [[ -r "${RECIPIENTS_FILE}" && -s "${RECIPIENTS_FILE}" ]] || {

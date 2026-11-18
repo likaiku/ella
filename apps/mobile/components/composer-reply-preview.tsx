@@ -1,6 +1,6 @@
-import { t } from "@lingui/core/macro";
 import type { ReplyPreview } from "@ella/contracts";
 import { replyLabel } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import { Text, View } from "react-native";
 import { mobileTokens } from "../lib/appearance";
 import type { MobileArtifactTarget } from "../lib/artifact-open";

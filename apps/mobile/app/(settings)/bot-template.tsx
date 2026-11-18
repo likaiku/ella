@@ -1,9 +1,9 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/native";
 import type { Bot, BotTemplateListing } from "@ella/contracts";
 import { isBotTemplateChanged } from "@ella/contracts";
 import { botTemplateApps, formatCron } from "@ella/core";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ReactNode } from "react";

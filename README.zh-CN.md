@@ -340,4 +340,3 @@ Muse、Dots、Instinct 和 Claude Duet 是托管式助手；OpenClaw 和 Hermes 
 Ella 采用 [Apache License 2.0](./LICENSE) 许可证。
 
 欢迎在 [GitHub Issues](https://github.com/likaiku/ella/issues)交流问题与想法。
-

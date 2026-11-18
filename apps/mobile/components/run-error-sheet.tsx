@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import { normalizeRunError } from "@ella/core";
 import { translateRunError } from "@ella/i18n/run-error";
+import { useLingui } from "@lingui/react/macro";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useReducer, useState } from "react";
 import { Platform, ScrollView, Text, useWindowDimensions, View } from "react-native";

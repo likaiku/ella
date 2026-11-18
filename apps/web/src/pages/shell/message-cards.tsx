@@ -1,8 +1,8 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { useLinkPrompt } from "@ella/chat-ui/web";
 import type { MessageBlock } from "@ella/contracts";
 import { appConnectedInput, waitForConnection } from "@ella/core";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../components/ai/primitives";

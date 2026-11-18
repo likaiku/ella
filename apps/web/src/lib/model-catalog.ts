@@ -1,7 +1,7 @@
-import { i18n } from "@lingui/core";
 import type { ModelCatalogEntry, ModelCredential, ThinkingLevel } from "@ella/contracts";
 import type { ConnectedModelChoice } from "@ella/core";
 import { connectedModelChoices } from "@ella/core";
+import { i18n } from "@lingui/core";
 
 export { modelOptionKey, parseModelOptionKey } from "@ella/core";
 

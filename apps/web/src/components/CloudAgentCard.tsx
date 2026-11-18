@@ -1,8 +1,8 @@
-import { Trans } from "@lingui/react/macro";
 import type { MessageBlock } from "@ella/contracts";
 import { cloudAgentHttpsUrl } from "@ella/core";
 import { Badge } from "@ella/ui-web/components/ui/badge";
 import { Card, CardContent } from "@ella/ui-web/components/ui/card";
+import { Trans } from "@lingui/react/macro";
 
 export function CloudAgentCard({
   block,

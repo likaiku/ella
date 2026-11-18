@@ -6,10 +6,10 @@ import { stopOnShutdownSignals } from "@ella/core/node/shutdown-signals";
 loadRootEnv();
 await unwrapEnvFromKeyManager();
 
-import { serve } from "@hono/node-server";
 import { SERVICE_NAMES } from "@ella/logging";
 import { createRootLogger } from "@ella/logging/axiom";
 import { watchEventLoopStalls } from "@ella/logging/event-loop";
+import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { trackConnections } from "./drain.js";
 import { loadEnv } from "./env.js";

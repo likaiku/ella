@@ -1,9 +1,4 @@
-import type {
-  ComputerStatus,
-  ProductEvent,
-  ThreadMessage,
-  ThreadSnapshot,
-} from "@ella/contracts";
+import type { ComputerStatus, ProductEvent, ThreadMessage, ThreadSnapshot } from "@ella/contracts";
 import { reconcileRefreshedThread, reduceThreadSnapshot } from "@ella/core";
 import { describe, expect, it } from "vitest";
 import {

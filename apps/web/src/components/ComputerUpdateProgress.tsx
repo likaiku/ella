@@ -1,8 +1,8 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerUpdate } from "@ella/contracts";
 import { COMPUTER_UPDATE_STAGES } from "@ella/contracts";
 import { computerUpdateNeedsAttention, computerUpdateStages } from "@ella/core";
 import { Button, cn, Dialog, DialogContent, DialogTitle, Spinner } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { CheckCircle2, Circle, CircleAlert } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { computerUpdates } from "../lib/computer-updates";

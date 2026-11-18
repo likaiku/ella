@@ -1,10 +1,5 @@
 import { readFileSync } from "node:fs";
-import type {
-  AdapterContext,
-  CommandRequest,
-  ComputerRef,
-  ProcessEvent,
-} from "@ella/adapter-kit";
+import type { AdapterContext, CommandRequest, ComputerRef, ProcessEvent } from "@ella/adapter-kit";
 import { computerObservation, FakeSandboxProvider } from "@ella/adapters";
 import type { ComputerScript } from "./scripted-shell.js";
 import { scriptedShell } from "./scripted-shell.js";

@@ -1,7 +1,7 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, ComputerMode } from "@ella/contracts";
 import { AGENT_IMPORT_PROMPT, GROK_BOT_EXPORT_PROMPT } from "@ella/core";
 import { Button, CopyTextFallback, Textarea, useCopyText } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ArrowLeft, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";

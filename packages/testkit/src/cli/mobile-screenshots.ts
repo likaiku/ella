@@ -5,7 +5,6 @@ import type { Server } from "node:http";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { serve } from "@hono/node-server";
 import {
   ComposioConnector,
   EmailEmulator,
@@ -16,6 +15,7 @@ import {
 import { callRequestClientNonce } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import { createThreadMessage } from "@ella/db";
+import { serve } from "@hono/node-server";
 import { sessionCookieHeader } from "../index.js";
 import { disposableDatabaseEnv } from "./postgres.js";
 import { runProcess } from "./process.js";

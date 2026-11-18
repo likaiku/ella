@@ -369,9 +369,7 @@ export class StripeBillingProvider implements BillingProvider {
         ? `${BYOK_PRICE_KEY_PREFIX}${period}_${amountCents}`
         : `${BYOK_PRICE_KEY_PREFIX}${tier}_${period}_${amountCents}`,
       amountCents,
-      tier === "standard"
-        ? "Ella own-key plan"
-        : `Ella own-key plan (${BYOK_TIERS[tier].name})`,
+      tier === "standard" ? "Ella own-key plan" : `Ella own-key plan (${BYOK_TIERS[tier].name})`,
       interval,
     );
   }
@@ -543,9 +541,7 @@ export class StripeBillingProvider implements BillingProvider {
       });
     }
     for (const invoice of invoices) {
-      const amount = creditAmount(
-        invoice.parent?.subscription_details?.metadata.ella_credit_cents,
-      );
+      const amount = creditAmount(invoice.parent?.subscription_details?.metadata.ella_credit_cents);
       if (
         !amount ||
         invoice.currency !== "usd" ||

@@ -39,6 +39,7 @@ export function LogoAvatar({
   activity,
   motion,
   pokeable = false,
+  sleeping = false,
 }: {
   color: string;
   identity?: string;
@@ -46,6 +47,8 @@ export function LogoAvatar({
   activity: LogoAvatarActivity;
   motion: AvatarMotionMode;
   pokeable?: boolean;
+  /** A sleeping bot shuts its eyes; its z's carry the rest of the meaning. */
+  sleeping?: boolean;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const tokens = useMobileTokens();
@@ -79,7 +82,7 @@ export function LogoAvatar({
     return {
       cx: cx + frame.value.eyeX,
       cy: eyes.cy + LOGO_AVATAR_BODY_Y + frame.value.eyeY,
-      ry: (eyes.height / 2) * frame.value.lid * frame.value.blink,
+      ry: (eyes.height / 2) * frame.value.lid * frame.value.blink * (sleeping ? 0.06 : 1),
     };
   };
   const leftEye = useAnimatedProps(eyeProps(eyes.leftCx));

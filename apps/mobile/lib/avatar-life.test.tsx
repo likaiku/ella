@@ -71,12 +71,30 @@ vi.mock("react-native-reanimated", () => {
       motion.timings.push([value, config?.duration ?? 0]);
       return value;
     },
+    withRepeat: (value: unknown) => value,
   };
 });
 vi.mock("react-native-svg", () => {
-  const element = ({ children, fill }: { children?: ReactNode; fill?: string }) =>
-    createElement("div", { "data-fill": fill }, children);
-  return { default: element, Ellipse: element, G: element, Path: element, Rect: element };
+  const element = ({
+    children,
+    fill,
+    stroke,
+  }: {
+    children?: ReactNode;
+    fill?: string;
+    stroke?: string;
+  }) => createElement("div", { "data-fill": fill, "data-stroke": stroke }, children);
+  return {
+    default: element,
+    ClipPath: element,
+    Defs: element,
+    Ellipse: element,
+    G: element,
+    Path: element,
+    RadialGradient: element,
+    Rect: element,
+    Stop: element,
+  };
 });
 vi.mock("react-native", () => ({
   View: ({
@@ -101,6 +119,7 @@ vi.mock("react-native", () => ({
   Pressable: ({ children, onPress }: { children?: ReactNode; onPress?: () => void }) =>
     createElement("button", { type: "button", onClick: onPress }, children),
   Image: () => null,
+  Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
 }));
 vi.mock("../components/native-symbol", () => ({ NativeSymbol: () => null }));
@@ -144,6 +163,7 @@ describe("avatar motion on mobile", () => {
       .filter(([target, duration]) => duration === AWAKE_MS && (target === 0 || target === 1))
       .at(-1)?.[0];
   const workingDot = () => container.querySelector('[aria-label="Working"]');
+  const waitingDot = () => container.querySelector('[aria-label="Waiting for you"]');
 
   it("keeps a resting inbox avatar a still picture: no clock, no blink", () => {
     render(<BotAvatar color={SHAPE} identity="bot-1" size={62} motion="lazy" />);
@@ -167,21 +187,24 @@ describe("avatar motion on mobile", () => {
     expect(workingDot()).not.toBeNull();
   });
 
-  it("draws the working dot as a green disc ringed in the surface colour, sized for the avatar", () => {
+  it("gives a working bot three dots and a waiting bot one", () => {
     render(<BotAvatar color={SHAPE} identity="bot-1" size={62} status="running" motion="lazy" />);
-    expect(workingDot()?.getAttribute("data-bg")).toBe("#3FA266");
-    expect(workingDot()?.getAttribute("data-ring")).toBe("#FFF");
-    expect(Number(workingDot()?.getAttribute("data-width"))).toBeCloseTo(12 + 2 * 62 * 0.046);
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" />);
-    expect(Number(workingDot()?.getAttribute("data-width"))).toBeCloseTo(10 + 2 * 28 * 0.046);
+    expect(workingDot()?.children).toHaveLength(3);
+    expect(waitingDot()).toBeNull();
+    render(
+      <BotAvatar color={SHAPE} identity="bot-1" size={62} status="waiting_input" motion="lazy" />,
+    );
+    expect(workingDot()).toBeNull();
+    expect(waitingDot()?.children).toHaveLength(1);
   });
 
-  it("rests a bot waiting on you: no motion, no working dot", () => {
+  it("rests a bot waiting on you: no motion, and one held dot", () => {
     render(
       <BotAvatar color={SHAPE} identity="bot-1" size={62} status="waiting_input" motion="lazy" />,
     );
     expect(clockStarted()).toBe(false);
     expect(workingDot()).toBeNull();
+    expect(waitingDot()).not.toBeNull();
   });
 
   it("turns into the typing dots while the bot writes its reply, and back into its face after", () => {
@@ -291,9 +314,9 @@ describe("avatar motion on mobile", () => {
 
   it("keeps moving 1.4 s after the bot finishes so the pose settles, then goes still", () => {
     render(<BotAvatar color={SHAPE} identity="bot-1" size={62} status="running" motion="lazy" />);
-    const cancelled = motion.cancelled;
     render(<BotAvatar color={SHAPE} identity="bot-1" size={62} status="completed" motion="lazy" />);
-    expect(motion.cancelled).toBe(cancelled);
+    // The presence dots stop with the work; the settling pose clock keeps running.
+    const cancelled = motion.cancelled;
     wait(1400);
     expect(motion.cancelled).toBeGreaterThan(cancelled);
   });
@@ -370,7 +393,9 @@ describe("activity mark", () => {
 
   it("shows each working member of a group in turn, every 2 s", () => {
     render(<ActivityMark bots={bots} atBottom />);
-    const shown = () => container.querySelector("[data-fill]")?.getAttribute("data-fill");
+    const shown = () =>
+      container.querySelector("[data-stroke]")?.getAttribute("data-stroke") ??
+      container.querySelector("[data-fill]")?.getAttribute("data-fill");
     expect(shown()).toBe("#2A92FE");
     act(() => vi.advanceTimersByTime(2000));
     expect(shown()).toBe("#FF781C");

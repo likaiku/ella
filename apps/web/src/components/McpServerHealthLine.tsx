@@ -1,7 +1,7 @@
-import { Trans } from "@lingui/react/macro";
 import type { McpServerHealth } from "@ella/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@ella/contracts";
 import { Disclosure } from "@ella/ui-web";
+import { Trans } from "@lingui/react/macro";
 import { CircleDashed, LoaderCircle, TriangleAlert } from "lucide-react";
 
 /**

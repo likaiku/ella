@@ -1,5 +1,5 @@
-import { t } from "@lingui/core/macro";
 import { previewMessageText as previewText, resolvePersonaColorDef } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "./mobile-types";
 
 export function previewMessageText(message: MobileMessage): string {

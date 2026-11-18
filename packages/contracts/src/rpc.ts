@@ -73,6 +73,8 @@ import {
   AccountItemSchema,
   ActionApprovalRuleSchema,
   ActionAutoReviewSettingsSchema,
+  AdminOverviewSchema,
+  AdminPluginSettingsSchema,
   AgentSecretInputSchema,
   AgentSecretSchema,
   AgentSkillCatalogEntrySchema,
@@ -99,6 +101,8 @@ import {
   CreateGroupInput,
   CreateRoutineInput,
   CreateScratchpadItemInput,
+  DeploymentPluginInputSchema,
+  DeploymentPluginSchema,
   DeploymentSettingsSchema,
   ExportManifestSchema,
   ExternalConversationPolicySchema,
@@ -1121,6 +1125,22 @@ export const appContract = {
       .output(z.array(PluginSubmissionSchema)),
     /** Admins only. */
     review: oc.input(PluginSubmissionReviewSchema).output(PluginSubmissionSchema),
+  },
+  /** Admins only: the deployment's own plugin marketplace, separate from public submissions. */
+  admin: {
+    overview: oc.output(AdminOverviewSchema),
+    settings: {
+      get: oc.output(AdminPluginSettingsSchema),
+      update: oc.input(AdminPluginSettingsSchema.partial()).output(AdminPluginSettingsSchema),
+    },
+    plugins: {
+      list: oc.output(z.array(DeploymentPluginSchema)),
+      create: oc.input(DeploymentPluginInputSchema).output(DeploymentPluginSchema),
+      update: oc
+        .input(z.object({ id: Id, plugin: DeploymentPluginInputSchema }))
+        .output(DeploymentPluginSchema),
+      remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+    },
   },
   capabilities: {
     list: oc.output(z.array(CapabilityInstallSchema)),

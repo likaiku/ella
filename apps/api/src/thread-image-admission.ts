@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@ella/adapter-kit";
 import type { CodexLiveCatalog } from "@ella/adapters";
 import {
@@ -19,6 +18,7 @@ import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@ella/contracts";
 import { MODEL_IMAGE_INPUT_ERROR, MODEL_IMAGE_INPUT_UNKNOWN } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import { appliedModelRole, findModelCredential, findModelCredentialById } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 
 type ModelChoice = {
   modelProvider: string | null;

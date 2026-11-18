@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { PageVisibility } from "@ella/contracts";
 import { accountDisplay } from "@ella/core";
 import {
@@ -10,6 +9,7 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ArrowUpRight, Check, Globe, Lock, Share } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCopyText } from "../../lib/copy-text";

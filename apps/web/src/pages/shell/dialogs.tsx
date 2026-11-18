@@ -1,4 +1,3 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { AccountItem, Bot, BotSection } from "@ella/contracts";
 import { botRemovalWarning } from "@ella/i18n/bot-removal";
 import {
@@ -14,6 +13,7 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from "@ella/ui-web";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
 import { useId, useState } from "react";

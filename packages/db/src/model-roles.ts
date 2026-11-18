@@ -1,9 +1,4 @@
-import type {
-  ModelRole,
-  ModelRoleChoice,
-  ModelRoleSettings,
-  SettingsScope,
-} from "@ella/contracts";
+import type { ModelRole, ModelRoleChoice, ModelRoleSettings, SettingsScope } from "@ella/contracts";
 import {
   backupChoiceKey,
   canonicalPiProviderId,

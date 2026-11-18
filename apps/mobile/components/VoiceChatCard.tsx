@@ -1,7 +1,7 @@
-import { useLingui } from "@lingui/react/macro";
 import type { VoiceChatGroup } from "@ella/core";
 import { speechFromBlocks, voiceChatDuration, voiceChatSummary } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { MobileMessage } from "../lib/mobile-types";

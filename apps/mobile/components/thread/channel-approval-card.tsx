@@ -1,7 +1,7 @@
-import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@ella/contracts";
 import { approvalDetailLabel, approvalDetailRows } from "@ella/core";
 import { fontWeight, typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -52,7 +52,7 @@ export function ChannelApprovalCard({
       >
         <NativeSymbol
           ios="checkmark.shield"
-          android="verified-user"
+          android="shield-checkmark"
           color={tokens.accentForeground}
           size={20}
         />
@@ -62,7 +62,7 @@ export function ChannelApprovalCard({
         </View>
         <NativeSymbol
           ios="chevron.forward"
-          android="chevron-right"
+          android="chevron-forward"
           color={tokens.accentForeground}
           size={14}
         />
@@ -161,7 +161,7 @@ export function ChannelApprovalCard({
               <View style={styles.status}>
                 <NativeSymbol
                   ios={block.status === "answered" ? "checkmark.circle" : "lock"}
-                  android={block.status === "answered" ? "check-circle" : "lock"}
+                  android={block.status === "answered" ? "checkmark-circle" : "lock-closed"}
                   color={tokens.mutedForeground}
                   size={14}
                 />

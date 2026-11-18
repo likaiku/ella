@@ -1,9 +1,9 @@
-import { ORPCError } from "@orpc/server";
 import type { CodexLiveCatalog, parseModelSecret } from "@ella/adapters";
 import { findConnectedModelCredential, validateConnectedModelChoice } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import { OPENAI_COMPATIBLE_PROVIDER_ID, usableModelId } from "@ella/contracts";
 import { modelRoleTarget, runAsSystem } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import type { RouterDeps } from "./router.js";
 
 /**

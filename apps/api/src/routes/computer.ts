@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import type { SandboxProvider } from "@ella/adapter-kit";
 import { computerControlExpireJobKey } from "@ella/adapter-kit";
 import type { ComputerExecutionLease } from "@ella/adapters";
@@ -48,6 +47,7 @@ import {
   recordComputerRunEnd,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import {
   acquireBootLease,
   answerComputerRequest,

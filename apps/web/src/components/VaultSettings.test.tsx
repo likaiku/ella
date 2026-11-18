@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { i18n } from "@lingui/core";
 import type { BotSecretMetadata, SettingsScope } from "@ella/contracts";
 import { encodeCardSecret, encodeLoginSecret, noneSkipped } from "@ella/contracts";
+import { i18n } from "@lingui/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";

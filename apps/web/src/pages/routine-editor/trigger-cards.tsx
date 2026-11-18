@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine, RoutineEmailSenders } from "@ella/contracts";
 import { ROUTINE_WATCH_MIN_MINUTES } from "@ella/contracts";
 import {
@@ -13,6 +12,7 @@ import {
   Switch,
   Textarea,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Check,
   Copy,

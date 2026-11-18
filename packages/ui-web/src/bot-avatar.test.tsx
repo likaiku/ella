@@ -12,21 +12,39 @@ import {
 } from "./bot-avatar.js";
 
 describe("BotAvatar", () => {
-  it("renders distinct ring gradient IDs for concurrent working avatars", () => {
-    const html = renderToString(
-      <div>
-        <BotAvatar color="#8B5CF6::shape_0" status="running" />
-        <BotAvatar color="#10B981::shape_1" status="running" />
-      </div>,
+  it("rings only photo avatars, never drawn or organic ones", () => {
+    const shape = renderToString(<BotAvatar color="#8B5CF6::shape_0" status="running" />);
+    expect(shape).not.toContain("ella-bot-avatar-ring");
+    const organic = renderToString(<BotAvatar color="#8B5CF6" status="running" />);
+    expect(organic).not.toContain("ella-bot-avatar-ring");
+    const photo = renderToString(
+      <BotAvatar color="data:image/png;base64,abc" status="running" size={32} />,
     );
+    expect(photo).toContain("ella-bot-avatar-ring");
+  });
 
-    const gradMatches = [...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
-    expect(gradMatches).toHaveLength(2);
-    expect(new Set(gradMatches).size).toBe(2);
-    for (const id of gradMatches) {
-      expect(id).toBeTruthy();
-      expect(html).toContain(`url(#${id})`);
-    }
+  it("shows three dots while working, one while waiting, and none at rest", () => {
+    const dots = (html: string) => html.match(/ella-avatar-presence-dot/g)?.length ?? 0;
+    expect(dots(renderToString(<BotAvatar color="#8B5CF6::shape_0" status="running" />))).toBe(3);
+    expect(
+      dots(renderToString(<BotAvatar color="#8B5CF6::shape_0" status="waiting_input" />)),
+    ).toBe(1);
+    expect(dots(renderToString(<BotAvatar color="#8B5CF6::shape_0" status="completed" />))).toBe(0);
+  });
+
+  it("shakes after a failed turn and sleeps after a long rest", () => {
+    expect(renderToString(<BotAvatar color="#8B5CF6::shape_0" status="failed" />)).toContain(
+      'data-presence="failed"',
+    );
+    const asleep = renderToString(
+      <BotAvatar
+        color="#8B5CF6::shape_0"
+        status="completed"
+        lastActiveAt={Date.now() - 24 * 60 * 60 * 1000}
+      />,
+    );
+    expect(asleep).toContain('data-presence="asleep"');
+    expect(asleep).toContain("ella-avatar-presence-z");
   });
 
   // Button sizes any SVG without a size class, which beats width/height attributes but not inline styles.

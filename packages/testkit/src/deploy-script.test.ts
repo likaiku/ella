@@ -578,9 +578,7 @@ describe("production deploy script", () => {
     commit(deploy.upstream, "next");
     expect(deploy.run({ EXTRA_WORKER: "running" }).status).toBe(0);
     const commands = rollout(deploy.commands());
-    const migrate = commands.indexOf(
-      `${COMPOSE} run --rm -T -e ELLA_DEPLOYED_MIGRATIONS= migrate`,
-    );
+    const migrate = commands.indexOf(`${COMPOSE} run --rm -T -e ELLA_DEPLOYED_MIGRATIONS= migrate`);
     expect(commands.slice(migrate - 4, migrate)).toEqual([
       `${WORKERS} worker-old worker-older`,
       "docker stop worker-older",
@@ -634,10 +632,7 @@ describe("production deploy script", () => {
 
   it("refuses a replica count below one before deploying", () => {
     const deploy = fixture();
-    write(
-      path.join(deploy.checkout, ".env"),
-      "ELLA_HOST=app.example.test\nELLA_API_REPLICAS=0\n",
-    );
+    write(path.join(deploy.checkout, ".env"), "ELLA_HOST=app.example.test\nELLA_API_REPLICAS=0\n");
     commit(deploy.upstream, "next");
     const result = deploy.run();
     expect(result.status).toBe(1);

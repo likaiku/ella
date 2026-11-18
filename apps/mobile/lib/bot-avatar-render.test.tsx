@@ -66,6 +66,7 @@ vi.mock("react-native", () => ({
       children,
     ),
   Image: ({ source }: { source: { uri: string } }) => createElement("img", { src: source.uri }),
+  Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
 }));
 
 vi.mock("react-native-reanimated", () => {

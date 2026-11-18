@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCredential, ModelSettings } from "@ella/contracts";
 import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@ella/contracts";
 import type { ModelSettingsFields as Fields } from "@ella/core";
@@ -11,6 +10,7 @@ import {
   modelSettingsRequest,
 } from "@ella/core";
 import { Button, ModelSettingsFields } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import type { ModelCatalogEntry } from "../../lib/model-auth";
 import { useSpaceRpc } from "../../lib/space-rpc";

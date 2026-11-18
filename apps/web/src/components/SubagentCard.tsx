@@ -1,4 +1,3 @@
-import { Trans } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import type { ThreadMessage } from "@ella/contracts";
 import { helperCardState } from "@ella/core";
@@ -8,6 +7,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@ella/ui-web/components/ui/collapsible";
+import { Trans } from "@lingui/react/macro";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 

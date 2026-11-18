@@ -1,5 +1,5 @@
-import { t } from "@lingui/core/macro";
 import { newClientId } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import { desktopBridge } from "./desktop";
 
 type SsoResult = {

@@ -616,9 +616,7 @@ describe("NativeStackController", () => {
     const controller = new NativeStackController(deps);
     const state = await controller.start();
     expect(state.phase).toBe("failed");
-    expect(state.message).toBe(
-      "Ella services did not start. Check the output below, then retry.",
-    );
+    expect(state.message).toBe("Ella services did not start. Check the output below, then retry.");
     expect(controller.hasProcesses()).toBe(false);
   });
 
@@ -633,9 +631,7 @@ describe("NativeStackController", () => {
     const controller = new NativeStackController(deps);
     const state = await controller.start();
     expect(state.phase).toBe("failed");
-    expect(state.message).toBe(
-      "Ella services did not start. Check the output below, then retry.",
-    );
+    expect(state.message).toBe("Ella services did not start. Check the output below, then retry.");
     expect(state.output).toContain("postgres exited");
     expect(controller.hasProcesses()).toBe(false);
     await expect(controller.stop()).resolves.toMatchObject({ phase: "idle" });

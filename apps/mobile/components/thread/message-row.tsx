@@ -1,11 +1,5 @@
-import { useLingui } from "@lingui/react/macro";
 import { markdownCodeBlocks } from "@ella/chat-ui/native";
-import type {
-  BotAvatarSet,
-  LoginFieldInput,
-  MessageBlock,
-  MessageReaction,
-} from "@ella/contracts";
+import type { BotAvatarSet, LoginFieldInput, MessageBlock, MessageReaction } from "@ella/contracts";
 import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@ella/contracts";
 import type { ChildBotBlock, PeerExchange } from "@ella/core";
 import {
@@ -15,6 +9,7 @@ import {
   liveMessageComposing,
   selectableMessageText,
 } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import * as Clipboard from "expo-clipboard";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GestureResponderEvent, LayoutChangeEvent } from "react-native";

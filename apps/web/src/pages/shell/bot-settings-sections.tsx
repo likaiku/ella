@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerMode, ReplyMode, ThinkingLevel } from "@ella/contracts";
 import {
   BOT_COMPUTER_MODES,
@@ -15,6 +14,7 @@ import {
   Textarea,
   Toggle,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Download, Settings, X } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { thinkingLevelLabel } from "../../lib/model-catalog";

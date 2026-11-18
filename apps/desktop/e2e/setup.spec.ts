@@ -6,9 +6,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import type { EllaDesktop } from "@ella/contracts";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { _electron as electron, expect, test } from "@playwright/test";
-import type { EllaDesktop } from "@ella/contracts";
 import { shownWindow } from "./shown-window.js";
 
 const APP_MARKER = "Existing Ella instance ready";
@@ -176,9 +176,7 @@ test("setup opens in the language the app last used", async () => {
   const setup = await app.firstWindow();
 
   await expect(setup.locator("html")).toHaveAttribute("lang", "es");
-  await expect(
-    setup.getByRole("heading", { name: "Te damos la bienvenida a Ella" }),
-  ).toBeVisible();
+  await expect(setup.getByRole("heading", { name: "Te damos la bienvenida a Ella" })).toBeVisible();
   await expect(setup.getByRole("button", { name: "Continuar" })).toBeEnabled();
   await setup.screenshot({
     path: path.join(import.meta.dirname, "screenshots", "10-setup-spanish.png"),
@@ -735,9 +733,7 @@ test("the app window stays on its server when a link redirects to another site",
   const openSignIn = (page: Page) =>
     page.evaluate(
       (url) =>
-        (window as typeof window & { ellaDesktop: EllaDesktop }).ellaDesktop.oauth.open!(
-          url,
-        ).then(
+        (window as typeof window & { ellaDesktop: EllaDesktop }).ellaDesktop.oauth.open!(url).then(
           () => "opened",
           (error: Error) => error.message,
         ),

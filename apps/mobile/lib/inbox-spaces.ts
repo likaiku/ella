@@ -1,4 +1,3 @@
-import { ph, t } from "@lingui/core/macro";
 import type { SpaceBot, SpaceGroup } from "@ella/contracts";
 import {
   botAvatarActivity,
@@ -6,6 +5,7 @@ import {
   groupBotsForSidebar,
   logoAvatarNeedsAttention,
 } from "@ella/core";
+import { ph, t } from "@lingui/core/macro";
 import { rpc, selectedSpaceId } from "./api";
 import { adoptDeletedSpaceFallback, selectSpace } from "./api-server";
 import { mobileLogoAvatarActivity } from "./logo-avatar-activity";

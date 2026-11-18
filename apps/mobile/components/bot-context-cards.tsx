@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import type { MemoryDocument, ScratchpadItem } from "@ella/contracts";
 import { isEmptyBotMemory } from "@ella/contracts";
+import { useLingui } from "@lingui/react/macro";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { Pressable, Text, View } from "react-native";

@@ -182,6 +182,120 @@
   box-shadow: 0 2px 5px rgb(0 0 0 / 0.5);
 }
 
+/* Presence cues beside a bot's face: dots while it works or waits, z's while it sleeps. */
+.ella-avatar-presence {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ella-avatar-presence-dot {
+  display: block;
+  width: var(--ella-presence-dot);
+  height: var(--ella-presence-dot);
+  border-radius: 9999px;
+  background: var(--ella-presence-ink);
+  animation: ella-avatar-presence-dot 1.15s ease-in-out infinite;
+}
+
+.ella-avatar-presence[data-count="1"] .ella-avatar-presence-dot {
+  animation-duration: 2.4s;
+}
+
+@keyframes ella-avatar-presence-dot {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0) scale(0.82);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1);
+  }
+}
+
+.ella-bot-avatar[data-presence="failed"] {
+  animation: ella-avatar-shake 0.9s ease-out 1;
+}
+
+@keyframes ella-avatar-shake {
+  0%,
+  100% {
+    transform: rotate(0deg) translateX(0);
+  }
+  12% {
+    transform: rotate(-7deg) translateX(-1px);
+  }
+  28% {
+    transform: rotate(6deg) translateX(1px);
+  }
+  46% {
+    transform: rotate(-5deg);
+  }
+  64% {
+    transform: rotate(3deg);
+  }
+  82% {
+    transform: rotate(-1.5deg);
+  }
+}
+
+/* A sleeping bot shuts its eyes; the cue carries the rest of the meaning. */
+.ella-bot-avatar[data-presence="asleep"] .logo-avatar-eye-lid {
+  animation: none;
+  transform: scaleY(0.06);
+  transition: transform 400ms ease-out;
+}
+
+.ella-bot-avatar[data-presence="asleep"] .bot-character-eyes {
+  transform: scaleY(0.08);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ella-avatar-presence-z {
+  position: absolute;
+  right: -0.12em;
+  top: -0.05em;
+  display: block;
+  width: 1.2em;
+  height: 1.2em;
+  color: var(--foreground);
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.ella-avatar-presence-z span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  opacity: 0;
+  animation: ella-avatar-sleep-z 3.2s ease-out infinite;
+}
+
+.ella-avatar-presence-z span + span {
+  left: 0.42em;
+  animation-delay: 1.6s;
+}
+
+@keyframes ella-avatar-sleep-z {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.5);
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0.5em, -1.35em) scale(1);
+  }
+}
+
 .ella-bot-avatar-ring-working {
   filter: drop-shadow(0 0 4px var(--status-working));
 }
@@ -463,6 +577,16 @@
   .ella-bot-avatar-ring,
   .ella-bot-avatar[data-working="true"] .ella-bot-avatar-picture {
     animation: none;
+    transition: none;
+  }
+
+  .ella-avatar-presence-dot,
+  .ella-avatar-presence-z span,
+  .ella-bot-avatar[data-presence="failed"] {
+    animation: none;
+  }
+
+  .ella-bot-avatar[data-presence="failed"] {
     transition: none;
   }
 

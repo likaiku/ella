@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { MEMORY_REVISION_CONFLICT_ERROR } from "@ella/adapter-kit";
 import {
   buildAgentMemoryPrompt,
@@ -9,6 +8,7 @@ import {
 } from "@ella/adapters";
 import { isDeletableMemoryDocument } from "@ella/contracts";
 import { findSpaceMemoryConfig, IsolationError } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import {
   disconnectMemoryProvider,
   persistMemoryProviderConfig,

@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { AgentImportSetupState, MessageBlock } from "@ella/contracts";
 import {
   importSetupStateInput,
@@ -8,6 +7,7 @@ import {
   isRetiredImportSetup,
 } from "@ella/core";
 import { Button } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BuiCard, SuccessPop } from "../../components/ai/primitives";

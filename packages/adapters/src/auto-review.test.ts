@@ -82,9 +82,7 @@ describe("resolveAutoReviewProviderKind", () => {
         TYPESAFE_API_KEY: "ts-key",
       }),
     ).toBe("jev");
-    expect(resolveAutoReviewProviderKind({ ELLA_AUTO_REVIEW_PROVIDER: "openrouter" })).toBe(
-      "llm",
-    );
+    expect(resolveAutoReviewProviderKind({ ELLA_AUTO_REVIEW_PROVIDER: "openrouter" })).toBe("llm");
     expect(
       resolveAutoReviewProviderKind({
         ELLA_AUTO_REVIEW_PROVIDER: "scripted",

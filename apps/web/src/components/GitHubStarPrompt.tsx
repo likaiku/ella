@@ -1,5 +1,5 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, buttonVariants, toast } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Star } from "lucide-react";
 
 // Separate keys so a count written by another tab can never undo a dismissal.

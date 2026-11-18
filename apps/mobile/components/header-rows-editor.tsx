@@ -1,5 +1,5 @@
-import { useLingui } from "@lingui/react/macro";
 import type { ModelHeaderRow } from "@ella/contracts";
+import { useLingui } from "@lingui/react/macro";
 import { StyleSheet, View } from "react-native";
 import { useMobileTokens, useThemedStyles } from "../lib/native";
 import { NativeSymbol } from "./native-symbol";

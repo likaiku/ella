@@ -17,7 +17,11 @@
     document.documentElement.lang = bridge?.locale?.lang ?? "en";
     document.documentElement.dir = bridge?.locale?.dir ?? "ltr";
     const titleText = (message) =>
-      message === "Ella Cloud" ? t(message) : t(message).replace(/\bElla\b/g, "Ella").replace("Ella", "Ella");
+      message === "Ella Cloud"
+        ? t(message)
+        : t(message)
+            .replace(/\bElla\b/g, "Ella")
+            .replace("Ella", "Ella");
     document.title = titleText(document.title);
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {

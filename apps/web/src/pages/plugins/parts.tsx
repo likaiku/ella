@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   ConnectionCatalogItem,
   McpServer,
@@ -8,6 +7,7 @@ import type {
 import { mcpServerConnection } from "@ella/contracts";
 import { catalogItemKey } from "@ella/core";
 import { Button, SectionHeading } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check, ChevronLeft, CircleAlert, TriangleAlert } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { ROW_BUTTON, ROW_HOVER, ROW_SHELL } from "../../components/integrations/plugin-marketplace";

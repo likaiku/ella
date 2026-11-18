@@ -4,8 +4,8 @@ import type {
   TelemetryContext,
   TelemetrySpan,
 } from "@earendil-works/pi-telemetry";
-import type { Attributes, Context, Link, Span, SpanContext, Tracer } from "@opentelemetry/api";
 import { getLogContext } from "@ella/logging";
+import type { Attributes, Context, Link, Span, SpanContext, Tracer } from "@opentelemetry/api";
 
 // The OTel packages load on demand: this module is only reached through a dynamic import, and
 // bundling inlines it, so static imports here would still load with every server bundle.

@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import {
   compatibleEndpointPresets,
   ModelHeaderRowsSchema,
@@ -8,6 +7,7 @@ import {
   openAiCompatibleConnectReady,
 } from "@ella/contracts";
 import { connectionFormFields, pickCatalogModelId, popularModelProvidersFirst } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useMemo, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
 import { providerDisplayName } from "../../lib/localized-provider-hint";

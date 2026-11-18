@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { AdapterContext } from "@ella/adapter-kit";
 import { ConnectorAuthUnavailableError } from "@ella/adapter-kit";
 import {
@@ -17,6 +16,7 @@ import {
   runProviderTransaction,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import type { RouterDeps } from "./router.js";
 import { connectionCreatedEvent } from "./security-audit.js";
 

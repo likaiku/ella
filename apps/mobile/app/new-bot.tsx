@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@ella/contracts";
 import { BOT_NAME_MAX_LENGTH, resolveBotAvatarSet } from "@ella/contracts";
 import {
@@ -8,6 +7,7 @@ import {
   newBotPreviewIdentity,
   ORGANIC_PREVIEW_IDENTITIES,
 } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { BackHandler, ScrollView, Text, TextInput, View } from "react-native";

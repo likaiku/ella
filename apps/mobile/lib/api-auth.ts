@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import type { AccountSecurity, AuthCapabilities } from "@ella/contracts";
 import {
   accountSecuritySchema,
@@ -8,6 +7,7 @@ import {
   SIGNUP_SURFACE_HEADER,
 } from "@ella/contracts";
 import { displayName, signupRequiresEmailVerification } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import { Platform } from "react-native";
 import type { PendingSignOut } from "./api";
 import {

@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@ella/adapter-kit";
 import {
   forgetBotSecret,
@@ -16,6 +15,7 @@ import {
 } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import { requireSpaceOwner } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import { mapBotSecretInputError } from "./routes/bots.js";
 
 type AgentSecretDeps = {

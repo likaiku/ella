@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Group, NavLink } from "@ella/contracts";
 import { accountDisplay } from "@ella/core";
 import { PRODUCT_NAME } from "@ella/ui-tokens";
@@ -11,6 +10,7 @@ import {
   LogoAvatar,
   Sidebar,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, UIEvent } from "react";
 import { useState } from "react";

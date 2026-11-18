@@ -1,5 +1,5 @@
-import { t } from "@lingui/core/macro";
 import type { ThinkingLevel } from "@ella/contracts";
+import { t } from "@lingui/core/macro";
 
 export function thinkingLevelLabel(level: ThinkingLevel): string {
   if (level === "xhigh") return t`Extra high`;

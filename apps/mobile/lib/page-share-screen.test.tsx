@@ -80,8 +80,7 @@ vi.mock("./api", () => ({
       // Each turn-on issues a new link.
       host.server = {
         visibility: input.visibility!,
-        shareUrl:
-          input.visibility === "link" ? `https://ella.example/p/${host.sent.length}` : null,
+        shareUrl: input.visibility === "link" ? `https://ella.example/p/${host.sent.length}` : null,
       };
       if (host.loseAnswer) throw new TypeError("Network request failed");
       return { ...host.server };

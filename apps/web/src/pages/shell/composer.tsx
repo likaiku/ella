@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry, ThreadMessage } from "@ella/contracts";
 import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@ella/core";
 import {
@@ -14,6 +13,7 @@ import {
   updateComposerMentionBindings,
 } from "@ella/core";
 import { Button } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Box, Plus } from "lucide-react";
 import type { ClipboardEvent, ComponentProps, RefObject } from "react";
 import {

@@ -1,9 +1,9 @@
-import { i18n } from "@lingui/core";
-import { useLingui } from "@lingui/react/macro";
 import { computerHoursOut } from "@ella/contracts";
 import { isModelRequiredSendError, normalizeRunError } from "@ella/core";
 import { translateRunError } from "@ella/i18n/run-error";
 import { Button } from "@ella/ui-web";
+import { i18n } from "@lingui/core";
+import { useLingui } from "@lingui/react/macro";
 import { FileIcon, X } from "lucide-react";
 import type { RefObject } from "react";
 import { useEffect, useId, useRef } from "react";

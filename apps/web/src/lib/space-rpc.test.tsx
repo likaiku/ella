@@ -11,9 +11,7 @@ vi.mock("./rpc", () => {
   const clientForSpace = (spaceId: string | null | undefined) => ({
     bots: {
       claimEmailAddress: async ({ name }: { name: string }) => {
-        calls.push(
-          spaceId === undefined ? window.localStorage.getItem("ella:space-id") : spaceId,
-        );
+        calls.push(spaceId === undefined ? window.localStorage.getItem("ella:space-id") : spaceId);
         return { address: `${name}@bots.ella.test` };
       },
     },

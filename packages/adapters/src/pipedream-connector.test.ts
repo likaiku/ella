@@ -181,10 +181,7 @@ describe("PipedreamConnector", () => {
     );
 
     await expect(
-      connector.begin(
-        { provider: "gmail", redirectUrl: "https://ella.example.test/app" },
-        context,
-      ),
+      connector.begin({ provider: "gmail", redirectUrl: "https://ella.example.test/app" }, context),
     ).rejects.toThrow("secure HTTPS connect URL");
   });
 
@@ -201,10 +198,7 @@ describe("PipedreamConnector", () => {
     );
 
     await expect(
-      connector.begin(
-        { provider: "gmail", redirectUrl: "https://ella.example.test/app" },
-        context,
-      ),
+      connector.begin({ provider: "gmail", redirectUrl: "https://ella.example.test/app" }, context),
     ).rejects.toThrow("Pipedream authentication failed: 502");
   });
 
@@ -225,10 +219,7 @@ describe("PipedreamConnector", () => {
     );
 
     await expect(
-      connector.begin(
-        { provider: "gmail", redirectUrl: "https://ella.example.test/app" },
-        context,
-      ),
+      connector.begin({ provider: "gmail", redirectUrl: "https://ella.example.test/app" }, context),
     ).rejects.toThrow("Pipedream response is too large.");
     expect(cancel).toHaveBeenCalledOnce();
   });
@@ -299,10 +290,7 @@ describe("PipedreamConnector", () => {
     );
 
     await expect(
-      connector.begin(
-        { provider: "gmail", redirectUrl: "https://ella.example.test/app" },
-        context,
-      ),
+      connector.begin({ provider: "gmail", redirectUrl: "https://ella.example.test/app" }, context),
     ).rejects.toThrow("Pipedream response is too large.");
   });
 
@@ -334,16 +322,10 @@ describe("PipedreamConnector", () => {
     );
 
     await expect(
-      connector.begin(
-        { provider: "gmail", redirectUrl: "https://ella.example.test/app" },
-        context,
-      ),
+      connector.begin({ provider: "gmail", redirectUrl: "https://ella.example.test/app" }, context),
     ).rejects.toThrow("Pipedream response is too large.");
     await expect(
-      connector.begin(
-        { provider: "gmail", redirectUrl: "https://ella.example.test/app" },
-        context,
-      ),
+      connector.begin({ provider: "gmail", redirectUrl: "https://ella.example.test/app" }, context),
     ).resolves.toEqual({
       authorizationUrl: "https://pipedream.example.test/connect?app=gmail",
       state: "gmail",

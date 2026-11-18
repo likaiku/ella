@@ -332,4 +332,3 @@ pnpm test:e2e
 Ella は [Apache License 2.0](./LICENSE) のもとでライセンスされています。
 
 質問やアイデアは [GitHub Issues](https://github.com/likaiku/ella/issues) でお気軽にどうぞ。
-

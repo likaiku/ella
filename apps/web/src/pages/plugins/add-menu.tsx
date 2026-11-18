@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { McpSourcePreset } from "@ella/contracts";
 import {
   Button,
@@ -8,6 +7,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Plus } from "lucide-react";
 import type { SourceKind } from "./source-form";
 
@@ -21,7 +21,8 @@ export function AddMenu({
   onOpenMcp,
 }: {
   presets: McpSourcePreset[];
-  onGithub: () => void;
+  /** Absent where the deployment turned GitHub plugin installs off. */
+  onGithub?: () => void;
   onSource: (kind: SourceKind, preset?: McpSourcePreset) => void;
   onBrowseMcp: () => void;
   /** Only where the deployment offers the domain catalog. */
@@ -37,10 +38,14 @@ export function AddMenu({
         <Plus />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuItem onClick={onGithub}>
-          <Trans>From GitHub</Trans>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
+        {onGithub ? (
+          <>
+            <DropdownMenuItem onClick={onGithub}>
+              <Trans>From GitHub</Trans>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
         <DropdownMenuItem onClick={() => onSource("mcp")}>
           <Trans>MCP server</Trans>
         </DropdownMenuItem>

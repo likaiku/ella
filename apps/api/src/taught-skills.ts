@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@ella/adapter-kit";
 import {
   createAdapterContext,
@@ -45,6 +44,7 @@ import {
   isUniqueViolation,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import { takeComputerControl } from "./computer-control.js";
 
 export interface TaughtSkillsDeps {

@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import type { SettingsScope } from "@ella/contracts";
 import {
   readVoiceAudio,
@@ -7,6 +6,7 @@ import {
   VOICE_RESPONSE_TIMEOUT_MS,
   withAbort,
 } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import { rpc, selectedSpaceId, withSpaceHeaders } from "./rpc.js";
 import { errorText, voiceAccountErrorText } from "./user-error.js";
 

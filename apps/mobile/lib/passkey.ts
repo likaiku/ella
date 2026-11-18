@@ -1,6 +1,6 @@
-import { t } from "@lingui/core/macro";
 import type { AuthCapabilities } from "@ella/contracts";
 import { hostMatchesPasskeyRpId, passkeyOfferDismissedKey, shouldOfferPasskey } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import { Alert, Platform } from "react-native";

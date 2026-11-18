@@ -1,9 +1,9 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { ContactFields, VaultKind, VaultPolicy, VaultRevealed } from "@ella/contracts";
 import { commandVariableName, decodeLoginSecret, VAULT_ALSO_ON_LIMIT } from "@ella/contracts";
 import { vaultAccessControls, vaultLoginSave } from "@ella/core";
 import { secretAnswerErrorText, vaultPolicyLabels } from "@ella/i18n/vault";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import type { TextInputInstance, TextInputProps } from "react-native";

@@ -1,6 +1,3 @@
-import { MenuView } from "@expo/ui/community/menu";
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type {
   BotSecretMetadata,
   VaultCsv,
@@ -26,6 +23,9 @@ import {
   vaultImportText,
   vaultSaveNotice,
 } from "@ella/i18n/vault";
+import { MenuView } from "@expo/ui/community/menu";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import type { NativeStackNavigationOptions } from "expo-router";

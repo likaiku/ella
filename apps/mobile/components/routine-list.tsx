@@ -1,6 +1,6 @@
+import type { Routine } from "@ella/contracts";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { Routine } from "@ella/contracts";
 import { ScrollView, StyleSheet } from "react-native";
 import { native, useThemedStyles } from "../lib/native";
 import { routineRowDetail, routineRowLabel } from "../lib/routine";

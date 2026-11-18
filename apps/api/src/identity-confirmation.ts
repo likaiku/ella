@@ -1,7 +1,7 @@
-import { ORPCError } from "@orpc/server";
 import type { Auth } from "@ella/auth";
 import type { Actor } from "@ella/contracts";
 import { IDENTITY_CONFIRMATION_REQUIRED } from "@ella/contracts";
+import { ORPCError } from "@orpc/server";
 
 /**
  * Guards a procedure that reveals sensitive data: the calling session must have confirmed its

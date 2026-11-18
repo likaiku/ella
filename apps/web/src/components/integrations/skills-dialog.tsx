@@ -1,4 +1,3 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, PluginMarketplaceEntry } from "@ella/contracts";
 import { PluginPreviewSchema } from "@ella/contracts";
 import { installedPluginParts, matchesPluginQuery } from "@ella/core";
@@ -15,6 +14,7 @@ import {
   SectionHeading,
   Spinner,
 } from "@ella/ui-web";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, LayoutTemplate, X } from "lucide-react";
 import { useState } from "react";

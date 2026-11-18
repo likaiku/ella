@@ -1,6 +1,6 @@
+import { botsWithOwnModel } from "@ella/core";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { botsWithOwnModel } from "@ella/core";
 import { useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { captureApiRequestContext, rpc } from "../lib/api";

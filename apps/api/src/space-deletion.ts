@@ -7,12 +7,7 @@ import type {
   SecretStore,
 } from "@ella/adapter-kit";
 import type { MemoryProviderResolver } from "@ella/adapters";
-import {
-  destroyBot,
-  forgetPageShareSecrets,
-  removeAgentHome,
-  toComputerRef,
-} from "@ella/adapters";
+import { destroyBot, forgetPageShareSecrets, removeAgentHome, toComputerRef } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import {

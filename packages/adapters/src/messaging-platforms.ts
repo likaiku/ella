@@ -11,9 +11,9 @@ import {
   WhatsAppAdapter,
   WhatsAppApiError,
 } from "@chat-adapter/whatsapp";
-import type { HttpInstance } from "@larksuiteoapi/node-sdk";
 import type { MessagingInboundMessage, MessagingOutboundStatus } from "@ella/adapter-kit";
 import { getLogger } from "@ella/logging";
+import type { HttpInstance } from "@larksuiteoapi/node-sdk";
 import type { Adapter } from "chat";
 import {
   ConsoleLogger,

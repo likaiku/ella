@@ -1,5 +1,3 @@
-import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import type { ComputerReleaseReason, MessageBlock } from "@ella/contracts";
 import {
@@ -8,6 +6,8 @@ import {
   TAKEOVER_COMPUTER_SKIPPED_STATE,
 } from "@ella/core";
 import { Button } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Laptop, Monitor } from "lucide-react";
 import type { ReactNode } from "react";

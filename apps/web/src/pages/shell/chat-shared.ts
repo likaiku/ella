@@ -1,6 +1,6 @@
-import { t } from "@lingui/core/macro";
 import type { ThreadMessage } from "@ella/contracts";
 import { previewMessageText as previewText } from "@ella/core";
+import { t } from "@lingui/core/macro";
 
 export type PendingAttachment = {
   id: string;

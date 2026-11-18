@@ -176,11 +176,7 @@ async function main() {
       },
       { createApp },
       { drainUnscopedDatabaseAccess, runAsSystem },
-    ] = await Promise.all([
-      import("@ella/adapters"),
-      import("@ella/api/app"),
-      import("@ella/db"),
-    ]);
+    ] = await Promise.all([import("@ella/adapters"), import("@ella/api/app"), import("@ella/db")]);
     const { serve } = await import("@hono/node-server");
     const thirdParties = new ThirdPartyConnectorEmulator();
     const marketplace = new PluginMarketplaceFixture(thirdParties.fetch);

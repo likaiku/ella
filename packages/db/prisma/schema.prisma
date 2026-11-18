@@ -795,10 +795,36 @@ model DeploymentSettings {
   computerProvider                String?
   /// That provider's encrypted connection settings, owned by the deployment rather than a user.
   computerProviderCipher          String?
+  /// Whether the public plugin catalogs and reviewed submissions appear in Integrations.
+  pluginMarketplaceEnabled        Boolean  @default(true)
+  /// Whether people can preview and install a plugin from a GitHub repository.
+  pluginGithubInstallEnabled      Boolean  @default(true)
   createdAt                       DateTime @default(now())
   updatedAt                       DateTime @updatedAt
 
   @@map("deployment_settings")
+}
+
+/// A plugin this deployment publishes in its own marketplace, without a public submission.
+/// The source is a public GitHub repository or folder; nothing from it runs on the server.
+model DeploymentPlugin {
+  id          String   @id @default(cuid())
+  /// Lowercase slug used for search and category matching, derived from displayName.
+  name        String
+  displayName String
+  description String   @default("")
+  /// Public GitHub repository or folder URL, optionally pinned to a ref.
+  source      String   @unique
+  logo        String?
+  homepage    String?
+  /// One of the plugin categories; null lists it under More.
+  category    String?
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([enabled])
+  @@map("deployment_plugins")
 }
 
 /// Append-only security audit trail. No foreign keys, so an account deletion

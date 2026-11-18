@@ -1,6 +1,6 @@
-import { ph, t } from "@lingui/core/macro";
 import type { SpendingLimit } from "@ella/contracts";
 import { formatMinorAmount } from "@ella/core";
+import { ph, t } from "@lingui/core/macro";
 import { dateLocaleForUi } from "./i18n";
 import type { UiLocale } from "./ui-locale";
 

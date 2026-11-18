@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import {
   canonicalPiProviderId,
   compatibleEndpointPresets,
@@ -7,6 +6,7 @@ import {
 } from "@ella/contracts";
 import { popularModelProvidersFirst } from "@ella/core";
 import { fetchFresh } from "@ella/core/query";
+import { useLingui } from "@lingui/react/macro";
 import { isCancelledError, useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";

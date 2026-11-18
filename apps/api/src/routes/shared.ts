@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import {
   deploymentModelRole,
   findConnectedModelCredential,
@@ -18,6 +17,7 @@ import {
   resolveBotAvatarSet,
   resolveLabs,
 } from "@ella/contracts";
+import { ORPCError } from "@orpc/server";
 import { isAdmin } from "../admins.js";
 import { effectiveSandboxProvider } from "../computer-provider-config.js";
 import type { RouterDeps } from "../router.js";
@@ -65,6 +65,8 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     spaceId: actor.spaceId,
     isDeploymentOwner: false,
     isAdmin: admin,
+    pluginMarketplaceEnabled: setup.settings?.pluginMarketplaceEnabled ?? true,
+    pluginGithubInstallEnabled: setup.settings?.pluginGithubInstallEnabled ?? true,
     needsModel: setup.needsModel,
     defaultProvider: canonicalPiProviderId(setup.model?.provider ?? deps.env.defaultProvider),
     defaultModel: setup.model?.modelId ?? deps.env.defaultModel,

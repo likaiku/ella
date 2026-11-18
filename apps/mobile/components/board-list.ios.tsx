@@ -1,3 +1,4 @@
+import { TICKET_STATUSES } from "@ella/contracts";
 import { Button, Menu, Section, Text, VStack } from "@expo/ui/swift-ui";
 import {
   contentShape,
@@ -10,7 +11,6 @@ import {
   shapes,
 } from "@expo/ui/swift-ui/modifiers";
 import { useLingui } from "@lingui/react/macro";
-import { TICKET_STATUSES } from "@ella/contracts";
 import { ticketStatusLabel } from "../lib/board";
 import { useFloatingHeaderInset } from "../lib/floating-header";
 import { native, useMobileTokens, useResolvedAppearance } from "../lib/native";

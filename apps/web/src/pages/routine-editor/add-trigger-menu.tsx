@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { CronFreq, CronPreset } from "@ella/core";
 import { cronFromPreset, defaultCronPreset } from "@ella/core";
 import {
@@ -11,6 +10,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus } from "lucide-react";
 import { cronFreqLabel } from "../../lib/cron";
 import type { RoutineDraftState } from "../../lib/routine-draft";

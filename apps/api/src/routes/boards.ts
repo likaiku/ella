@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { commentTicket, createTicket, updateTicket } from "@ella/adapters";
 import { parseTicketRef } from "@ella/contracts";
 import { escapeSearchWildcards } from "@ella/core";
@@ -13,6 +12,7 @@ import {
   toTicketCommentDto,
   toTicketDto,
 } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, withHeartbeats } from "./shared.js";
 

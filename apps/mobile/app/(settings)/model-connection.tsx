@@ -1,5 +1,3 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { ModelApiProtocol, ModelHeaderRow, ThinkingLevel } from "@ella/contracts";
 import {
   compatibleEndpointPresets,
@@ -21,6 +19,8 @@ import {
   modelConnectRequest,
   savedCompatibleModelIds,
 } from "@ella/core";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {

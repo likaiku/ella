@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/native";
 import type { ComputerReleaseReason, MessageBlock } from "@ella/contracts";
 import {
@@ -7,6 +6,7 @@ import {
   TAKEOVER_COMPUTER_SKIPPED_STATE,
 } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 import type { ViewProps } from "react-native";
 import {

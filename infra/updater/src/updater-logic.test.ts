@@ -133,9 +133,7 @@ describe("resolveUpdaterConfig", () => {
   });
 
   it("refuses an image name it would not be willing to hand to compose", () => {
-    expect(() => resolveUpdaterConfig({ ...base, ELLA_IMAGE: "Bad Name" })).toThrow(
-      /ELLA_IMAGE/,
-    );
+    expect(() => resolveUpdaterConfig({ ...base, ELLA_IMAGE: "Bad Name" })).toThrow(/ELLA_IMAGE/);
     expect(resolveUpdaterConfig({ ...base, ELLA_IMAGE: "ghcr.io/me/app" }).image).toBe(
       "ghcr.io/me/app",
     );

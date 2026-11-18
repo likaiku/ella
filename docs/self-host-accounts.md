@@ -17,10 +17,12 @@ server integration credentials, or deployment updates, and cannot read deploymen
 
 There is no app-admin role, first-user privilege, or `ADMINS` list. Workspace owners manage only their own workspace.
 
-`ELLA_ADMIN_EMAILS` names accounts, comma-separated, that review plugin submissions, add stdio
+`ELLA_ADMIN_EMAILS` names accounts, comma-separated, that review plugin submissions, list the
+deployment's own plugins and turn its plugin marketplace on or off at `/admin`, add stdio
 MCP servers ([integrations](self-host-integrations.md)), and, on deployments that sell model
 credits, give free access at `/admin/access`. An account counts only once its email is verified.
-It grants nothing else.
+It grants nothing else. Plugin development rules are in
+[plugin-development.zh-CN.md](plugin-development.zh-CN.md).
 
 A free-access grant names an email and gives up to $1,000 of model credits, up to 12 free own-key
 months, or both. Whoever owns an organization with that verified email receives it the next time they

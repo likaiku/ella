@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@ella/contracts";
 import { BOT_NAME_MAX_LENGTH } from "@ella/contracts";
 import {
@@ -17,6 +16,7 @@ import {
   DialogTitle,
   Input,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useRef, useState } from "react";
 import { errorText } from "../../lib/user-error";
 import { BotLookPicker } from "./avatar-studio-popover";

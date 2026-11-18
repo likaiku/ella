@@ -1,7 +1,7 @@
-import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, Space } from "@ella/contracts";
 import { createSnoozeQueue } from "@ella/core";
 import { toast } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useState } from "react";
 import type { createSpaceRpc } from "../../lib/rpc";

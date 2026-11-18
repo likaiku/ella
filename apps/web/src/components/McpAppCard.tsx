@@ -1,9 +1,9 @@
-import { useLingui } from "@lingui/react/macro";
 import { useExternalLinkOpener } from "@ella/chat-ui/web";
 import type { MessageBlock } from "@ella/contracts";
 import { MCP_APP_VIEWER_PATH } from "@ella/contracts/content-security-policy";
 import { createMcpAppHost, mcpAppCsp, mcpAppDocument } from "@ella/core";
 import { cn } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ArtifactTarget } from "../lib/artifact-open";

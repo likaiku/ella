@@ -1,8 +1,8 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { serve } from "@hono/node-server";
 import { SERVICE_NAMES } from "@ella/logging";
 import { createRootLogger } from "@ella/logging/axiom";
+import { serve } from "@hono/node-server";
 import { computerResourceLimits } from "./computer-spec.js";
 import { computerEgressSetting, ensureComputerImage, screenNetworkMode } from "./context.js";
 import { computerEgressMode, ensureRestrictedEgressEnforced } from "./egress.js";

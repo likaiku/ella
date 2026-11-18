@@ -374,10 +374,7 @@ describeIntegration("reusable credential lifecycle", () => {
           })),
         );
         expect(uses[0]!.at >= uses[1]!.at).toBe(true);
-        const stranger = await signup(
-          `vault-stranger-${requireApproval}-${stamp}@ella.test`,
-          "S",
-        );
+        const stranger = await signup(`vault-stranger-${requireApproval}-${stamp}@ella.test`, "S");
         await expect(rpc(stranger, "vault/activity", { name: destination.name })).rejects.toThrow(
           "vault/activity failed (404)",
         );

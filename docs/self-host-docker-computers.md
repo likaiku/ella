@@ -15,8 +15,8 @@ Each Docker computer runs Xvfb, a window manager and a full Chromium driven by a
 decides for itself what to open, so it is capped. These defaults provide a starting point for the
 Docker computer topology:
 
-| Variable                     | Default | Accepts                                                                                              |
-| ---------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
+| Variable                   | Default | Accepts                                                                                              |
+| -------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
 | `ELLA_COMPUTER_MEMORY`     | `2g`    | `2g`, `1536m`, a byte count. Minimum `6m`, Docker's own floor. Also caps swap, so the ceiling holds. |
 | `ELLA_COMPUTER_CPUS`       | `2`     | Whole or fractional cores, e.g. `1.5`                                                                |
 | `ELLA_COMPUTER_PIDS_LIMIT` | `2048`  | A positive integer                                                                                   |

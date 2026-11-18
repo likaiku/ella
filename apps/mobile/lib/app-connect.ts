@@ -1,5 +1,5 @@
-import { t } from "@lingui/core/macro";
 import type { MessageBlock } from "@ella/contracts";
+import { t } from "@lingui/core/macro";
 
 export type AppConnectBlock = Extract<MessageBlock, { kind: "app_connect" }>;
 

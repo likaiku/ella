@@ -130,8 +130,8 @@ capability config, fixtures, logs, or snapshots; use the encrypted secret store 
 
 ## Contact
 
-| Address                                           | Use for                                               |
-| ------------------------------------------------- | ----------------------------------------------------- |
-| [GitHub Issues](https://github.com/likaiku/ella/issues) | User and support questions                            |
+| Address                                                   | Use for                                               |
+| --------------------------------------------------------- | ----------------------------------------------------- |
+| [GitHub Issues](https://github.com/likaiku/ella/issues)   | User and support questions                            |
 | Private message to [@likaiku](https://github.com/likaiku) | Vulnerabilities only — see [SECURITY.md](SECURITY.md) |
-| [@likaiku](https://github.com/likaiku)         | Maintainer                                            |
+| [@likaiku](https://github.com/likaiku)                    | Maintainer                                            |

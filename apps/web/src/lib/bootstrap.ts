@@ -35,10 +35,7 @@ let primedBootstrap: {
   seed?: AppBootstrap;
 } | null = null;
 
-const initialTarget = initialBootstrapTarget(
-  window.location.pathname,
-  Boolean(window.ellaDesktop),
-);
+const initialTarget = initialBootstrapTarget(window.location.pathname, Boolean(window.ellaDesktop));
 if (initialTarget) {
   const { botId } = initialTarget;
   const promise = requestBootstrap(botId);

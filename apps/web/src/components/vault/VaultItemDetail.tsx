@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { BotSecretMetadata, SettingsScope, VaultRevealed } from "@ella/contracts";
 import {
   BotSecretName,
@@ -10,6 +9,7 @@ import {
 } from "@ella/contracts";
 import { vaultBotsLine } from "@ella/i18n/vault";
 import { Button } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";

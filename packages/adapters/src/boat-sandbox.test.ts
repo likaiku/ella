@@ -11,11 +11,7 @@ import {
   SandboxUnresponsiveError,
   WorkspaceTooLargeError,
 } from "@ella/adapter-kit";
-import {
-  desktopWorkCommand,
-  screenDisplayArgv,
-  shellQuote,
-} from "@ella/core/node/desktop-runtime";
+import { desktopWorkCommand, screenDisplayArgv, shellQuote } from "@ella/core/node/desktop-runtime";
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
 import { parse } from "shell-quote";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -473,9 +469,7 @@ describe("BoatSandboxProvider", () => {
     };
     await expect(run()).rejects.toThrow("connection reset");
     const commands = command.mock.calls.map(([request]) => request.commandRequest.command);
-    expect(commands.at(-1)).toMatch(
-      /^rm -f -- '\/home\/user\/\.ella-command-env\/[0-9a-f-]{36}'$/,
-    );
+    expect(commands.at(-1)).toMatch(/^rm -f -- '\/home\/user\/\.ella-command-env\/[0-9a-f-]{36}'$/);
     expect(
       [...api.files(computer.id).keys()].some((file) => file.includes(".ella-command-env")),
     ).toBe(false);

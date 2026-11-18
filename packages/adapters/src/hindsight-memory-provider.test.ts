@@ -1124,8 +1124,7 @@ describe("Hindsight conversations", () => {
     let active = 0;
     let peak = 0;
     const fetch: typeof globalThis.fetch = async (input, init) => {
-      const perTurn =
-        init?.method === "DELETE" && String(input).includes("/documents/ella-turn-");
+      const perTurn = init?.method === "DELETE" && String(input).includes("/documents/ella-turn-");
       if (perTurn) {
         active++;
         peak = Math.max(peak, active);
@@ -1462,7 +1461,7 @@ describe("Hindsight connection", () => {
       "ella-0123456789abcdef0123456789ABCDEF",
       "ella-clegacyspaceid",
       "ella-private-team-bot-1",
-      "RAKAZO-legacy-organization",
+      "ELLA-legacy-organization",
       "notes,ella-notes",
       "notes,ella-01234567-89ab-cdef-0123-456789abcdef-bot-9",
     ]) {

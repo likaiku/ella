@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import type { RpcInput, RpcOutput, RpcPath, ThreadSnapshot } from "@ella/contracts";
 import { CLIENT_UPDATE_REQUIRED_STATUS, parseServerHeaders } from "@ella/contracts";
 import {
@@ -14,6 +13,7 @@ import {
   withAbort,
 } from "@ella/core";
 import { clientCorrelationHeaders, responseCorrelation } from "@ella/logging/monitoring";
+import { t } from "@lingui/core/macro";
 import * as SecureStore from "expo-secure-store";
 import { promptAiConsent } from "./ai-consent";
 import type { EndpointResult } from "./endpoint";
