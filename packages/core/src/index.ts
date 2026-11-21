@@ -133,6 +133,7 @@ export * from "./routines/routine-draft.js";
 export * from "./routines/routine-mention-batcher.js";
 export * from "./routines/routine-runs.js";
 export * from "./routines/schedule.js";
+export * from "./workflows/workflow-graph.js";
 export * from "./runs/action-approval.js";
 export * from "./runs/activity-sections.js";
 export * from "./runs/run-error.js";
