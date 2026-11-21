@@ -1,4 +1,5 @@
-import { signInProviders } from "@ella/contracts";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { BOT_COLOR_LIST, signInProviders } from "@ella/contracts";
 import {
   credentialIssue,
   MAX_PASSWORD_LENGTH,
@@ -6,7 +7,6 @@ import {
   signupRequiresEmailVerification,
   suggestEmailCorrection,
 } from "@ella/core";
-import { PRODUCT_NAME } from "@ella/ui-tokens";
 import {
   Button,
   Input,
@@ -16,10 +16,9 @@ import {
   Label,
   LogoAvatar,
 } from "@ella/ui-web";
-import { Trans, useLingui } from "@lingui/react/macro";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { PasskeySignIn, usePasskeySignIn } from "../components/PasskeySignIn";
 import { SocialSignInButtons } from "../components/SocialSignInButtons";
 import { authClient } from "../lib/auth";
@@ -42,6 +41,10 @@ export const submitClass = "mt-3 h-12 w-full rounded-xl text-body-lg";
 export function AuthPage({ mode }: { mode: AuthMode }) {
   const { t } = useLingui();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const chooserPath = mode === "up" ? "/sign-up" : "/sign-in";
+  const emailStep = location.pathname === `${chooserPath}/email`;
   const next = signInNext(searchParams.get("next"));
   // Switching between sign-in and sign-up keeps where the person was going.
   const nextQuery = next ? `?next=${encodeURIComponent(next)}` : "";
@@ -67,7 +70,6 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   const [capabilityAttempt, setCapabilityAttempt] = useState(0);
   const [codeSent, setCodeSent] = useState(false);
   const [code, setCode] = useState("");
-  const [emailStep, setEmailStep] = useState(false);
   const useCode = Boolean(reset?.passwordAuth && reset.emailCode) && mode !== "forgot";
   // A blank password asks for an emailed code, so code-only accounts need no toggle.
   const codeMode = useCode && !password;
@@ -82,19 +84,17 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   );
   const passwordFieldId = mode === "in" ? "current-password" : "new-password";
   const title =
-    sent || codeStep
-      ? t`Check your email`
-      : presented && mode === "in"
-        ? t`Welcome back`
-        : mode === "in"
-          ? t`Sign in to Ella`.replace("Ella", PRODUCT_NAME)
-          : mode === "up"
-            ? t`Create your Ella`.replace("Ella", PRODUCT_NAME)
-            : t`Reset your password`;
-
-  useEffect(() => {
-    setEmailStep(false);
-  }, [mode]);
+    sent || codeStep ? (
+      <Trans>Check your email</Trans>
+    ) : presented && mode === "in" ? (
+      <Trans>Welcome back</Trans>
+    ) : mode === "in" ? (
+      <Trans>Sign in to Ella</Trans>
+    ) : mode === "up" ? (
+      <Trans>Create your account</Trans>
+    ) : (
+      <Trans>Reset your password</Trans>
+    );
 
   useEffect(() => {
     setReset(null);
@@ -227,6 +227,25 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
     setPending(true);
   }
 
+  async function signInAsDemo(account: { email: string; password: string }) {
+    setPending(true);
+    setError(null);
+    try {
+      const result = await authClient.signIn.email(account);
+      if (result.error) {
+        setError(authErrorText(result.error, t`Could not continue`));
+        return;
+      }
+      // Sign-up sends a signed-in user to new-account onboarding; the demo account already exists.
+      if (mode === "up") navigate(`/sign-in${nextQuery}`, { replace: true });
+      enterApp();
+    } catch {
+      setError(t`Could not reach the server`);
+    } finally {
+      if (!entering.current) setPending(false);
+    }
+  }
+
   function leaveCodeStep() {
     setCodeSent(false);
     setCode("");
@@ -271,7 +290,8 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
             className="text-muted-foreground hover:text-foreground"
             onClick={() => {
               setError(null);
-              setEmailStep(false);
+              if (location.state?.authChooser) navigate(-1);
+              else navigate(`${chooserPath}${nextQuery}`, { replace: true });
             }}
           >
             <ChevronLeft />
@@ -325,7 +345,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                 onPress={(providerId) => void signInWithProvider(providerId)}
                 onEmail={() => {
                   setError(null);
-                  setEmailStep(true);
+                  navigate(`${chooserPath}/email${nextQuery}`, { state: { authChooser: true } });
                 }}
                 onPasskey={mode === "in" && passkey.supported ? passkey.start : undefined}
               />
@@ -494,6 +514,18 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                   onError={setError}
                 />
               ) : null}
+              {reset?.demoAccount && mode !== "forgot" && !codeStep ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  disabled={pending}
+                  className={submitClass}
+                  onClick={() => reset.demoAccount && void signInAsDemo(reset.demoAccount)}
+                >
+                  <Trans>Sign in with demo account</Trans>
+                </Button>
+              ) : null}
               {codeStep ? (
                 <Button
                   type="button"
@@ -653,7 +685,11 @@ export function AuthFrame({
         >
           {leading ? <div className="mb-4 self-start">{leading}</div> : null}
           <div className={surface ? "flex w-full flex-col items-center" : "contents"}>
-            <LogoAvatar size={74} motion={false} />
+            <LogoAvatar
+              size={74}
+              avatarValue={BOT_COLOR_LIST.find((color) => color.id === "orange")?.hex}
+              motion={false}
+            />
             <h1
               aria-live="polite"
               className={

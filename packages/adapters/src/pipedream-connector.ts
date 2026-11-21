@@ -7,6 +7,7 @@ import type {
   ConnectorTool,
   ManagedConnectorProvider,
 } from "@ella/adapter-kit";
+import { ResponseTooLargeError } from "@ella/core";
 import { getLogger } from "@ella/logging";
 import { catalogToolPrefix } from "./approval-effect.js";
 import { resolveAccountToolCall, scopeConnectorTools } from "./connector-accounts.js";
@@ -601,14 +602,14 @@ async function readPipedreamBody(response: Response, signal: AbortSignal): Promi
       cancel.catch(() => undefined),
       signal,
     ).catch(() => undefined);
-    throw new Error("Pipedream response is too large.");
+    throw new ResponseTooLargeError("Pipedream response is too large.");
   }
   try {
     const bytes = await readBodyCapped(response, MAX_PIPEDREAM_RESPONSE_BYTES, signal);
     return new TextDecoder().decode(bytes);
   } catch (error) {
-    if (error instanceof Error && error.message === "Response is too large") {
-      throw new Error("Pipedream response is too large.");
+    if (error instanceof ResponseTooLargeError) {
+      throw new ResponseTooLargeError("Pipedream response is too large.", { cause: error });
     }
     throw error;
   }

@@ -3,8 +3,8 @@ import { PluginSubmissionsPanel } from "./PluginSubmissionsPanel";
 
 export function AdminPluginsPage() {
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
-      <h2 className="text-body-lg font-medium">
+    <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-8 sm:px-8">
+      <h2 className="text-heading3 font-medium">
         <Trans>Plugin submissions</Trans>
       </h2>
       <PluginSubmissionsPanel />

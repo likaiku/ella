@@ -1,5 +1,5 @@
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@ella/adapter-kit";
-import { isSandboxProviderOutage } from "@ella/adapter-kit";
+import { isSandboxProviderOutage, SandboxFileTooLargeError } from "@ella/adapter-kit";
 import type { ComputerMode } from "@ella/contracts";
 import { ATTACHMENT_MAX_BYTES } from "@ella/contracts";
 import { redactSecrets } from "@ella/core";
@@ -192,7 +192,7 @@ export async function readFileFromTool(
       maxBytes: MAX_MODEL_FILE_BYTES,
     });
   } catch (error) {
-    if (error instanceof Error && /exceeds \d+ bytes/.test(error.message)) {
+    if (error instanceof SandboxFileTooLargeError) {
       return {
         error: "file is too large for model context",
         path: filePath,

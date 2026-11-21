@@ -3,21 +3,22 @@ import {
   computerControlExpireJobKey,
   isSandboxProviderOutage,
   SandboxAllowanceUsedError,
+  WorkspaceTooLargeError,
 } from "@ella/adapter-kit";
 import type { ComputerUpdate } from "@ella/contracts";
 import { ComputerUpdateSchema } from "@ella/contracts";
-import { ACTIVE_RUN_STATUSES, COMPUTER_USING_RUNS } from "@ella/core";
+import { ACTIVE_RUN_STATUSES, computerUsingRuns } from "@ella/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
 import { draftRecordingsOfLeaseInTransaction, spaceTakesWork } from "@ella/db";
-import { getLogger } from "@ella/logging";
+import { bestEffort, getLogger } from "@ella/logging";
 import { endTeachingWithLease, revokeScreenControl } from "./computer-control.js";
-import { scheduleComputerSleep } from "./computer-idle.js";
+import { announceUnsavedHome, scheduleComputerSleep } from "./computer-idle.js";
 import {
   ComputerBusyError,
   ComputerSpaceDeletingError,
-  computerSupportsUpdate,
   replaceComputer,
 } from "./computer-lifecycle.js";
+import { sandboxKindCapabilities } from "./sandbox-kind-capabilities.js";
 
 type Deps = Parameters<typeof replaceComputer>[0];
 type QueueDeps = Pick<Deps, "prisma" | "jobs"> &
@@ -66,7 +67,7 @@ export async function queueComputerUpdate(
     // The following statement then observes their committed reservation.
     await tx.$queryRaw`SELECT id FROM computers WHERE id = ${computerId} FOR UPDATE`;
     const computer = await tx.computer.findUniqueOrThrow({ where: { id: computerId } });
-    if (action === "update" && !computerSupportsUpdate(computer.kind))
+    if (action === "update" && !sandboxKindCapabilities(computer.kind).inPlaceUpdate)
       throw new Error("Computer update is not available on this device");
     const idleTakeover = computer.controlHolder === "user" && computer.controlBotId === botId;
     // Holder "none" plus a lease means a provider revoke failed and control may remain.
@@ -130,7 +131,7 @@ export async function queueComputerUpdate(
               { computerSwitching: true },
               {
                 runs: {
-                  some: { status: { in: [...ACTIVE_RUN_STATUSES] }, ...COMPUTER_USING_RUNS },
+                  some: { status: { in: [...ACTIVE_RUN_STATUSES] }, ...computerUsingRuns() },
                 },
               },
             ],
@@ -503,7 +504,8 @@ export async function performComputerUpdate(deps: Deps, updateId: string) {
         }),
   );
   if (claimed.count !== 1) return; // Never replay a destructive operation on job redelivery.
-  const announce = () => deps.events.publishComputerUpdateChange?.(target.computer.spaceId);
+  const announce = () =>
+    deps.events.publishSpaceChange?.(target.computer.spaceId, "computerUpdates");
   await announce();
   const update = await deps.prisma.computerUpdate.findUniqueOrThrow({
     where: { id: updateId },
@@ -557,12 +559,39 @@ export async function performComputerUpdate(deps: Deps, updateId: string) {
         data: { status: "queued" },
       });
     } else {
-      if (error instanceof SandboxAllowanceUsedError || isSandboxProviderOutage(error)) {
+      // Only the save before teardown leaves the computer running on its machine; the same limit
+      // on restoring the stored home after teardown is a failed replacement.
+      const keptUnsaved =
+        error instanceof WorkspaceTooLargeError &&
+        update.computer.providerRef !== null &&
+        (await bestEffort(
+          "check whether a computer too large to save is still running",
+          deps.prisma.computer.findFirst({
+            where: {
+              id: update.computerId,
+              state: "running",
+              providerRef: update.computer.providerRef,
+            },
+            select: { id: true },
+          }),
+        ))
+          ? error
+          : undefined;
+      const expected =
+        error instanceof SandboxAllowanceUsedError || isSandboxProviderOutage(error)
+          ? error
+          : keptUnsaved;
+      if (expected) {
         getLogger().warn("computer update failed", {
           updateId,
           computerId: update.computerId,
-          reason: error.message,
+          reason: expected.message,
         });
+        if (keptUnsaved)
+          await bestEffort(
+            "tell the computer's bots it is too large to save",
+            announceUnsavedHome(deps, update.computer, keptUnsaved),
+          );
       } else {
         getLogger().error("computer update failed", error, {
           updateId,
@@ -601,7 +630,7 @@ async function finishUpdate(
 
 export async function reconcileComputerUpdates(
   deps: Pick<Deps, "prisma" | "jobs"> & {
-    events?: Pick<ThreadEvents, "publishComputerUpdateChange">;
+    events?: Pick<ThreadEvents, "publishSpaceChange">;
   },
 ) {
   const select = (where: Prisma.ComputerUpdateWhereInput) =>
@@ -630,7 +659,8 @@ export async function reconcileComputerUpdates(
     await reconcile(deps, updates, changedSpaces);
   } finally {
     // A later failure must not cost the changes already committed their signal.
-    for (const spaceId of changedSpaces) await deps.events?.publishComputerUpdateChange?.(spaceId);
+    for (const spaceId of changedSpaces)
+      await deps.events?.publishSpaceChange?.(spaceId, "computerUpdates");
   }
 }
 

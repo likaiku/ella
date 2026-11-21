@@ -1,7 +1,23 @@
 import type { AccessGrant } from "@ella/contracts";
-import { Badge, Button, Field, FieldLabel, Input, Spinner, toast } from "@ella/ui-web";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  Field,
+  FieldLabel,
+  Input,
+  Spinner,
+  toast,
+} from "@ella/ui-web";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { BadgeDollarSign, Info } from "lucide-react";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { formatBillingAmount } from "../lib/billing";
@@ -11,8 +27,8 @@ import { errorText } from "../lib/user-error";
 
 export function AdminAccessPage() {
   return (
-    <div className="mx-auto max-w-3xl space-y-8 px-4 py-6">
-      <h2 className="text-body-lg font-medium">
+    <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-8 sm:px-8">
+      <h2 className="text-heading3 font-medium">
         <Trans>Free access</Trans>
       </h2>
       <AccessGrantsPanel />
@@ -62,71 +78,97 @@ function AccessGrantsPanel() {
 
   return (
     <>
-      <form
-        onSubmit={(event) => void grant(event)}
-        className="grid gap-3 sm:grid-cols-[1fr_8rem_8rem_auto] sm:items-end"
-      >
-        <Field>
-          <FieldLabel htmlFor="grant-email">
-            <Trans>Email</Trans>
-          </FieldLabel>
-          <Input
-            id="grant-email"
-            type="email"
-            value={email}
-            maxLength={254}
-            required
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="grant-credits">
-            <Trans>Credits ($)</Trans>
-          </FieldLabel>
-          <Input
-            id="grant-credits"
-            type="number"
-            min={0}
-            max={1000}
-            step={1}
-            value={credits}
-            onChange={(event) => setCredits(event.target.value)}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="grant-months">
-            <Trans>Free months</Trans>
-          </FieldLabel>
-          <Input
-            id="grant-months"
-            type="number"
-            min={0}
-            max={12}
-            step={1}
-            value={months}
-            onChange={(event) => setMonths(event.target.value)}
-          />
-        </Field>
-        <Button
-          type="submit"
-          disabled={busy !== null || !email.trim() || (creditCents <= 0 && freeMonths <= 0)}
-        >
-          {busy === "grant" ? <Trans>Granting…</Trans> : <Trans>Grant</Trans>}
-        </Button>
-      </form>
+      <Card>
+        <CardContent>
+          <form
+            onSubmit={(event) => void grant(event)}
+            className="grid gap-3 sm:grid-cols-[1fr_8rem_8rem_auto] sm:items-end"
+          >
+            <Field>
+              <FieldLabel htmlFor="grant-email">
+                <Trans>Email</Trans>
+              </FieldLabel>
+              <Input
+                id="grant-email"
+                type="email"
+                value={email}
+                maxLength={254}
+                required
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="grant-credits">
+                <Trans>Credits ($)</Trans>
+              </FieldLabel>
+              <Input
+                id="grant-credits"
+                type="number"
+                min={0}
+                max={1000}
+                step={1}
+                value={credits}
+                onChange={(event) => setCredits(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="grant-months">
+                <Trans>Free months</Trans>
+              </FieldLabel>
+              <Input
+                id="grant-months"
+                type="number"
+                min={0}
+                max={12}
+                step={1}
+                value={months}
+                onChange={(event) => setMonths(event.target.value)}
+              />
+            </Field>
+            <Button
+              type="submit"
+              disabled={busy !== null || !email.trim() || (creditCents <= 0 && freeMonths <= 0)}
+            >
+              {busy === "grant" ? <Trans>Granting…</Trans> : <Trans>Grant</Trans>}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
 
       {grants.isPending ? (
         <div className="grid place-items-center py-10">
           <Spinner className="size-5 text-muted-foreground" aria-label={t`Loading…`} />
         </div>
       ) : grants.isError ? (
-        <div role="alert" className="flex items-center gap-3 text-body text-destructive">
-          {errorText(grants.error, t`Couldn't load grants`)}
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3 text-body-sm text-muted-foreground"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Info className="size-4 shrink-0" />
+            <span className="min-w-0 truncate">
+              {errorText(grants.error, t`Couldn't load grants`)}
+            </span>
+          </span>
           <Button variant="outline" size="sm" onClick={() => void grants.refetch()}>
             <Trans>Retry</Trans>
           </Button>
         </div>
-      ) : list.length === 0 ? null : (
+      ) : list.length === 0 ? (
+        <Empty className="border border-dashed">
+          <EmptyMedia variant="icon">
+            <BadgeDollarSign />
+          </EmptyMedia>
+          <EmptyHeader>
+            <EmptyTitle>
+              <Trans>No grants yet</Trans>
+            </EmptyTitle>
+            <EmptyDescription>
+              <Trans>Credits and free months you grant appear here.</Trans>
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
         <ul
           data-testid="access-grants"
           className="divide-y divide-border rounded-xl border border-border"

@@ -65,7 +65,7 @@ function writeData(input: DeploymentPluginInput) {
     name,
     displayName: input.displayName,
     description: input.description,
-    ...checkedSource(input.source),
+    source: checkedSource(input.source).source,
     logo: input.logo ?? null,
     homepage: input.homepage ?? null,
     category: checkedCategory(input.category),

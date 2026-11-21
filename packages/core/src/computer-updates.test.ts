@@ -1,5 +1,7 @@
 import type { ComputerUpdate } from "@ella/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Deferred } from "./async.test-support.js";
+import { deferred } from "./async.test-support.js";
 import { createComputerUpdates } from "./computer-updates.js";
 
 const update: ComputerUpdate = {
@@ -17,14 +19,12 @@ afterEach(() => {
 });
 
 function pending() {
-  let resolve!: (rows: ComputerUpdate[]) => void;
-  const list = vi.fn(
-    () =>
-      new Promise<ComputerUpdate[]>((done) => {
-        resolve = done;
-      }),
-  );
-  return { list, resolve: (rows: ComputerUpdate[]) => resolve(rows) };
+  let read!: Deferred<ComputerUpdate[]>;
+  const list = vi.fn(() => {
+    read = deferred<ComputerUpdate[]>();
+    return read.promise;
+  });
+  return { list, resolve: (rows: ComputerUpdate[]) => read.resolve(rows) };
 }
 
 function store(list: () => Promise<ComputerUpdate[]>) {
@@ -32,7 +32,7 @@ function store(list: () => Promise<ComputerUpdate[]>) {
 }
 
 describe("computer update presentation", () => {
-  it("keeps a newly started update when an older poll returns, and closing does not stop polling", async () => {
+  it("keeps a newly started update when an older read returns, and closing keeps following", async () => {
     vi.useFakeTimers();
     const reads = pending();
     const updates = store(reads.list);
@@ -42,13 +42,22 @@ describe("computer update presentation", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(updates.getSnapshot()).toEqual({ updates: [update], openId: update.id });
     updates.open(null);
-    await vi.advanceTimersByTimeAsync(1500);
+    updates.signalled();
     reads.resolve([{ ...update, stage: "restoring" }]);
     await vi.advanceTimersByTimeAsync(0);
     expect(updates.getSnapshot()).toEqual({
       updates: [{ ...update, stage: "restoring" }],
       openId: null,
     });
+    stop();
+  });
+  it("starts through the caller's client when one is given and shows what it started", async () => {
+    const updates = store(async () => []);
+    const stop = updates.watch();
+    const begin = vi.fn(async () => ({ ...update, id: "update-mine" }));
+    await updates.start("bot-1", "recover", begin);
+    expect(begin).toHaveBeenCalledWith("bot-1", "recover");
+    expect(updates.getSnapshot().openId).toBe("update-mine");
     stop();
   });
   it("restores background progress on a new mount and ignores responses after disposal", async () => {
@@ -63,26 +72,18 @@ describe("computer update presentation", () => {
     await Promise.resolve();
     expect(updates.getSnapshot().updates).toEqual([]);
   });
-  it("with live signals, reads on each signal and only rarely on a timer", async () => {
+  it("reads only when watching starts and on each signal, never on a timer", async () => {
     vi.useFakeTimers();
-    const list = vi.fn(async (): Promise<ComputerUpdate[]> => []);
+    const list = vi.fn(async (): Promise<ComputerUpdate[]> => [update]);
     const updates = store(list);
     const stop = updates.watch();
-    const signals = updates.connect();
-    signals.signalled();
-    await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
-    expect(list).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(list).toHaveBeenCalledTimes(3);
-    list.mockClear();
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(list).toHaveBeenCalledTimes(1);
     list.mockResolvedValue([{ ...update, stage: "restoring" }]);
-    signals.signalled();
+    updates.signalled();
     await vi.advanceTimersByTimeAsync(0);
     expect(updates.getSnapshot().updates).toEqual([{ ...update, stage: "restoring" }]);
-    // Progress arrives as signals; a lost one is caught up slowly, never at the polling pace.
-    await vi.advanceTimersByTimeAsync(29_000);
-    expect(list).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(list).toHaveBeenCalledTimes(2);
     stop();
   });
@@ -91,9 +92,8 @@ describe("computer update presentation", () => {
     const reads = pending();
     const updates = store(reads.list);
     const stop = updates.watch();
-    const signals = updates.connect();
-    signals.signalled();
-    signals.signalled();
+    updates.signalled();
+    updates.signalled();
     expect(reads.list).toHaveBeenCalledTimes(1);
     reads.resolve([]);
     await vi.advanceTimersByTimeAsync(0);
@@ -101,33 +101,6 @@ describe("computer update presentation", () => {
     reads.resolve([]);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(reads.list).toHaveBeenCalledTimes(2);
-    stop();
-  });
-  it("polls again once the live stream closes", async () => {
-    vi.useFakeTimers();
-    const list = vi.fn(async (): Promise<ComputerUpdate[]> => []);
-    const updates = store(list);
-    const stop = updates.watch();
-    const signals = updates.connect();
-    signals.signalled();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(list).toHaveBeenCalledTimes(2);
-    signals.lost();
-    await vi.advanceTimersByTimeAsync(15_000);
-    expect(list).toHaveBeenCalledTimes(3);
-    stop();
-  });
-  it("ignores a replaced connection closing late", async () => {
-    vi.useFakeTimers();
-    const list = vi.fn(async (): Promise<ComputerUpdate[]> => []);
-    const updates = store(list);
-    const stop = updates.watch();
-    const old = updates.connect();
-    const current = updates.connect();
-    current.signalled();
-    old.lost();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(list).toHaveBeenCalledTimes(2);
     stop();
   });
   it("still retries a failed read when its timer fires early", async () => {
@@ -140,8 +113,8 @@ describe("computer update presentation", () => {
     await vi.advanceTimersByTimeAsync(0);
     // A clock read just behind the timer's due time.
     const now = Date.now();
-    vi.spyOn(Date, "now").mockReturnValue(now + 15_000 - 1);
-    await vi.advanceTimersByTimeAsync(15_000);
+    vi.spyOn(Date, "now").mockReturnValue(now + 5_000 - 1);
+    await vi.advanceTimersByTimeAsync(5_000);
     expect(list).toHaveBeenCalledTimes(2);
     stop();
   });
@@ -166,8 +139,7 @@ describe("computer update presentation", () => {
       },
     });
     const stop = updates.watch();
-    const signals = updates.connect();
-    signals.signalled();
+    updates.signalled();
     answers[0]?.([{ ...update, status: "failed" }]);
     await vi.advanceTimersByTimeAsync(0);
     expect(updates.getSnapshot().updates).toHaveLength(1);
@@ -180,24 +152,10 @@ describe("computer update presentation", () => {
     answers[2]?.([update]);
     await vi.advanceTimersByTimeAsync(0);
     expect(updates.getSnapshot().updates).toEqual([update]);
-    // Polled until the live stream signals for the new Space.
-    await vi.advanceTimersByTimeAsync(1_500);
-    expect(list).toHaveBeenCalledTimes(4);
-    stop();
-    expect(unsubscribe).toHaveBeenCalledOnce();
-  });
-  it("without signals, polls quickly only while an update is in progress", async () => {
-    vi.useFakeTimers();
-    const list = vi.fn(async (): Promise<ComputerUpdate[]> => [{ ...update, status: "failed" }]);
-    const stop = store(list).watch();
-    await vi.advanceTimersByTimeAsync(14_000);
-    expect(list).toHaveBeenCalledTimes(1);
-    list.mockResolvedValue([update]);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(list).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(1_500);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(list).toHaveBeenCalledTimes(3);
     stop();
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
   it("stops reading on a 401, even when signalled, and resumes on the next watch", async () => {
     vi.useFakeTimers();
@@ -207,59 +165,51 @@ describe("computer update presentation", () => {
     const updates = store(list);
     let stop = updates.watch();
     await vi.advanceTimersByTimeAsync(0);
-    const signals = updates.connect();
-    signals.signalled();
-    signals.lost();
+    updates.signalled();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(list).toHaveBeenCalledTimes(1);
     stop();
     list.mockResolvedValue([]);
     stop = updates.watch();
-    await vi.advanceTimersByTimeAsync(15_000);
-    expect(list).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(list).toHaveBeenCalledTimes(2);
     stop();
   });
   it("asks no more after a refusal, even when signalled during the refused read", async () => {
     vi.useFakeTimers();
-    let reject!: (error: unknown) => void;
-    const list = vi.fn(
-      () =>
-        new Promise<ComputerUpdate[]>((_, fail) => {
-          reject = fail;
-        }),
-    );
+    let read!: Deferred<ComputerUpdate[]>;
+    const list = vi.fn(() => {
+      read = deferred<ComputerUpdate[]>();
+      return read.promise;
+    });
     const updates = store(list);
     const stop = updates.watch();
-    const signals = updates.connect();
-    signals.signalled();
-    reject(Object.assign(new Error("Unauthorized"), { status: 401 }));
+    updates.signalled();
+    read.reject(Object.assign(new Error("Unauthorized"), { status: 401 }));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(list).toHaveBeenCalledTimes(1);
     stop();
   });
   it("lets signals wait out a failed read's Retry-After", async () => {
     vi.useFakeTimers();
-    let reject!: (error: unknown) => void;
-    const list = vi.fn(
-      () =>
-        new Promise<ComputerUpdate[]>((_, fail) => {
-          reject = fail;
-        }),
-    );
+    let read!: Deferred<ComputerUpdate[]>;
+    const list = vi.fn(() => {
+      read = deferred<ComputerUpdate[]>();
+      return read.promise;
+    });
     const updates = store(list);
     const stop = updates.watch();
-    const signals = updates.connect();
-    signals.signalled();
-    reject(Object.assign(new Error("Busy"), { status: 429, retryAfterMs: 20_000 }));
+    updates.signalled();
+    read.reject(Object.assign(new Error("Busy"), { status: 429, retryAfterMs: 20_000 }));
     await vi.advanceTimersByTimeAsync(0);
-    signals.signalled();
+    updates.signalled();
     await vi.advanceTimersByTimeAsync(19_000);
     expect(list).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(list).toHaveBeenCalledTimes(2);
     stop();
   });
-  it("stops polling when the server refuses this build", async () => {
+  it("stops reading when the server refuses this build", async () => {
     vi.useFakeTimers();
     const list = vi.fn(async (): Promise<ComputerUpdate[]> => {
       throw Object.assign(new Error("Update required"), { status: 426 });
@@ -269,7 +219,7 @@ describe("computer update presentation", () => {
     expect(list).toHaveBeenCalledTimes(1);
     stop();
   });
-  it("keeps polling through other failures", async () => {
+  it("retries other failures", async () => {
     vi.useFakeTimers();
     // Failure retries wait between half and all of the backoff; pin the full wait.
     vi.spyOn(Math, "random").mockReturnValue(0);
@@ -277,7 +227,7 @@ describe("computer update presentation", () => {
       throw Object.assign(new Error("Unavailable"), { status: 503 });
     });
     const stop = store(list).watch();
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(list).toHaveBeenCalledTimes(3);
     stop();
   });

@@ -62,6 +62,11 @@ for (const app of ["web", "www"]) {
 }
 await mkdir(path("apps/www/public/brand"), { recursive: true });
 await png(rounded, "apps/www/public/brand/ella-mark.png", 256);
+// The site header shows the mark at 36px; 72px covers 2x screens.
+await sharp(rounded)
+  .resize(72, 72)
+  .webp({ quality: 90 })
+  .toFile(path("apps/www/public/brand/ella-mark-72.webp"));
 await png(rounded, "apps/mobile/assets/favicon.png", 128);
 await png(square, "apps/desktop/assets/icon.png", 1024);
 await png(rounded, "apps/desktop/assets/icon-macos.png", 1024);

@@ -356,7 +356,6 @@
   animation: ella-organic-eyes-loop-3 7.8s ease-in-out -2.1s infinite;
 }
 
-/* Durations mirror @ella/core WORKING_AVATAR_DURATIONS_MS (avatar-motion). */
 .ella-organic-avatar[data-shape-family="0"] .ella-organic-avatar-body-working {
   animation: ella-organic-float 1.8s ease-in-out infinite;
 }

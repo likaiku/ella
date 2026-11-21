@@ -1,5 +1,6 @@
 import type { RealtimeFanout } from "@ella/adapter-kit";
 import { DATABASE_KEEPALIVE } from "@ella/db";
+import { bestEffort } from "@ella/logging";
 import type { Notification } from "pg";
 import { Client } from "pg";
 
@@ -195,7 +196,7 @@ export class PostgresRealtimeFanout implements RealtimeFanout {
 
   private async disposeClient(client: RealtimeListenerClient): Promise<void> {
     client.removeAllListeners();
-    await client.end().catch(() => undefined);
+    await bestEffort("close realtime listener connection", client.end());
   }
 }
 

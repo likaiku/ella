@@ -1,9 +1,9 @@
 import type { JobPublisher } from "@ella/adapter-kit";
-import { runContinueJob } from "@ella/adapter-kit";
 import type { LabFeature } from "@ella/contracts";
 import { hasLab, isTicketCompletedStatus, resolveLabs, TicketStatusSchema } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
-import { getLogger } from "@ella/logging";
+import { wakeRun } from "./wake-run.js";
+import { ticketWakePrompt } from "./wakes.prompt.js";
 
 /** Assignment wakes only its current owner, without posting a chat message. */
 export async function wakeTicketAssignee(
@@ -31,7 +31,7 @@ export async function wakeTicketAssignee(
         botId: bot.id,
         threadId: bot.thread.id,
         userId: bot.userId,
-        prompt: `Work on ticket ${ticket.board.ticketPrefix}-${ticket.number}. Read it with ticket_get. Keep progress in ticket comments and update its status with ticket_update. Use ask or approval cards when user input is needed.`,
+        prompt: ticketWakePrompt(`${ticket.board.ticketPrefix}-${ticket.number}`),
         status: "queued",
       },
     });
@@ -48,7 +48,5 @@ export async function wakeTicketAssignee(
     });
   });
   if (!run) return;
-  await deps.jobs.enqueue(runContinueJob(run.id)).catch((error) => {
-    getLogger().warn("ticket wake deferred to reconciliation", error);
-  });
+  await wakeRun(deps.jobs, run.id);
 }

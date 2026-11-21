@@ -12,6 +12,11 @@ import {
   DialogHeader,
   DialogTitle,
   Disclosure,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
   Spinner,
   Tabs,
   TabsList,
@@ -21,7 +26,7 @@ import {
 } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Inbox } from "lucide-react";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { PluginLogo } from "../components/integrations/plugin-marketplace";
@@ -110,9 +115,19 @@ export function PluginSubmissionsPanel() {
           </Button>
         </div>
       ) : list.length === 0 ? (
-        <p className="text-body text-muted-foreground">
-          <Trans>No submissions</Trans>
-        </p>
+        <Empty className="border border-dashed">
+          <EmptyMedia variant="icon">
+            <Inbox />
+          </EmptyMedia>
+          <EmptyHeader>
+            <EmptyTitle>
+              <Trans>No submissions</Trans>
+            </EmptyTitle>
+            <EmptyDescription>
+              <Trans>Community submissions appear here for review.</Trans>
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
         <ul className="divide-y divide-border rounded-xl border border-border">
           {list.map((submission) => (

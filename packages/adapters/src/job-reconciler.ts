@@ -1,10 +1,9 @@
 import { setImmediate } from "node:timers/promises";
 import type { JobPublisher, NotificationProvider } from "@ella/adapter-kit";
 import { routineWakeupJob, runContinueJob } from "@ella/adapter-kit";
-import type { MessageBlock } from "@ella/contracts";
 import { BACKGROUND_HELPER_TRIGGER, stuckWorkStatusMessages } from "@ella/core";
 import type { DatabaseOutage, Pool, PrismaClient, ThreadEvents } from "@ella/db";
-import { databaseOutage, reconcileComputerRuns } from "@ella/db";
+import { databaseOutage, reconcileComputerRuns, storedMessageBlocks } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import type { PoolClient } from "pg";
 import { returnHelperOutcome } from "./background-helpers.js";
@@ -12,7 +11,7 @@ import { returnBotMessageOutcome } from "./bot-messages.js";
 import { reconcileCallRequests } from "./call-request.js";
 import { scheduleComputerControlExpiry } from "./computer-control.js";
 import { findRunRecoveryBlockers } from "./run-recovery.js";
-import { messageBlocksText } from "./run-replies.js";
+import { messageBlocksText } from "./run-replies.prompt.js";
 import { reconcileStuckWork } from "./stuck-work.js";
 import { isLoopGuardStopText } from "./tool-loop.js";
 import { isUserProgressClientNonce } from "./user-progress.js";
@@ -566,8 +565,8 @@ async function botRunOutcomeText(
       findMany: (args: {
         where: { runId: string; role: "bot" };
         orderBy: { seq: "asc" };
-        select: { blocks: true; clientNonce: true };
-      }) => Promise<Array<{ blocks: unknown; clientNonce: string | null }>>;
+        select: { id: true; blocks: true; clientNonce: true };
+      }) => Promise<Array<{ id: string; blocks: unknown; clientNonce: string | null }>>;
     };
   },
   runId: string,
@@ -575,12 +574,12 @@ async function botRunOutcomeText(
   const messages = await prisma.message.findMany({
     where: { runId, role: "bot" },
     orderBy: { seq: "asc" },
-    select: { blocks: true, clientNonce: true },
+    select: { id: true, blocks: true, clientNonce: true },
   });
   const progressParts: string[] = [];
   const finalParts: string[] = [];
   for (const message of messages) {
-    const text = messageText(message.blocks);
+    const text = messageBlocksText(storedMessageBlocks(message)).trim();
     if (!text) continue;
     if (isUserProgressClientNonce(message.clientNonce)) progressParts.push(text);
     else finalParts.push(text);
@@ -592,9 +591,4 @@ async function botRunOutcomeText(
     return { text: finalParts[finalParts.length - 1]!, progressOnly: false };
   }
   return { text: progressParts.join("\n\n"), progressOnly: progressParts.length > 0 };
-}
-
-function messageText(blocks: unknown): string {
-  if (!Array.isArray(blocks)) return "";
-  return messageBlocksText(blocks as MessageBlock[]).trim();
 }

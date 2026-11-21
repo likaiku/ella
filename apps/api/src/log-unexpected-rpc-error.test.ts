@@ -7,7 +7,7 @@ import {
   VoiceAccountError,
 } from "@ella/adapter-kit";
 import { ThreadMessagePageSchema } from "@ella/contracts";
-import { MODEL_IMAGE_INPUT_ERROR } from "@ella/core";
+import { ClientError, MODEL_IMAGE_INPUT_ERROR } from "@ella/core";
 import { IsolationError, SpaceDeletionInProgressError } from "@ella/db";
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
 import { markExpectedFailure, requestLogging } from "@ella/logging/hono";
@@ -89,7 +89,7 @@ describe("logUnexpectedRpcError", () => {
         begin: os.handler(() => {
           logger.warn("provider sign-in unavailable");
           markExpectedFailure();
-          throw new ORPCError("SERVICE_UNAVAILABLE");
+          throw new ClientError("SERVICE_UNAVAILABLE", "Service Unavailable");
         }),
       },
       { clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))] },

@@ -14,7 +14,7 @@ import {
 } from "@ella/contracts";
 import { vaultBotsChoosable } from "@ella/core";
 import { fetchFresh, writeSaved } from "@ella/core/query";
-import { vaultBotsNote, vaultSaveNotice } from "@ella/i18n/vault";
+import { vaultBotsNote, vaultOwnSpaceNote, vaultSaveNotice } from "@ella/i18n/vault";
 import {
   Button,
   DropdownMenu,
@@ -436,6 +436,11 @@ export function VaultSettings({
           }}
         />
       </div>
+      {ownVault ? (
+        <p data-testid="vault-own-space-note" className="text-body-sm text-muted-foreground">
+          {vaultOwnSpaceNote()}
+        </p>
+      ) : null}
       {listQuery.isError ? (
         <p className="text-body-sm text-destructive">
           <Trans>Could not load credentials.</Trans>

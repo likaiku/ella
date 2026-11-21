@@ -1,3 +1,5 @@
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { signInProviders } from "@ella/contracts";
 import {
   credentialIssue,
@@ -5,9 +7,7 @@ import {
   PASSWORD_RULES,
   suggestEmailCorrection,
 } from "@ella/core";
-import { PRODUCT_NAME } from "@ella/ui-tokens";
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+import { fetchFresh } from "@ella/core/query";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useState } from "react";
 import {
@@ -28,7 +28,7 @@ import Svg, { Path } from "react-native-svg";
 import { NativeActionButton } from "../components/native-action-button";
 import { SocialSignInButtons } from "../components/social-sign-in-buttons";
 import { FORM_COLUMN_WIDTH } from "../lib/adaptive-layout";
-import { currentApiBase, rpc } from "../lib/api";
+import { currentApiBase } from "../lib/api";
 import type { PasswordResetCapabilities } from "../lib/api-auth";
 import {
   passwordResetCapabilities,
@@ -45,8 +45,10 @@ import { displayApiHost, usesCustomApiBase } from "../lib/endpoint";
 import { hasIncomingShare } from "../lib/incoming-share";
 import { useMobileTokens } from "../lib/native";
 import { passkeysAvailable, signInWithPasskey } from "../lib/passkey";
+import { queryClient, rpcQuery } from "../lib/query";
 import { loadSessionToken } from "../lib/session";
 import { continueWithSso } from "../lib/sso";
+import { confirmUnsentSendLoss } from "../lib/unsent-send-warning";
 import { credentialIssueText, errorText } from "../lib/user-error";
 
 const CODE_LENGTH = 6;
@@ -198,6 +200,9 @@ export default function SignIn() {
         setCodeSent(true);
         return;
       }
+      // Everything past this point saves new credentials, which deletes the unsent
+      // queue a server-rejected session kept; ask first, like a sign-out does.
+      if (!(await confirmUnsentSendLoss("sign-in"))) return;
       if (usingCode) {
         const trimmedEmail = email.trim();
         await signInWithCode(
@@ -231,7 +236,7 @@ export default function SignIn() {
   // Any sign-in can create the account (a code, SSO), so ask the server rather than the form.
   async function openApp() {
     if (hasIncomingShare()) return router.replace("/share");
-    const me = await rpc("me").catch(() => null);
+    const me = await fetchFresh(queryClient, rpcQuery("me")).catch(() => null);
     router.replace(me?.needsSignupSurvey ? "/signup-survey" : "/");
   }
 
@@ -240,9 +245,13 @@ export default function SignIn() {
   }
 
   async function externalSignIn(run: () => Promise<boolean>) {
+    if (pending) return;
     setPending(true);
     setError(null);
     try {
+      // External sign-ins save credentials too, so the kept queue gets the same question;
+      // pending is already set, so the wait for the queue check cannot double-open it.
+      if (!(await confirmUnsentSendLoss("sign-in"))) return;
       if (await run()) await openApp();
     } catch (err) {
       setError(errorText(err, t`Could not continue`));
@@ -338,11 +347,11 @@ export default function SignIn() {
                     : presented && mode === "in"
                       ? t`Welcome back`
                       : presented && mode === "up"
-                        ? t`Create your Ella`.replace("Ella", PRODUCT_NAME)
+                        ? t`Create your account`
                         : mode === "in"
-                          ? t`Sign in to Ella`.replace("Ella", PRODUCT_NAME)
+                          ? t`Sign in to Ella`
                           : mode === "up"
-                            ? t`Sign up for Ella`.replace("Ella", PRODUCT_NAME)
+                            ? t`Sign up for Ella`
                             : t`Reset your password`}
                 </Text>
                 {presented ? (
@@ -355,7 +364,7 @@ export default function SignIn() {
                     }}
                   >
                     {mode === "in"
-                      ? t`Sign in to continue to Ella`.replace("Ella", PRODUCT_NAME)
+                      ? t`Sign in to continue to Ella`
                       : t`Persistent AI teammates that do real work`}
                   </Text>
                 ) : null}

@@ -8,7 +8,7 @@ import {
 } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import { availableInSpace } from "@ella/db";
-import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.js";
+import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 
 export const SKILL_TOOL_NAMES = new Set([
   "skill_read",

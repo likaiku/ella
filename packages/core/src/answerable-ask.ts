@@ -1,17 +1,10 @@
 import { isSecretAskBlock } from "./action-approval.js";
 
 type AskSnapshot = {
-  canReviewSpaceOwnerApprovals?: boolean;
   messages: readonly {
     id: string;
     runId?: string | null;
-    blocks: readonly {
-      kind: string;
-      status?: string;
-      input?: string;
-      approvalEffectId?: string;
-      spaceOwnerReview?: boolean;
-    }[];
+    blocks: readonly { kind: string; status?: string; input?: string; approvalEffectId?: string }[];
   }[];
   run?: { id: string; status: string; userId?: string } | null;
   activeRuns?: readonly { id: string; status: string; userId?: string }[];
@@ -19,28 +12,18 @@ type AskSnapshot = {
 
 export function answerableAskMessageIds(
   snapshot: AskSnapshot | null,
-  viewerId?: string,
+  userId?: string,
 ): Set<string> {
   const answerable = new Set<string>();
   if (!snapshot) return answerable;
-  const waitingRuns = new Map(
+  const waitingRunIds = new Set(
     (snapshot.activeRuns ?? (snapshot.run ? [snapshot.run] : []))
-      .filter((run) => run.status === "waiting_input")
-      .map((run) => [run.id, run]),
+      .filter((run) => run.status === "waiting_input" && (!userId || run.userId === userId))
+      .map((run) => run.id),
   );
   for (const message of snapshot.messages) {
-    const run = message.runId ? waitingRuns.get(message.runId) : undefined;
-    if (!run) continue;
-    if (
-      message.blocks.some(
-        (block) =>
-          block.kind === "ask" &&
-          block.status !== "answered" &&
-          (block.spaceOwnerReview
-            ? snapshot.canReviewSpaceOwnerApprovals
-            : !viewerId || !run.userId || run.userId === viewerId),
-      )
-    ) {
+    if (!message.runId || !waitingRunIds.has(message.runId)) continue;
+    if (message.blocks.some((block) => block.kind === "ask" && block.status !== "answered")) {
       answerable.add(message.id);
     }
   }

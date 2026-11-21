@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { CommandRequest, ComputerRef, SandboxProvider } from "@ella/adapter-kit";
 import { SandboxDamagedError } from "@ella/adapter-kit";
+import { flush } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import * as Logging from "@ella/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -200,7 +201,7 @@ describe("provider-neutral computer workspace", () => {
       const computer = {
         ...(await provider.provision({ botId: "bot-1", homePath: "/ignored" }, context)),
         // A Docker computer mounts the home, so its save only records a new revision.
-        kind: kind as ComputerRef["kind"],
+        kind: kind,
       };
       await provider.writeFile(computer, { path: "a.txt", content: Buffer.from("a") }, context);
       const exportWorkspace = vi.spyOn(provider, "exportWorkspace");
@@ -768,7 +769,7 @@ describe("Team bot folder cleanup", () => {
         20,
       );
       await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(2));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await flush();
     } finally {
       logger.mockRestore();
     }

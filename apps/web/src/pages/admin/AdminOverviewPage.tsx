@@ -2,7 +2,19 @@ import type { AdminPluginSettings, DeploymentPlugin } from "@ella/contracts";
 import { PLUGIN_CATEGORIES } from "@ella/core";
 import {
   Button,
+  Card,
+  CardContent,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Disclosure,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
   Field,
   FieldLabel,
   Input,
@@ -17,7 +29,8 @@ import {
 } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { FormEvent } from "react";
+import { CheckCircle2, Clock3, Package, Plus, Trash2 } from "lucide-react";
+import type { FormEvent, ReactNode } from "react";
 import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { SettingsGroup, SettingsRow } from "../../components/SettingsRows";
@@ -46,6 +59,7 @@ export function AdminOverviewPage() {
   const plugins = useQuery(queries.admin.plugins.list.queryOptions());
   const queryClient = useQueryClient();
   const [savingSettings, setSavingSettings] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   async function saveSettings(patch: Partial<AdminPluginSettings>) {
     setSavingSettings(true);
@@ -73,10 +87,33 @@ export function AdminOverviewPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8 px-4 py-6">
-      <h2 className="text-body-lg font-medium">
+    <div className="mx-auto w-full max-w-4xl space-y-8 px-4 py-8 sm:px-8">
+      <h2 className="text-heading3 font-medium">
         <Trans>Overview</Trans>
       </h2>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <StatCard
+          icon={<Clock3 />}
+          label={<Trans>Pending submissions</Trans>}
+          value={overview.data?.pendingSubmissions}
+          to="/admin/plugins"
+        />
+        <StatCard
+          icon={<CheckCircle2 />}
+          label={<Trans>Approved submissions</Trans>}
+          value={overview.data?.approvedSubmissions}
+        />
+        <StatCard
+          icon={<Package />}
+          label={<Trans>Your plugins</Trans>}
+          value={
+            overview.data
+              ? `${overview.data.enabledDeploymentPlugins}/${overview.data.deploymentPlugins}`
+              : undefined
+          }
+        />
+      </div>
 
       <SettingsGroup title={<Trans>Plugin marketplace</Trans>}>
         <SettingsRow
@@ -127,56 +164,41 @@ export function AdminOverviewPage() {
         />
       </SettingsGroup>
 
-      <SettingsGroup title={<Trans>Plugin reviews</Trans>}>
-        <SettingsRow
-          label={<Trans>Pending submissions</Trans>}
-          control={
-            <Link
-              to="/admin/plugins"
-              className="text-body-sm text-muted-foreground hover:text-foreground"
-            >
-              {overview.data?.pendingSubmissions ?? "—"}
-            </Link>
-          }
-        />
-        <SettingsRow
-          label={<Trans>Approved submissions</Trans>}
-          control={
-            <span className="text-body-sm">{overview.data?.approvedSubmissions ?? "—"}</span>
-          }
-        />
-      </SettingsGroup>
-
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-3 px-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-body font-medium">
             <Trans>Your plugins</Trans>
           </h3>
-          <span className="text-body-sm text-muted-foreground">
-            {overview.data
-              ? `${overview.data.enabledDeploymentPlugins}/${overview.data.deploymentPlugins}`
-              : ""}
-          </span>
+          <Button size="sm" onClick={() => setAdding(true)}>
+            <Plus className="size-4" />
+            <Trans>Add plugin</Trans>
+          </Button>
         </div>
-        <p className="px-1 text-body-sm text-muted-foreground">
-          <Trans>
-            List a plugin your deployment maintains beside the public catalog. People still install
-            it from its GitHub source.
-          </Trans>
-        </p>
-        <AddPluginForm onAdded={() => void refreshPlugins()} />
+
         {plugins.isPending ? (
-          <div className="grid place-items-center py-6">
+          <div className="grid place-items-center rounded-xl border border-dashed py-10">
             <Spinner className="size-5 text-muted-foreground" aria-label={t`Loading plugins`} />
           </div>
         ) : plugins.isError ? (
-          <p role="alert" className="px-1 text-body-sm text-destructive">
+          <p role="alert" className="text-body-sm text-destructive">
             {errorText(plugins.error, t`Couldn't load plugins`)}
           </p>
         ) : (plugins.data ?? []).length === 0 ? (
-          <p className="px-1 text-body-sm text-muted-foreground">
-            <Trans>No plugins added yet.</Trans>
-          </p>
+          <Empty className="border border-dashed">
+            <EmptyMedia variant="icon">
+              <Package />
+            </EmptyMedia>
+            <EmptyHeader>
+              <EmptyTitle>
+                <Trans>No plugins yet</Trans>
+              </EmptyTitle>
+              <EmptyDescription>
+                <Trans>
+                  Plugins your deployment maintains are listed beside the public catalog.
+                </Trans>
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
           <ul className="divide-y divide-border rounded-xl border border-border">
             {(plugins.data ?? []).map((plugin) => (
@@ -185,11 +207,57 @@ export function AdminOverviewPage() {
           </ul>
         )}
       </section>
+
+      <AddPluginDialog
+        open={adding}
+        onOpenChange={setAdding}
+        onAdded={() => void refreshPlugins()}
+      />
     </div>
   );
 }
 
-function AddPluginForm({ onAdded }: { onAdded: () => void }) {
+function StatCard({
+  icon,
+  label,
+  value,
+  to,
+}: {
+  icon: ReactNode;
+  label: ReactNode;
+  value: ReactNode;
+  to?: string;
+}) {
+  const card = (
+    <Card size="sm" className={to ? "h-full transition-colors hover:bg-accent/40" : "h-full"}>
+      <CardContent className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <div className="truncate text-body-sm text-muted-foreground">{label}</div>
+          <div className="text-heading3 font-medium tabular-nums">{value ?? "—"}</div>
+        </div>
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground [&_svg]:size-4">
+          {icon}
+        </span>
+      </CardContent>
+    </Card>
+  );
+  if (!to) return card;
+  return (
+    <Link to={to} className="rounded-xl">
+      {card}
+    </Link>
+  );
+}
+
+function AddPluginDialog({
+  open,
+  onOpenChange,
+  onAdded,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onAdded: () => void;
+}) {
   const { t } = useLingui();
   const [displayName, setDisplayName] = useState("");
   const [source, setSource] = useState("");
@@ -198,6 +266,21 @@ function AddPluginForm({ onAdded }: { onAdded: () => void }) {
   const [logo, setLogo] = useState("");
   const [homepage, setHomepage] = useState("");
   const [busy, setBusy] = useState(false);
+
+  function reset() {
+    setDisplayName("");
+    setSource("");
+    setDescription("");
+    setCategory("");
+    setLogo("");
+    setHomepage("");
+  }
+
+  function close() {
+    if (busy) return;
+    reset();
+    onOpenChange(false);
+  }
 
   async function add(event: FormEvent) {
     event.preventDefault();
@@ -213,13 +296,9 @@ function AddPluginForm({ onAdded }: { onAdded: () => void }) {
         homepage: homepage.trim() || null,
         enabled: true,
       });
-      setDisplayName("");
-      setSource("");
-      setDescription("");
-      setCategory("");
-      setLogo("");
-      setHomepage("");
       onAdded();
+      reset();
+      onOpenChange(false);
     } catch (error) {
       toast.error(errorText(error, t`Could not add plugin`));
     } finally {
@@ -228,102 +307,124 @@ function AddPluginForm({ onAdded }: { onAdded: () => void }) {
   }
 
   return (
-    <form onSubmit={(event) => void add(event)} className="space-y-3 rounded-xl border p-4">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field>
-          <FieldLabel htmlFor="admin-plugin-name">
-            <Trans>Name</Trans>
-          </FieldLabel>
-          <Input
-            id="admin-plugin-name"
-            value={displayName}
-            maxLength={80}
-            required
-            onChange={(event) => setDisplayName(event.target.value)}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="admin-plugin-source">
-            <Trans>GitHub source</Trans>
-          </FieldLabel>
-          <Input
-            id="admin-plugin-source"
-            value={source}
-            maxLength={2048}
-            placeholder="https://github.com/owner/repo"
-            required
-            onChange={(event) => setSource(event.target.value)}
-          />
-        </Field>
-      </div>
-      <Disclosure summary={<Trans>Details</Trans>}>
-        <div className="mt-3 space-y-3">
-          <Field>
-            <FieldLabel htmlFor="admin-plugin-description">
-              <Trans>Description</Trans>
-            </FieldLabel>
-            <Input
-              id="admin-plugin-description"
-              value={description}
-              maxLength={2000}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </Field>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) onOpenChange(true);
+        else close();
+      }}
+    >
+      <DialogContent className="sm:max-w-lg">
+        <form onSubmit={(event) => void add(event)} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>
+              <Trans>Add plugin</Trans>
+            </DialogTitle>
+          </DialogHeader>
+
           <div className="grid gap-3 sm:grid-cols-2">
             <Field>
-              <FieldLabel htmlFor="admin-plugin-category">
-                <Trans>Category</Trans>
-              </FieldLabel>
-              <Select
-                value={category || "none"}
-                onValueChange={(value) => setCategory(!value || value === "none" ? "" : value)}
-              >
-                <SelectTrigger id="admin-plugin-category">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">{t`None`}</SelectItem>
-                  {PLUGIN_CATEGORIES.map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {CATEGORY_LABELS[value] ?? value}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="admin-plugin-logo">
-                <Trans>Logo URL</Trans>
+              <FieldLabel htmlFor="admin-plugin-name">
+                <Trans>Name</Trans>
               </FieldLabel>
               <Input
-                id="admin-plugin-logo"
-                value={logo}
+                id="admin-plugin-name"
+                value={displayName}
+                maxLength={80}
+                required
+                autoFocus
+                onChange={(event) => setDisplayName(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="admin-plugin-source">
+                <Trans>GitHub source</Trans>
+              </FieldLabel>
+              <Input
+                id="admin-plugin-source"
+                value={source}
                 maxLength={2048}
-                placeholder="https://"
-                onChange={(event) => setLogo(event.target.value)}
+                placeholder="https://github.com/owner/repo"
+                required
+                onChange={(event) => setSource(event.target.value)}
               />
             </Field>
           </div>
-          <Field>
-            <FieldLabel htmlFor="admin-plugin-homepage">
-              <Trans>Homepage</Trans>
-            </FieldLabel>
-            <Input
-              id="admin-plugin-homepage"
-              value={homepage}
-              maxLength={2048}
-              placeholder="https://"
-              onChange={(event) => setHomepage(event.target.value)}
-            />
-          </Field>
-        </div>
-      </Disclosure>
-      <div className="flex justify-end">
-        <Button type="submit" size="sm" disabled={busy || !displayName.trim() || !source.trim()}>
-          {busy ? <Trans>Adding…</Trans> : <Trans>Add plugin</Trans>}
-        </Button>
-      </div>
-    </form>
+
+          <Disclosure summary={<Trans>Details</Trans>}>
+            <div className="mt-3 space-y-3">
+              <Field>
+                <FieldLabel htmlFor="admin-plugin-description">
+                  <Trans>Description</Trans>
+                </FieldLabel>
+                <Input
+                  id="admin-plugin-description"
+                  value={description}
+                  maxLength={2000}
+                  onChange={(event) => setDescription(event.target.value)}
+                />
+              </Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="admin-plugin-category">
+                    <Trans>Category</Trans>
+                  </FieldLabel>
+                  <Select
+                    value={category || "none"}
+                    onValueChange={(value) => setCategory(!value || value === "none" ? "" : value)}
+                  >
+                    <SelectTrigger id="admin-plugin-category">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">{t`None`}</SelectItem>
+                      {PLUGIN_CATEGORIES.map((value) => (
+                        <SelectItem key={value} value={value}>
+                          {CATEGORY_LABELS[value] ?? value}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="admin-plugin-logo">
+                    <Trans>Logo URL</Trans>
+                  </FieldLabel>
+                  <Input
+                    id="admin-plugin-logo"
+                    value={logo}
+                    maxLength={2048}
+                    placeholder="https://"
+                    onChange={(event) => setLogo(event.target.value)}
+                  />
+                </Field>
+              </div>
+              <Field>
+                <FieldLabel htmlFor="admin-plugin-homepage">
+                  <Trans>Homepage</Trans>
+                </FieldLabel>
+                <Input
+                  id="admin-plugin-homepage"
+                  value={homepage}
+                  maxLength={2048}
+                  placeholder="https://"
+                  onChange={(event) => setHomepage(event.target.value)}
+                />
+              </Field>
+            </div>
+          </Disclosure>
+
+          <DialogFooter>
+            <Button type="button" variant="ghost" disabled={busy} onClick={close}>
+              <Trans>Cancel</Trans>
+            </Button>
+            <Button type="submit" disabled={busy || !displayName.trim() || !source.trim()}>
+              {busy ? <Trans>Adding…</Trans> : <Trans>Add plugin</Trans>}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -369,8 +470,11 @@ function PluginRow({ plugin, onChanged }: { plugin: DeploymentPlugin; onChanged:
 
   return (
     <li className="flex items-center gap-3 px-4 py-3">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-muted/40 text-muted-foreground">
+        <Package className="size-4" />
+      </span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-body">{plugin.displayName}</div>
+        <div className="truncate text-body font-medium">{plugin.displayName}</div>
         <div className="truncate text-body-sm text-muted-foreground">{plugin.source}</div>
       </div>
       <Switch
@@ -380,8 +484,15 @@ function PluginRow({ plugin, onChanged }: { plugin: DeploymentPlugin; onChanged:
         disabled={busy}
         onCheckedChange={(checked) => void update(checked)}
       />
-      <Button variant="ghost" size="sm" disabled={busy} onClick={() => void remove()}>
-        <Trans>Remove</Trans>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t`Remove ${plugin.displayName}`}
+        disabled={busy}
+        className="text-muted-foreground hover:text-destructive"
+        onClick={() => void remove()}
+      >
+        <Trash2 className="size-4" />
       </Button>
     </li>
   );

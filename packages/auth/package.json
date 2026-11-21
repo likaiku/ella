@@ -22,6 +22,7 @@
     "@ella/contracts": "workspace:*",
     "@ella/core": "workspace:*",
     "@ella/db": "workspace:*",
+    "@ella/logging": "workspace:*",
     "@ella/ui-tokens": "workspace:*",
     "better-auth": "1.7.18",
     "react": "19.3.1",

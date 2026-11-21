@@ -1,0 +1,84 @@
+# See ../../self-host-kubernetes.md before applying.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ella-postgres
+  labels:
+    ella.example/phase: foundation
+  namespace: ella
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ella-postgres
+  template:
+    metadata:
+      labels:
+        app: ella-postgres
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+              ephemeral-storage: 128Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+              ephemeral-storage: 2Gi
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ella-secrets
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_USER
+              value: ella
+            - name: POSTGRES_DB
+              value: ella
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            tcpSocket:
+              port: 5432
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+      terminationGracePeriodSeconds: 60
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: ella-database
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ella-postgres
+  labels:
+    ella.example/phase: foundation
+  namespace: ella
+spec:
+  selector:
+    app: ella-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432

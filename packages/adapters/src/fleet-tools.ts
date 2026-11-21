@@ -1,5 +1,5 @@
 import type { AdapterContext, JobPublisher } from "@ella/adapter-kit";
-import type { Actor, Group, MessageBlock } from "@ella/contracts";
+import type { Actor, Group } from "@ella/contracts";
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BotSectionName,
@@ -24,6 +24,7 @@ import {
   IsolationError,
   isRecordNotFound,
   SpaceDeletionInProgressError,
+  storedMessageBlocks,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import type { FleetCardSummary } from "./approval-ask.js";
@@ -1314,10 +1315,10 @@ export async function updateOwnBotFromTool(
   if (wantsImage && run.sourceMessageId) {
     const source = await deps.prisma.message.findUnique({
       where: { id: run.sourceMessageId },
-      select: { blocks: true, threadId: true },
+      select: { id: true, blocks: true, threadId: true },
     });
     if (source?.threadId === threadId) {
-      sourceImageArtifactIds = attachedImageArtifactIds(source.blocks as MessageBlock[]);
+      sourceImageArtifactIds = attachedImageArtifactIds(storedMessageBlocks(source));
     }
   }
   const avatar = await resolveUpdateBotAvatar({

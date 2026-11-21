@@ -11,6 +11,7 @@ import {
 import { resolveEncryptionKey } from "@ella/core";
 import { loadRootEnv } from "@ella/core/node/load-root-env";
 import { createDb, runAsSystem } from "@ella/db";
+import { bestEffort } from "@ella/logging";
 import { createSecretMigrationRepository } from "../secret-migration.js";
 
 loadRootEnv();
@@ -74,7 +75,7 @@ try {
 } finally {
   await infisical.close();
   await encrypted.close();
-  await realtime.close().catch(() => undefined);
-  await prisma.$disconnect().catch(() => undefined);
-  await pool.end().catch(() => undefined);
+  await bestEffort("close realtime connection", realtime.close());
+  await bestEffort("disconnect database client", prisma.$disconnect());
+  await bestEffort("close database pool", pool.end());
 }

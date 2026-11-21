@@ -1,4 +1,5 @@
 import {
+  ConnectorAuthUnavailableError,
   SandboxAllowanceUsedError,
   SandboxDamagedError,
   SandboxRateLimitError,
@@ -7,18 +8,15 @@ import {
   VoiceAccountError,
 } from "@ella/adapter-kit";
 import { ComputerRecoveryRequiredError } from "@ella/adapters";
-import {
-  databaseOutage,
-  IsolationError,
-  ProviderTransactionBusyError,
-  SpaceDeletionInProgressError,
-  SpaceOwnerRequiredError,
-} from "@ella/db";
+import { ConnectionSetupError } from "@ella/contracts";
+import { ClientError } from "@ella/core";
+import { databaseOutage, IsolationError, ProviderTransactionBusyError } from "@ella/db";
 import { enrichLogContext, getLogContext, getLogger } from "@ella/logging";
 import { markExpectedFailure } from "@ella/logging/hono";
 import { ORPCError, ValidationError } from "@orpc/server";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { clientErrorStatus } from "./client-error-status.js";
 import { voiceAccountErrorStatus } from "./voice.js";
 
 /** How long a client waits before asking again while the database fails over. */
@@ -73,12 +71,23 @@ export function handleRpcError(
   if (failedOnDatabaseOutage(error)) {
     throw new ORPCError("SERVICE_UNAVAILABLE", { cause: error });
   }
-  if (error instanceof SpaceOwnerRequiredError) {
-    throw new ORPCError("FORBIDDEN", { message: error.message, cause: error });
+  // A typed client error carries its own answer, so no route translates it.
+  if (error instanceof ClientError) {
+    const answer = new ORPCError(error.code, {
+      status: clientErrorStatus(error.kind),
+      message: error.message,
+      cause: error,
+    });
+    // An outage the caller is told to wait out is still reported, unless its thrower logged it.
+    logUnexpectedRpcError(answer, path);
+    throw answer;
   }
-  // A Space being deleted takes no new work; the caller learns it, nothing failed.
-  if (error instanceof SpaceDeletionInProgressError) {
-    throw new ORPCError("CONFLICT", { message: error.message, cause: error });
+  // What the person entered for a connection, or how their server answered its check.
+  if (error instanceof ConnectionSetupError) {
+    throw new ORPCError("BAD_REQUEST", { message: error.message, cause: error });
+  }
+  if (error instanceof ConnectorAuthUnavailableError) {
+    throw new ORPCError(error.code, { status: 400, message: error.message, cause: error });
   }
   // The user's own voice account refused the request: theirs to fix.
   if (error instanceof VoiceAccountError) {

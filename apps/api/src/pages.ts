@@ -3,7 +3,7 @@ import type { SecretStore } from "@ella/adapter-kit";
 import { forgetPageShareSecrets } from "@ella/adapters";
 import type { Actor, PageDetail, PageSummary, PageVisibility, SharedPage } from "@ella/contracts";
 import { pageShareTokenFromSlug, pageShareUrl } from "@ella/contracts";
-import { escapeSearchWildcards } from "@ella/core";
+import { ClientError, escapeSearchWildcards } from "@ella/core";
 import type { PageShareSecret, Prisma, PrismaClient } from "@ella/db";
 import { IsolationError, isRecordNotFound, runAsSystem } from "@ella/db";
 import { getLogger } from "@ella/logging";
@@ -66,9 +66,9 @@ async function requirePage(prisma: PrismaClient, actor: Actor, pageId: string) {
   return row;
 }
 
-export class PageListCursorError extends Error {
+export class PageListCursorError extends ClientError {
   constructor() {
-    super("Invalid page list cursor");
+    super("BAD_REQUEST", "Invalid page list cursor");
   }
 }
 
@@ -217,9 +217,9 @@ export async function pinPage(prisma: PrismaClient, actor: Actor, pageId: string
   );
 }
 
-export class PageShareConflictError extends Error {
+export class PageShareConflictError extends ClientError {
   constructor() {
-    super("The page's sharing changed at the same time; try again");
+    super("CONFLICT", "The page's sharing changed at the same time; try again");
   }
 }
 

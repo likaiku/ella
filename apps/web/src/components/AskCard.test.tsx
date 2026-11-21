@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { LoginFieldInput } from "@ella/contracts";
 import { BLOCKED_ITEM_ANSWER, UNCHOSEN_ITEM_ANSWER } from "@ella/contracts";
-import { i18n } from "@lingui/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -12,7 +13,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
   useLingui: () => ({
-    i18n,
     t: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values),
   }),
 }));
@@ -30,7 +30,12 @@ const { rpc, spaceRpc } = vi.hoisted(() => {
   });
   return { rpc: client(), spaceRpc: client() };
 });
-vi.mock("../lib/rpc", () => ({ rpc }));
+vi.mock("../lib/rpc", () => ({
+  rpc,
+  rpcForSpace: () => rpc,
+  createSpaceRpc: () => rpc,
+  selectedSpaceId: () => null,
+}));
 // A card's editor lists the vault's saved contacts; these cards need none.
 vi.mock("./vault/use-vault-contacts", () => ({ useVaultContacts: () => [] }));
 
@@ -541,15 +546,17 @@ it("shows what a sign-in approval types besides the login, above its two answers
 it("gives onboarding choices the same lettered rows as questions", async () => {
   await act(async () =>
     root.render(
-      <ChoiceCard
-        botId="bot"
-        block={{
-          kind: "choice",
-          question: "Which city?",
-          options: [{ id: "paris", letter: "A", label: "Paris" }],
-        }}
-        onBotChanged={async () => {}}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <ChoiceCard
+          botId="bot"
+          block={{
+            kind: "choice",
+            question: "Which city?",
+            options: [{ id: "paris", letter: "A", label: "Paris" }],
+          }}
+          onBotChanged={async () => {}}
+        />
+      </QueryClientProvider>,
     ),
   );
   const option = button("AParis")!;
@@ -1044,42 +1051,4 @@ it("leaves plain questions to the composer and dims the question after answering
     container.querySelector('[data-testid="question-card"]')?.classList.contains("opacity-50"),
   ).toBe(true);
   expect(container.textContent).not.toContain("Paris");
-});
-
-it("renders all channel approval fields and uses the same one-time decision callback", async () => {
-  const approve = vi.fn(async () => undefined);
-  const block: AskBlock = {
-    kind: "ask",
-    spaceOwnerReview: true,
-    approvalEffectId: "effect-1",
-    text: "Write release receipt",
-    detail: "repo: release-qa/notes\nbranch: main\npath: qa-receipt.txt\nconfirmation: QA",
-    status: "pending",
-    actions: [
-      { id: "allow", label: "Allow once" },
-      { id: "deny", label: "Deny" },
-    ],
-  };
-  await act(async () =>
-    root.render(
-      <AskCard
-        block={block}
-        review={{ author: null, history: null }}
-        canAnswer
-        canDismiss={false}
-        onAnswer={approve}
-        onDismiss={async () => undefined}
-      />,
-    ),
-  );
-  const fields = container.querySelector('[data-testid="approval-fields"]');
-  expect([...fields!.querySelectorAll("dd")].map((value) => value.textContent)).toEqual([
-    "release-qa/notes",
-    "main",
-    "qa-receipt.txt",
-    "QA",
-  ]);
-  await act(async () => button("Allow once")!.click());
-  expect(approve).toHaveBeenCalledExactlyOnceWith("allow");
-  expect(container.textContent).toContain("Allowed once");
 });

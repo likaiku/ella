@@ -1,11 +1,11 @@
+import { ORPCError } from "@orpc/server";
 import type {
   JobPublisher,
   NotificationProvider,
   ProductAnalytics,
   SandboxProvider,
 } from "@ella/adapter-kit";
-import { runContinueJob } from "@ella/adapter-kit";
-import { notifyMemberMessage } from "@ella/adapters";
+import { notifyMemberMessage, wakeRun } from "@ella/adapters";
 import type { Actor, GroupMember, MessageBlock, ReplyPreview } from "@ella/contracts";
 import {
   GROUP_MEMBER_MIN,
@@ -39,7 +39,6 @@ import {
   IsolationError,
   loadMessageAuthor,
   lockSpaceGroup,
-  primaryActiveRun,
   retireWaitingQuestionInTransaction,
   SpaceDeletionInProgressError,
   spaceTakesWork,
@@ -48,7 +47,6 @@ import {
   withTransactionRetry,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
-import { ORPCError } from "@orpc/server";
 import {
   buildSendPrompt,
   buildUserMessageBlocks,
@@ -71,8 +69,8 @@ export type ThreadTarget =
       groupId: string;
       threadId: string;
       groupName: string;
-      spaceOwnerApprovals?: boolean;
-      members: GroupMember[];
+      // A member's status changes with thread events, so the snapshot reads it with its cursor.
+      members: Omit<GroupMember, "status">[];
       memberBotIds: string[];
     };
 
@@ -166,14 +164,7 @@ export async function enqueueRunsNeedingContinue(
   runs: Array<{ id: string; status: string }>,
 ) {
   await Promise.all(
-    runs
-      .filter((run) => RUNS_NEEDING_CONTINUE.has(run.status))
-      .map((run) =>
-        jobs.enqueue(runContinueJob(run.id)).catch((error) => {
-          // The queued run is durable; the reconciler repairs a missed immediate wake.
-          getLogger().error("thread send enqueue", error);
-        }),
-      ),
+    runs.filter((run) => RUNS_NEEDING_CONTINUE.has(run.status)).map((run) => wakeRun(jobs, run.id)),
   );
 }
 
@@ -406,14 +397,12 @@ export async function resolveThreadTarget(
       name: member.bot.name,
       color: member.bot.color,
       avatarSet: resolveBotAvatarSet(member.bot.avatarSet),
-      status: primaryActiveRun(member.bot.runs)?.status ?? "idle",
     }));
     return {
       kind: "group",
       groupId: group.id,
       threadId: group.thread.id,
       groupName: group.name,
-      spaceOwnerApprovals: group.spaceOwnerApprovals,
       members,
       memberBotIds: members.map((member) => member.botId),
     };
@@ -1140,6 +1129,8 @@ export async function sendThreadMessage(
     // Subscribers catch up from the durable event cursor after a missed realtime wake.
     getLogger().error("thread send realtime notification", error);
   });
+  if (committed.runs.length > 0 || committed.routineRuns.length > 0)
+    await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
   if (
     memberMessageAlerts({
       callId,

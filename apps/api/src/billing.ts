@@ -1,9 +1,10 @@
-import { setTimeout as sleep } from "node:timers/promises";
+import { ORPCError } from "@orpc/server";
 import type {
   BillingByokPlan,
   BillingPrice,
   BillingProvider,
   BillingSubscriptionSnapshot,
+  PartnerProgram,
   ProductAnalytics,
   SandboxProvider,
 } from "@ella/adapter-kit";
@@ -14,7 +15,13 @@ import {
   BillingPaymentNotCompletedError,
 } from "@ella/adapter-kit";
 import { sandboxAllowance, sandboxHoursLeft } from "@ella/adapters";
-import type { Actor, AnalyticsEvent, BillingStatus, ByokInterval, ByokTier } from "@ella/contracts";
+import type {
+  Actor,
+  AnalyticsEvent,
+  BillingStatus,
+  ByokInterval,
+  ByokTier,
+} from "@ella/contracts";
 import {
   BYOK_TIERS,
   ByokTierSchema,
@@ -23,11 +30,12 @@ import {
   sandboxAllowanceHours,
   TRIAL_DAYS,
 } from "@ella/contracts";
-import type { BillingAccount, Prisma, PrismaClient } from "@ella/db";
+import { ClientError, retry } from "@ella/core";
+import type { BillingAccount, HeldLease, Prisma, PrismaClient } from "@ella/db";
 import {
+  assertLeaseHeld,
   billingAccountForOrganization,
   byokFreeUntil,
-  checkoutLeaseHeld,
   claimCheckoutLease,
   createBillingAccount,
   creditAccount,
@@ -36,6 +44,8 @@ import {
   hasBillingAccess,
   hasModelAccess,
   isLockTimeout,
+  LeaseHeldError,
+  LeaseLostError,
   lockCheckoutLease,
   MICROS_PER_DOLLAR,
   needsBillingPortal,
@@ -43,7 +53,6 @@ import {
   organizationOwnerHadTrial,
   organizationSeatCount,
   ownedBillingAccounts,
-  reconcileCreditPurchase,
   releaseByokTrialCheckout,
   releaseByokTrialCheckouts,
   releaseCheckoutLease,
@@ -51,12 +60,14 @@ import {
   replaceBillingCustomer,
   reserveByokTrialCheckout,
   syncBillingSnapshot,
+  syncCreditPurchases,
   unexpiredCreditAccount,
+  withLease,
 } from "@ella/db";
-import { getLogger } from "@ella/logging";
-import { ORPCError } from "@orpc/server";
+import { bestEffort, getLogger } from "@ella/logging";
 import { applyAccessGrants } from "./access-grants.js";
 import { createExperiments } from "./experiments.js";
+import { createPartnerSales } from "./partner-sales.js";
 import { createReferrals } from "./referrals.js";
 
 export { TRIAL_DAYS };
@@ -65,8 +76,14 @@ export const INVITED_TRIAL_DAYS = INVITED_TRIAL_WEEKS * 7;
 const PRICE_CACHE_MS = 60 * 60 * 1000;
 const CHECKOUT_LEASE_MS = 120_000;
 const CHECKOUT_LEASE_POLL_MS = 250;
-/** Keeps a held lease valid through a provider operation longer than one lease period. */
-const CHECKOUT_LEASE_RENEW_MS = CHECKOUT_LEASE_MS / 4;
+/** Another checkout, cancellation or plan change holds the organization's billing right now. */
+export class BillingBusyError extends ClientError {
+  constructor(options?: ErrorOptions) {
+    super("CONFLICT", "Billing is busy; try again shortly", "CONFLICT", options);
+    this.name = "BillingBusyError";
+  }
+}
+
 /** Runs `write` in one transaction while this request still holds the checkout lease. */
 type UnderLease = <R>(write: (tx: Prisma.TransactionClient) => Promise<R>) => Promise<R>;
 
@@ -107,6 +124,12 @@ export interface BillingService {
   changeTier(actor: Actor, tier: ByokTier): Promise<void>;
   /** Re-fetches the customer's subscription from the provider and overwrites the stored snapshot. */
   sync(customerId: string): Promise<void>;
+  /**
+   * Reports the customer's plan payments to the partner program and withdraws reversed ones, also
+   * for a customer whose organization was deleted. Rejects when a withdrawal failed or the
+   * payments could not be read; a failed sale report is left for the next event.
+   */
+  reportPartnerSales(customerId: string): Promise<void>;
   /** Syncs the actor's organization, e.g. on return from checkout before the webhook lands. */
   syncForActor(actor: Actor): Promise<void>;
   /** Pushes the organization's member count to the provider. Call when members change. */
@@ -184,6 +207,7 @@ export function createBillingService(deps: {
   webOrigin: string;
   analytics?: ProductAnalytics;
   experiments?: ReturnType<typeof createExperiments>;
+  partnerProgram?: PartnerProgram;
 }): BillingService {
   const { prisma, provider } = deps;
   const experiments = deps.experiments ?? createExperiments(undefined);
@@ -193,6 +217,7 @@ export function createBillingService(deps: {
   const mobileReturnUrl = `${returnUrl}?client=mobile`;
   const modelCredits = provider.describe().capabilities.modelCredits === true;
   const referrals = createReferrals(deps);
+  const partnerSales = createPartnerSales({ ...deps, program: deps.partnerProgram });
   let cachedPrice: { value: BillingPrice; expiresAt: number } | undefined;
 
   async function price(): Promise<BillingPrice | null> {
@@ -237,11 +262,10 @@ export function createBillingService(deps: {
     if (modelCredits && provider.listCreditPurchases) {
       const account = await prisma.billingAccount.findUnique({ where: { customerId } });
       if (account) {
-        let added = false;
-        for (const purchase of await provider.listCreditPurchases(customerId)) {
-          if ((await reconcileCreditPurchase(prisma, account.organizationId, purchase)) > 0)
-            added = true;
-        }
+        const listCreditPurchases = provider.listCreditPurchases.bind(provider);
+        const added = await syncCreditPurchases(prisma, account.organizationId, () =>
+          listCreditPurchases(customerId),
+        );
         await prisma.modelCreditAccount.updateMany({
           where: {
             organizationId: account.organizationId,
@@ -408,52 +432,93 @@ export function createBillingService(deps: {
 
   /**
    * Runs `work` holding the organization's checkout lease, one at a time across API instances.
-   * `underLease` runs writes that must not outlive the lease.
+   * `underLease` runs writes that must not outlive the lease. compat-shim(after v0.11.0): the
+   * lease also holds the billing account's checkout claim, which the previous release takes
+   * instead, so the two keep out of each other during a deploy.
    */
   async function withCheckoutLease<T>(
     organizationId: string,
     work: (underLease: UnderLease) => Promise<T>,
   ) {
     const deadline = Date.now() + CHECKOUT_LEASE_MS;
-    let leaseId = await claimCheckoutLease(prisma, organizationId, CHECKOUT_LEASE_MS);
-    while (!leaseId) {
-      if (Date.now() > deadline) throw new ORPCError("CONFLICT");
-      await sleep(CHECKOUT_LEASE_POLL_MS);
-      leaseId = await claimCheckoutLease(prisma, organizationId, CHECKOUT_LEASE_MS);
-    }
-    // A provider operation can outlast the lease's validity, so renew it while work runs; a
-    // deletion's cancellation then waits for the operation instead of taking the lease over
-    // mid-flight. A renewal that finds the lease lapsed leaves it to the next claimant.
-    const renew = setInterval(
-      () =>
-        void renewCheckoutLease(prisma, organizationId, leaseId, CHECKOUT_LEASE_MS).catch(() => {}),
-      CHECKOUT_LEASE_RENEW_MS,
-    );
-    renew.unref();
-    // The lease row stays locked until the writes commit, so no claimant takes it meanwhile.
-    const busy = () => new ORPCError("CONFLICT", { message: "Billing is busy; try again shortly" });
-    const underLease: UnderLease = (write) =>
-      prisma
-        .$transaction(async (tx) => {
-          if (!(await lockCheckoutLease(tx, organizationId, leaseId))) throw busy();
-          return write(tx);
-        })
-        .catch((error: unknown) => {
-          // A write that waited too long on another lock rolled back: busy, like a lost lease.
-          if (isLockTimeout(error)) throw busy();
-          throw error;
-        });
+    const attempt = () => {
+      let claimId: string | null = null;
+      // The claim's row stays locked until the writes commit, so no claimant takes it meanwhile.
+      const underLease =
+        (lease: HeldLease): UnderLease =>
+        (write) =>
+          prisma
+            .$transaction(async (tx) => {
+              if (!(await lockCheckoutLease(tx, organizationId, claimId!)))
+                throw new BillingBusyError();
+              await assertLeaseHeld(tx, lease);
+              return write(tx);
+            })
+            .catch((error: unknown) => {
+              // A write that waited too long on another lock rolled back: busy, like a lost lease.
+              if (isLockTimeout(error) || error instanceof LeaseLostError)
+                throw new BillingBusyError({ cause: error });
+              throw error;
+            });
+      return withLease(
+        prisma,
+        `billing-checkout:${organizationId}`,
+        {
+          ttlMs: CHECKOUT_LEASE_MS,
+          // A provider operation can outlast one lease period, so the claim is kept fresh with the
+          // lease; a deletion's cancellation then waits for the operation instead of taking over.
+          // A renewal racing the release below finds the claim already given back: not a loss.
+          onRenew: async () => {
+            const held = claimId;
+            if (!held) return true;
+            return (
+              (await renewCheckoutLease(prisma, organizationId, held, CHECKOUT_LEASE_MS)) ||
+              claimId !== held
+            );
+          },
+        },
+        async (lease) => {
+          claimId = await claimCheckoutLease(prisma, organizationId, CHECKOUT_LEASE_MS);
+          if (!claimId) throw new LeaseHeldError(lease.key);
+          try {
+            // Cut off while the claim was being taken: give it back rather than leave it to lapse.
+            lease.signal.throwIfAborted();
+            const result = await work(underLease(lease));
+            // A cancellation that took the lease or the previous release's claim over expired the
+            // sessions open at that moment, so a session created after it must not be handed back.
+            await prisma
+              .$transaction(async (tx) => {
+                await assertLeaseHeld(tx, lease);
+                if (!(await lockCheckoutLease(tx, organizationId, claimId!))) {
+                  throw new BillingBusyError();
+                }
+              })
+              .catch((error: unknown) => {
+                if (isLockTimeout(error)) throw new BillingBusyError({ cause: error });
+                throw error;
+              });
+            return result;
+          } finally {
+            const held = claimId;
+            claimId = null;
+            await bestEffort(
+              "release checkout claim",
+              releaseCheckoutLease(prisma, organizationId, held),
+            );
+          }
+        },
+      );
+    };
     try {
-      const result = await work(underLease);
-      // Renewal keeps the lease unless the database refused every attempt for a whole lease
-      // period. A cancellation that still took the lease over expired the sessions open at
-      // that moment, so a session created after it must not be handed back.
-      if (!(await checkoutLeaseHeld(prisma, organizationId, leaseId)))
-        throw new ORPCError("CONFLICT", { message: "Billing is busy; try again shortly" });
-      return result;
-    } finally {
-      clearInterval(renew);
-      await releaseCheckoutLease(prisma, organizationId, leaseId);
+      return await retry(attempt, {
+        attempts: Number.POSITIVE_INFINITY,
+        retryable: (error) => error instanceof LeaseHeldError && Date.now() < deadline,
+        delayMs: CHECKOUT_LEASE_POLL_MS,
+      });
+    } catch (error) {
+      if (error instanceof LeaseHeldError || error instanceof LeaseLostError)
+        throw new BillingBusyError({ cause: error });
+      throw error;
     }
   }
 
@@ -873,6 +938,13 @@ export function createBillingService(deps: {
     },
 
     sync,
+    async reportPartnerSales(customerId) {
+      const account = await prisma.billingAccount.findUnique({
+        where: { customerId },
+        select: { organizationId: true },
+      });
+      await partnerSales.report(customerId, account?.organizationId ?? null);
+    },
 
     async syncForActor(actor) {
       const { organizationId } = await organization(actor);

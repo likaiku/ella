@@ -13,6 +13,7 @@ import type {
   ScreenSession,
   TerminalRequest,
 } from "@ella/adapter-kit";
+import { SandboxFileTooLargeError } from "@ella/adapter-kit";
 import { canReleaseScreenLease, canTakeScreenLease } from "@ella/core";
 import { ComputerScreenUnavailableError, screenSessionKey } from "./computer-screens.js";
 import {
@@ -233,7 +234,7 @@ export class FakeSandboxProvider implements SandboxProvider {
     const file = this.requiredBox(computer).files.get(normalizeWorkspacePath(filePath));
     if (!file) throw new Error("computer file not found");
     if (options?.maxBytes !== undefined && file.content.byteLength > options.maxBytes) {
-      throw new Error(`computer file exceeds ${options.maxBytes} bytes`);
+      throw new SandboxFileTooLargeError(options.maxBytes);
     }
     return new Uint8Array(file.content);
   }

@@ -15,6 +15,7 @@ import {
   connectorToolRequiresApproval,
   decisiveActionApprovalRules,
   displayName,
+  HELPER_RESULT_TRIGGER,
   humanizeToolName,
   memoryWriteNeedsApproval,
   newSiteOutcome,
@@ -48,7 +49,8 @@ import {
   resolveAutoReviewChecker,
 } from "./auto-review.js";
 import { reviewWithBackups } from "./auto-review-backups.js";
-import { ELLA_DOCS_URLS } from "./builtin-skills.js";
+import { reportBotMessageWait } from "./bot-messages.js";
+import { ELLA_DOCS_URLS } from "./builtin-skills.prompt.js";
 import type { ExecutorDeps } from "./executor-deps.js";
 import { CATALOG_LOAD, CATALOG_SEARCH } from "./lazy-tool-catalog.js";
 import { findConnectedModelCredential } from "./model-selection.js";
@@ -74,6 +76,7 @@ import {
 import { enqueueSteeringContinuation, renewRunLease } from "./run-lifecycle.js";
 import { notifyRun } from "./run-notifications.js";
 import { resolveCompletedSecretLeftover } from "./run-secret.js";
+import { scheduleRunSecretsExpiry } from "./run-secrets-expiry.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
 import { callMediaTool } from "./run-tools-files.js";
@@ -91,7 +94,6 @@ type ApprovalCard = {
   summary: FleetCardSummary | undefined;
   batch: ToolBatch | undefined;
   onceOnly: boolean;
-  reviewerUserId?: string;
 };
 
 /** A tool call that passed its approval gate, as tool handlers receive it. */
@@ -181,22 +183,6 @@ export async function gateToolCall(
     toolName === approvalName || toolName === name || declaredReadOnly === false
       ? declaredReadOnly
       : ctx.tools.connector.get(toolName)?.readOnly;
-  // A background helper only reads, whatever the approval mode or rules: a connector call
-  // runs only when every action it names is declared read-only.
-  if (
-    run.trigger === BACKGROUND_HELPER_TRIGGER &&
-    viaConnector &&
-    !catalogControlRead &&
-    (unidentifiedAction ||
-      approvalToolNames.some((toolName) => declaredReadOnlyFor(toolName) !== true))
-  ) {
-    return {
-      result: refusal(
-        "helper_read_only",
-        `${name} can change something, and a background helper may only read. Don't retry; say in your result what the bot should do.`,
-      ),
-    };
-  }
   const connectorProviders = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
   const connectorKind = connectorKindFromToolName(approvalName, connectorProviders);
   const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
@@ -356,29 +342,7 @@ export async function gateToolCall(
             ),
           )
         : false));
-  const reviewer =
-    ctx.thread.groupId &&
-    viaConnector &&
-    connectorCall.route?.resourceId &&
-    (unidentifiedAction || approvalToolNames.some((tool) => declaredReadOnlyFor(tool) !== true))
-      ? await deps.prisma.spaceMember.findFirst({
-          where: {
-            spaceId: run.spaceId,
-            role: "owner",
-            space: {
-              chatGroups: {
-                some: {
-                  id: ctx.thread.groupId,
-                  archivedAt: null,
-                  spaceOwnerApprovals: true,
-                },
-              },
-            },
-          },
-          select: { userId: true },
-        })
-      : null;
-  const basePlan = USER_COMPUTER_TOOLS.has(name)
+  const plan = USER_COMPUTER_TOOLS.has(name)
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args)
     : planActionGate({
         resolved: approvalResolved,
@@ -394,7 +358,6 @@ export async function gateToolCall(
         newDestination: siteGate === "new",
         purchase: paying,
       });
-  const plan = reviewer && basePlan !== "deny" ? "ask" : basePlan;
   // Nobody is there to approve a purchase, or a sign-in that asks first, a webhook run reaches.
   if (paying && run.trigger === "webhook" && plan !== "deny") {
     await auditToolCall(ctx, name, "denied", {
@@ -469,6 +432,7 @@ export async function gateToolCall(
   // A fetch to a new site is gated like any action, so it needs an effect to approve.
   const applied =
     READ_ONLY_AGENT_TOOLS.has(name) &&
+    plan === "allow" &&
     siteGate !== "new" &&
     nextApprovedTool !== name &&
     !approvedEffectKey
@@ -586,21 +550,6 @@ export async function gateToolCall(
   }
 
   const needsApproval = gateDecision === "ask";
-  // Nobody sees a background helper's thread, so a card there would wait forever.
-  if (needsApproval && run.trigger === BACKGROUND_HELPER_TRIGGER) {
-    if (applied) {
-      await deps.prisma.externalEffect.updateMany({
-        where: { id: applied.effect.id, status: "intended" },
-        data: { status: "denied" },
-      });
-    }
-    return {
-      result: refusal(
-        "helper_cannot_ask_approval",
-        `${name} needs the owner's approval, and a background helper cannot ask. Don't retry; say in your result what the bot should ask for.`,
-      ),
-    };
-  }
   const call = createToolCall(ctx, {
     name,
     args,
@@ -617,8 +566,7 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    onceOnly: asksEveryTime || Boolean(reviewer),
-    reviewerUserId: reviewer?.userId,
+    onceOnly: asksEveryTime,
   };
 
   if (applied?.duplicate) {
@@ -822,14 +770,6 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
   await ctx.computer.checkpoint.flush();
   await persistTurnCheckpoint(ctx, executionId);
   await ctx.settleRunningHelpers();
-  const spaceOwnerReview = Boolean(card.reviewerUserId);
-  const approvalBlock = buildApprovalAskBlock(
-    applied!.effect.id,
-    name,
-    name === "update_bot" && "previousInstructions" in args ? { ...args, botId: bot.id } : args,
-    ctx.secrets,
-    card,
-  );
   const paused = await deps.events.pauseRunForInput({
     spaceId: run.spaceId,
     threadId: run.threadId,
@@ -838,10 +778,15 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
     attemptId: ctx.attempt.id,
     leaseOwner: ctx.workerId,
     leaseFence: ctx.fence,
+    onPaused: scheduleRunSecretsExpiry(deps.jobs, runId),
     blocks: [
-      approvalBlock.kind === "ask" && spaceOwnerReview
-        ? { ...approvalBlock, spaceOwnerReview }
-        : approvalBlock,
+      buildApprovalAskBlock(
+        applied!.effect.id,
+        name,
+        name === "update_bot" && "previousInstructions" in args ? { ...args, botId: bot.id } : args,
+        ctx.secrets,
+        card,
+      ),
     ],
   });
   // pauseRunForInput returning false after a successful renew means the run row no
@@ -851,18 +796,14 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
     throw new Error("Could not pause this run for approval; try sending again.");
   }
   await enqueueSteeringContinuation(deps, paused.continuationRunId);
-  await notifyRun(
-    deps,
-    run,
-    {
-      kind: "help",
-      title: `${displayName(bot.name, "Bot")} needs approval`,
-      body: `Review before ${name}`,
-      botId: bot.id,
-      threadId: thread.id,
-    },
-    { reviewerUserId: card.reviewerUserId },
-  );
+  await reportBotMessageWait(deps, run, bot, `approve ${name}`, ctx.attempt.id);
+  await notifyRun(deps, run, {
+    kind: "help",
+    title: `${displayName(bot.name, "Bot")} needs approval`,
+    body: `Review before ${name}`,
+    botId: bot.id,
+    threadId: thread.id,
+  });
   return pauseForApproval(ctx);
 }
 
@@ -879,6 +820,11 @@ async function reviewToolCall(
   const { injectedReview, checker, reviewSettings, memberChecker } = review;
   if (!injectedReview && !checker && !reviewSettings?.backups.length) return;
   try {
+    const delegated =
+      run.trigger === BACKGROUND_HELPER_TRIGGER || run.trigger === HELPER_RESULT_TRIGGER;
+    const userTask = delegated ? await ctx.trust.loadOwnerWords() : ctx.task.prompt;
+    // Older helpers and deleted origins cannot establish authorization from their brief.
+    if (delegated && !userTask.trim()) return { decision: "ask", reason: undefined };
     const botDescription = redactSecrets(`${bot.name}\n${bot.description}`, ctx.secrets);
     // A webhook run's task prompt carries the delivery, which someone else wrote, so the checker
     // gets only the owner's routine. With no routine to judge against, a person decides.
@@ -896,11 +842,7 @@ async function reviewToolCall(
           ? { url: redactSecrets(fetchUrl, ctx.secrets) }
           : redactToolArgsForReview(args, ctx.secrets),
       userTask: redactSecrets(
-        outsideRun
-          ? ownerWords
-          : ownerWordsOnly
-            ? await ctx.trust.loadOwnerWords()
-            : ctx.task.prompt,
+        outsideRun ? ownerWords : ownerWordsOnly ? await ctx.trust.loadOwnerWords() : userTask,
         ctx.secrets,
       ),
       botDescription,

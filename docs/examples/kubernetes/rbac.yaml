@@ -1,0 +1,49 @@
+# See ../../self-host-kubernetes.md before applying.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ella-controller
+  labels:
+    ella.example/phase: foundation
+  namespace: ella
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ella-computers
+  labels:
+    ella.example/phase: foundation
+  namespace: ella-sandboxes
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - create
+      - get
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - pods/exec
+    verbs:
+      - create
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ella-computers
+  labels:
+    ella.example/phase: foundation
+  namespace: ella-sandboxes
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ella-computers
+subjects:
+  - kind: ServiceAccount
+    name: ella-controller
+    namespace: ella
