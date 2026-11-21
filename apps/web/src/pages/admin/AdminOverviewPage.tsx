@@ -33,10 +33,10 @@ import { CheckCircle2, Clock3, Package, Plus, Trash2 } from "lucide-react";
 import type { FormEvent, ReactNode } from "react";
 import { useId, useState } from "react";
 import { Link } from "react-router-dom";
-import { SettingsGroup, SettingsRow } from "../../components/SettingsRows";
-import { useSpaceQueries } from "../../lib/query";
+import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
+import { useSpaceQueries } from "../../lib/query/query";
+import { errorText } from "../../lib/query/user-error";
 import { rpc } from "../../lib/rpc";
-import { errorText } from "../../lib/user-error";
 
 const CATEGORY_LABELS: Record<string, string> = {
   productivity: "Productivity",

@@ -20,6 +20,7 @@
     "@ella/contracts": "workspace:*",
     "@ella/core": "workspace:*",
     "@ella/db": "workspace:*",
+    "@ella/logging": "workspace:*",
     "@ella/page-kit": "workspace:*",
     "@testcontainers/postgresql": "12.2.1",
     "fflate": "0.8.3",

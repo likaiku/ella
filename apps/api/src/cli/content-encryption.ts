@@ -14,8 +14,8 @@ import {
   vaultItemsUnderOlderKeys,
   withSecretPersistence,
 } from "@ella/adapters";
-import { resolveContentEncryption, resolveEncryptionKey } from "@ella/core";
 import { loadRootEnv } from "@ella/core/node/load-root-env";
+import { resolveContentEncryption, resolveEncryptionKey } from "@ella/core/node/secrets-guard";
 import type { ContentMigrationMode } from "@ella/db";
 import {
   contentEncryptionStatus,
@@ -27,8 +27,8 @@ import {
   runAsSystem,
 } from "@ella/db";
 import { bestEffort } from "@ella/logging";
-import { moveMcpArgsIntoSecrets } from "../mcp-args-migration.js";
-import { createSecretMigrationRepository } from "../secret-migration.js";
+import { moveMcpArgsIntoSecrets } from "../integrations/mcp-args-migration.js";
+import { createSecretMigrationRepository } from "./secret-migration.js";
 
 loadRootEnv();
 await unwrapEnvFromKeyManager();

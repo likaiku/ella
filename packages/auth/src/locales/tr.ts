@@ -81,4 +81,16 @@ export const TR_MESSAGES: Record<string, string> = {
   "Join {organization}": "{organization} kuruluşuna katıl",
   "This invitation expires in 7 days. Sign in with this email address to accept it.":
     "Bu davetin süresi 7 gün içinde dolar. Kabul etmek için bu e-posta adresiyle oturum açın.",
+  "{inviter} invited you to {space} on Ella":
+    "{inviter} sizi Ella'da {space} alanına davet etti",
+  "{inviter} invited you to join {space} on Ella.":
+    "{inviter} sizi Ella'da {space} alanına katılmaya davet etti.",
+  "Join {space}": "{space} alanına katıl",
+  "This invitation expires in 7 days.": "Bu davetin süresi 7 gün içinde dolar.",
+  "Connect a model to start using Ella": "Ella’yu kullanmaya başlamak için bir model bağlayın",
+  "Your Ella plan has started, but your bots can't reply until a model is connected.":
+    "Ella planınız başladı, ancak bir model bağlanana kadar botlarınız yanıt veremez.",
+  "Sign in with your {subscriptions} subscription, or paste an API key.":
+    "{subscriptions} aboneliğinizle oturum açın veya bir API anahtarı yapıştırın.",
+  "Connect a model": "Model bağla",
 };

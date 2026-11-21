@@ -9,7 +9,7 @@ import { vaultImportProblemLines, vaultImportText } from "@ella/i18n/vault";
 import { Button } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
-import { SettingsPageHeader } from "../SettingsPageHeader";
+import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 
 /** The review of a CSV export read on this device, then what the import saved. */
 export function VaultImportPage({

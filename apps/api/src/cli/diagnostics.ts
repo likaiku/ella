@@ -6,10 +6,10 @@ import { contentKeyProviderFromEnv, unwrapEnvFromKeyManager } from "@ella/adapte
 import type { PrismaClient } from "@ella/db";
 import { createDb, runAsSystem } from "@ella/db";
 import { bestEffort } from "@ella/logging";
-import type { DiagnosticsInput } from "../diagnostics.js";
-import { renderDiagnostics } from "../diagnostics.js";
 import type { AppEnv } from "../env.js";
 import { loadEnv } from "../env.js";
+import type { DiagnosticsInput } from "../telemetry/diagnostics.js";
+import { renderDiagnostics } from "../telemetry/diagnostics.js";
 
 const RECENT_RUNS = 10;
 const serverFields = {

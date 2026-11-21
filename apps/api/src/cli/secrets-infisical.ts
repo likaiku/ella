@@ -8,11 +8,11 @@ import {
   secretStoreOptionsFromEnv,
   unwrapEnvFromKeyManager,
 } from "@ella/adapters";
-import { resolveEncryptionKey } from "@ella/core";
 import { loadRootEnv } from "@ella/core/node/load-root-env";
+import { resolveEncryptionKey } from "@ella/core/node/secrets-guard";
 import { createDb, runAsSystem } from "@ella/db";
 import { bestEffort } from "@ella/logging";
-import { createSecretMigrationRepository } from "../secret-migration.js";
+import { createSecretMigrationRepository } from "./secret-migration.js";
 
 loadRootEnv();
 await unwrapEnvFromKeyManager();

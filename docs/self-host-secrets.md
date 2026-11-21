@@ -8,16 +8,17 @@ overwrite an existing `.env` without an explicit backup and operator consent.**
 ## Published images: what the installer fills
 
 `bash install-images.sh` (without a pre-existing `.env`) copies
-`.env.images.example` and fills empty required keys with `openssl`:
+`.env.images.example` and fills empty keys with `openssl`:
 
-| Key                        | Installer fill         | Role                                                                        |
-| -------------------------- | ---------------------- | --------------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD`        | `openssl rand -hex 16` | Postgres owner password inside Compose (migrations)                         |
+| Key                        | Installer fill         | Role                                                                          |
+| -------------------------- | ---------------------- | ----------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`        | `openssl rand -hex 16` | Postgres owner password inside Compose (migrations)                           |
 | `POSTGRES_APP_PASSWORD`    | `openssl rand -hex 16` | Password of the app's `ella_app` login, which row-level security applies to |
-| `BETTER_AUTH_SECRET`       | `openssl rand -hex 32` | Auth/session signing                                                        |
-| `ENCRYPTION_KEY`           | `openssl rand -hex 32` | Encrypts stored credentials at rest                                         |
-| `SCREEN_PROXY_SECRET`      | `openssl rand -hex 32` | Signs short-lived `/novnc/*` screen capabilities                            |
-| `SANDBOX_SUPERVISOR_TOKEN` | `openssl rand -hex 32` | API ↔ sandbox supervisor auth                                               |
+| `BETTER_AUTH_SECRET`       | `openssl rand -hex 32` | Auth/session signing                                                          |
+| `ENCRYPTION_KEY`           | `openssl rand -hex 32` | Encrypts stored credentials at rest                                           |
+| `SCREEN_PROXY_SECRET`      | `openssl rand -hex 32` | Signs short-lived `/novnc/*` screen capabilities                              |
+| `SANDBOX_SUPERVISOR_TOKEN` | `openssl rand -hex 32` | API ↔ sandbox supervisor auth                                                 |
+| `ELLA_UPDATER_TOKEN`     | `openssl rand -hex 32` | Dedicated updater credential; unused until the updater profile is enabled     |
 
 Re-runs **preserve** an existing `.env` (they do not rotate secrets); they only append
 `POSTGRES_APP_PASSWORD` when an older `.env` lacks it. Empty
@@ -83,7 +84,7 @@ From `.env.images.example` (images installer). Leave blank if unused:
 | Key(s)                                                         | When needed                                                                                         |
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `OPENROUTER_API_KEY`                                           | Deployment-wide OpenRouter models                                                                   |
-| `TYPESAFE_API_KEY`                                             | Optional TypeSafe Jev Auto Review verifier (`ELLA_AUTO_REVIEW_PROVIDER=jev`)                        |
+| `TYPESAFE_API_KEY`                                             | Optional TypeSafe Jev Auto Review verifier (`ELLA_AUTO_REVIEW_PROVIDER=jev`)                      |
 | `COMPOSIO_API_KEY`                                             | Composio managed catalog                                                                            |
 | `E2B_API_KEY` / `DAYTONA_API_KEY` / `BOAT_API_KEY`             | Remote computers when `SANDBOX_PROVIDER` is not `docker`                                            |
 | `EMAIL_PROVIDER` / `EMAIL_API_KEY` / `SMTP_URL` / `EMAIL_FROM` | Optional account email via Resend API or SMTP                                                       |

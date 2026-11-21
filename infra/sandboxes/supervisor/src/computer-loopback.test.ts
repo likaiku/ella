@@ -2,7 +2,7 @@ import type * as NodeFsPromises from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { resolveSupervisorToken } from "@ella/core";
+import { resolveSupervisorToken } from "@ella/core/node/secrets-guard";
 import { deferred } from "@ella/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {

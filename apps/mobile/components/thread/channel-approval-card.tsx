@@ -9,7 +9,7 @@ import { plainAskTitle } from "../../lib/ask-title";
 import { useMobileTokens } from "../../lib/native";
 import { AskActions } from "../AskActions";
 import { AskReceiptView } from "../ask-receipt";
-import { BotAvatar } from "../bot-avatar";
+import { BotAvatar } from "../bots/bot-avatar";
 import { NativeActionButton } from "../native-action-button";
 import { NativeSymbol } from "../native-symbol";
 import type { MessageActionProps } from "./message-bubble";

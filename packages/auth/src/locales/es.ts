@@ -80,4 +80,15 @@ export const ES_MESSAGES: Record<string, string> = {
   "Join {organization}": "Unirte a {organization}",
   "This invitation expires in 7 days. Sign in with this email address to accept it.":
     "Esta invitación caduca en 7 días. Inicia sesión con esta dirección de correo para aceptarla.",
+  "{inviter} invited you to {space} on Ella": "{inviter} te invitó a {space} en Ella",
+  "{inviter} invited you to join {space} on Ella.":
+    "{inviter} te invitó a unirte a {space} en Ella.",
+  "Join {space}": "Unirte a {space}",
+  "This invitation expires in 7 days.": "Esta invitación caduca en 7 días.",
+  "Connect a model to start using Ella": "Conecta un modelo para empezar a usar Ella",
+  "Your Ella plan has started, but your bots can't reply until a model is connected.":
+    "Tu plan de Ella ya ha empezado, pero tus bots no pueden responder hasta que conectes un modelo.",
+  "Sign in with your {subscriptions} subscription, or paste an API key.":
+    "Inicia sesión con tu suscripción de {subscriptions} o pega una clave de API.",
+  "Connect a model": "Conectar un modelo",
 };

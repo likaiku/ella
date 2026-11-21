@@ -20,10 +20,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgeDollarSign, Info } from "lucide-react";
 import type { FormEvent } from "react";
 import { useState } from "react";
-import { formatBillingAmount } from "../lib/billing";
-import { useSpaceQueries } from "../lib/query";
+import { formatBillingAmount } from "../lib/billing/billing";
+import { useSpaceQueries } from "../lib/query/query";
+import { errorText } from "../lib/query/user-error";
 import { rpc } from "../lib/rpc";
-import { errorText } from "../lib/user-error";
 
 export function AdminAccessPage() {
   return (

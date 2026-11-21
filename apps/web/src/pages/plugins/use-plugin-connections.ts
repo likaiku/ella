@@ -14,11 +14,11 @@ import { fetchFresh, writeSaved } from "@ella/core/query";
 import { useLingui } from "@lingui/react/macro";
 import { queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { connectedAppMarks } from "../../lib/connected-apps";
-import { optionalCatalogFeedProbe } from "../../lib/optional-catalog-feed";
-import { useSpaceQueries } from "../../lib/query";
-import { rpc } from "../../lib/rpc";
-import { errorText } from "../../lib/user-error";
+import { connectedAppMarks } from "../../lib/integrations/connected-apps";
+import { optionalCatalogFeedProbe } from "../../lib/integrations/optional-catalog-feed";
+import { useSpaceQueries } from "../../lib/query/query";
+import { rpc } from "../../lib/query/rpc";
+import { errorText } from "../../lib/query/user-error";
 
 const NO_CATALOG: ConnectionCatalogItem[] = [];
 const NO_CONNECTIONS: Connection[] = [];

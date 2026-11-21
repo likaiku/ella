@@ -67,6 +67,12 @@ describe("the updater compose service", () => {
 
   it("is opt-in because it grants root-equivalent Docker access", () => {
     expect(updater.profiles).toEqual(["updater"]);
+    expect(updater.environment?.ELLA_COMPUTER_IMAGE).toBe(
+      `\${ELLA_COMPUTER_IMAGE:-ghcr.io/likaiku/ella/computer}`,
+    );
+    expect(updater.environment?.ELLA_AUTO_UPDATE_INTERVAL_HOURS).toBe(
+      interpolated("ELLA_AUTO_UPDATE_INTERVAL_HOURS", "0"),
+    );
   });
 
   it("publishes nothing on the host", () => {

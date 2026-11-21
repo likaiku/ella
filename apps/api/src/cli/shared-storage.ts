@@ -8,8 +8,8 @@ import {
   PrismaPushTokenStore,
   unwrapEnvFromKeyManager,
 } from "@ella/adapters";
-import { resolveEncryptionKey } from "@ella/core";
 import { loadRootEnv } from "@ella/core/node/load-root-env";
+import { resolveEncryptionKey } from "@ella/core/node/secrets-guard";
 import { createDb } from "@ella/db";
 
 loadRootEnv();

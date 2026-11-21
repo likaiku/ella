@@ -80,4 +80,15 @@ export const RU_MESSAGES: Record<string, string> = {
   "Join {organization}": "Присоединиться к {organization}",
   "This invitation expires in 7 days. Sign in with this email address to accept it.":
     "Приглашение действует 7 дней. Чтобы принять его, войдите с этим адресом электронной почты.",
+  "{inviter} invited you to {space} on Ella": "{inviter} приглашает вас в {space} в Ella",
+  "{inviter} invited you to join {space} on Ella.":
+    "{inviter} приглашает вас присоединиться к {space} в Ella.",
+  "Join {space}": "Присоединиться к {space}",
+  "This invitation expires in 7 days.": "Приглашение действует 7 дней.",
+  "Connect a model to start using Ella": "Подключите модель, чтобы начать пользоваться Ella",
+  "Your Ella plan has started, but your bots can't reply until a model is connected.":
+    "Ваш тариф Ella уже действует, но ваши боты не смогут отвечать, пока не подключена модель.",
+  "Sign in with your {subscriptions} subscription, or paste an API key.":
+    "Войдите с подпиской {subscriptions} или вставьте ключ API.",
+  "Connect a model": "Подключить модель",
 };

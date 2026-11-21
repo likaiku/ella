@@ -2,8 +2,8 @@ import type { IntegrationCatalogResult, IntegrationCatalogSurface } from "@ella/
 import { Button, Input } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
-import { rpc } from "../../lib/rpc";
-import { errorText } from "../../lib/user-error";
+import { rpc } from "../../lib/query/rpc";
+import { errorText } from "../../lib/query/user-error";
 import { ViewTitle } from "./parts";
 
 export type DomainSearchState = ReturnType<typeof useDomainSearch>;

@@ -10,7 +10,7 @@ import {
 import { Trans } from "@lingui/react/macro";
 import type { ComponentType, ReactNode } from "react";
 import { Component } from "react";
-import { lazyComponent } from "../lib/preload-recovery";
+import { lazyComponent } from "../lib/platform/preload-recovery";
 
 type ErrorBoundaryProps = {
   children: ReactNode;

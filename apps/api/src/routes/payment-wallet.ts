@@ -1,9 +1,13 @@
+import { ORPCError } from "@orpc/server";
 import { PaymentWalletRequestRejected } from "@ella/adapter-kit";
 import type { PaymentWalletDeps } from "@ella/adapters";
-import { connectPaymentWallet, disconnectPaymentWallet, paymentWalletStatus } from "@ella/adapters";
+import {
+  connectPaymentWallet,
+  disconnectPaymentWallet,
+  paymentWalletStatus,
+} from "@ella/adapters";
 import { recordSecurityEvent } from "@ella/db";
-import { ORPCError } from "@orpc/server";
-import { paymentWalletConnectedEvent } from "../security-audit.js";
+import { paymentWalletConnectedEvent } from "../auth/security-audit.js";
 import type { RouterContext } from "./context.js";
 
 export function paymentWalletRoutes(ctx: RouterContext) {

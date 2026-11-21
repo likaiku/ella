@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ORPCError } from "@orpc/server";
 import {
   applyMcpSourcePreset,
   createPluginMarketplace,
@@ -15,37 +16,22 @@ import { ConnectionSetupError } from "@ella/contracts";
 import { ClientError, comparePlugins, containsSecret, matchesPluginQuery } from "@ella/core";
 import type { Prisma } from "@ella/db";
 import { AVAILABILITY_SELECT, availableInSpace, itemSecretIn, spaceAvailability } from "@ella/db";
-import { ORPCError } from "@orpc/server";
-import { requireAdmin } from "../admins.js";
-import { deploymentPluginEntries, pluginSettings } from "../deployment-plugins.js";
-import { searchIntegrationCatalog } from "../integration-catalog.js";
-import { assertMcpRemoteEndpoint, mayUsePrivateEndpoint } from "../mcp-servers.js";
+import { requireAdmin } from "../auth/admins.js";
+import { searchIntegrationCatalog } from "../integrations/integration-catalog.js";
+import { assertMcpRemoteEndpoint, mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import {
   installConfig,
   installPlugin,
   lockPluginInstalls,
   rethrowUnlessPluginSourceFailed,
   setPluginParts,
-} from "../plugin-installs.js";
+} from "../integrations/plugin-installs.js";
 import {
   approvedPluginEntries,
   listPluginSubmissions,
   reviewPluginSubmission,
-} from "../plugin-submissions.js";
-import type { RouterDeps } from "../router.js";
+} from "../integrations/plugin-submissions.js";
 import type { RouterContext } from "./context.js";
-
-const EMPTY_PLUGIN_CATALOG = {
-  entries: [],
-  unavailableRegistries: [],
-  skippedEntries: 0,
-};
-
-/** Installing a plugin fetches remote content, so an admin can turn it off deployment-wide. */
-async function requireGithubInstalls(deps: RouterDeps) {
-  if (!(await pluginSettings(deps.prisma)).githubInstallEnabled)
-    throw new ORPCError("FORBIDDEN", { message: "Plugin installation is turned off" });
-}
 
 export function capabilitiesRoutes(ctx: RouterContext) {
   const { deps, removeMcpServerInTransaction, authed } = ctx;
@@ -88,25 +74,15 @@ export function capabilitiesRoutes(ctx: RouterContext) {
   return {
     marketplace: {
       catalog: authed.marketplace.catalog.handler(async ({ input }) => {
-        const [settings, deployment] = await Promise.all([
-          pluginSettings(deps.prisma),
-          deploymentPluginEntries(deps.prisma),
+        const [catalog, approved] = await Promise.all([
+          pluginMarketplace.catalog(input.query),
+          approvedPluginEntries(deps.prisma),
         ]);
-        // A deployment can keep its own listings while hiding every public registry.
-        const [catalog, approved] = settings.marketplaceEnabled
-          ? await Promise.all([
-              pluginMarketplace.catalog(input.query),
-              approvedPluginEntries(deps.prisma),
-            ])
-          : [EMPTY_PLUGIN_CATALOG, [] as Awaited<ReturnType<typeof approvedPluginEntries>>];
         // A plugin also listed by another registry shows once, as the version we reviewed.
-        const reviewed = new Set(
-          [...deployment, ...approved].map((entry) => entry.installedSource),
-        );
+        const reviewed = new Set(approved.map((entry) => entry.installedSource));
         return {
           ...catalog,
           entries: [
-            ...deployment.filter((entry) => matchesPluginQuery(entry, input.query)),
             ...approved.filter((entry) => matchesPluginQuery(entry, input.query)),
             ...catalog.entries.filter((entry) => !reviewed.has(entry.installedSource)),
           ].sort(comparePlugins),
@@ -156,7 +132,6 @@ export function capabilitiesRoutes(ctx: RouterContext) {
       }),
       install: authed.capabilities.install.handler(async ({ context, input }) => {
         if (input.kind === "plugin") {
-          await requireGithubInstalls(deps);
           return installPlugin(
             {
               prisma: deps.prisma,
@@ -284,7 +259,6 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         };
       }),
       pluginPreview: authed.capabilities.pluginPreview.handler(async ({ context, input }) => {
-        await requireGithubInstalls(deps);
         try {
           const preview = await previewPluginInstall({
             source: input.source,
@@ -320,7 +294,6 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       pluginParts: authed.capabilities.pluginParts.handler(async ({ context, input }) => {
-        await requireGithubInstalls(deps);
         const notify: Array<{ threadId: string; seq: number }> = [];
         const install = await setPluginParts(
           {

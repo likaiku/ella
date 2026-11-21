@@ -30,9 +30,9 @@ import { ArrowUpRight, Inbox } from "lucide-react";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { PluginLogo } from "../components/integrations/plugin-marketplace";
-import { useSpaceQueries } from "../lib/query";
+import { useSpaceQueries } from "../lib/query/query";
+import { errorText } from "../lib/query/user-error";
 import { rpc } from "../lib/rpc";
-import { errorText } from "../lib/user-error";
 
 function ExternalLink({ href }: { href: string }) {
   return (

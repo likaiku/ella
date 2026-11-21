@@ -1,3 +1,4 @@
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { toggleEnabledModelId } from "@ella/core";
 import {
   Button,
@@ -8,9 +9,8 @@ import {
   ListSearchInput,
   OptionSelect,
 } from "@ella/ui-web";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import { ModelPreflightFeedback } from "../../components/ModelConnectionPreflightNotice";
-import { ModelHeadersEditor } from "../../components/ModelHeadersEditor";
+import { ModelPreflightFeedback } from "../../components/models/ModelConnectionPreflightNotice";
+import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { useListSearch } from "../../lib/use-list-search";
 
 import type { ModelSettingsState } from "./use-model-settings";

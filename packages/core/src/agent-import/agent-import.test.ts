@@ -2,7 +2,7 @@ import type { AgentImportFile } from "@ella/contracts";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@ella/contracts";
 import { expectLinearTime } from "@ella/contracts/test-timing";
 import { describe, expect, it } from "vitest";
-import { parseSkillMd } from "../agent-skill.js";
+import { parseSkillMd } from "../skills/agent-skill.js";
 import {
   AGENT_IMPORT_PROMPT,
   agentImportFolder,

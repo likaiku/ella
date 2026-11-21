@@ -5,10 +5,10 @@ import type { RequestListener, Server } from "node:http";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { EllaDesktop } from "@ella/contracts";
 import type { ElectronApplication } from "@playwright/test";
 import { _electron as electron, expect, test } from "@playwright/test";
-import { prepareHostComputer } from "../src/host-computer.js";
+import type { EllaDesktop } from "@ella/contracts";
+import { prepareHostComputer } from "../src/main/this-computer/host-computer.js";
 import { shownWindow } from "./shown-window.js";
 
 const APP_MARKER = "Local Ella stack ready";
@@ -447,7 +447,7 @@ for (const hasStackFiles of [false, true]) {
     expect(await readLog()).toEqual([]);
     expect(
       await app.evaluate(
-        ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("stop-local-stack")?.visible,
+        ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById("quit-and-stop-bots")?.visible,
       ),
     ).toBe(false);
   });
@@ -589,7 +589,9 @@ test("the desktop never exposes server administration or account impersonation",
   await expect(main.getByText(APP_MARKER)).toBeVisible();
   expect(
     await main.evaluate(
-      () => "localSettings" in (window as typeof window & { ellaDesktop: EllaDesktop }).ellaDesktop,
+      () =>
+        "localSettings" in
+        (window as typeof window & { ellaDesktop: EllaDesktop }).ellaDesktop,
     ),
   ).toBe(false);
   expect(

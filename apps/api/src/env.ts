@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { WorkspaceExportLimits } from "@ella/adapter-kit";
 import type {
   ApnsVoipConfig,
   MessagingEnvironmentValues,
@@ -14,23 +15,24 @@ import {
   resolveSandboxProvider,
   sandboxProviderOptionsFromEnv,
   secretStoreOptionsFromEnv,
+  workspaceSaveLimits,
 } from "@ella/adapters";
 import type { OidcConfig, SocialAuthConfig } from "@ella/auth";
 import { socialAuthFromFields } from "@ella/auth";
 import type { LabFeature, MinimumClientBuilds, NavLink } from "@ella/contracts";
 import { isPrivateNetworkHost, parseMinimumClientBuilds, parseNavLinks } from "@ella/contracts";
 import { parseCrispWebsiteId } from "@ella/contracts/content-security-policy";
+import { attachmentCountFromEnv, phoneCallSettings, uploadSizeFromEnv } from "@ella/core";
 import {
-  attachmentCountFromEnv,
-  phoneCallSettings,
   resolveAuthSecret,
   resolveContentEncryption,
   resolveEncryptionKey,
   resolveScreenProxySecret,
   resolveSupervisorToken,
-  uploadSizeFromEnv,
-} from "@ella/core";
+} from "@ella/core/node/secrets-guard";
 import { getLogger, monitoringPseudonymSecret } from "@ella/logging";
+import type { DeploymentVoice } from "./voice/deployment-config.js";
+import { deploymentVoiceFromEnv } from "./voice/deployment-config.js";
 
 export { resolveCloudAgentProvider, resolveSandboxProvider } from "@ella/adapters";
 
@@ -38,6 +40,7 @@ export { resolveCloudAgentProvider, resolveSandboxProvider } from "@ella/adapter
 const DEFAULT_WEB_ORIGIN = "http://127.0.0.1:5173";
 
 export interface AppEnv extends MessagingEnvironmentValues {
+  deploymentVoice?: DeploymentVoice;
   passwordAuth?: boolean;
   /** Opt-in Have I Been Pwned check for new passwords. Default off: it calls an outside service. */
   breachedPasswordCheck?: boolean;
@@ -87,6 +90,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   phoneCallRingSeconds: number;
   phoneCallCooldownMinutes: number;
   maxUploadSizeBytes: number;
+  /** What one computer save may copy; the worker reads the same setting. */
+  workspaceSaveLimits: WorkspaceExportLimits;
   maxAttachmentsPerMessage: number;
   /** Bot replies longer than this are read aloud as a summary; unset reads every reply in full. */
   voiceSummaryMinChars: number | undefined;
@@ -276,7 +281,12 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     adminEmails: list(source.ELLA_ADMIN_EMAILS).map((email) => email.toLowerCase()),
     ...phoneCallSettings(source),
     maxUploadSizeBytes: uploadSizeFromEnv(source),
+    workspaceSaveLimits: workspaceSaveLimits(source),
     maxAttachmentsPerMessage: attachmentCountFromEnv(source),
+    deploymentVoice: deploymentVoiceFromEnv(
+      source.DEPLOYMENT_VOICE,
+      source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
+    ),
     voiceSummaryMinChars: voiceSummaryMinCharsFromEnv(source.VOICE_SUMMARY_MIN_CHARS),
     sandboxSupervisorUrl: source.SANDBOX_SUPERVISOR_URL ?? "http://127.0.0.1:7091",
     sandboxSupervisorToken:

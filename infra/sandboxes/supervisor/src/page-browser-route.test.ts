@@ -1,5 +1,5 @@
 import { Duplex, PassThrough, Readable, Writable } from "node:stream";
-import { resolveSupervisorToken } from "@ella/core";
+import { resolveSupervisorToken } from "@ella/core/node/secrets-guard";
 import { deferred } from "@ella/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

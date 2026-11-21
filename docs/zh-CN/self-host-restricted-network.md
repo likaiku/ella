@@ -59,9 +59,9 @@ bash install-images.sh --offline
 
 ```env
 ELLA_IMAGE=registry.example.com/mirror/ella/app
-ELLA_IMAGE_TAG=edge
+ELLA_IMAGE_TAG=latest
 ELLA_COMPUTER_IMAGE=registry.example.com/mirror/ella/computer
-ELLA_COMPUTER_IMAGE_TAG=edge
+ELLA_COMPUTER_IMAGE_TAG=latest
 POSTGRES_IMAGE=registry.example.com/library/postgres@sha256:<trusted-postgres-digest>
 BUSYBOX_IMAGE=registry.example.com/library/busybox@sha256:<trusted-busybox-digest>
 ```

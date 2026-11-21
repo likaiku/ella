@@ -1,7 +1,7 @@
 import { MESSAGING_EMAIL_SUFFIX } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import { runAsSystem } from "@ella/db";
-import { modelCreditBillingEnabled } from "../run-model.js";
+import { modelCreditBillingEnabled } from "../runs/turn/run-model.js";
 
 export type PersonalCliAccessCheck = () => Promise<string | undefined>;
 

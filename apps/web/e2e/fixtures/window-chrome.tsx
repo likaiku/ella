@@ -2,7 +2,7 @@ import { messages } from "@ella/i18n/locales/en/messages.po";
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { createRoot } from "react-dom/client";
-import { WindowChrome } from "../../src/pages/WindowChrome";
+import { WindowChrome } from "../../src/components/WindowChrome";
 import "../../src/styles.css";
 
 const i18n = setupI18n({

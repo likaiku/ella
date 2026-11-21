@@ -77,4 +77,15 @@ export const HE_MESSAGES: Record<string, string> = {
   "Join {organization}": "הצטרפות ל-{organization}",
   "This invitation expires in 7 days. Sign in with this email address to accept it.":
     "ההזמנה תפוג בעוד 7 ימים. כדי לקבל אותה, יש להתחבר עם כתובת האימייל הזו.",
+  "{inviter} invited you to {space} on Ella": "{inviter} הזמין/ה אותך ל-{space} ב-Ella",
+  "{inviter} invited you to join {space} on Ella.":
+    "{inviter} הזמין/ה אותך להצטרף ל-{space} ב-Ella.",
+  "Join {space}": "הצטרפות ל-{space}",
+  "This invitation expires in 7 days.": "ההזמנה תפוג בעוד 7 ימים.",
+  "Connect a model to start using Ella": "חיבור מודל כדי להתחיל להשתמש ב-Ella",
+  "Your Ella plan has started, but your bots can't reply until a model is connected.":
+    "התוכנית שלך ב-Ella התחילה, אבל הבוטים שלך לא יוכלו לענות עד שיחובר מודל.",
+  "Sign in with your {subscriptions} subscription, or paste an API key.":
+    "אפשר להתחבר עם המינוי שלך ל-{subscriptions} או להדביק מפתח API.",
+  "Connect a model": "חיבור מודל",
 };

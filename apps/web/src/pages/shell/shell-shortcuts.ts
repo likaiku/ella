@@ -1,7 +1,7 @@
 import type { DesktopMenuCommand } from "@ella/contracts";
 import { isDesktopMenuCommand } from "@ella/contracts";
 import { useEffect, useEffectEvent } from "react";
-import { desktopBridge } from "../../lib/desktop";
+import { desktopBridge } from "../../lib/platform/desktop";
 import { useEventListener } from "../../lib/use-event-listener";
 
 export type ShellShortcut =

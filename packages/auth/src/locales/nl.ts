@@ -79,4 +79,16 @@ export const NL_MESSAGES: Record<string, string> = {
   "Join {organization}": "Word lid van {organization}",
   "This invitation expires in 7 days. Sign in with this email address to accept it.":
     "Deze uitnodiging verloopt over 7 dagen. Log in met dit e-mailadres om haar te accepteren.",
+  "{inviter} invited you to {space} on Ella":
+    "{inviter} heeft je uitgenodigd voor {space} op Ella",
+  "{inviter} invited you to join {space} on Ella.":
+    "{inviter} heeft je uitgenodigd om lid te worden van {space} op Ella.",
+  "Join {space}": "Word lid van {space}",
+  "This invitation expires in 7 days.": "Deze uitnodiging verloopt over 7 dagen.",
+  "Connect a model to start using Ella": "Verbind een model om Ella te gaan gebruiken",
+  "Your Ella plan has started, but your bots can't reply until a model is connected.":
+    "Je Ella-abonnement is gestart, maar je bots kunnen pas antwoorden als er een model is verbonden.",
+  "Sign in with your {subscriptions} subscription, or paste an API key.":
+    "Log in met je abonnement op {subscriptions} of plak een API-sleutel.",
+  "Connect a model": "Model verbinden",
 };

@@ -79,4 +79,16 @@ export const JA_MESSAGES: Record<string, string> = {
   "Join {organization}": "{organization}に参加",
   "This invitation expires in 7 days. Sign in with this email address to accept it.":
     "この招待は7日後に期限切れになります。承諾するには、このメールアドレスでサインインしてください。",
+  "{inviter} invited you to {space} on Ella":
+    "{inviter}さんがEllaの{space}にあなたを招待しました",
+  "{inviter} invited you to join {space} on Ella.":
+    "{inviter}さんがEllaの{space}への参加にあなたを招待しました。",
+  "Join {space}": "{space}に参加",
+  "This invitation expires in 7 days.": "この招待は7日後に期限切れになります。",
+  "Connect a model to start using Ella": "Ellaを使い始めるにはモデルを接続してください",
+  "Your Ella plan has started, but your bots can't reply until a model is connected.":
+    "Ellaのプランは開始していますが、モデルを接続するまでボットは返信できません。",
+  "Sign in with your {subscriptions} subscription, or paste an API key.":
+    "{subscriptions}のサブスクリプションでサインインするか、APIキーを貼り付けてください。",
+  "Connect a model": "モデルを接続",
 };

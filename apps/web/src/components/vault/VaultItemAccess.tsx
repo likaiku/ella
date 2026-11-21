@@ -6,7 +6,7 @@ import { ToggleGroup, ToggleGroupItem } from "@ella/ui-web";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSpaceQueries } from "../../lib/query";
+import { useSpaceQueries } from "../../lib/query/query";
 import type { AgentAccess } from "../integrations/agent-access";
 import { AgentAccessControl } from "../integrations/agent-access";
 

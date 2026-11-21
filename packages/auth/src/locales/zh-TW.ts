@@ -72,4 +72,14 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Join {organization}": "加入 {organization}",
   "This invitation expires in 7 days. Sign in with this email address to accept it.":
     "此邀請將在 7 天後過期。請使用此電子郵件地址登入以接受邀請。",
+  "{inviter} invited you to {space} on Ella": "{inviter} 邀請你加入 Ella 上的 {space}",
+  "{inviter} invited you to join {space} on Ella.": "{inviter} 邀請你加入 Ella 上的 {space}。",
+  "Join {space}": "加入 {space}",
+  "This invitation expires in 7 days.": "此邀請將在 7 天後過期。",
+  "Connect a model to start using Ella": "連接模型即可開始使用 Ella",
+  "Your Ella plan has started, but your bots can't reply until a model is connected.":
+    "你的 Ella 方案已開始，但在連接模型之前，你的機器人無法回覆。",
+  "Sign in with your {subscriptions} subscription, or paste an API key.":
+    "使用你的 {subscriptions} 訂閱登入，或貼上 API 金鑰。",
+  "Connect a model": "連接模型",
 };

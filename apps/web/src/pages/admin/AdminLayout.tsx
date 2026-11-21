@@ -4,8 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, CircleDollarSign, LayoutDashboard, Package, ShieldCheck } from "lucide-react";
 import { Link, Navigate, NavLink, Outlet } from "react-router-dom";
 import { PageLoading } from "../../components/PageLoading";
-import { useSpaceQueries } from "../../lib/query";
-import { WindowChrome } from "../WindowChrome";
+import { WindowChrome } from "../../components/WindowChrome";
+import { useSpaceQueries } from "../../lib/query/query";
 
 function navClass({ isActive }: { isActive: boolean }) {
   return cn(

@@ -1,5 +1,5 @@
 import type { AdminOverview } from "@ella/contracts";
-import { requireAdmin } from "../admins.js";
+import { requireAdmin } from "../auth/admins.js";
 import {
   createDeploymentPlugin,
   listDeploymentPlugins,
