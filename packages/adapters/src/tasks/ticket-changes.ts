@@ -1,6 +1,8 @@
 import type { JobPublisher } from "@ella/adapter-kit";
 import type { LabFeature } from "@ella/contracts";
 import type { BoardEvents, PrismaClient } from "@ella/db";
+import { getLogger } from "@ella/logging";
+import { settleDeliveryForTicket } from "./delivery-handoff.js";
 import { wakeTicketAssignee } from "./ticket-wake.js";
 
 export type TicketChange = {
@@ -32,5 +34,8 @@ export function createTicketChangeNotifier(deps: {
         botId: change.assigneeBotId,
       });
     }
+    await settleDeliveryForTicket(deps.prisma, change.ticketId).catch((error: unknown) => {
+      getLogger().warn("delivery handoff settle failed", { error });
+    });
   };
 }

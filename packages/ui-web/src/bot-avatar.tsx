@@ -205,7 +205,7 @@ export const BotAvatar = memo(function BotAvatar({
         viewBox={VIEWBOX}
         aria-hidden="true"
         className={cn(
-          "overflow-visible transition-transform duration-300",
+          "ella-shape-avatar overflow-visible transition-transform duration-300",
           isWorking
             ? "animate-pulse scale-[1.04] motion-reduce:animate-none"
             : "hover:scale-[1.03] motion-reduce:hover:scale-100",

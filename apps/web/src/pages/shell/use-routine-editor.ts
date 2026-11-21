@@ -1,8 +1,8 @@
-import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import type { Bot, Routine, ThinkingLevel, ThreadSnapshot } from "@ella/contracts";
 import { isIdentityConfirmationRequired } from "@ella/contracts";
 import { cronFromPreset, localTimezone, routineCopy } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { REVEAL_MS } from "../../components/vault/VaultItemDetail";
@@ -279,6 +279,10 @@ export function useRoutineEditor({
                   : {}),
                 webhookEnabled: routineDraft.webhookEnabled,
                 githubEnabled: routineDraft.githubEnabled,
+                developerBotId: routineDraft.developerBotId,
+                checkCommand: routineDraft.developerBotId
+                  ? routineDraft.checkCommand.trim() || null
+                  : null,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
                 watch,
@@ -303,6 +307,10 @@ export function useRoutineEditor({
                 notify: true,
                 webhookEnabled: routineDraft.webhookEnabled,
                 githubEnabled: routineDraft.githubEnabled,
+                developerBotId: routineDraft.developerBotId,
+                checkCommand: routineDraft.developerBotId
+                  ? routineDraft.checkCommand.trim() || null
+                  : null,
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
                 watch,

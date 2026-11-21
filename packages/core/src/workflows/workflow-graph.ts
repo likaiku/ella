@@ -25,7 +25,8 @@ export type WorkflowEdge = {
 
 export type WorkflowStep = {
   nodeId: string;
-  status: "completed" | "failed" | "rejected";
+  /** Started work is not offered again until it completes. */
+  status: "started" | "completed" | "failed" | "rejected";
   answer?: "yes" | "no";
   /** Increases for every new step in the run, so a later step outranks an earlier one. */
   revision: number;
@@ -47,19 +48,27 @@ function latestSteps(steps: readonly WorkflowStep[]) {
   return latest;
 }
 
-function reaches(
-  edges: readonly WorkflowEdge[],
-  from: string,
-  to: string,
-  seen: Set<string>,
-): boolean {
-  if (from === to) return true;
-  if (seen.has(from)) return false;
-  seen.add(from);
+function outgoing(edges: readonly WorkflowEdge[]) {
+  const next = new Map<string, string[]>();
   for (const edge of edges) {
-    if (edge.source === from && reaches(edges, edge.target, to, seen)) return true;
+    const targets = next.get(edge.source);
+    if (targets) targets.push(edge.target);
+    else next.set(edge.source, [edge.target]);
   }
-  return false;
+  return next;
+}
+
+function reachableFrom(next: ReadonlyMap<string, readonly string[]>, start: string) {
+  const seen = new Set<string>();
+  const pending = [start];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (node === undefined || seen.has(node)) continue;
+    seen.add(node);
+    const targets = next.get(node);
+    if (targets) pending.push(...targets);
+  }
+  return seen;
 }
 
 function leftmost(nodes: readonly WorkflowNode[]) {
@@ -73,21 +82,32 @@ function leftmost(nodes: readonly WorkflowNode[]) {
  * the cycle is the back edge; the other edges in the cycle stay forward.
  */
 function loopEntries(graph: WorkflowGraph) {
+  const next = outgoing(graph.edges);
+  const reach = new Map<string, Set<string>>();
+  const reachable = (id: string) => {
+    const cached = reach.get(id);
+    if (cached) return cached;
+    const seen = reachableFrom(next, id);
+    reach.set(id, seen);
+    return seen;
+  };
   const entryOf = new Map<string, string>();
   const seen = new Set<string>();
   for (const node of graph.nodes) {
     if (seen.has(node.id)) continue;
+    const fromHere = reachable(node.id);
     const group = graph.nodes.filter(
-      (other) =>
-        reaches(graph.edges, node.id, other.id, new Set()) &&
-        reaches(graph.edges, other.id, node.id, new Set()),
+      (other) => fromHere.has(other.id) && reachable(other.id).has(node.id),
     );
     if (group.length < 2) continue;
     for (const member of group) seen.add(member.id);
-    const ids = group.map((member) => member.id);
-    const entry = workflowLoopEntry(graph, ids) ?? leftmost(group);
-    if (!entry) continue;
-    for (const member of group) entryOf.set(member.id, entry);
+    const entry = workflowLoopEntry(
+      graph,
+      group.map((member) => member.id),
+    );
+    const chosen = entry ?? leftmost(group);
+    if (!chosen) continue;
+    for (const member of group) entryOf.set(member.id, chosen);
   }
   return entryOf;
 }
@@ -110,9 +130,37 @@ function edgeState(
   return "satisfied";
 }
 
-/** A failed step or a rejected approval ends the run, so nothing else starts. */
-export function workflowRunStopped(steps: readonly WorkflowStep[]) {
-  return steps.some((step) => step.status === "failed" || step.status === "rejected");
+function conditionDidNotAnswer(graph: WorkflowGraph, steps: readonly WorkflowStep[]) {
+  const latest = latestSteps(steps);
+  const kinds = new Map(graph.nodes.map((node) => [node.id, node.kind]));
+  for (const step of latest.values()) {
+    if (kinds.get(step.nodeId) !== "condition" || step.status !== "completed") continue;
+    if (step.answer !== "yes" && step.answer !== "no") return true;
+  }
+  return false;
+}
+
+/** A failed step, a rejected approval, or a condition with no branch ends the run. */
+export function workflowRunStopped(steps: readonly WorkflowStep[], graph?: WorkflowGraph) {
+  if (steps.some((step) => step.status === "failed" || step.status === "rejected")) return true;
+  return graph ? conditionDidNotAnswer(graph, steps) : false;
+}
+
+/** A cycle with no condition has no branch that can end it. */
+export function workflowHasOpenLoop(graph: WorkflowGraph) {
+  const entryOf = loopEntries(graph);
+  const groups = new Map<string, WorkflowNode[]>();
+  for (const node of graph.nodes) {
+    const entry = entryOf.get(node.id);
+    if (!entry) continue;
+    const group = groups.get(entry);
+    if (group) group.push(node);
+    else groups.set(entry, [node]);
+  }
+  for (const group of groups.values()) {
+    if (!group.some((node) => node.kind === "condition")) return true;
+  }
+  return false;
 }
 
 /**
@@ -132,7 +180,7 @@ export function workflowLoopEntry(graph: WorkflowGraph, memberIds: readonly stri
 
 /** Node ids that may start on this pass, in graph order. */
 export function readyWorkflowNodes(graph: WorkflowGraph, steps: readonly WorkflowStep[]) {
-  if (workflowRunStopped(steps)) return [];
+  if (workflowRunStopped(steps, graph)) return [];
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   const latest = latestSteps(steps);
   const entryOf = loopEntries(graph);
@@ -142,28 +190,27 @@ export function readyWorkflowNodes(graph: WorkflowGraph, steps: readonly Workflo
   const ready: string[] = [];
   for (const node of graph.nodes) {
     const edgesIn = incoming.get(node.id) ?? [];
-    const forward = edgesIn.filter((edge) => !backEdge(entryOf, edge));
     const mine = latest.get(node.id);
-    const retrigger = edgesIn.some((edge) => {
-      if (edgeState(nodes, latest, edge) !== "satisfied") return false;
-      return (latest.get(edge.source)?.revision ?? 0) > (mine?.revision ?? 0);
-    });
+    // A step that has started keeps its inputs; a newer one can start after it completes.
+    if (mine?.status === "started") continue;
+    const mineRevision = mine?.revision ?? 0;
+    const states = edgesIn.map((edge) => ({
+      edge,
+      state: edgeState(nodes, latest, edge),
+    }));
+    const retrigger = states.some(
+      (item) =>
+        item.state === "satisfied" && (latest.get(item.edge.source)?.revision ?? 0) > mineRevision,
+    );
+    const forward = states.filter((item) => !backEdge(entryOf, item.edge));
     // A loop head is only reached by a back edge the first time, so it starts on its own.
     if (forward.length === 0) {
       if (!mine || retrigger) ready.push(node.id);
       continue;
     }
-    const states = forward.map((edge) => ({
-      edge,
-      state: edgeState(nodes, latest, edge),
-    }));
-    const required = states.filter((item) => item.state !== "excluded");
+    const required = forward.filter((item) => item.state !== "excluded");
     if (required.length === 0 || required.some((item) => item.state === "waiting")) continue;
-    const inputRevision = required.reduce(
-      (revision, item) => Math.max(revision, latest.get(item.edge.source)?.revision ?? 0),
-      0,
-    );
-    if (!mine || retrigger || inputRevision > mine.revision) ready.push(node.id);
+    if (!mine || retrigger) ready.push(node.id);
   }
   return ready;
 }

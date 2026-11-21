@@ -5,6 +5,11 @@ import {
 } from "../../providers/computer/desktop/desktop-command-guard.js";
 import { findRoutinesTarget } from "../../routines/routine-target.js";
 import {
+  closeDeliveryReview,
+  fileDeliveryFinding,
+  fileUnaddressedFinding,
+} from "../../tasks/delivery-handoff.js";
+import {
   addScratchpadItemFromTool,
   completeScratchpadItemFromTool,
   listScratchpadItemsFromTool,
@@ -191,6 +196,44 @@ export const taskTools: ToolHandlers = {
         priority: args.priority !== undefined ? String(args.priority) : undefined,
         status: args.status !== undefined ? String(args.status) : undefined,
         ownerBotId: args.ownerBotId !== undefined ? String(args.ownerBotId) : undefined,
+      }),
+    );
+  },
+  async delivery_finding(ctx, call) {
+    const { deps, run, bot } = ctx;
+    const { args } = call;
+    return call.finish(
+      await fileDeliveryFinding(deps, {
+        spaceId: run.spaceId,
+        reviewBotId: bot.id,
+        userId: run.userId,
+        handoffId: String(args.handoffId ?? ""),
+        title: String(args.title ?? ""),
+        detail: String(args.detail ?? ""),
+      }),
+    );
+  },
+  async delivery_unaddressed(ctx, call) {
+    const { deps, run, bot } = ctx;
+    const { args } = call;
+    return call.finish(
+      await fileUnaddressedFinding(deps.prisma, {
+        spaceId: run.spaceId,
+        reviewBotId: bot.id,
+        handoffId: String(args.handoffId ?? ""),
+        title: String(args.title ?? ""),
+        reason: String(args.reason ?? ""),
+      }),
+    );
+  },
+  async delivery_close(ctx, call) {
+    const { deps, run, bot } = ctx;
+    const { args } = call;
+    return call.finish(
+      await closeDeliveryReview(deps.prisma, {
+        spaceId: run.spaceId,
+        reviewBotId: bot.id,
+        handoffId: String(args.handoffId ?? ""),
       }),
     );
   },

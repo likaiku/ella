@@ -1,7 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac } from "node:crypto";
-import { onError } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import type {
   AgentContextStrategy,
   AgentRuntime,
@@ -141,6 +139,8 @@ import {
 } from "@ella/logging";
 import { requestLogging } from "@ella/logging/hono";
 import { MarkdownMemoryStore } from "@ella/memory";
+import { onError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import {
@@ -1240,7 +1240,13 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   if (meetingProvider) mountMeetingWebhook(app, meetings);
   meetingMedia?.mount(app);
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
-  mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
+  mountWebhookHttpRoutes(app, {
+    prisma,
+    secrets,
+    events,
+    jobs,
+    deploymentLabs: env.deploymentLabs,
+  });
   if (env.inboundEmail) {
     mountEmailInboundRoute(app, {
       prisma,

@@ -56,6 +56,10 @@ export const RoutineSchema = z.object({
   inChat: z.boolean().default(false),
   webhookEnabled: z.boolean(),
   githubEnabled: z.boolean(),
+  /** Bot that receives pull-request findings. Null files nothing. Absent on older servers. */
+  developerBotId: z.string().nullable().optional(),
+  /** Command that must exit 0 before a finding ticket can be marked done. Absent on older servers. */
+  checkCommand: z.string().nullable().optional(),
   messageProvider: z
     .string()
     .min(1)
@@ -90,6 +94,7 @@ export const RoutineSchema = z.object({
 export type Routine = z.infer<typeof RoutineSchema>;
 
 export const ROUTINE_NAME_MAX_LENGTH = 80;
+export const ROUTINE_CHECK_COMMAND_MAX_LENGTH = 400;
 
 export const CreateRoutineInput = z
   .object({
@@ -103,6 +108,14 @@ export const CreateRoutineInput = z
     active: z.boolean().default(false),
     webhookEnabled: z.boolean().default(false),
     githubEnabled: z.boolean().default(false),
+    developerBotId: z.string().min(1).nullable().optional(),
+    checkCommand: z
+      .string()
+      .trim()
+      .min(1)
+      .max(ROUTINE_CHECK_COMMAND_MAX_LENGTH)
+      .nullable()
+      .optional(),
     messageProvider: z
       .string()
       .min(1)

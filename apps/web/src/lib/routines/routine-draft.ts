@@ -1,8 +1,8 @@
-import { t } from "@lingui/core/macro";
 import type { Routine, RoutineWatch, RoutineWatchInput } from "@ella/contracts";
 import { ROUTINE_WATCH_DEFAULT_MINUTES, RoutineWatchSchema } from "@ella/contracts";
 import type { RoutineDraft } from "@ella/core";
 import { draftFromRoutine, emptyRoutineDraft, isOneShotRoutineCrons } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import { modelOptionKey } from "../models/model-catalog";
 
 function toDatetimeLocalValue(date: Date): string {
@@ -24,6 +24,10 @@ export function routineNeedsOneShotArm(
 export type RoutineDraftState = RoutineDraft & {
   webhookEnabled: boolean;
   githubEnabled: boolean;
+  /** Bot that fixes pull-request findings. Null files nothing. */
+  developerBotId: string | null;
+  /** Empty means a finding ticket can be marked done without a command. */
+  checkCommand: string;
   messageProvider: string | null;
   runAtLocal: string;
   /** Empty runs this routine on the bot's model. */
@@ -126,6 +130,8 @@ export function emptyRoutineDraftState(): RoutineDraftState {
     ...emptyRoutineDraft(),
     webhookEnabled: false,
     githubEnabled: false,
+    developerBotId: null,
+    checkCommand: "",
     messageProvider: null,
     runAtLocal: "",
     modelKey: "",
@@ -140,6 +146,8 @@ export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
     ...draftFromRoutine(routine),
     webhookEnabled: routine.webhookEnabled,
     githubEnabled: routine.githubEnabled,
+    developerBotId: routine.developerBotId ?? null,
+    checkCommand: routine.checkCommand ?? "",
     messageProvider: routine.messageProvider,
     runAtLocal: routineNeedsOneShotArm(routine, routine.crons) ? defaultArmRunAtLocal() : "",
     modelKey:

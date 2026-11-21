@@ -64,6 +64,7 @@ import {
   vaultCardUseOf,
   vaultLoginUseOf,
 } from "../../secrets/vault/vault-card-use.js";
+import { noteDeliveryCheckPassed } from "../../tasks/delivery-check.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { addRunSecrets, recordVaultUse } from "../assembly/run-context.js";
 import { builtinOffered } from "../assembly/run-instructions.prompt.js";
@@ -666,6 +667,14 @@ export const computerTools: ToolHandlers = {
               exitCode: final.code,
               output: commandOutput(final, false).slice(-COMPUTER_COMMAND_OUTPUT_MAX_CHARS),
             });
+            await noteDeliveryCheckPassed(deps.prisma, {
+              spaceId: run.spaceId,
+              botId: bot.id,
+              command,
+              exitCode: final.code,
+            }).catch((error: unknown) => {
+              getLogger().warn("delivery check was not recorded", { error });
+            });
             return final;
           },
           async (error: unknown) => {
@@ -694,6 +703,14 @@ export const computerTools: ToolHandlers = {
         status: "done",
         exitCode: redacted.code,
         output: commandOutput(redacted, false).slice(-COMPUTER_COMMAND_OUTPUT_MAX_CHARS),
+      });
+      await noteDeliveryCheckPassed(deps.prisma, {
+        spaceId: run.spaceId,
+        botId: bot.id,
+        command,
+        exitCode: redacted.code,
+      }).catch((error: unknown) => {
+        getLogger().warn("delivery check was not recorded", { error });
       });
       return call.finish(redacted);
     } catch (error) {

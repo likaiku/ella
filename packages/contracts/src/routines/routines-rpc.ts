@@ -10,6 +10,7 @@ import {
 } from "../runs/runs.js";
 import {
   CreateRoutineInput,
+  ROUTINE_CHECK_COMMAND_MAX_LENGTH,
   ROUTINE_MENTION_BATCH_MAX,
   ROUTINE_TRIGGER_REQUIRED,
   RoutineEmailSendersSchema,
@@ -47,6 +48,16 @@ export const routinesRpc = {
             inChat: z.boolean().optional(),
             webhookEnabled: z.boolean().optional(),
             githubEnabled: z.boolean().optional(),
+            /** Null clears the bot that receives pull-request findings. */
+            developerBotId: z.string().min(1).nullable().optional(),
+            /** Null clears the command a finding ticket must pass before it can be marked done. */
+            checkCommand: z
+              .string()
+              .trim()
+              .min(1)
+              .max(ROUTINE_CHECK_COMMAND_MAX_LENGTH)
+              .nullable()
+              .optional(),
             messageProvider: z
               .string()
               .min(1)

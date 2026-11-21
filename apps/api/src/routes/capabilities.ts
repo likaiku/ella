@@ -17,6 +17,7 @@ import { ClientError, comparePlugins, containsSecret, matchesPluginQuery } from 
 import type { Prisma } from "@ella/db";
 import { AVAILABILITY_SELECT, availableInSpace, itemSecretIn, spaceAvailability } from "@ella/db";
 import { requireAdmin } from "../auth/admins.js";
+import { deploymentPluginEntries } from "../deployment-plugins.js";
 import { searchIntegrationCatalog } from "../integrations/integration-catalog.js";
 import { assertMcpRemoteEndpoint, mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import {
@@ -74,15 +75,17 @@ export function capabilitiesRoutes(ctx: RouterContext) {
   return {
     marketplace: {
       catalog: authed.marketplace.catalog.handler(async ({ input }) => {
-        const [catalog, approved] = await Promise.all([
+        const [catalog, approved, deployment] = await Promise.all([
           pluginMarketplace.catalog(input.query),
           approvedPluginEntries(deps.prisma),
+          deploymentPluginEntries(deps.prisma),
         ]);
         // A plugin also listed by another registry shows once, as the version we reviewed.
         const reviewed = new Set(approved.map((entry) => entry.installedSource));
         return {
           ...catalog,
           entries: [
+            ...deployment.filter((entry) => matchesPluginQuery(entry, input.query)),
             ...approved.filter((entry) => matchesPluginQuery(entry, input.query)),
             ...catalog.entries.filter((entry) => !reviewed.has(entry.installedSource)),
           ].sort(comparePlugins),

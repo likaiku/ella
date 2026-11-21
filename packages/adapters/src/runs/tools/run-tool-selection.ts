@@ -1,8 +1,4 @@
-import {
-  disabledBuiltinToolSet,
-  FLEET_TOOL_NAMES,
-  FLEET_WRITE_TOOL_NAMES,
-} from "@ella/contracts";
+import { disabledBuiltinToolSet, FLEET_TOOL_NAMES, FLEET_WRITE_TOOL_NAMES } from "@ella/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isBackgroundRunTrigger, isOwnerStartedRun } from "@ella/core";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
@@ -208,7 +204,9 @@ export function selectBuiltinToolsForRun(options: {
       (options.hasTeammates !== false || tool.name !== "message_bot") &&
       (options.hasGroups === true || tool.name !== "post_to_group") &&
       (options.ticketBoardEnabled ||
-        (tool.name !== "board_tickets" && !tool.name.startsWith("ticket_"))) &&
+        (tool.name !== "board_tickets" &&
+          !tool.name.startsWith("ticket_") &&
+          !tool.name.startsWith("delivery_"))) &&
       (!isBackgroundRunTrigger(options.trigger) || !BACKGROUND_DROPPED_TOOL_NAMES.has(tool.name)) &&
       (options.voiceCall || tool.name !== "end_call") &&
       (emailMailbox || !EMAIL_INBOX_TOOL_NAMES.has(tool.name)) &&
@@ -243,7 +241,8 @@ export function selectBuiltinToolsForRun(options: {
             "board_tickets",
           ].includes(tool.name) &&
           !tool.name.startsWith("scratchpad_") &&
-          !tool.name.startsWith("ticket_"))),
+          !tool.name.startsWith("ticket_") &&
+          !tool.name.startsWith("delivery_"))),
   );
 }
 

@@ -7,7 +7,7 @@ import {
   UpdateTicketInput,
 } from "@ella/contracts";
 import { sliceWellFormed } from "@ella/core";
-import type { PrismaClient } from "@ella/db";
+import type { Prisma, PrismaClient } from "@ella/db";
 import {
   allocateTicketNumber,
   ensureBoard,
@@ -16,9 +16,10 @@ import {
   toTicketCommentDto,
   toTicketDto,
 } from "@ella/db";
+import { deliveryDoneRefusal } from "./delivery-check.js";
 import type { TicketChangeNotifier } from "./ticket-changes.js";
 
-type TicketToolDeps = {
+export type TicketToolDeps = {
   prisma: PrismaClient;
   onTicketChange?: TicketChangeNotifier;
 };
@@ -168,6 +169,8 @@ export async function createTicket(
     description?: string;
     priority?: string;
     ownerBotId?: string;
+    /** Runs in the ticket insert transaction, before the assignee is woken. */
+    afterCreate?: (tx: Prisma.TransactionClient, ticketId: string) => Promise<void>;
   },
 ) {
   const parsed = CreateTicketInput.safeParse({
@@ -180,7 +183,7 @@ export async function createTicket(
   const board = await ensureBoard(deps.prisma, input.spaceId);
   const row = await deps.prisma.$transaction(async (tx) => {
     const number = await allocateTicketNumber(tx, board.id);
-    return tx.ticket.create({
+    const created = await tx.ticket.create({
       data: {
         boardId: board.id,
         spaceId: input.spaceId,
@@ -193,6 +196,8 @@ export async function createTicket(
         createdByUserId: input.userId,
       },
     });
+    await input.afterCreate?.(tx, created.id);
+    return created;
   });
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
@@ -223,6 +228,10 @@ export async function updateTicket(
   const data = parsed.data;
   if (data.assigneeBotId && !(await ownBotInSpace(deps, input, data.assigneeBotId)))
     return { error: "Unknown bot." };
+  if (data.status === "done") {
+    const refusal = await deliveryDoneRefusal(deps.prisma, input.spaceId, data.id);
+    if (refusal) return { error: refusal };
+  }
   const board = await ensureBoard(deps.prisma, input.spaceId);
   const result = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM tickets WHERE id = ${data.id} AND "spaceId" = ${input.spaceId} FOR UPDATE`;

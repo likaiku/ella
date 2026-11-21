@@ -1228,6 +1228,14 @@ exec /usr/bin/sync "$@"
   it("refuses to run while another backup holds the lock", () => {
     const f = fixture();
     mkdirSync(f.snapshots, { recursive: true });
+    const flock = spawnSync("flock", ["--version"], { encoding: "utf8" });
+    if (flock.error) {
+      mkdirSync(path.join(f.snapshots, ".lockdir"));
+      const result = f.run("infra/compose/backup-prod.sh");
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("Another Ella backup is running");
+      return;
+    }
     const lock = path.join(f.snapshots, ".lock");
     writeFileSync(lock, "");
     const result = spawnSync(

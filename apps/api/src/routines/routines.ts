@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { routineWakeupJob } from "@ella/adapter-kit";
 import {
   firstWatchCheck,
@@ -18,8 +17,27 @@ import {
 } from "@ella/core";
 import type { Prisma, PrismaClient } from "@ella/db";
 import { IsolationError } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
+
+/** The fixer is another of the owner's bots. Assigning one wakes it as that owner. */
+export async function assertDeveloperBot(
+  prisma: PrismaClient,
+  actor: Actor,
+  reviewBotId: string,
+  developerBotId: string | null | undefined,
+): Promise<void> {
+  if (!developerBotId) return;
+  if (developerBotId === reviewBotId) {
+    throw new ORPCError("BAD_REQUEST", { message: "Pick a different bot to fix the findings." });
+  }
+  const bot = await prisma.bot.findFirst({
+    where: { id: developerBotId, spaceId: actor.spaceId, userId: actor.userId, archivedAt: null },
+    select: { id: true },
+  });
+  if (!bot) throw new ORPCError("BAD_REQUEST", { message: "Unknown bot." });
+}
 
 export function assertRoutineSchedule(input: CreateRoutineInput): void {
   if (hasMixedOneShotSchedule(input.crons)) {
@@ -61,6 +79,8 @@ export function routineRowData(actor: Actor, input: CreateRoutineInput, nextRunA
     active: input.active,
     webhookEnabled: input.webhookEnabled,
     githubEnabled: input.githubEnabled,
+    developerBotId: input.developerBotId ?? null,
+    checkCommand: input.checkCommand?.trim() || null,
     messageProvider: input.messageProvider,
     emailSenders: input.emailSenders,
     modelProvider: input.modelProvider,
@@ -95,6 +115,8 @@ export function mapRoutine(row: {
   inChat: boolean;
   webhookEnabled: boolean;
   githubEnabled: boolean;
+  developerBotId?: string | null;
+  checkCommand?: string | null;
   messageProvider: string | null;
   emailSenders: string | null;
   modelProvider: string | null;
@@ -118,6 +140,8 @@ export function mapRoutine(row: {
     inChat: row.inChat,
     webhookEnabled: row.webhookEnabled,
     githubEnabled: row.githubEnabled,
+    developerBotId: row.developerBotId ?? null,
+    checkCommand: row.checkCommand ?? null,
     messageProvider: row.messageProvider,
     emailSenders: RoutineEmailSendersSchema.safeParse(row.emailSenders).data ?? null,
     modelProvider: row.modelProvider ? canonicalPiProviderId(row.modelProvider) : null,

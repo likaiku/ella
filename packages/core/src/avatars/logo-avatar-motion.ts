@@ -2,6 +2,24 @@ import type { LogoAvatarActivity } from "./logo-avatar-activity.js";
 import { logoAvatarNeedsAttention } from "./logo-avatar-activity.js";
 import type { logoAvatarTraits } from "./logo-avatar-traits.js";
 
+const logoAvatarPoseScale = {
+  idle: [1, 1],
+  reading: [1.02, 0.87],
+  writing: [1.06, 0.91],
+  thinking: [0.87, 1.04],
+  computer: [0.94, 0.92],
+  working: [0.94, 1.03],
+  waiting: [0.91, 0.97],
+  error: [1.02, 0.82],
+} as const satisfies Record<LogoAvatarActivity, readonly [number, number]>;
+
+/** Body squash for an activity. Idle stays untransformed. */
+export function logoAvatarPose(activity: LogoAvatarActivity): string | undefined {
+  if (activity === "idle") return undefined;
+  const [width, height] = logoAvatarPoseScale[activity];
+  return `translate(50 86) scale(${width} ${height}) translate(-50 -86)`;
+}
+
 type Track = readonly (readonly [number, number])[];
 export type LogoAvatarTraits = ReturnType<typeof logoAvatarTraits>;
 export interface LogoAvatarFrame {

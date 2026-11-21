@@ -36,8 +36,8 @@ import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import {
   desktopGuardShellInstruction,
   dockerComputerToolInstruction,
-  persistentComputerInstruction,
   ELLA_PLATFORM_INSTRUCTION,
+  persistentComputerInstruction,
   threadContextForRun,
   userTurnInstructions,
   VOICE_CALL_INSTRUCTION,
@@ -4823,6 +4823,9 @@ describe("ticket board tool capability", () => {
     "ticket_get",
     "ticket_create",
     "ticket_update",
+    "delivery_finding",
+    "delivery_unaddressed",
+    "delivery_close",
     "ticket_comment",
   ];
   it("omits ticket tools by default and when disabled", () => {
@@ -4831,7 +4834,10 @@ describe("ticket board tool capability", () => {
         (tool) => tool.name,
       );
       expect(
-        names.filter((name) => name === "board_tickets" || name.startsWith("ticket_")),
+        names.filter(
+          (name) =>
+            name === "board_tickets" || name.startsWith("ticket_") || name.startsWith("delivery_"),
+        ),
       ).toEqual([]);
     }
   });
@@ -4839,9 +4845,12 @@ describe("ticket board tool capability", () => {
     const names = selectBuiltinToolsForRun({ ...options, ticketBoardEnabled: true }).map(
       (tool) => tool.name,
     );
-    expect(names.filter((name) => name === "board_tickets" || name.startsWith("ticket_"))).toEqual(
-      ticketNames,
-    );
+    expect(
+      names.filter(
+        (name) =>
+          name === "board_tickets" || name.startsWith("ticket_") || name.startsWith("delivery_"),
+      ),
+    ).toEqual(ticketNames);
     expect(
       selectBuiltinToolsForRun({ ...options, trigger: "tickets", ticketBoardEnabled: true }).map(
         (tool) => tool.name,

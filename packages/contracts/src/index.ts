@@ -9,6 +9,18 @@ export * from "./account/security-events.js";
 export * from "./account/signup-attribution.js";
 export * from "./account/space-availability.js";
 export * from "./account/user-devices.js";
+export type {
+  AdminOverview,
+  AdminPluginSettings,
+  DeploymentPlugin,
+  DeploymentPluginInput,
+} from "./admin/admin-rpc.js";
+export {
+  AdminOverviewSchema,
+  AdminPluginSettingsSchema,
+  DeploymentPluginInputSchema,
+  DeploymentPluginSchema,
+} from "./admin/admin-rpc.js";
 export * from "./artifacts/artifacts.js";
 export * from "./artifacts/board.js";
 export * from "./artifacts/page-collaboration.js";

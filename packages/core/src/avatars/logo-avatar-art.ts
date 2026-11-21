@@ -16,6 +16,9 @@ export const LOGO_AVATAR_EYES: AvatarEyes = {
   cy: 40,
 };
 
+/** Ink for the logo eyes. Dark enough to read on the cream highlight. */
+export const LOGO_AVATAR_EYE_INK = "#28262b";
+
 /** Dark eyes while they read on the body, otherwise whichever page color contrasts more. */
 export function logoAvatarEyeInk(
   bodyColor: string,
@@ -27,9 +30,24 @@ export function logoAvatarEyeInk(
     : page.background;
 }
 
+/** Layered fills drawn behind the eyes. Index 1 is the eye highlight. */
+export const LOGO_AVATAR_ART = [
+  {
+    path: "M-1.759 76.330C0.959 69.782 7.117 63.647 10.602 56.566C14.086 49.486 14.898 41.460 17.063 33.747C19.227 26.034 22.744 18.634 28.465 13.175C34.186 7.716 42.110 4.197 50.032 4.183C57.954 4.169 65.874 7.660 71.581 13.121C77.288 18.582 80.783 26.014 82.945 33.732C85.107 41.449 85.935 49.451 89.402 56.543C92.869 63.634 98.975 69.814 101.767 76.305L108 108H-8Z",
+    cx: "29%",
+    cy: "19%",
+    colors: ["#bcaad8", "#8069a8", "#4c3d66"],
+  },
+  {
+    path: "M50 23C67 23 79 32 81 47C83 60 71 66 50 66C29 66 17 60 19 47C21 32 33 23 50 23Z",
+    cx: "42%",
+    cy: "26%",
+    colors: ["#fff5e5", "#efdfca", "#d7c4ad"],
+  },
+] as const;
+
 /** Smooth cubic fit to the canonical silhouette; no raster image is embedded. */
-export const LOGO_BODY_PATH =
-  "M-1.759 76.330C0.959 69.782 7.117 63.647 10.602 56.566C14.086 49.486 14.898 41.460 17.063 33.747C19.227 26.034 22.744 18.634 28.465 13.175C34.186 7.716 42.110 4.197 50.032 4.183C57.954 4.169 65.874 7.660 71.581 13.121C77.288 18.582 80.783 26.014 82.945 33.732C85.107 41.449 85.935 49.451 89.402 56.543C92.869 63.634 98.975 69.814 101.767 76.305L108 108H-8Z";
+export const LOGO_BODY_PATH = LOGO_AVATAR_ART[0].path;
 export const LOGO_LEFT_HAND_PATH = "M-2 74C7 68 22 75 26 83C31 93 26 102 19 107H-2Z";
 export const LOGO_RIGHT_HAND_PATH = "M102 73C92 68 78 75 74 83C69 93 74 102 81 107H102Z";
 

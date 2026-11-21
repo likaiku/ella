@@ -194,6 +194,7 @@ function mutationDeps() {
     bot: { findFirst: vi.fn(async () => ({ id: "bot-2" })) },
     ticket: tx.ticket,
     ticketComment: { findMany: vi.fn(async () => []) },
+    deliveryFinding: { findFirst: vi.fn(async () => null) },
     $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
   };
   return {

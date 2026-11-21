@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { routineJobKey, routineWakeupJob } from "@ella/adapter-kit";
 import {
   firstWatchCheck,
@@ -20,10 +19,12 @@ import {
   isOneShotRoutineCrons,
 } from "@ella/core";
 import { IsolationError, isRecordNotFound, Prisma } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import { assertRoutineModel } from "../bots/model-pins.js";
 import { assertEmailTrigger } from "../email/bot-email-address.js";
 import { listRoutineRuns } from "../routines/routine-runs.js";
 import {
+  assertDeveloperBot,
   assertRoutineSchedule,
   createRoutineTestRun,
   listRoutinesDto,
@@ -90,6 +91,7 @@ export function routinesRoutes(ctx: RouterContext) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
+        await assertDeveloperBot(deps.prisma, context.actor, input.botId, input.developerBotId);
         const row = await deps.prisma.routine.create({
           data: routineRowData(context.actor, input, routineNextRunAt(input)),
         });
@@ -127,6 +129,14 @@ export function routinesRoutes(ctx: RouterContext) {
         const timezone = input.timezone ?? existing.timezone;
         const webhookEnabled = input.webhookEnabled ?? existing.webhookEnabled;
         const githubEnabled = input.githubEnabled ?? existing.githubEnabled;
+        if (input.developerBotId !== undefined) {
+          await assertDeveloperBot(
+            deps.prisma,
+            context.actor,
+            existing.botId,
+            input.developerBotId,
+          );
+        }
         const messageProvider =
           input.messageProvider === undefined ? existing.messageProvider : input.messageProvider;
         const emailSenders =
@@ -282,6 +292,12 @@ export function routinesRoutes(ctx: RouterContext) {
               inChat: watch ? false : input.inChat,
               webhookEnabled: input.webhookEnabled,
               githubEnabled: input.githubEnabled,
+              ...(input.developerBotId !== undefined
+                ? { developerBotId: input.developerBotId }
+                : {}),
+              ...(input.checkCommand !== undefined
+                ? { checkCommand: input.checkCommand?.trim() || null }
+                : {}),
               messageProvider: input.messageProvider,
               emailSenders: input.emailSenders,
               ...(touchesModel ? { modelProvider, modelId, thinkingLevel } : {}),

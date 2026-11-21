@@ -317,6 +317,62 @@ export const workTools: ConnectorTool[] = [
     },
   },
   {
+    name: "delivery_finding",
+    description:
+      "File one pull-request problem on the open delivery handoff. Assigns a ticket to the developer bot. Does not merge or deploy.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        handoffId: { type: "string" },
+        title: {
+          type: "string",
+          maxLength: TICKET_TITLE_MAX_LENGTH,
+          description: "Short problem title.",
+        },
+        detail: {
+          type: "string",
+          maxLength: TICKET_DESCRIPTION_MAX_LENGTH,
+          description: "What is wrong and what should change.",
+        },
+      },
+      required: ["handoffId", "title", "detail"],
+    },
+  },
+  {
+    name: "delivery_unaddressed",
+    description:
+      "Record a review finding that will not be fixed, with the reason. It is listed on the delivery page and does not assign a ticket.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        handoffId: { type: "string" },
+        title: {
+          type: "string",
+          maxLength: TICKET_TITLE_MAX_LENGTH,
+          description: "Short finding title.",
+        },
+        reason: {
+          type: "string",
+          maxLength: TICKET_DESCRIPTION_MAX_LENGTH,
+          description: "Why this finding will not be fixed.",
+        },
+      },
+      required: ["handoffId", "title", "reason"],
+    },
+  },
+  {
+    name: "delivery_close",
+    description:
+      "Finish the review for a delivery handoff. The delivery page is written once every fix ticket is done or closed. Does not merge or deploy.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        handoffId: { type: "string" },
+      },
+      required: ["handoffId"],
+    },
+  },
+  {
     name: "ticket_comment",
     description: "Add a ticket comment.",
     inputSchema: {

@@ -1,5 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { SecretStoreUnavailableError } from "@ella/adapter-kit";
+import { openPullRequestHandoffs } from "@ella/adapters";
+import { resolveLabs } from "@ella/contracts";
+import { pullRequestHandoffTarget } from "@ella/core";
 import type { Hono } from "hono";
 import { readBoundedBytes } from "../http/http-body.js";
 import { githubEventMetadataPrompt } from "../messaging/inbound-delivery.prompt.js";
@@ -91,7 +94,7 @@ function safeSha(value: unknown): string | undefined {
   return typeof value === "string" && /^[0-9a-f]{7,64}$/i.test(value) ? value : undefined;
 }
 
-function githubDeliveryMetadata(
+export function githubDeliveryMetadata(
   event: string,
   payload: Record<string, unknown>,
 ): Record<string, string | number | boolean> {
@@ -204,6 +207,8 @@ export function mountGithubWebhookRoute(
         modelProvider: true,
         modelId: true,
         thinkingLevel: true,
+        developerBotId: true,
+        checkCommand: true,
       },
       orderBy: { updatedAt: "desc" },
       take: 5,
@@ -222,7 +227,32 @@ export function mountGithubWebhookRoute(
         : text;
     const payload = parseWebhookPayload(body, contentType);
     const githubEvent = githubEventName(c.req.header("x-github-event"));
-    const eventPrompt = formatGithubEventPrompt(githubEvent, payload);
+    const handoffTarget = pullRequestHandoffTarget(
+      githubEvent,
+      githubDeliveryMetadata(githubEvent, payload),
+    );
+    let handoffRoutines = githubRoutines;
+    if (handoffTarget && githubRoutines.some((routine) => routine.developerBotId)) {
+      const owner = await deps.prisma.user.findUnique({
+        where: { id: target.bot.userId },
+        select: { labs: true },
+      });
+      if (!resolveLabs(owner?.labs, deps.deploymentLabs).includes("board")) {
+        handoffRoutines = githubRoutines.map((routine) => ({ ...routine, developerBotId: null }));
+      }
+    }
+    const handoffNote = handoffTarget
+      ? await openPullRequestHandoffs(deps.prisma, {
+          spaceId: target.bot.spaceId,
+          userId: target.bot.userId,
+          reviewBotId: target.bot.id,
+          target: handoffTarget,
+          routines: handoffRoutines,
+        })
+      : "";
+    const eventPrompt = [formatGithubEventPrompt(githubEvent, payload), handoffNote]
+      .filter(Boolean)
+      .join("\n\n");
 
     return webhookDeliveryResponse(
       c,

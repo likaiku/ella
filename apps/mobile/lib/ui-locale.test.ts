@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { htmlLangForLocale, normalizeUiLocale, resolveUiLocale } from "./ui-locale";
+import { htmlLangForLocale, normalizeUiLocale, resolveUiLocale } from "./i18n/ui-locale";
 
 describe("normalizeUiLocale", () => {
   it("maps regional tags onto supported locales", () => {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowGraph, WorkflowStep } from "./workflow-graph.js";
-import { readyWorkflowNodes, workflowLoopEntry, workflowRunStopped } from "./workflow-graph.js";
+import {
+  readyWorkflowNodes,
+  workflowHasOpenLoop,
+  workflowLoopEntry,
+  workflowRunStopped,
+} from "./workflow-graph.js";
 
 const node = (
   id: string,
@@ -20,6 +25,8 @@ describe("readyWorkflowNodes", () => {
       edges: [{ source: "ask", target: "write" }],
     };
     expect(readyWorkflowNodes(graph, [])).toEqual(["ask"]);
+    const started: WorkflowStep = { nodeId: "ask", status: "started", revision: 1 };
+    expect(readyWorkflowNodes(graph, [started])).toEqual([]);
     expect(readyWorkflowNodes(graph, [done("ask")])).toEqual(["write"]);
     expect(readyWorkflowNodes(graph, [done("ask"), done("write")])).toEqual([]);
   });
@@ -34,6 +41,8 @@ describe("readyWorkflowNodes", () => {
     };
     expect(readyWorkflowNodes(graph, [done("check", 1, "yes")])).toEqual(["yes"]);
     expect(readyWorkflowNodes(graph, [done("check", 1, "no")])).toEqual(["no"]);
+    expect(workflowRunStopped([done("check")], graph)).toBe(true);
+    expect(readyWorkflowNodes(graph, [done("check")])).toEqual([]);
   });
 
   it("stops the run when an approval is rejected or a step fails", () => {
@@ -59,6 +68,18 @@ describe("readyWorkflowNodes", () => {
     expect(readyWorkflowNodes(graph, [])).toEqual(["again"]);
     expect(readyWorkflowNodes(graph, [done("again", 1)])).toEqual(["body"]);
     expect(readyWorkflowNodes(graph, [done("again", 1), done("body", 2)])).toEqual(["again"]);
+    expect(workflowHasOpenLoop(graph)).toBe(true);
+  });
+
+  it("does not call a loop open when a condition can leave it", () => {
+    const graph: WorkflowGraph = {
+      nodes: [node("again", "condition", 0, 0), node("body", "agent", 80, 0)],
+      edges: [
+        { source: "again", target: "body", when: "yes" },
+        { source: "body", target: "again" },
+      ],
+    };
+    expect(workflowHasOpenLoop(graph)).toBe(false);
   });
 });
 

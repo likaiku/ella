@@ -7,7 +7,7 @@ import {
   isPermanentDecryptFailure,
   wakeRun,
 } from "@ella/adapters";
-import type { MessageBlock } from "@ella/contracts";
+import type { LabFeature, MessageBlock } from "@ella/contracts";
 import { inboundRoutineBlock } from "@ella/core";
 import type { PrismaClient, SendUserMessageInput } from "@ella/db";
 import { accountDeactivated, SpaceDeletionInProgressError } from "@ella/db";
@@ -40,6 +40,8 @@ export type WebhookDeps = {
   secrets: SecretStore;
   events: WebhookEvents;
   jobs: Pick<JobPublisher, "enqueue">;
+  /** Features the deployment turns on for every account, such as the ticket board. */
+  deploymentLabs?: readonly LabFeature[];
 };
 
 export type WebhookTarget = {

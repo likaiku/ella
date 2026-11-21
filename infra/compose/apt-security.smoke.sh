@@ -37,7 +37,7 @@ expect_vulnerable trixie 3.0.3
 expect_ok trixie 3.0.4
 expect_ok trixie "3.0.4+b1"
 # 3.0.3 is newer than bookworm's floor and still vulnerable on trixie.
-dpkg --compare-versions 3.0.3 ge 2.6.2 || fail "3.0.3 should sort after 2.6.2"
+apt_security_compare 3.0.3 ge 2.6.2 || fail "3.0.3 should sort after 2.6.2"
 expect_unknown sid
 expect_unknown forky
 expect_unknown ""

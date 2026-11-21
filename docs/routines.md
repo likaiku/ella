@@ -50,6 +50,14 @@ Gives you a URL and key. Any service that can send a POST request can start the 
 Gives you a URL to add as a GitHub webhook, so pushes, issues and pull requests can start the
 routine.
 
+A pull request that is opened, reopened, marked ready, or updated can name a **Developer**.
+The review bot files each problem as a ticket for that bot, and records findings it will not
+fix, with the reason. The developer bot fixes the tickets on its computer. **Check** is a command
+that must exit 0 before a ticket can be marked done. When every fix ticket is done or closed, a
+delivery page on the review bot records the scope, the changes, how to accept them, findings set
+aside, and anything closed without a fix. Merge and deploy stay on the existing approval. The
+ticket board has to be on.
+
 ### Email
 
 Runs when mail arrives at the bot's own address, such as `scout@bots.example.com`. The first

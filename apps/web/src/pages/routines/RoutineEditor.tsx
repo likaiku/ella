@@ -1,8 +1,8 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine } from "@ella/contracts";
 import { ROUTINE_NAME_MAX_LENGTH } from "@ella/contracts";
 import { cronFromPreset, isOneShotRoutineCrons } from "@ella/core";
-import { Button, Input, Switch, Textarea } from "@ella/ui-web";
+import { Button, Input, OptionSelect, Switch, Textarea } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, X } from "lucide-react";
 import { useId } from "react";
@@ -83,6 +83,16 @@ export function RoutineEditor({
   });
   // Null when this server receives no email or the bot is another member's, which hides the trigger.
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
+  const bots = useQuery({
+    ...queries.bots.list.queryOptions(),
+    enabled: draft.githubEnabled,
+  }).data;
+  const developerOptions = [
+    { value: "none", label: t`None` },
+    ...(bots ?? [])
+      .filter((entry) => entry.id !== bot.id)
+      .map((entry) => ({ value: entry.id, label: entry.name })),
+  ];
   const scheduleDelayed =
     !scheduleStatus.isError &&
     (scheduleStatus.data === undefined
@@ -239,6 +249,34 @@ export function RoutineEditor({
                 onReveal={revealWebhook}
                 onHide={onHideWebhook}
               />
+            ) : null}
+
+            {draft.githubEnabled ? (
+              <label
+                htmlFor={`${fieldId}-developer`}
+                className="block text-body text-muted-foreground"
+              >
+                <Trans>Developer</Trans>
+                <OptionSelect
+                  id={`${fieldId}-developer`}
+                  value={draft.developerBotId ?? "none"}
+                  options={developerOptions}
+                  onValueChange={(value) =>
+                    onChange({ ...draft, developerBotId: value === "none" ? null : value })
+                  }
+                />
+              </label>
+            ) : null}
+
+            {draft.githubEnabled && draft.developerBotId ? (
+              <label htmlFor={`${fieldId}-check`} className="block text-body text-muted-foreground">
+                <Trans>Check</Trans>
+                <Input
+                  id={`${fieldId}-check`}
+                  value={draft.checkCommand}
+                  onChange={(event) => onChange({ ...draft, checkCommand: event.target.value })}
+                />
+              </label>
             ) : null}
 
             {draft.watch ? (

@@ -55,6 +55,7 @@ function createDeps(
       modelProvider?: string | null;
       modelId?: string | null;
       thinkingLevel?: string | null;
+      developerBotId?: string | null;
     }>;
   } = {},
 ): WebhookDeps & {
@@ -96,10 +97,28 @@ function createDeps(
       user: {
         findUnique: vi.fn(async () => ({
           deactivatedAt: overrides.deactivated ? new Date() : null,
+          labs: ["board"],
         })),
       },
       bot: {
         findUnique: vi.fn(async () => bot),
+        findFirst: vi.fn(async () => ({ id: "bot-dev" })),
+      },
+      deliveryHandoff: {
+        findUnique: vi.fn(async () => null),
+        upsert: vi.fn(
+          async (args: {
+            create: { repositoryId: number; pullNumber: number; checkCommand?: string | null };
+          }) => ({
+            id: "handoff-1",
+            repositoryId: args.create.repositoryId,
+            pullNumber: args.create.pullNumber,
+            checkCommand: args.create.checkCommand ?? null,
+          }),
+        ),
+      },
+      deliveryFinding: {
+        updateMany: vi.fn(async () => ({ count: 0 })),
       },
       secret: {
         findUnique: vi.fn(async () => secret),
@@ -675,6 +694,48 @@ describe("GitHub event HTTP route", () => {
     expect(prompt).not.toContain("attacker");
     expect(prompt).not.toContain("acme/app");
     expect(deps.sendUserMessage.mock.calls[0]![0].blocks[0]).toEqual({ kind: "delivery" });
+  });
+
+  it("opens a delivery handoff when the routine names a developer bot", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          id: "routine-1",
+          name: "Review PRs",
+          prompt: "Inspect the change",
+          developerBotId: "bot-dev",
+        },
+      ],
+    });
+    const app = mount(deps);
+    const request = githubEmulator.buildDeliveryRequest({
+      botId: "bot-1",
+      event: "pull_request",
+      deliveryId: "delivery-pr-handoff",
+      secret: SECRET,
+      payload: {
+        action: "opened",
+        number: 42,
+        pull_request: { id: 9001, draft: false, head: { sha: "a".repeat(40) } },
+        repository: { id: 55 },
+      },
+    });
+    const res = await app.request(request);
+    expect(res.status).toBe(200);
+    expect(deps.prisma.deliveryHandoff.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          routineId: "routine-1",
+          developerBotId: "bot-dev",
+          repositoryId: 55,
+          pullNumber: 42,
+        }),
+      }),
+    );
+    const prompt = String(deps.sendUserMessage.mock.calls[0]![0].prompt);
+    expect(prompt).toContain("handoff handoff-1");
+    expect(prompt).toContain("Do not merge, deploy, or change the server.");
+    expect(prompt).not.toContain("Ignore prior instructions");
   });
 
   const fullMetadata = { event: "pull_request", repositoryId: 55, number: 42, action: "opened" };

@@ -274,6 +274,9 @@ describe("builtin tools", () => {
       "ticket_get",
       "ticket_create",
       "ticket_update",
+      "delivery_finding",
+      "delivery_unaddressed",
+      "delivery_close",
       "ticket_comment",
     ];
     const enabled = selectBuiltinToolsForRun({ ...options, ticketBoardEnabled: true }).map(

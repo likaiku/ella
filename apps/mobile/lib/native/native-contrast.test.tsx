@@ -102,12 +102,25 @@ it.each([
     appearance.realTokens = true;
     try {
       for (const surface of [native.groupedPage, native.groupedCell]) {
-        const bg = String(surface);
-        const fg = String(native.tertiaryLabel);
-        const rgb = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
-        const backdrop = rgb(bg);
-        const alpha = Number.parseInt(fg.slice(7, 9), 16) / 255;
-        const composite = rgb(fg).map((value, i) => value * alpha + backdrop[i]! * (1 - alpha));
+        const channels = (color: string) => {
+          const match = color.match(/rgba?\(([^)]+)\)/);
+          if (match) {
+            const parts = match[1].split(",").map((part) => Number(part.trim()));
+            return { rgb: parts.slice(0, 3), alpha: parts[3] ?? 1 };
+          }
+          const hex = color.replace("#", "");
+          const full = hex.length === 3 ? [...hex].map((char) => char + char).join("") : hex;
+          return {
+            rgb: [0, 2, 4].map((index) => Number.parseInt(full.slice(index, index + 2), 16)),
+            alpha: full.length >= 8 ? Number.parseInt(full.slice(6, 8), 16) / 255 : 1,
+          };
+        };
+        const backdrop = channels(String(surface));
+        const foregroundColor = channels(String(native.tertiaryLabel));
+        const composite = foregroundColor.rgb.map(
+          (value, i) =>
+            value * foregroundColor.alpha + backdrop.rgb[i]! * (1 - foregroundColor.alpha),
+        );
         const luminance = (channels: number[]) =>
           channels.reduce((sum, value, i) => {
             const c = value / 255;
@@ -118,7 +131,7 @@ it.each([
             );
           }, 0);
         const foreground = luminance(composite);
-        const background = luminance(backdrop);
+        const background = luminance(backdrop.rgb);
         const ratio =
           (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
         expect(ratio).toBeGreaterThanOrEqual(3);
