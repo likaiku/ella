@@ -2,18 +2,16 @@ import type { BotAvatarSet, BotColorDef } from "@ella/contracts";
 import { BOT_COLOR_LIST, BOT_COLORS } from "@ella/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@ella/core";
 import {
-  ACTIVE_RUN_STATUSES,
   avatarEyeRects,
   avatarIdentitySeed,
   avatarPresence,
   botEyeTone,
   DEFAULT_BOT_AVATAR_COLOR,
-  LOGO_AVATAR_EYE_INK,
-  LOGO_AVATAR_ORGANIC_EYES,
-  LOGO_AVATAR_ORGANIC_TRANSFORM,
-  logoAvatarShellPath,
+  isRunWorking,
+  ORGANIC_AVATAR_EYES,
   ORGANIC_AVATAR_VIEWBOX,
   organicAvatarEyeTilt,
+  organicAvatarPath,
   resolvePersonaColorDef,
   SHIPPED_BOT_AVATAR_EYES,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
@@ -21,13 +19,12 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   shippedBotAvatarShapePath,
 } from "@ella/core";
-import { memo, useEffect, useId, useMemo, useSyncExternalStore } from "react";
+import { memo, useEffect, useMemo, useSyncExternalStore } from "react";
 import { AvatarPresenceOverlay, useAvatarPresenceNow } from "./avatar-presence.js";
 import { useBotAvatarLive } from "./bot-avatar-activity.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
-import { LogoAvatarBody } from "./logo-avatar-body.js";
 import "./styles.css";
 
 export type { BotColorDef };
@@ -102,7 +99,7 @@ export const BotAvatar = memo(function BotAvatar({
   lastActiveAt,
   className,
 }: BotAvatarProps) {
-  const isWorking = ACTIVE_RUN_STATUSES.some((s) => s === status);
+  const isWorking = isRunWorking(status);
 
   const parsed = useMemo(() => parseBotAvatar(color, identity), [color, identity]);
   const effectiveId = identity || parsed.color || "agent";
@@ -260,10 +257,9 @@ function OrganicAvatar({
   }, [ref, visible]);
   const seed = avatarIdentitySeed(identity || color || DEFAULT_BOT_AVATAR_COLOR);
   const duration = `${4.8 + (seed % 24) / 10}s`;
-  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const shapeA = logoAvatarShellPath();
-  const shapeB = logoAvatarShellPath(seed % 2 ? -2 : 2);
-  const eyes = LOGO_AVATAR_ORGANIC_EYES;
+  const body = organicAvatarPath(seed);
+  const morph = organicAvatarPath(seed, 0.42);
+  const eyes = ORGANIC_AVATAR_EYES;
 
   return (
     <svg
@@ -282,9 +278,12 @@ function OrganicAvatar({
       }}
     >
       {(["idle", "working"] as const).map((mode) => (
-        <g
+        <path
           key={mode}
           className={`ella-organic-avatar-body ella-organic-avatar-body-${mode}`}
+          d={body}
+          fill={color}
+          stroke={color}
           style={{
             filter:
               mode === "working"
@@ -292,30 +291,21 @@ function OrganicAvatar({
                 : "drop-shadow(0 2px 3px rgba(0,0,0,.34))",
           }}
         >
-          <g transform={LOGO_AVATAR_ORGANIC_TRANSFORM}>
-            <LogoAvatarBody
-              id={`${id}-${mode}`}
-              accent={color}
-              shellAnimation={
-                !reducedMotion && mode === "working" && isWorking ? (
-                  <animate
-                    attributeName="d"
-                    values={`${shapeA};${shapeB};${shapeA}`}
-                    dur={duration}
-                    repeatCount="indefinite"
-                  />
-                ) : null
-              }
+          {!reducedMotion && mode === "working" && isWorking ? (
+            <animate
+              attributeName="d"
+              values={`${body};${morph};${body}`}
+              dur={duration}
+              repeatCount="indefinite"
             />
-          </g>
-        </g>
+          ) : null}
+        </path>
       ))}
       <g transform={`rotate(${organicAvatarEyeTilt(seed)})`}>
         {(["idle", "working"] as const).map((mode) => (
           <g
             key={mode}
-            className={`ella-organic-avatar-eyes ella-organic-avatar-eyes-${mode}`}
-            fill={LOGO_AVATAR_EYE_INK}
+            className={`ella-organic-avatar-eyes ella-organic-avatar-eyes-${mode} ${eyeFill(color)}`}
           >
             <BarEyes eyes={eyes} />
           </g>
