@@ -12,6 +12,7 @@ import { messages as nl } from "@ella/i18n/locales/nl/messages.po";
 import { messages as pl } from "@ella/i18n/locales/pl/messages.po";
 import { messages as ptBR } from "@ella/i18n/locales/pt-BR/messages.po";
 import { messages as ru } from "@ella/i18n/locales/ru/messages.po";
+import { messages as th } from "@ella/i18n/locales/th/messages.po";
 import { messages as tr } from "@ella/i18n/locales/tr/messages.po";
 import { messages as zhCN } from "@ella/i18n/locales/zh-CN/messages.po";
 import { messages as zhTW } from "@ella/i18n/locales/zh-TW/messages.po";
@@ -36,6 +37,7 @@ const catalogs: Record<UiLocale, Messages> = {
   ko,
   "pt-BR": ptBR,
   tr,
+  th,
 };
 
 installPluralRules();

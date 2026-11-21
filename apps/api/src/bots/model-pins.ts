@@ -1,6 +1,10 @@
 import { ORPCError } from "@orpc/server";
 import type { CodexLiveCatalog, parseModelSecret } from "@ella/adapters";
-import { findConnectedModelCredential, validateConnectedModelChoice } from "@ella/adapters";
+import {
+  assertModelProviderAllowed,
+  findConnectedModelCredential,
+  validateConnectedModelChoice,
+} from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import { OPENAI_COMPATIBLE_PROVIDER_ID, usableModelId } from "@ella/contracts";
 import { modelRoleTarget, runAsSystem } from "@ella/db";
@@ -142,6 +146,7 @@ export async function assertRoutineModel(
   codexCatalog: CodexLiveCatalog,
 ) {
   if (!model.modelProvider || !model.modelId) return;
+  assertModelProviderAllowed(model.modelProvider);
   const message = await validateConnectedModelChoice(
     deps.prisma,
     deps.secrets,

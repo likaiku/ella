@@ -3,21 +3,24 @@
 [English](./README.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
 [![GitHub stars](https://img.shields.io/github/stars/likaiku/ella?labelColor=black&style=for-the-badge&color=2563EB)](https://github.com/likaiku/ella/stargazers)
+[![Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?labelColor=black&style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/RWwKa2Sn7h)
+[![Download on the App Store](https://img.shields.io/badge/App%20Store-Download%20for%20iPhone-black?labelColor=black&style=for-the-badge&logo=apple&logoColor=white)](https://apps.apple.com/app/ella/id6801531099)
+[![Get Android on Google Play](https://img.shields.io/badge/Google%20Play-Get%20the%20app-black?labelColor=black&style=for-the-badge&logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=com.ella.app)
 
-![Ella — AI teammates you actually own](./docs/readme-hero.svg)
+![Ella — AI teammates you actually own](./docs/readme-hero.png)
 
 Ella is an open source, self-hosted alternative to Grok Bot.
 
 Persistent AI teammates with their own memory, routines, apps, and computer. Run it on your own
 machine, with your own model.
 
-Use it on the [web](./docs/self-host.md), [desktop](./docs/desktop-release.md), and
-[iPhone or Android](./docs/mobile-release.md) — self-hosted on your own machine.
+Use it on the [web](https://app.ella.com), [desktop](https://ella.com/download/), [iPhone](https://apps.apple.com/app/ella/id6801531099), and
+[Android](https://play.google.com/store/apps/details?id=com.ella.app).
 
 It is also an alternative to Meta Muse, OpenAI Dots, Instinct, OpenClaw, Hermes Agent, and Claude
 Duet.
 
-Learn more in the [self-hosting guide](./docs/self-host.md).
+Learn more at [ella.com](https://ella.com).
 
 ## Features
 
@@ -185,7 +188,9 @@ pnpm dev
 ```
 
 `pnpm dev` uses the Postgres in `DATABASE_URL` when it accepts a connection. Otherwise it starts a
-local `ella-dev-postgres` container with Docker, and every checkout reuses that one. It applies
+local `ella-dev-postgres` container with Docker, and every checkout reuses that one. Without
+Docker, it runs a local Postgres cluster with your installed Postgres (on `PATH` or from Homebrew)
+instead, also shared by every checkout. It applies
 migrations and generates the Prisma client before starting. A branch that adds migrations main
 doesn't have gets its own database on the same server, copied from the shared one when possible,
 so unmerged schema changes stay out of it. When the default ports are taken, for example by
@@ -302,12 +307,12 @@ Mobile build and release instructions live in [docs/mobile-release.md](./docs/mo
 ## UI language
 
 The web (and Electron-hosted) UI supports English, Deutsch, 한국어, Türkçe, हिन्दी,
-Português (Brasil), 简体中文, 繁體中文, Español, Русский, Français, עברית, Nederlands, 日本語, and Polski under
-**Settings → Language**. The Expo app ships the same 15 languages under
-**Account → Language**. All clients start in Simplified Chinese. Deployments may set
-`VITE_DEFAULT_UI_LOCALE` for the web UI or `EXPO_PUBLIC_DEFAULT_UI_LOCALE` for Expo.
-A saved selection takes precedence. Native Electron setup and menus follow the saved app
-choice. The marketing homepage (`apps/www`) offers all
+Português (Brasil), 简体中文, 繁體中文, Español, Русский, Français, עברית, Nederlands, 日本語, Polski, and ไทย under
+**Settings → Language**. The Expo app ships the same 16 languages under
+**Account → Language**. A device language or
+`EXPO_PUBLIC_DEFAULT_UI_LOCALE` still selects the starting catalog before a saved choice.
+Native Electron setup and menus also support the web UI's languages, following the saved app
+choice or, on first launch, the system language. The marketing homepage (`apps/www`) offers
 15 languages through footer links, including `/zh/` and `/zh-tw/`; other marketing pages remain
 primarily English.
 
@@ -363,12 +368,23 @@ Chinese guides cover [self-hosting](./docs/zh-CN/self-host.md), [models](./docs/
 
 ## How Ella compares
 
-- Grok Bot
-- Muse
-- Dots
-- Instinct
-- OpenClaw
-- Hermes Agent
+- [Grok Bot](https://ella.com/grok-bot-alternative/)
+- [Muse](https://ella.com/muse-alternative/)
+- [Dots](https://ella.com/dots-alternative/)
+- [Instinct](https://ella.com/instinct-alternative/)
+- [OpenClaw](https://ella.com/openclaw-alternative/)
+- [Hermes Agent](https://ella.com/hermes-alternative/)
+- [All comparisons](https://ella.com/alternatives/)
+
+## Thanks
+
+- [Inbox Zero](https://getinboxzero.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
+- [PromptLayer](https://promptlayer.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
+- [ConnectorMap](https://connectormap.luinbytes.dev/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
+- [CodeRabbit](https://www.coderabbit.ai/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
+- [Greptile](https://www.greptile.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
+- [Snyk](https://snyk.io/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
+- [Incredibuild](https://www.incredibuild.com/?utm_source=github&utm_medium=referral&utm_campaign=ella_readme)
 
 ## Stack
 
@@ -391,4 +407,4 @@ issue.
 
 Ella is licensed under the [Apache License 2.0](./LICENSE).
 
-Questions and ideas are welcome in [GitHub issues](https://github.com/likaiku/ella/issues).
+Questions and ideas are welcome in the [Ella Discord community](https://discord.gg/RWwKa2Sn7h).

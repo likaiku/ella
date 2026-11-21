@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="ella_call_channel">กำลังพูดคุย</string>
+  <string name="ella_call_title">สนทนาใน Ella</string>
+  <string name="ella_call_text">ไมโครโฟนกำลังทำงาน</string>
+  <string name="ella_call_answer">รับสาย</string>
+  <string name="ella_call_decline">ปฏิเสธ</string>
+</resources>

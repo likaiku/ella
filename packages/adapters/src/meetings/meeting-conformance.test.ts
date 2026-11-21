@@ -10,9 +10,9 @@ import {
   TRANSCRIPT_ID,
   webhookSecret,
 } from "../providers/meeting/recall/recall-meeting-emulator.test-support.js";
+import { parseMeetingUrl } from "./meeting-link.js";
 import { configuredMeetingMedia } from "./meeting-media-grant.js";
 import { configuredMeetingSpaces } from "./meeting-provider.js";
-import { parseMeetingUrl } from "./meeting-service.js";
 
 const input: MeetingJoinRequest = {
   sessionId: "meeting-session-123",
@@ -117,6 +117,63 @@ describe("Recall transcripts and delivery over the wire emulator", () => {
     },
   );
 
+  it.each([
+    ["bot_kicked_from_waiting_room"],
+    ["timeout_exceeded_waiting_room"],
+    ["call_ended_by_platform_waiting_room_timeout"],
+  ])("reports a waiting-room call end (%s) as an admission failure", (subCode) => {
+    const provider = real();
+    const delivery = signedMeetingEvent({
+      event: "bot.call_ended",
+      data: {
+        data: { updated_at: "2026-11-19T19:30:00.000Z", sub_code: subCode },
+        bot: { id: BOT_ID, metadata: { meetingSessionId: input.sessionId } },
+      },
+    });
+    expect(provider.verifyWebhook(delivery.raw, delivery.headers)).toEqual({
+      sessionId: input.sessionId,
+      externalId: BOT_ID,
+      occurredAt: new Date("2026-11-19T19:30:00.000Z"),
+      status: "failed",
+      error: "admission",
+    });
+  });
+
+  it.each([[undefined], ["call_ended_by_host"]])(
+    "keeps an ordinary call end (%s) as processing",
+    (subCode) => {
+      const provider = real();
+      const delivery = signedMeetingEvent({
+        event: "bot.call_ended",
+        data: {
+          data: { updated_at: "2026-11-19T19:30:00.000Z", sub_code: subCode },
+          bot: { id: BOT_ID, metadata: { meetingSessionId: input.sessionId } },
+        },
+      });
+      const observation = provider.verifyWebhook(delivery.raw, delivery.headers);
+      expect(observation).toMatchObject({ externalId: BOT_ID, status: "processing" });
+      expect(observation).not.toHaveProperty("error");
+    },
+  );
+
+  it("reports a fatal waiting-room exit as an admission failure", () => {
+    const provider = real();
+    const delivery = signedMeetingEvent({
+      event: "bot.fatal",
+      data: {
+        data: {
+          updated_at: "2026-11-19T19:30:00.000Z",
+          sub_code: "waiting_room_timeout",
+        },
+        bot: { id: BOT_ID, metadata: { meetingSessionId: input.sessionId } },
+      },
+    });
+    expect(provider.verifyWebhook(delivery.raw, delivery.headers)).toMatchObject({
+      status: "failed",
+      error: "admission",
+    });
+  });
+
   it("exposes an unambiguous capacity rejection and retry delay", async () => {
     const emulator = new RecallMeetingEmulator();
     emulator.joinStatus = 507;
@@ -138,9 +195,55 @@ it("validates common links and preserves Zoom's opaque passcode", () => {
     key: "/abc-defg-hij",
   });
   expect(() => parseMeetingUrl("https://meet.google.com.evil.example/abc-defg-hij")).toThrow(
-    "valid Zoom",
+    "Enter a valid Zoom, Google Meet, or Microsoft Teams link.",
   );
-  expect(() => parseMeetingUrl("http://127.0.0.1:8080/j/123456789")).toThrow("valid Zoom");
+  expect(() => parseMeetingUrl("http://127.0.0.1:8080/j/123456789")).toThrow(
+    "Enter a valid Zoom, Google Meet, or Microsoft Teams link.",
+  );
+});
+
+it("sends a Teams meeting link and its passcode to the provider", async () => {
+  const meeting = parseMeetingUrl(
+    "https://teams.cloud.microsoft/meet/123456789012?p=fake%2Bpasscode&ref=invite",
+  );
+  const emulator = new RecallMeetingEmulator();
+  const provider = real(emulator);
+  expect(provider.describe().capabilities.platforms).toContain(meeting.platform);
+  await provider.join(
+    {
+      ...input,
+      platform: meeting.platform,
+      meetingUrl: meeting.url,
+      mediaUrl: "https://example.test/camera",
+    },
+    signal,
+  );
+  expect(emulator.requests[0]?.body).toMatchObject({
+    meeting_url: "https://teams.cloud.microsoft/meet/123456789012?p=fake%2Bpasscode",
+    variant: { microsoft_teams: "web_4_core" },
+  });
+});
+
+it("preserves Teams meeting context and rejects look-alike or non-meeting links", () => {
+  const path = "/l/meetup-join/19%3Ameeting_Fake%2Bthread%40thread.v2/0";
+  const context = "%7B%22Tid%22%3A%22fake-tenant%22%7D";
+  const invite = `https://teams.microsoft.com${path}?context=${context}`;
+  expect(parseMeetingUrl(`${invite}&ref=invite#ignored`)).toEqual({
+    platform: "microsoft_teams",
+    url: invite,
+    key: "19:meeting_Fake+thread@thread.v2",
+  });
+  const rawPlusInvite = `https://teams.microsoft.com/l/meetup-join/19%3Ameeting_Fake+thread%40thread.v2/0?context=${context}`;
+  expect(parseMeetingUrl(rawPlusInvite)).toMatchObject({
+    url: rawPlusInvite,
+    key: "19:meeting_Fake+thread@thread.v2",
+  });
+  expect(() => parseMeetingUrl(`https://teams.microsoft.com.example.test${path}`)).toThrow(
+    "Enter a valid Zoom, Google Meet, or Microsoft Teams link.",
+  );
+  expect(() => parseMeetingUrl("https://teams.microsoft.com/download")).toThrow(
+    "Enter a valid Zoom, Google Meet, or Microsoft Teams link.",
+  );
 });
 
 it.each([

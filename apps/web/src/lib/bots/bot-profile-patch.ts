@@ -1,7 +1,8 @@
 import { BOT_DESCRIPTION_MAX_LENGTH } from "@ella/contracts";
+import { sliceWellFormed } from "@ella/core";
 
 /** Instructions are edited separately; profile edits must preserve them. */
 export function botProfilePatch(stored: string, next: string): { description?: string } {
   if (next === stored.trim()) return {};
-  return { description: next.slice(0, BOT_DESCRIPTION_MAX_LENGTH) };
+  return { description: sliceWellFormed(next, BOT_DESCRIPTION_MAX_LENGTH) };
 }

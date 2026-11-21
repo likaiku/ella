@@ -1,3 +1,4 @@
+import { linkLabel } from "@ella/contracts";
 import type { ColorTokens, ResolvedAppearance } from "@ella/ui-tokens";
 import { fontWeight, MAX_FONT_SCALE, typeScale } from "@ella/ui-tokens";
 import type { ReactElement } from "react";
@@ -16,7 +17,6 @@ import {
   inlineMarkdownImageSrc,
   isProseFence,
   linkFaviconOrigin,
-  linkLabel,
   markdownMentionId,
   markdownPageId,
   RemoteImagesContext,

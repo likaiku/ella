@@ -91,4 +91,10 @@ export const JA_MESSAGES: Record<string, string> = {
   "Sign in with your {subscriptions} subscription, or paste an API key.":
     "{subscriptions}のサブスクリプションでサインインするか、APIキーを貼り付けてください。",
   "Connect a model": "モデルを接続",
+  "Bring your old assistant to Ella": "これまでのアシスタントを Ella に引き継ぎましょう",
+  "Already set up an assistant in {assistants}? Ella can bring over its instructions, memory, skills and routines as a new bot, so you don't start again.":
+    "{assistants} ですでにアシスタントを設定していますか？Ella はその指示、メモリ、スキル、ルーティンを新しいボットとして引き継げるので、最初からやり直す必要はありません。",
+  "It works for any other assistant too: send it one prompt and paste its reply.":
+    "ほかのアシスタントでも使えます。プロンプトを 1 つ送り、その返信を貼り付けるだけです。",
+  "Import an agent": "エージェントをインポート",
 };

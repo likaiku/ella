@@ -1,3 +1,118 @@
+/* Presence cues beside a bot's face: dots while it works or waits, z's while it sleeps. */
+.ella-avatar-presence {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ella-avatar-presence-dot {
+  display: block;
+  width: var(--ella-presence-dot);
+  height: var(--ella-presence-dot);
+  border-radius: 9999px;
+  background: var(--ella-presence-ink);
+  animation: ella-avatar-presence-dot 1.15s ease-in-out infinite;
+}
+
+.ella-avatar-presence[data-count="1"] .ella-avatar-presence-dot {
+  animation-duration: 2.4s;
+}
+
+@keyframes ella-avatar-presence-dot {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0) scale(0.82);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1);
+  }
+}
+
+.ella-bot-avatar[data-presence="failed"] {
+  animation: ella-avatar-shake 0.9s ease-out 1;
+}
+
+@keyframes ella-avatar-shake {
+  0%,
+  100% {
+    transform: rotate(0deg) translateX(0);
+  }
+  12% {
+    transform: rotate(-7deg) translateX(-1px);
+  }
+  28% {
+    transform: rotate(6deg) translateX(1px);
+  }
+  46% {
+    transform: rotate(-5deg);
+  }
+  64% {
+    transform: rotate(3deg);
+  }
+  82% {
+    transform: rotate(-1.5deg);
+  }
+}
+
+/* A sleeping bot shuts its eyes; the cue carries the rest of the meaning. */
+.ella-bot-avatar[data-presence="asleep"] .logo-avatar-eye-lid {
+  animation: none;
+  transform: scaleY(0.06);
+  transition: transform 400ms ease-out;
+}
+
+.ella-bot-avatar[data-presence="asleep"] .bot-character-eyes {
+  transform: scaleY(0.08);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ella-avatar-presence-z {
+  position: absolute;
+  right: -0.12em;
+  top: -0.05em;
+  display: block;
+  width: 1.2em;
+  height: 1.2em;
+  color: var(--foreground);
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.ella-avatar-presence-z span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  opacity: 0;
+  animation: ella-avatar-sleep-z 3.2s ease-out infinite;
+}
+
+.ella-avatar-presence-z span + span {
+  left: 0.42em;
+  animation-delay: 1.6s;
+}
+
+@keyframes ella-avatar-sleep-z {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.5);
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0.5em, -1.35em) scale(1);
+  }
+}
+
+
 @import "tw-animate-css";
 @import "./shadcn.css";
 @import "@ella/ui-tokens/css";
@@ -161,11 +276,6 @@
   opacity: 1;
 }
 
-/* Hidden idle rings would otherwise keep the compositor drawing every frame. */
-.ella-bot-avatar[data-working="false"] .ella-bot-avatar-ring {
-  animation-play-state: paused;
-}
-
 @keyframes ella-avatar-breathe {
   0%,
   100% {
@@ -182,120 +292,6 @@
   box-shadow: 0 2px 5px rgb(0 0 0 / 0.5);
 }
 
-/* Presence cues beside a bot's face: dots while it works or waits, z's while it sleeps. */
-.ella-avatar-presence {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  pointer-events: none;
-  z-index: 1;
-}
-
-.ella-avatar-presence-dot {
-  display: block;
-  width: var(--ella-presence-dot);
-  height: var(--ella-presence-dot);
-  border-radius: 9999px;
-  background: var(--ella-presence-ink);
-  animation: ella-avatar-presence-dot 1.15s ease-in-out infinite;
-}
-
-.ella-avatar-presence[data-count="1"] .ella-avatar-presence-dot {
-  animation-duration: 2.4s;
-}
-
-@keyframes ella-avatar-presence-dot {
-  0%,
-  100% {
-    opacity: 0.35;
-    transform: translateY(0) scale(0.82);
-  }
-  35% {
-    opacity: 1;
-    transform: translateY(-2px) scale(1);
-  }
-}
-
-.ella-bot-avatar[data-presence="failed"] {
-  animation: ella-avatar-shake 0.9s ease-out 1;
-}
-
-@keyframes ella-avatar-shake {
-  0%,
-  100% {
-    transform: rotate(0deg) translateX(0);
-  }
-  12% {
-    transform: rotate(-7deg) translateX(-1px);
-  }
-  28% {
-    transform: rotate(6deg) translateX(1px);
-  }
-  46% {
-    transform: rotate(-5deg);
-  }
-  64% {
-    transform: rotate(3deg);
-  }
-  82% {
-    transform: rotate(-1.5deg);
-  }
-}
-
-/* A sleeping bot shuts its eyes; the cue carries the rest of the meaning. */
-.ella-bot-avatar[data-presence="asleep"] .logo-avatar-eye-lid {
-  animation: none;
-  transform: scaleY(0.06);
-  transition: transform 400ms ease-out;
-}
-
-.ella-bot-avatar[data-presence="asleep"] .bot-character-eyes {
-  transform: scaleY(0.08);
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.ella-avatar-presence-z {
-  position: absolute;
-  right: -0.12em;
-  top: -0.05em;
-  display: block;
-  width: 1.2em;
-  height: 1.2em;
-  color: var(--foreground);
-  font-weight: 600;
-  line-height: 1;
-  pointer-events: none;
-}
-
-.ella-avatar-presence-z span {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  opacity: 0;
-  animation: ella-avatar-sleep-z 3.2s ease-out infinite;
-}
-
-.ella-avatar-presence-z span + span {
-  left: 0.42em;
-  animation-delay: 1.6s;
-}
-
-@keyframes ella-avatar-sleep-z {
-  0% {
-    opacity: 0;
-    transform: translate(0, 0) scale(0.5);
-  }
-  25% {
-    opacity: 0.85;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(0.5em, -1.35em) scale(1);
-  }
-}
-
 .ella-bot-avatar-ring-working {
   filter: drop-shadow(0 0 4px var(--status-working));
 }
@@ -307,126 +303,126 @@
     0 0 10px color-mix(in srgb, var(--status-working) 60%, transparent);
 }
 
-.ella-organic-avatar-body {
+.ella-mascot-avatar-body {
   transform-origin: center;
   transition: opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.ella-organic-avatar-body-working {
+.ella-mascot-avatar-body-working {
   opacity: 0;
 }
 
-.ella-organic-avatar[data-working="true"] .ella-organic-avatar-body-idle {
+.ella-mascot-avatar[data-working="true"] .ella-mascot-avatar-body-idle {
   opacity: 0;
 }
 
-.ella-organic-avatar[data-working="true"] .ella-organic-avatar-body-working {
+.ella-mascot-avatar[data-working="true"] .ella-mascot-avatar-body-working {
   opacity: 1;
 }
 
-.ella-organic-avatar-eyes {
+.ella-mascot-avatar-eyes {
   transition: opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.ella-organic-avatar-eyes-working {
+.ella-mascot-avatar-eyes-working {
   opacity: 0;
 }
 
-.ella-organic-avatar[data-working="true"] .ella-organic-avatar-eyes-idle {
+.ella-mascot-avatar[data-working="true"] .ella-mascot-avatar-eyes-idle {
   opacity: 0;
 }
 
-.ella-organic-avatar[data-working="true"] .ella-organic-avatar-eyes-working {
+.ella-mascot-avatar[data-working="true"] .ella-mascot-avatar-eyes-working {
   opacity: 1;
 }
 
-.ella-organic-avatar[data-eye-pattern="0"] .ella-organic-avatar-eyes-working {
-  animation: ella-organic-eyes-loop-0 6.6s ease-in-out infinite;
+.ella-mascot-avatar[data-eye-pattern="0"] .ella-mascot-avatar-eyes-working {
+  animation: ella-mascot-eyes-loop-0 6.6s ease-in-out infinite;
 }
 
-.ella-organic-avatar[data-eye-pattern="1"] .ella-organic-avatar-eyes-working {
-  animation: ella-organic-eyes-loop-1 7.2s ease-in-out -1.4s infinite;
+.ella-mascot-avatar[data-eye-pattern="1"] .ella-mascot-avatar-eyes-working {
+  animation: ella-mascot-eyes-loop-1 7.2s ease-in-out -1.4s infinite;
 }
 
-.ella-organic-avatar[data-eye-pattern="2"] .ella-organic-avatar-eyes-working {
-  animation: ella-organic-eyes-loop-2 6.1s ease-in-out -3.2s infinite;
+.ella-mascot-avatar[data-eye-pattern="2"] .ella-mascot-avatar-eyes-working {
+  animation: ella-mascot-eyes-loop-2 6.1s ease-in-out -3.2s infinite;
 }
 
-.ella-organic-avatar[data-eye-pattern="3"] .ella-organic-avatar-eyes-working {
-  animation: ella-organic-eyes-loop-3 7.8s ease-in-out -2.1s infinite;
+.ella-mascot-avatar[data-eye-pattern="3"] .ella-mascot-avatar-eyes-working {
+  animation: ella-mascot-eyes-loop-3 7.8s ease-in-out -2.1s infinite;
 }
 
-.ella-organic-avatar[data-shape-family="0"] .ella-organic-avatar-body-working {
-  animation: ella-organic-float 1.8s ease-in-out infinite;
+.ella-mascot-avatar[data-shape-family="0"] .ella-mascot-avatar-body-working {
+  animation: ella-mascot-float 1.8s ease-in-out infinite;
 }
 
-.ella-organic-avatar[data-shape-family="1"] .ella-organic-avatar-body-working {
-  animation: ella-organic-stretch 1.35s ease-in-out infinite;
+.ella-mascot-avatar[data-shape-family="1"] .ella-mascot-avatar-body-working {
+  animation: ella-mascot-stretch 1.35s ease-in-out infinite;
 }
 
-.ella-organic-avatar[data-shape-family="2"] .ella-organic-avatar-body-working,
-.ella-organic-avatar[data-shape-family="8"] .ella-organic-avatar-body-working {
-  animation: ella-organic-sway 1.6s ease-in-out infinite;
+.ella-mascot-avatar[data-shape-family="2"] .ella-mascot-avatar-body-working,
+.ella-mascot-avatar[data-shape-family="8"] .ella-mascot-avatar-body-working {
+  animation: ella-mascot-sway 1.6s ease-in-out infinite;
 }
 
-.ella-organic-avatar[data-shape-family="3"] .ella-organic-avatar-body-working,
-.ella-organic-avatar[data-shape-family="4"] .ella-organic-avatar-body-working {
-  animation: ella-organic-turn 2.4s ease-in-out infinite;
+.ella-mascot-avatar[data-shape-family="3"] .ella-mascot-avatar-body-working,
+.ella-mascot-avatar[data-shape-family="4"] .ella-mascot-avatar-body-working {
+  animation: ella-mascot-turn 2.4s ease-in-out infinite;
 }
 
-.ella-organic-avatar[data-shape-family="5"] .ella-organic-avatar-body-working,
-.ella-organic-avatar[data-shape-family="9"] .ella-organic-avatar-body-working {
-  animation: ella-organic-squash 1.35s ease-in-out infinite;
+.ella-mascot-avatar[data-shape-family="5"] .ella-mascot-avatar-body-working,
+.ella-mascot-avatar[data-shape-family="9"] .ella-mascot-avatar-body-working {
+  animation: ella-mascot-squash 1.35s ease-in-out infinite;
 }
 
-.ella-organic-avatar[data-shape-family="6"] .ella-organic-avatar-body-working {
-  animation: ella-organic-pulse 1.1s ease-in-out infinite;
+.ella-mascot-avatar[data-shape-family="6"] .ella-mascot-avatar-body-working {
+  animation: ella-mascot-pulse 1.1s ease-in-out infinite;
 }
 
-.ella-organic-avatar[data-shape-family="7"] .ella-organic-avatar-body-working {
+.ella-mascot-avatar[data-shape-family="7"] .ella-mascot-avatar-body-working {
   transform-origin: center 20%;
-  animation: ella-organic-ring 1.35s ease-in-out infinite;
+  animation: ella-mascot-ring 1.35s ease-in-out infinite;
 }
 
 /* Idle, offscreen and hidden avatars hold still: SVG motion repaints on the main thread. */
-.ella-organic-avatar[data-paused="true"] .ella-organic-avatar-body,
-.ella-organic-avatar[data-paused="true"] .ella-organic-avatar-eyes,
-.ella-organic-avatar[data-working="false"] .ella-organic-avatar-body-working,
-.ella-organic-avatar[data-working="false"] .ella-organic-avatar-eyes-working {
+.ella-mascot-avatar[data-paused="true"] .ella-mascot-avatar-body,
+.ella-mascot-avatar[data-paused="true"] .ella-mascot-avatar-eyes,
+.ella-mascot-avatar[data-working="false"] .ella-mascot-avatar-body-working,
+.ella-mascot-avatar[data-working="false"] .ella-mascot-avatar-eyes-working {
   animation-play-state: paused;
 }
 
-@keyframes ella-organic-float {
+@keyframes ella-mascot-float {
   0%,
   100% {
-    transform: translateY(2px) scaleX(1.02);
+    transform: translateY(calc(2 * var(--ella-mascot-unit))) scaleX(1.02);
   }
   50% {
-    transform: translateY(-3px) scaleX(0.98);
+    transform: translateY(calc(-3 * var(--ella-mascot-unit))) scaleX(0.98);
   }
 }
 
-@keyframes ella-organic-stretch {
+@keyframes ella-mascot-stretch {
   0%,
   100% {
-    transform: translateY(2px) scale(1.04, 0.96);
+    transform: translateY(calc(2 * var(--ella-mascot-unit))) scale(1.04, 0.96);
   }
   50% {
-    transform: translateY(-3px) scale(0.96, 1.05);
+    transform: translateY(calc(-3 * var(--ella-mascot-unit))) scale(0.96, 1.05);
   }
 }
 
-@keyframes ella-organic-sway {
+@keyframes ella-mascot-sway {
   0%,
   100% {
-    transform: rotate(-3deg) translateX(-1px);
+    transform: rotate(-3deg) translateX(calc(-1 * var(--ella-mascot-unit)));
   }
   50% {
-    transform: rotate(3deg) translateX(1px);
+    transform: rotate(3deg) translateX(var(--ella-mascot-unit));
   }
 }
 
-@keyframes ella-organic-turn {
+@keyframes ella-mascot-turn {
   0%,
   100% {
     transform: rotate(-4deg) scale(0.98);
@@ -436,7 +432,7 @@
   }
 }
 
-@keyframes ella-organic-squash {
+@keyframes ella-mascot-squash {
   0%,
   100% {
     transform: scale(1.04, 0.96);
@@ -446,7 +442,7 @@
   }
 }
 
-@keyframes ella-organic-pulse {
+@keyframes ella-mascot-pulse {
   0%,
   100% {
     transform: scale(0.96);
@@ -456,7 +452,7 @@
   }
 }
 
-@keyframes ella-organic-ring {
+@keyframes ella-mascot-ring {
   0%,
   100% {
     transform: rotate(-4deg);
@@ -469,7 +465,7 @@
   }
 }
 
-@keyframes ella-organic-eyes-loop-0 {
+@keyframes ella-mascot-eyes-loop-0 {
   0%,
   100% {
     transform: translate(-9%, 1%) scaleY(0.94);
@@ -497,7 +493,7 @@
   }
 }
 
-@keyframes ella-organic-eyes-loop-1 {
+@keyframes ella-mascot-eyes-loop-1 {
   0%,
   100% {
     transform: translate(0, -8%) scale(1.06);
@@ -522,7 +518,7 @@
   }
 }
 
-@keyframes ella-organic-eyes-loop-2 {
+@keyframes ella-mascot-eyes-loop-2 {
   0%,
   100% {
     transform: scale(0.9, 1.08);
@@ -547,7 +543,7 @@
   }
 }
 
-@keyframes ella-organic-eyes-loop-3 {
+@keyframes ella-mascot-eyes-loop-3 {
   0%,
   100% {
     transform: translateY(7%) scaleY(0.9);
@@ -573,19 +569,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ella-bot-avatar-ring,
-  .ella-bot-avatar[data-working="true"] .ella-bot-avatar-picture {
-    animation: none;
-    transition: none;
-  }
-
   .ella-avatar-presence-dot,
   .ella-avatar-presence-z span,
   .ella-bot-avatar[data-presence="failed"] {
     animation: none;
   }
 
-  .ella-bot-avatar[data-presence="failed"] {
+  .ella-bot-avatar-ring,
+  .ella-bot-avatar[data-working="true"] .ella-bot-avatar-picture {
+    animation: none;
     transition: none;
   }
 
@@ -593,12 +585,13 @@
     transition: none;
   }
 
-  .ella-organic-avatar[data-shape-family] .ella-organic-avatar-body {
+  .ella-mascot-avatar[data-shape-family] .ella-mascot-avatar-body {
     animation: none;
+    d: var(--ella-mascot-path);
     transition: none;
   }
 
-  .ella-organic-avatar[data-eye-pattern] .ella-organic-avatar-eyes {
+  .ella-mascot-avatar[data-eye-pattern] .ella-mascot-avatar-eyes {
     animation: none;
     transition: none;
   }

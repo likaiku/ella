@@ -1,6 +1,6 @@
 import type { JobPublisher, JobTransaction } from "@ella/adapter-kit";
 import { approvalExpireJob } from "@ella/adapter-kit";
-import { approvalCardExpires, UNATTENDED_APPROVAL_EXPIRE_AFTER_MS } from "@ella/core";
+import { approvalCardExpires, unattendedApprovalExpireAfterMs } from "@ella/core";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
 import { storedMessageBlocks } from "@ella/db";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -18,11 +18,7 @@ export async function scheduleApprovalExpiry(
   if (!approvalCardExpires(card.trigger)) return;
   await jobs.enqueueIn(
     tx,
-    approvalExpireJob(
-      card.runId,
-      card.effectId,
-      new Date(now + UNATTENDED_APPROVAL_EXPIRE_AFTER_MS),
-    ),
+    approvalExpireJob(card.runId, card.effectId, new Date(now + unattendedApprovalExpireAfterMs())),
   );
 }
 

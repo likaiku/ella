@@ -18,10 +18,9 @@ import {
   userDevicePairRequest,
 } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
-import { recordSecurityEvent, runAsSystem } from "@ella/db";
+import { lockOwner, recordSecurityEvent, runAsSystem } from "@ella/db";
 import type { Hono } from "hono";
 import { readBoundedBody } from "../http/http-body.js";
-import { lockOwner } from "../spaces/name-claims.js";
 
 const FORWARD_BODY_MAX_BYTES = 13 * 1024 * 1024;
 

@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { ModelMark } from "@ella/core";
 import { botModelState, modelOptionKey } from "@ella/core";
+import { localizeModelEntry } from "@ella/i18n/model-provider";
 import { useRouter } from "expo-router";
 import { useSyncExternalStore } from "react";
 import type { MobileMe, MobileModel, MobileModelCredential } from "../api/mobile-types";
@@ -60,7 +61,7 @@ export function composerModelChip(
     bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "";
   const state = botModelState({
     credentials,
-    catalog,
+    catalog: catalog.map(localizeModelEntry),
     me,
     modelKey,
     spaceDefaultLabel: t`Space default`,

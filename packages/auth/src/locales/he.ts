@@ -88,4 +88,10 @@ export const HE_MESSAGES: Record<string, string> = {
   "Sign in with your {subscriptions} subscription, or paste an API key.":
     "אפשר להתחבר עם המינוי שלך ל-{subscriptions} או להדביק מפתח API.",
   "Connect a model": "חיבור מודל",
+  "Bring your old assistant to Ella": "הביאו את העוזר הקודם שלכם ל-Ella",
+  "Already set up an assistant in {assistants}? Ella can bring over its instructions, memory, skills and routines as a new bot, so you don't start again.":
+    "כבר הגדרתם עוזר ב-{assistants}? Ella יכול להעביר את ההנחיות, הזיכרון, המיומנויות והשגרות שלו לבוט חדש, כדי שלא תתחילו מחדש.",
+  "It works for any other assistant too: send it one prompt and paste its reply.":
+    "זה עובד גם עם כל עוזר אחר: שלחו לו פרומפט אחד והדביקו את התשובה שלו.",
+  "Import an agent": "ייבוא סוכן",
 };

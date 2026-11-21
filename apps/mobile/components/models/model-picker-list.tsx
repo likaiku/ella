@@ -2,12 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import { withConnectionName } from "@ella/contracts";
 import type { ChatModelChoice } from "@ella/core";
-import {
-  groupModelChoices,
-  modelChoiceSearchText,
-  modelMark,
-  newestModelsFirst,
-} from "@ella/core";
+import { groupModelChoices, modelChoiceSearchText, modelMark } from "@ella/core";
 import { useNavigation } from "expo-router";
 import type { ReactElement } from "react";
 import {
@@ -40,11 +35,6 @@ import { ListSearchInput } from "../ui/list-search-input";
 import { Checkmark } from "../ui/row-accessories";
 import { TextOnlyMark } from "../ui/text-only-mark";
 import { ModelMarkIcon } from "./model-mark";
-
-const newestChoicesFirst = (choices: ChatModelChoice[]) =>
-  newestModelsFirst(choices.map((choice) => ({ id: choice.modelId ?? "", choice }))).map(
-    (entry) => entry.choice,
-  );
 
 /** Searchable grouped model cells shared by chat and connection settings. */
 export function ModelPickerList({
@@ -145,8 +135,6 @@ export function ModelPickerList({
       "",
     ).map((section) => ({
       ...section,
-      // The ungrouped section holds the default and saved choices, which stay first.
-      data: section.heading ? newestChoicesFirst(section.data) : section.data,
       connect: false,
       heading:
         providerLabel && section.heading === providerLabel

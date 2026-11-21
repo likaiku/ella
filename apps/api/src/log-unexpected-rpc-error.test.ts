@@ -1,6 +1,7 @@
 import {
   SandboxAllowanceUsedError,
   SandboxDamagedError,
+  SandboxDiskTooLargeError,
   SandboxRateLimitError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
@@ -9,13 +10,20 @@ import {
 import { ThreadMessagePageSchema } from "@ella/contracts";
 import { ClientError, MODEL_IMAGE_INPUT_ERROR } from "@ella/core";
 import { IsolationError, SpaceDeletionInProgressError } from "@ella/db";
-import { createLogger, createTestSink, installLogger } from "@ella/logging";
+import {
+  createLogger,
+  createTestSink,
+  getLogContext,
+  installLogger,
+  runWithLogContext,
+  warnExpectedFailure,
+} from "@ella/logging";
 import { markExpectedFailure, requestLogging } from "@ella/logging/hono";
 import { ORPCError, onError, os } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it } from "vitest";
-import { handleRpcError, logUnexpectedRpcError } from "./rpc-errors.js";
+import { handleHttpError, handleRpcError, logUnexpectedRpcError } from "./rpc-errors.js";
 
 describe("logUnexpectedRpcError", () => {
   afterEach(() => {
@@ -339,6 +347,19 @@ describe("logUnexpectedRpcError", () => {
     ]);
   });
 
+  it("returns a computer too large to start as a conflict without an error report", () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "ella-api", sinks: [sink] }));
+    const error = new SandboxDiskTooLargeError();
+
+    expect(() => handleRpcError(error, ["computer", "screenUrl"])).toThrow(
+      expect.objectContaining({ code: "CONFLICT", status: 409, message: error.message }),
+    );
+    expect(sink.events.map((event) => [event.level, event.message])).toEqual([
+      ["warn", "rpc computer/screenUrl computer disk too large to start"],
+    ]);
+  });
+
   it("sends a provider rate limit to the client as HTTP 429 with the plain message", async () => {
     installLogger(createLogger({ service: "ella-api", sinks: [createTestSink()] }));
     const router = {
@@ -422,5 +443,65 @@ describe("logUnexpectedRpcError", () => {
     expect(sink.events.map((event) => [event.level, event.message])).toEqual([
       ["warn", "rpc read not found"],
     ]);
+  });
+});
+
+describe("handleRpcError with a client error its thrower already logged", () => {
+  afterEach(() => {
+    installLogger(createLogger({ service: "ella-api", level: "off", sinks: [] }));
+  });
+
+  it("answers the outage as expected without reporting it again", () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "ella-api", sinks: [sink] }));
+    const outage = new ClientError("SERVICE_UNAVAILABLE", "Try again in a moment.");
+    runWithLogContext({}, () => {
+      warnExpectedFailure("store unavailable", outage);
+      expect(() => handleRpcError(outage, ["artifacts", "create"])).toThrow(ORPCError);
+      expect(getLogContext()["error.expected"]).toBe(true);
+    });
+    expect(sink.events.map(({ level, message }) => ({ level, message }))).toEqual([
+      { level: "warn", message: "store unavailable" },
+    ]);
+  });
+
+  it("still reports a different failure after an outage was logged", () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "ella-api", sinks: [sink] }));
+    runWithLogContext({}, () => {
+      warnExpectedFailure("store unavailable", new ClientError("SERVICE_UNAVAILABLE", "Later."));
+      const other = new ClientError("SERVICE_UNAVAILABLE", "Verification failed.");
+      expect(() => handleRpcError(other, ["computer", "save"])).toThrow(ORPCError);
+    });
+    expect(sink.events.at(-1)).toMatchObject({
+      level: "error",
+      message: "rpc computer/save failed",
+    });
+  });
+});
+
+describe("handleHttpError with a client error its thrower already logged", () => {
+  afterEach(() => {
+    installLogger(createLogger({ service: "ella-api", level: "off", sinks: [] }));
+  });
+
+  it("answers its status and completes the request as a warning", async () => {
+    const sink = createTestSink();
+    const logger = createLogger({ service: "ella-api", sinks: [sink] });
+    installLogger(logger);
+    const app = new Hono();
+    app.use("*", requestLogging(logger));
+    app.onError(handleHttpError);
+    app.post("/inbound", () => {
+      const outage = new ClientError("SERVICE_UNAVAILABLE", "Try again in a moment.");
+      warnExpectedFailure("store unavailable", outage);
+      throw outage;
+    });
+
+    const response = await app.request("/inbound", { method: "POST" });
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ error: "Try again in a moment." });
+    expect(sink.events.filter((event) => event.level === "error")).toEqual([]);
   });
 });

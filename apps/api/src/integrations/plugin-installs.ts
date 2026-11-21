@@ -14,15 +14,17 @@ import { ClientError, installedPluginParts } from "@ella/core";
 import type { Prisma, PrismaClient } from "@ella/db";
 import {
   AVAILABILITY_SELECT,
+  assertNameFreeWhereAvailable,
   availableInSpace,
   isUniqueViolation,
   JsonObject,
+  lockOwner,
+  NameTakenError,
   readJsonColumn,
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
-import { assertNameFreeWhereAvailable, lockOwner, NameTakenError } from "../spaces/name-claims.js";
 
 export type PluginInstallDeps = {
   prisma: PrismaClient;

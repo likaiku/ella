@@ -7,12 +7,12 @@ import type {
   SpaceMemoryConfig,
 } from "@ella/contracts";
 import { parseLabs } from "@ella/contracts";
+import type { connectedAppMarks } from "@ella/core";
 import { writeSaved } from "@ella/core/query";
 import type { RefObject } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
 import { setLabs } from "../../lib/bootstrap";
 import { invalidateVoiceConsent } from "../../lib/calls/voice-consent";
-import type { connectedAppMarks } from "../../lib/integrations/connected-apps";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
