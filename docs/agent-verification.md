@@ -481,6 +481,45 @@ The November 2026 baseline on a small Anthropic model passed all 15 trials. A
 bot sending to its own-computer teammate usually tried the folder with the zip
 first and, told a folder cannot be copied, sent the zip alone.
 
+### Image and voice evals
+
+```sh
+pnpm test:evals --suite multimodal --list
+pnpm test:evals --live --suite multimodal --connection <private-connection.json> --pricing <pricing.json> --judge-connection <private-judge-connection.json> --judge-pricing <judge-pricing.json> --trials 1 --spend-cap-usd 1 --output test-report/evals/multimodal.json
+pnpm test:evals --suite voice --list
+pnpm test:evals --live --suite voice --connection <private-connection.json> --pricing <pricing.json> --judge-connection <private-judge-connection.json> --judge-pricing <judge-pricing.json> --trials 1 --spend-cap-usd 1 --output test-report/evals/voice.json
+```
+
+The multimodal cases attach the committed `example-light.png` and
+`example-dark.png` screenshots through `artifacts/create` and `threads/send`, the
+same path a person uses. The bot must read the page heading, save it to
+`results/heading.txt`, and name the dark screenshot. Graders require the
+attachment to reach the run and check the saved file's content; the heading and
+the dark-mode answer are judged by meaning against calibrated samples, so a
+text-only model fails those cases rather than passing on wording.
+
+The voice cases call `/api/voice/transcribe` and `/api/voice/speak` with the
+committed 16 kHz WAV of a known pangram. The transcript is judged by meaning
+against that sentence, speech output must return non-empty audio of an `audio/*`
+type, and an utterance over the 2,000-character limit must be refused without
+audio. The eval account needs a voice provider: macOS can synthesize but cannot
+transcribe, so transcription needs a provider that supports it. Interruption is
+a client playback concern with no server endpoint, so these cases do not cover
+it; `apps/mobile/lib/calls/call-session.test.ts` covers barge-in by asserting the
+speech is cut and the mic reopens.
+
+### Saved report dashboard
+
+```sh
+pnpm test:evals --dashboard --report test-report/evals/multimodal.json --report test-report/evals/voice.json
+```
+
+The command reads saved report files and prints the quality, failure-mix, cost,
+latency, cache, tool-load, budget-stop, comparability, modality and human-gate
+panels as Markdown. It runs no model and needs no database, so it is safe in a
+job summary. Cost and token totals print `n/a` when an attempted trial did not
+record them, and no threshold fails the job.
+
 ### Routine silence evals
 
 ```sh

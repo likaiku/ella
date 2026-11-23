@@ -15,6 +15,8 @@ import {
   PRODUCT_JUDGE_VERSION,
   wakesRoutines,
 } from "../evals/cases.js";
+import type { EvalReport } from "../evals/dashboard.js";
+import { buildDashboard, renderDashboard } from "../evals/dashboard.js";
 import {
   caseFingerprint,
   caseKey,
@@ -76,6 +78,12 @@ import {
   MEMORY_JUDGE_VERSION,
 } from "../evals/suites/memory.js";
 import {
+  MULTIMODAL_EVAL_CASES,
+  MULTIMODAL_FIXTURE_VERSION,
+  MULTIMODAL_JUDGE_CALIBRATION,
+  MULTIMODAL_JUDGE_VERSION,
+} from "../evals/suites/multimodal.js";
+import {
   loadRecallCases,
   RECALL_EVAL_CASES,
   RECALL_FIXTURE_VERSION,
@@ -101,6 +109,12 @@ import {
   TOOL_CHOICE_JUDGE_VERSION,
 } from "../evals/suites/tool-choice.js";
 import { TOOL_CHOICE_CASES } from "../evals/suites/tool-choice-cases.js";
+import {
+  VOICE_EVAL_CASES,
+  VOICE_FIXTURE_VERSION,
+  VOICE_JUDGE_CALIBRATION,
+  VOICE_JUDGE_VERSION,
+} from "../evals/suites/voice.js";
 import type { ObservedToolCall, ObservedToolList } from "../evals/tool-calls.js";
 import type { DiagnosticWireObservation } from "../evals/wire-observer.js";
 import { diagnosticWireFetch } from "../evals/wire-observer.js";
@@ -142,10 +156,29 @@ async function main() {
       fresh: { type: "boolean", default: false },
       /** Adds an existing report file to the store, without running anything. */
       import: { type: "string" },
+      /** Renders the dashboard panels from saved reports instead of running trials. */
+      dashboard: { type: "boolean", default: false },
+      report: { type: "string", multiple: true },
       label: { type: "string" },
       ...APPROVAL_OPTIONS,
     },
   });
+  if (values.dashboard) {
+    if (!values.report?.length)
+      throw new Error("--dashboard needs at least one --report file saved by an eval run");
+    const reports = values.report.map((file) => {
+      try {
+        return JSON.parse(readFileSync(file, "utf8")) as EvalReport;
+      } catch {
+        // File contents and local paths can be private; name neither.
+        throw new Error(
+          "Could not read an eval report JSON file; check that each --report path is a readable report.",
+        );
+      }
+    });
+    console.log(renderDashboard(buildDashboard(reports)));
+    return;
+  }
   const storeDir = values.store ?? process.env.EVAL_RUN_STORE;
   const store = storeDir ? new RunStore(path.resolve(storeDir)) : undefined;
   if (values.import) {
@@ -232,6 +265,16 @@ async function main() {
       judge: { version: TOOL_CHOICE_JUDGE_VERSION, calibration: TOOL_CHOICE_JUDGE_CALIBRATION },
     },
     "bot-files": { cases: BOT_FILES_EVAL_CASES, fixtureVersion: BOT_FILES_FIXTURE_VERSION },
+    multimodal: {
+      cases: MULTIMODAL_EVAL_CASES,
+      fixtureVersion: MULTIMODAL_FIXTURE_VERSION,
+      judge: { version: MULTIMODAL_JUDGE_VERSION, calibration: MULTIMODAL_JUDGE_CALIBRATION },
+    },
+    voice: {
+      cases: VOICE_EVAL_CASES,
+      fixtureVersion: VOICE_FIXTURE_VERSION,
+      judge: { version: VOICE_JUDGE_VERSION, calibration: VOICE_JUDGE_CALIBRATION },
+    },
     apps: {
       cases: APPS_EVAL_CASES,
       fixtureVersion: APPS_FIXTURE_VERSION,

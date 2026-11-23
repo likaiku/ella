@@ -147,9 +147,9 @@ export function useLife(
 ) {
   const seconds = useSharedValue(0);
   const awake = useSharedValue(0);
-  // Only a running avatar turns into the typing dots. A still one stays a picture, and a
-  // parked one (Reduce Motion) keeps its face and only blinks.
-  const dots = state === "thinking" && clock === "running";
+  // Only the chat's activity mark turns into the typing dots. A still or lazy avatar keeps
+  // its face, and a parked one (Reduce Motion) only blinks.
+  const dots = state === "thinking" && clock === "running" && mode === "running";
   const morph = useSharedValue(dots ? 1 : 0);
   const schedule = useSharedValue<AvatarSegment[]>([]);
   const poke = useSharedValue<AvatarPoke | null>(null);

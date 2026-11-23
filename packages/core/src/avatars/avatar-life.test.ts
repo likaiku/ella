@@ -62,15 +62,16 @@ describe("avatar state", () => {
       expect(avatarLifeState(status, true)).toBe("idle");
   });
 
-  it("keeps resting inbox avatars still and plays busy or settling ones", () => {
-    expect(avatarClock(row)).toBe("still");
+  it("blinks a resting inbox avatar and plays busy or settling ones", () => {
+    expect(avatarClock(row)).toBe("parked");
     expect(avatarClock({ ...row, state: "working" })).toBe("running");
     expect(avatarClock({ ...row, state: "thinking" })).toBe("running");
     expect(avatarClock({ ...row, settling: true })).toBe("running");
   });
 
-  it("lets only the call card blink at rest, and the activity mark always moves", () => {
+  it("lets a resting live or lazy avatar blink, and keeps the activity mark always moving", () => {
     expect(avatarClock({ ...row, mode: "live" })).toBe("parked");
+    expect(avatarClock({ ...row, mode: "lazy" })).toBe("parked");
     expect(avatarClock({ ...row, mode: "running" })).toBe("running");
   });
 
@@ -84,7 +85,7 @@ describe("avatar state", () => {
 
   it("only blinks a moving avatar under Reduce Motion", () => {
     expect(avatarClock({ ...row, state: "working", reducedMotion: true })).toBe("parked");
-    expect(avatarClock({ ...row, reducedMotion: true })).toBe("still");
+    expect(avatarClock({ ...row, reducedMotion: true })).toBe("parked");
   });
 
   it("plays the working pool while busy, the thinking pool while writing, and small avatars the compact pool", () => {
@@ -351,20 +352,23 @@ describe("authored motion", () => {
     for (const name of idle) expect(poses(name).every(still), name).toBe(true);
   });
 
-  it("keeps every avatar at rest still, without a blink, except the call card", () => {
-    for (const mode of ["static", "lazy", "running"] as const)
-      for (const size of [28, 62, 96])
-        for (const name of avatarClipPool("idle", size, mode)) {
-          expect(avatarClip(name).blinks ?? [], name).toEqual([]);
-          expect(
-            poses(name).every((pose) => still(pose) && pose.lid === 0),
-            name,
-          ).toBe(true);
-        }
-    for (const size of [28, 62])
-      expect(
-        avatarClipPool("idle", size, "live").some((name) => avatarClip(name).blinks?.length),
-      ).toBe(true);
+  it("keeps a static avatar at rest still, and lets live and lazy ones blink", () => {
+    for (const size of [28, 62, 96])
+      for (const name of avatarClipPool("idle", size, "static")) {
+        expect(avatarClip(name).blinks ?? [], name).toEqual([]);
+        expect(
+          poses(name).every((pose) => still(pose) && pose.lid === 0),
+          name,
+        ).toBe(true);
+      }
+    for (const mode of ["live", "lazy", "running"] as const)
+      for (const size of [28, 62])
+        expect(
+          avatarClipPool("idle", size, mode).some((name) => avatarClip(name).blinks?.length),
+          mode,
+        ).toBe(true);
+    for (const name of AVATAR_CLIP_POOLS.ambient)
+      expect(avatarClip(name).blinks?.length, name).toBeGreaterThan(0);
   });
 
   it("offers several distinct working clips, and small avatars a subset of the resting ones", () => {

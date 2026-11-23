@@ -1,17 +1,12 @@
 import type { BotAvatarSet, BotColorDef } from "@ella/contracts";
 import { BOT_COLOR_LIST, BOT_COLORS } from "@ella/contracts";
-import type { AvatarEyes, LogoAvatarActivity } from "@ella/core";
+import type { LogoAvatarActivity } from "@ella/core";
 import {
-  avatarEyeRects,
-  avatarIdentitySeed,
   avatarPresence,
-  botEyeTone,
   DEFAULT_BOT_AVATAR_COLOR,
   isRunWorking,
-  ORGANIC_AVATAR_EYES,
-  ORGANIC_AVATAR_VIEWBOX,
-  organicAvatarEyeTilt,
-  organicAvatarPath,
+  ORGANIC_LOGO_COLOR,
+  ORGANIC_LOGO_IDENTITY,
   resolvePersonaColorDef,
   SHIPPED_BOT_AVATAR_EYES,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
@@ -19,12 +14,13 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   shippedBotAvatarShapePath,
 } from "@ella/core";
-import { memo, useEffect, useMemo, useSyncExternalStore } from "react";
+import { botEyeColor } from "@ella/ui-tokens";
+import { memo, useMemo } from "react";
 import { AvatarPresenceOverlay, useAvatarPresenceNow } from "./avatar-presence.js";
 import { useBotAvatarLive } from "./bot-avatar-activity.js";
-import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
+import { BarEyes, eyeFill, OrganicAvatar } from "./organic-avatar.js";
 import "./styles.css";
 
 export type { BotColorDef };
@@ -181,7 +177,7 @@ export const BotAvatar = memo(function BotAvatar({
           color={colorDef.hex}
           identity={effectiveId}
           size={size}
-          isWorking={isWorking}
+          activity={isWorking ? "working" : "idle"}
         />
         <AvatarPresenceOverlay presence={presence} color={colorDef.hex} size={size} />
       </div>
@@ -230,114 +226,6 @@ export const BotAvatar = memo(function BotAvatar({
     </div>
   );
 });
-
-function OrganicAvatar({
-  color,
-  identity,
-  size,
-  isWorking,
-  className,
-}: {
-  color: string;
-  identity?: string;
-  size: number;
-  isWorking: boolean;
-  className?: string;
-}) {
-  const reducedMotion = useSyncExternalStore(
-    subscribeToReducedMotion,
-    reducedMotionSnapshot,
-    () => false,
-  );
-  const { ref, visible } = useAvatarMotionVisibility(!reducedMotion);
-  useEffect(() => {
-    // jsdom has no SMIL clock, so these are optional.
-    if (visible) ref.current?.unpauseAnimations?.();
-    else ref.current?.pauseAnimations?.();
-  }, [ref, visible]);
-  const seed = avatarIdentitySeed(identity || color || DEFAULT_BOT_AVATAR_COLOR);
-  const duration = `${4.8 + (seed % 24) / 10}s`;
-  const body = organicAvatarPath(seed);
-  const morph = organicAvatarPath(seed, 0.42);
-  const eyes = ORGANIC_AVATAR_EYES;
-
-  return (
-    <svg
-      ref={ref}
-      viewBox={ORGANIC_AVATAR_VIEWBOX}
-      aria-hidden="true"
-      className={cn("ella-organic-avatar overflow-visible select-none", className)}
-      data-working={isWorking}
-      data-paused={!visible}
-      data-shape-family={seed % 10}
-      data-eye-pattern={seed % 4}
-      style={{
-        width: size,
-        height: size,
-        flex: "none",
-      }}
-    >
-      {(["idle", "working"] as const).map((mode) => (
-        <path
-          key={mode}
-          className={`ella-organic-avatar-body ella-organic-avatar-body-${mode}`}
-          d={body}
-          fill={color}
-          stroke={color}
-          style={{
-            filter:
-              mode === "working"
-                ? `drop-shadow(0 0 ${Math.round(size * 0.16)}px ${color})`
-                : "drop-shadow(0 2px 3px rgba(0,0,0,.34))",
-          }}
-        >
-          {!reducedMotion && mode === "working" && isWorking ? (
-            <animate
-              attributeName="d"
-              values={`${body};${morph};${body}`}
-              dur={duration}
-              repeatCount="indefinite"
-            />
-          ) : null}
-        </path>
-      ))}
-      <g transform={`rotate(${organicAvatarEyeTilt(seed)})`}>
-        {(["idle", "working"] as const).map((mode) => (
-          <g
-            key={mode}
-            className={`ella-organic-avatar-eyes ella-organic-avatar-eyes-${mode} ${eyeFill(color)}`}
-          >
-            <BarEyes eyes={eyes} />
-          </g>
-        ))}
-      </g>
-    </svg>
-  );
-}
-
-function BarEyes({ eyes }: { eyes: AvatarEyes }) {
-  return avatarEyeRects(eyes).map((rect) => <rect key={rect.x} {...rect} />);
-}
-
-/** Eyes are cut-outs in the page color unless the body is nearly white or black. */
-function eyeFill(bodyHex: string): string {
-  const tone = botEyeTone(bodyHex);
-  if (tone === "dark") return "fill-foreground dark:fill-background";
-  if (tone === "light") return "fill-background dark:fill-foreground";
-  return "fill-background";
-}
-
-const reducedMotionMedia = "(prefers-reduced-motion: reduce)";
-
-function reducedMotionSnapshot(): boolean {
-  return window.matchMedia(reducedMotionMedia).matches;
-}
-
-function subscribeToReducedMotion(onChange: () => void): () => void {
-  const media = window.matchMedia(reducedMotionMedia);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
-}
 
 export function BotShapePreview({
   shapeIndex,
@@ -391,7 +279,12 @@ export function BotShapePreview({
 export function Wordmark({ className }: { className?: string }) {
   return (
     <div className={cn("flex items-center gap-3", className)}>
-      <LogoAvatar size={44} motion={false} />
+      <OrganicAvatar
+        color={ORGANIC_LOGO_COLOR}
+        identity={ORGANIC_LOGO_IDENTITY}
+        eyeColor={botEyeColor}
+        size={44}
+      />
       {/* off-scale: wordmark sized to the 44px logo mark */}
       <span className="font-[Aeonik,ui-sans-serif] text-[28px] tracking-tight text-foreground">
         Ella

@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@ella/contracts";
 import type { AvatarEyes, AvatarMotionMode, LogoAvatarActivity } from "@ella/core";
 import {
@@ -26,6 +25,7 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   usesLogoAvatar,
 } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { memo, useSyncExternalStore } from "react";
 import { Image, Pressable, View } from "react-native";
 import Animated, {
@@ -143,7 +143,7 @@ function EllaBotAvatar({
   activity,
   composing = false,
   muted = false,
-  motion = "static",
+  motion = "lazy",
   pokeable = false,
 }: BotAvatarProps) {
   const liveActivity = useSyncExternalStore(
@@ -247,7 +247,7 @@ function LegacyBotAvatar({
   status,
   identity,
   muted = false,
-  motion = "static",
+  motion = "lazy",
   composing = false,
   pokeable = false,
 }: {
@@ -257,9 +257,9 @@ function LegacyBotAvatar({
   identity?: string;
   muted?: boolean;
   /**
-   * How the avatar may move: still (the default), lazy (inbox rows and pinned chats: still
-   * at rest, moving while the bot is busy), live (the call card: also blinks at rest) or
-   * running (the activity mark in a chat).
+   * How the avatar may move: lazy (the default: blinks at rest, moving while the bot is
+   * busy), static (a still picture, never moving), live (the call card: also blinks at
+   * rest) or running (the activity mark in a chat).
    */
   motion?: AvatarMotionMode;
   /**

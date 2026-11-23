@@ -199,15 +199,13 @@ describe("BotAvatar", () => {
     expect(html).toContain("ella-organic-avatar");
   });
 
-  it("morphs the organic body only while working", () => {
-    const render = (status: string) =>
-      renderToString(<BotAvatar color="#8B5CF6" status={status} />);
-    expect(render("idle")).not.toContain("<animate");
-    const running = render("running");
-    expect(running.match(/<animate/g)).toHaveLength(1);
-    expect(running.lastIndexOf("<animate")).toBeGreaterThan(
-      running.indexOf('ella-organic-avatar-body-working"'),
-    );
+  it("keeps the organic body still in markup and lets the live layer move it", () => {
+    const idle = renderToString(<BotAvatar color="#8B5CF6" status="idle" />);
+    const running = renderToString(<BotAvatar color="#8B5CF6" status="running" />);
+    expect(idle).toContain('data-activity="idle"');
+    expect(running).toContain('data-activity="working"');
+    expect(idle).not.toContain("<animate");
+    expect(running).not.toContain("<animate");
   });
 
   it("draws every plain-colour bot with the organic body", () => {

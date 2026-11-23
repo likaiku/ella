@@ -207,7 +207,7 @@ export function avatarClip(name: AvatarClipName): AvatarClip {
 
 /** Which clips each state plays; a pool may repeat a clip to make it likelier. */
 export const AVATAR_CLIP_POOLS: Record<
-  "working" | "idle" | "compactIdle" | "settling" | "thinking",
+  "working" | "idle" | "ambient" | "compactIdle" | "settling" | "thinking",
   readonly AvatarClipName[]
 > = {
   /** Every clip twice and the spin once, so the spin stays a rare flourish. */
@@ -215,8 +215,10 @@ export const AVATAR_CLIP_POOLS: Record<
     ...["tilt", "scan", "lean", "glance", "bob", "peer"].flatMap((clip) => [clip, clip]),
     "spin",
   ],
-  /** A live avatar at rest (the call card) only blinks. */
+  /** An avatar at rest only blinks. */
   idle: ["rest", "hold", "blink"],
+  /** A resting avatar that also glances around now and then. */
+  ambient: ["rest", "hold", "blink", "glance"],
   /** Small live avatars keep to the gentlest idle clips. */
   compactIdle: ["rest", "hold"],
   /** Every other avatar at rest goes home and holds still, without blinking. */

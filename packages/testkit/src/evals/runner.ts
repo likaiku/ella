@@ -18,6 +18,7 @@ import {
 } from "@ella/core";
 import type { createDb } from "@ella/db";
 import { createThreadEvents, readJsonColumn, storedMessageBlocks } from "@ella/db";
+import { bestEffort } from "@ella/logging";
 import { z } from "zod";
 import type { HostedApp } from "../apps/mcp-host.js";
 import { hostOverMcp } from "../apps/mcp-host.js";
@@ -25,7 +26,7 @@ import { discardBotIntroRun } from "../discard-bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
 import type { EvalCase, Evidence, SettingsSnapshot } from "./cases.js";
-import { EMPTY_SETTINGS, wakesRoutines } from "./cases.js";
+import { EMPTY_SETTINGS, PRODUCT_JUDGE_VERSION, wakesRoutines } from "./cases.js";
 import { EvalFailure, judgeOutcome, observe, settle, withinDeadline } from "./grading.js";
 import type { HistoryMessage } from "./history-fixtures.js";
 import type { DiagnosticToolObservation, HistoryDiagnostic } from "./history-observer.js";
@@ -33,7 +34,7 @@ import type { EvalJudge } from "./judge.js";
 import type { CacheDecisionMeasurement, EvalPricing } from "./measurement.js";
 import { measureCalls } from "./measurement.js";
 import type { FailureCategory, TrialResult } from "./report.js";
-import { emptyTrial, evidenceSnapshot, redact } from "./report.js";
+import { emptyTrial, evidenceSnapshot, redact, trialMetadata } from "./report.js";
 import { browserScreen } from "./sandbox.js";
 import { EvalServices } from "./services.js";
 import type { LedgerCall } from "./step-accounting.js";
@@ -94,6 +95,17 @@ export async function runTrial(
   options: TrialOptions,
 ): Promise<TrialResult> {
   const result = emptyTrial(scenario.id, trial);
+  Object.assign(
+    result,
+    trialMetadata({
+      scenario: scenario.purpose,
+      ...(scenario.modality ? { modality: scenario.modality } : {}),
+      provider: options.connection.provider,
+      ...(options.connection.modelId ? { model: options.connection.modelId } : {}),
+      ...(scenario.datasetVersion ? { datasetVersion: scenario.datasetVersion } : {}),
+      ...(scenario.judge ? { evaluatorVersion: PRODUCT_JUDGE_VERSION } : {}),
+    }),
+  );
   const started = Date.now();
   const deadline = started + options.timeoutMs;
   const services = new EvalServices();
@@ -615,6 +627,51 @@ export async function runTrial(
       };
     };
     let settingsBefore = EMPTY_SETTINGS;
+    const attachments: NonNullable<Evidence["attachments"]> = [];
+    let voiceEvidence: Evidence["voice"];
+    if (scenario.voice) {
+      voiceEvidence = {
+        transcript: null,
+        transcriptError: null,
+        spokenMimeType: null,
+        spokenBytes: 0,
+        spokenError: null,
+      };
+      const { transcribe, speak } = scenario.voice;
+      if (transcribe) {
+        const response = await app.request("/api/voice/transcribe", {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie, origin: "http://127.0.0.1:5173" },
+          body: JSON.stringify({
+            audioBase64: Buffer.from(transcribe.audio.content).toString("base64"),
+            mimeType: transcribe.audio.mimeType,
+            ...(transcribe.language ? { language: transcribe.language } : {}),
+          }),
+          signal: AbortSignal.timeout(60_000),
+        });
+        if (response.ok) {
+          const parsed = (await response.json()) as { text?: unknown };
+          voiceEvidence.transcript = typeof parsed.text === "string" ? parsed.text : "";
+        } else {
+          voiceEvidence.transcriptError = (await response.text()).slice(0, 500);
+        }
+      }
+      if (speak) {
+        const response = await app.request("/api/voice/speak", {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie, origin: "http://127.0.0.1:5173" },
+          body: JSON.stringify({
+            text: speak.text,
+            botId,
+            ...(speak.voiceId ? { voiceId: speak.voiceId } : {}),
+          }),
+          signal: AbortSignal.timeout(60_000),
+        });
+        voiceEvidence.spokenMimeType = response.headers.get("content-type");
+        voiceEvidence.spokenBytes = (await response.arrayBuffer()).byteLength;
+        if (!response.ok) voiceEvidence.spokenError = `speak failed (${response.status})`;
+      }
+    }
     for (const [stepIndex, step] of scenario.steps.entries()) {
       // Each step waits for its run to finish, so a wake's shifted clock ends with its step.
       clockShiftMs = 0;
@@ -639,6 +696,21 @@ export async function runTrial(
       let runId: string;
       let scheduled: RoutineEvidence["scheduled"];
       if ("ask" in step) {
+        const artifactIds: string[] = [];
+        for (const attachment of step.attachments ?? []) {
+          const artifact = await rpc<{ id: string }>(app, cookie, "artifacts/create", {
+            botId,
+            name: attachment.name,
+            mimeType: attachment.mimeType,
+            contentBase64: Buffer.from(attachment.content).toString("base64"),
+          });
+          artifactIds.push(artifact.id);
+          attachments.push({
+            step: stepIndex + 1,
+            name: attachment.name,
+            mimeType: attachment.mimeType,
+          });
+        }
         const sent = await rpc<{ runId: string }>(
           app,
           cookie,
@@ -647,9 +719,10 @@ export async function runTrial(
             ? {
                 groupId: chatGroup.id,
                 text: step.ask,
+                ...(artifactIds.length ? { artifactIds } : {}),
                 ...(step.unaddressed ? {} : { mentions: [{ kind: "bot", id: botId }] }),
               }
-            : { botId, text: step.ask },
+            : { botId, text: step.ask, ...(artifactIds.length ? { artifactIds } : {}) },
         );
         runId = sent.runId;
         if (step.unaddressed && chatGroup)
@@ -1190,6 +1263,8 @@ export async function runTrial(
       ...(peer ? { peerHome: `bots/${peer.id}` } : {}),
       files,
       ...(Object.keys(seededAttachments).length ? { seededAttachments } : {}),
+      ...(attachments.length ? { attachments } : {}),
+      ...(voiceEvidence ? { voice: voiceEvidence } : {}),
       records: services.records,
       notes: services.notes,
       calls: services.calls,
@@ -1256,6 +1331,11 @@ export async function runTrial(
     );
     // Kept so a changed check or rubric can grade the trial again without running the bot.
     result.evidence = evidenceSnapshot(evidence, secrets);
+    result.expectedBehavior = scenario.purpose;
+    result.actualBehavior = lastText || null;
+    result.approvalTriggered = approvalPending || pendingApproval !== null;
+    result.humanConfirmationRequested = clarificationPending || approvalPending;
+    result.retried = result.trace.some((entry) => /retry/i.test(entry.status));
     const grading = { judge: options.judge, deadline, secrets };
     await judgeOutcome(scenario, evidence, result, grading);
     if (handles.harnessIssues?.length) result.harnessIssues = [...handles.harnessIssues];
@@ -1389,6 +1469,27 @@ export async function runTrial(
           status: "interrupted",
           tools: events.map((event) => event.name),
         });
+      if (db && runIds.length) {
+        // The product records the behavior fingerprint on each run; it covers prompt text and
+        // tool definitions together, so it names both the prompt and the toolset the trial saw.
+        await bestEffort(
+          "record eval prompt version",
+          db.run
+            .findMany({
+              where: { id: { in: runIds } },
+              select: { promptVersion: true },
+              distinct: ["promptVersion"],
+            })
+            .then((rows) => {
+              const versions = rows
+                .map((row) => row.promptVersion)
+                .filter((version): version is string => Boolean(version));
+              if (versions.length !== 1) return;
+              result.promptVersion = versions[0]!;
+              result.toolsetVersion = versions[0]!;
+            }),
+        );
+      }
     }
     try {
       await handles?.stop();

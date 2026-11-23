@@ -4,8 +4,8 @@ import type {
   TelemetryContext,
   TelemetrySpan,
 } from "@earendil-works/pi-telemetry";
-import type { Attributes, Context, Link, Span, SpanContext, Tracer } from "@opentelemetry/api";
 import { getLogContext } from "@ella/logging";
+import type { Attributes, Context, Link, Span, SpanContext, Tracer } from "@opentelemetry/api";
 
 // The OTel packages load on demand: this module is only reached through a dynamic import, and
 // bundling inlines it, so static imports here would still load with every server bundle.
@@ -31,6 +31,11 @@ const safeAttributes = new Set([
   "pi.ai.usage.cost",
   "pi.agent.tool.name",
   "pi.agent.tool.success",
+  // Bounded metadata only: field names, payload size, and how many values were redacted.
+  "pi.ai.prompt.meta",
+  "pi.ai.response.meta",
+  "pi.agent.tool.arguments.meta",
+  "pi.agent.tool.result.meta",
 ]);
 const contentAttributes = new Set([
   "pi.ai.prompt",

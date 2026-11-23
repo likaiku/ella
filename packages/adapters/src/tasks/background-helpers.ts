@@ -33,7 +33,14 @@ import {
   MAX_PARALLEL_SUBAGENTS,
 } from "../runtime/pi/tools/pi-runtime-subagent.js";
 import {
+  helperBudgetLimits,
+  helperBudgetRefusal,
+  helperDelegationDepth,
+  helperUsageTotals,
+} from "./background-helper-budget.js";
+import {
   backgroundHelperLimitNote,
+  helperBudgetNote,
   helperPrompt,
   resultPrompt,
   SUBAGENT_DELEGATION_UNAVAILABLE,
@@ -142,6 +149,15 @@ export async function startBackgroundHelper(
       await tx.run.findFirst({ where: { spaceId: run.spaceId, clientNonce }, select: { id: true } })
     )
       return null;
+    // Depth, shared spend, and task lifetime are checked under the same locks as the cap.
+    const limits = helperBudgetLimits();
+    const refusal = helperBudgetRefusal(limits, {
+      depth: await helperDelegationDepth(tx, run),
+      children: await tx.run.count({ where: { delegatedFromRunId: runId } }),
+      usage: await helperUsageTotals(tx, runId),
+      parentStartedAt: run.startedAt,
+    });
+    if (refusal) return refusal;
     const running = await tx.run.count({
       where: {
         botId: bot.id,
@@ -244,6 +260,14 @@ export async function startBackgroundHelper(
       error: backgroundHelperLimitNote(MAX_PARALLEL_SUBAGENTS),
     };
   }
+  if (
+    committed === "depth" ||
+    committed === "children" ||
+    committed === "tokens" ||
+    committed === "cost" ||
+    committed === "lifetime"
+  )
+    return { error: helperBudgetNote(committed) };
   if (!committed) return started;
   await deps.events.notify(thread.id, committed.eventSeq).catch((error) => {
     getLogger().error("background helper card notification", error);

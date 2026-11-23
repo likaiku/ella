@@ -116,14 +116,52 @@ when the run belongs to a routine. Helper model calls inherit the same correlati
 Pi 0.87.1 exposes built-in telemetry through its newer harness; Ella’s legacy Agent
 adapter maps its model and tool lifecycle through the same Pi telemetry contract.
 
-Prompt, response, tool arguments and tool results are excluded by default.
-`OTEL_CAPTURE_CONTENT=true` includes them: enable only with a trusted collector and
-appropriate retention/access controls, since this content can contain secrets or personal
-data. Unknown attributes and exception messages/stacks stay excluded. Export is batched,
-best effort, and flushed when the worker shuts down; collector failures do not fail runs.
+Prompt, response, tool arguments and tool results are excluded by default. Only bounded
+metadata (field names, payload size, and how many values were redacted) is recorded, so a
+trace can still locate the call without its data. `OTEL_CAPTURE_CONTENT=true` includes the
+content: enable only with a trusted collector and appropriate retention/access controls,
+since this content can contain secrets or personal data. Before anything is exported,
+credential-shaped fields (`password`, `token`, `secret`, `authorization`, `cookie`,
+`apiKey`, `credential`, `headers`, and case/separator variants) are replaced with
+`[redacted]`, and known credential patterns in free-form text are scrubbed. Unknown
+attributes and exception messages/stacks stay excluded. Export is batched, best effort,
+and flushed when the worker shuts down; collector failures do not fail runs.
 
 The standard `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS` are
 also passed through, for a collector that takes traces at a different address.
+
+## Quality, cost, latency, and failure metrics
+
+The traces and the eval report already carry the fields a dashboard needs; no second
+telemetry pipeline is required.
+
+| Panel            | Source                    | Field                                                                                                |
+| ---------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Quality          | eval report `TrialResult` | `status`, `criteria`, `judgment`                                                                     |
+| Failure mix      | eval report               | `category` (`agent`, `product`, `provider`, `harness`, `incomplete`)                                 |
+| Cost             | run and eval spans        | `costUsd`, `inputTokens`, `outputTokens`, `costSources`                                              |
+| Latency          | run and eval spans        | run duration, `latencyMs`, `firstResponseMs`                                                         |
+| Cache efficiency | eval report               | `cacheHitRate`, `cacheReadTokens`, `cacheWriteTokens`                                                |
+| Tool load        | eval report               | `toolCalls`, `offeredTools`, `modelCalls`                                                            |
+| Budget stops     | run progress events       | `TOOL_BUDGET_EXCEEDED`, `MODEL_BUDGET_EXCEEDED`, `TOKEN_BUDGET_EXCEEDED`, `DURATION_BUDGET_EXCEEDED` |
+| Comparability    | eval report               | `datasetVersion`, `evaluatorVersion`, `promptVersion`, `toolsetVersion`, `environment.codeRevision`  |
+| Modality mix     | eval report               | `modality`                                                                                           |
+| Human gates      | eval report               | `approvalTriggered`, `humanConfirmationRequested`, `retried`                                         |
+
+Group cost and latency by model and bot, and quality by eval suite. Keep pass rate and
+failure category separate: a provider outage must not look like a product regression.
+Trace correlation uses `ella.run.id` across the run, model, and tool spans.
+
+Render the panels from saved eval reports, repeating `--report` for each run or suite:
+
+```bash
+pnpm test:evals --dashboard --report test-report/evals/report.json
+```
+
+The command reads only those files and prints Markdown, so it runs no model and needs no
+database. Totals that would be misleading are shown as `n/a`: cost, cache tokens and first
+response time are only summed when every attempted trial recorded them. The dashboard does not
+fail a job on thresholds; add your own gate once you have a target line.
 
 ## Product analytics
 

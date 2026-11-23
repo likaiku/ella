@@ -2353,9 +2353,9 @@ describe("Pi connector tool dispatch", () => {
     expect(events.filter((event) => (event as { type?: string }).type === "subagent")).toEqual([]);
   });
 
-  it("reads MAX_TOOL_CALLS_PER_TURN strictly, with unset, empty, and 0 meaning unlimited", () => {
-    expect(maxToolCallsPerTurn({})).toBe(0);
-    expect(maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: "" })).toBe(0);
+  it("defaults the tool-call fuse to a non-zero limit, with 0 meaning unlimited", () => {
+    expect(maxToolCallsPerTurn({})).toBe(120);
+    expect(maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: "" })).toBe(120);
     expect(maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: "0" })).toBe(0);
     expect(maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: "25" })).toBe(25);
     expect(maxToolCallsPerTurn({ MAX_TOOL_CALLS_PER_TURN: " 80 " })).toBe(80);

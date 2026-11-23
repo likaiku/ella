@@ -1,19 +1,27 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { darkTokens } from "../src/index.ts";
 
 const root = new URL("../../../", import.meta.url);
 const path = (name: string) => fileURLToPath(new URL(name, root));
-const source = path("packages/ui-tokens/assets/Ella.icon/Assets/lilac-bot.png");
+// Generated from the organic logo seed in `@ella/core` (`organic-mark.svg`).
+const mark = await readFile(path("packages/ui-tokens/assets/organic-mark.svg"));
+const monoMark = await readFile(path("packages/ui-tokens/assets/organic-mark-mono.svg"));
+// The wordmark is Aeonik's outlines, authored once from `apps/www/public/fonts/aeonik-medium.woff`.
+const wordmark = await readFile(path("apps/www/public/brand/kit/ella-wordmark.svg"));
+const wordmarkSize = /width="([\d.]+)" height="([\d.]+)"/.exec(wordmark.toString());
+if (!wordmarkSize) throw new Error("ella-wordmark.svg has no intrinsic size");
+const wordmarkRatio = Number(wordmarkSize[1]) / Number(wordmarkSize[2]);
 
-const portrait = await sharp(source).resize(1024, 1024).png().toBuffer();
-async function framed(background: string) {
-  return sharp({ create: { width: 1024, height: 1024, channels: 4, background } })
-    .composite([{ input: portrait }])
-    .png()
-    .toBuffer();
-}
+const MARK_SIZE = 900;
+const markPng = await sharp(mark).resize(MARK_SIZE, MARK_SIZE).png().toBuffer();
+const portrait = await sharp({
+  create: { width: 1024, height: 1024, channels: 4, background: darkTokens.background },
+})
+  .composite([{ input: markPng, gravity: "center" }])
+  .png()
+  .toBuffer();
 const mask = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect width="1024" height="1024" rx="200" fill="white"/></svg>',
 );
@@ -23,7 +31,7 @@ async function roundedCorners(input: Buffer) {
     .png()
     .toBuffer();
 }
-const square = await framed(darkTokens.background);
+const square = portrait;
 const rounded = await roundedCorners(square);
 
 async function png(input: Buffer, name: string, size: number) {
@@ -67,47 +75,84 @@ await sharp(rounded)
   .resize(72, 72)
   .webp({ quality: 90 })
   .toFile(path("apps/www/public/brand/ella-mark-72.webp"));
+
+// The brand kit: the icon, the mascot alone, and the horizontal lockup.
+const kit = "apps/www/public/brand/kit";
+await writeFile(path(`${kit}/ella-icon.png`), rounded);
+await sharp(rounded)
+  .resize(512, 512)
+  .webp({ quality: 90 })
+  .toFile(path(`${kit}/ella-icon-preview.webp`));
+const mascot = await sharp({
+  create: { width: 700, height: 700, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+})
+  .composite([{ input: await sharp(mark).resize(640, 640).png().toBuffer(), gravity: "center" }])
+  .png()
+  .toBuffer();
+await writeFile(path(`${kit}/ella-mascot.png`), mascot);
+await sharp(mascot)
+  .resize(480, 480)
+  .webp({ quality: 90 })
+  .toFile(path(`${kit}/ella-mascot-preview.webp`));
+const lockupIcon = 400;
+const lockupWordHeight = 240;
+const lockupWordWidth = Math.round(lockupWordHeight * wordmarkRatio);
+const lockupGap = 88;
+const lockupLeft = Math.round((1712 - lockupIcon - lockupGap - lockupWordWidth) / 2);
+const lockup = await sharp({
+  create: { width: 1712, height: 576, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+})
+  .composite([
+    {
+      input: await sharp(rounded).resize(lockupIcon, lockupIcon).png().toBuffer(),
+      left: lockupLeft,
+      top: Math.round((576 - lockupIcon) / 2),
+    },
+    {
+      input: await sharp(wordmark).resize({ height: lockupWordHeight }).png().toBuffer(),
+      left: lockupLeft + lockupIcon + lockupGap,
+      top: Math.round((576 - lockupWordHeight) / 2),
+    },
+  ])
+  .png()
+  .toBuffer();
+await writeFile(path(`${kit}/ella-logo.png`), lockup);
+await sharp(lockup)
+  .resize(856, 288)
+  .webp({ quality: 90 })
+  .toFile(path(`${kit}/ella-logo-preview.webp`));
 await png(rounded, "apps/mobile/assets/favicon.png", 128);
 await png(square, "apps/desktop/assets/icon.png", 1024);
 await png(rounded, "apps/desktop/assets/icon-macos.png", 1024);
 await ico(rounded, "apps/desktop/assets/icon.ico", [16, 32, 48, 64, 128, 256]);
 await sharp(square).removeAlpha().png().toFile(path("apps/mobile/assets/icon.png"));
 
-const adaptiveForeground = await sharp(portrait)
-  .resize(840, 840)
-  .extend({ top: 92, bottom: 92, left: 92, right: 92, background: "transparent" })
+// Android supplies its own mask, so the foreground is the mark alone inside the safe area.
+const adaptiveMark = await sharp(mark).resize(840, 840).png().toBuffer();
+const adaptiveForeground = await sharp({
+  create: { width: 1024, height: 1024, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+})
+  .composite([{ input: adaptiveMark, gravity: "center" }])
   .png()
   .toBuffer();
 await writeFile(path("apps/mobile/assets/adaptive-icon.png"), adaptiveForeground);
 
 // The monochrome layer keeps the two eyes as cutouts for Android's themed icon.
-const eyeCutouts = Buffer.from(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect x="393" y="457" width="51" height="102" rx="25"/><rect x="575" y="457" width="51" height="102" rx="25"/></svg>',
-);
-const adaptiveAlpha = await sharp(adaptiveForeground)
-  .composite([{ input: eyeCutouts, blend: "dest-out" }])
-  .png()
-  .toBuffer();
-const monoMask = await sharp(adaptiveAlpha).extractChannel("alpha").png().toBuffer();
-await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "white" } })
-  .joinChannel(monoMask)
-  .png()
-  .toFile(path("apps/mobile/assets/monochrome-icon.png"));
+const monochrome = await sharp(monoMark).resize(1024, 1024).png().toBuffer();
+await writeFile(path("apps/mobile/assets/monochrome-icon.png"), monochrome);
 
 // The splash shows the character alone, with no plate, so it sits on either splash colour.
-// Keep the existing transparent padding so its visual size stays stable.
-await sharp(portrait)
-  .resize(620, 620)
-  .extend({ top: 202, bottom: 202, left: 202, right: 202, background: "transparent" })
+const splash = await sharp(mark).resize(620, 620).png().toBuffer();
+await sharp(splash)
+  .extend({
+    top: 202,
+    bottom: 202,
+    left: 202,
+    right: 202,
+    background: { r: 0, g: 0, b: 0, alpha: 0 },
+  })
   .png()
   .toFile(path("apps/mobile/assets/splash-icon.png"));
 
-// Android notification icons must be white alpha silhouettes, with transparent eyes.
-const silhouette = await sharp(path("apps/mobile/assets/monochrome-icon.png"))
-  .resize(72, 72)
-  .extractChannel("alpha")
-  .toBuffer();
-await sharp({ create: { width: 72, height: 72, channels: 3, background: "white" } })
-  .joinChannel(silhouette)
-  .png()
-  .toFile(path("apps/mobile/assets/notification-icon.png"));
+// Android notification icons are white alpha silhouettes, with transparent eyes.
+await sharp(monoMark).resize(72, 72).png().toFile(path("apps/mobile/assets/notification-icon.png"));

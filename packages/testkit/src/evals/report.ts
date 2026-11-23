@@ -1,4 +1,5 @@
 import type { Criterion } from "./cases.js";
+import { codeRevision } from "./fingerprint.js";
 import type { DiagnosticToolObservation, HistoryDiagnostic } from "./history-observer.js";
 import type { Judgment } from "./judge.js";
 import type { CacheDecisionMeasurement, Operation } from "./measurement.js";
@@ -7,9 +8,76 @@ import type { measureWorkflowSteps } from "./step-accounting.js";
 import type { DiagnosticWireObservation } from "./wire-observer.js";
 
 export type FailureCategory = "agent" | "product" | "provider" | "harness" | "incomplete";
+/** How the trial reached the bot; a case defaults to text. */
+export type EvalModality = "text" | "image" | "voice" | "computer";
+export const EVAL_SCHEMA_VERSION = "eval-schema-v1";
+/** Bumped when the shipped case set changes, so compared runs name the same dataset. */
+export const EVAL_DATASET_VERSION = "ella-evals-v1";
+/** Version of the deterministic criteria checks, used when a case has no judge. */
+export const CRITERIA_EVALUATOR_VERSION = "criteria-v1";
+export type EvalEnvironment = {
+  codeRevision: string | null;
+  node: string;
+  platform: string;
+  arch: string;
+};
+
+let environment: EvalEnvironment | undefined;
+
+export function evalEnvironment(): EvalEnvironment {
+  environment ??= {
+    codeRevision: codeRevision(),
+    node: process.version,
+    platform: process.platform,
+    arch: process.arch,
+  };
+  return environment;
+}
+
+/** The suite-independent half of a trial row, taken from the case and the connected model. */
+export function trialMetadata(input: {
+  scenario: string;
+  modality?: EvalModality;
+  provider: string;
+  model?: string;
+  datasetVersion?: string;
+  evaluatorVersion?: string;
+}) {
+  return {
+    schemaVersion: EVAL_SCHEMA_VERSION,
+    scenario: input.scenario,
+    modality: input.modality ?? ("text" as const),
+    provider: input.provider,
+    model: input.model ?? null,
+    datasetVersion: input.datasetVersion ?? EVAL_DATASET_VERSION,
+    evaluatorVersion: input.evaluatorVersion ?? CRITERIA_EVALUATOR_VERSION,
+    environment: evalEnvironment(),
+  };
+}
+
 export type TrialResult = {
   caseId: string;
   trial: number;
+  /** Unified Eval Schema: which dataset and evaluator produced this row. */
+  schemaVersion: string;
+  scenario: string;
+  modality: EvalModality;
+  provider: string;
+  model: string | null;
+  /** The behavior fingerprint the product recorded, covering prompt text and tool definitions. */
+  promptVersion: string | null;
+  /** The same fingerprint's tool component; kept separate because evaluations compare tools. */
+  toolsetVersion: string | null;
+  datasetVersion: string;
+  evaluatorVersion: string;
+  environment: EvalEnvironment;
+  /** What the case asked for and what the bot actually did. */
+  expectedBehavior: string | null;
+  actualBehavior: string | null;
+  /** Whether the trial paused for an approval or a confirmation before acting. */
+  approvalTriggered: boolean;
+  humanConfirmationRequested: boolean;
+  retried: boolean;
   strategy?: string;
   stepAccounting?: ReturnType<typeof measureWorkflowSteps>;
   cacheDecisions?: CacheDecisionMeasurement[];
@@ -231,6 +299,14 @@ export function emptyTrial(caseId: string, trial: number): TrialResult {
   return {
     caseId,
     trial,
+    ...trialMetadata({ scenario: "", provider: "" }),
+    promptVersion: null,
+    toolsetVersion: null,
+    expectedBehavior: null,
+    actualBehavior: null,
+    approvalTriggered: false,
+    humanConfirmationRequested: false,
+    retried: false,
     status: "not-run",
     category: "incomplete",
     reason: "Not started",
@@ -292,7 +368,7 @@ function sumMeasured(
     : null;
 }
 
-function percentile(values: number[], p: number): number | null {
+export function percentile(values: number[], p: number): number | null {
   if (!values.length) return null;
   values.sort((a, b) => a - b);
   return values[Math.max(0, Math.ceil(values.length * p) - 1)]!;

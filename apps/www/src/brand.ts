@@ -29,7 +29,7 @@ export const BRAND_LOGOS = [
 ] as const;
 
 export const BRAND_COLORS = [
-  { name: "Orange", hex: "#F97D16" },
-  { name: "Black", hex: "#141414" },
+  { name: "Violet", hex: "#A97EFE" },
+  { name: "Ink", hex: "#171717" },
   { name: "White", hex: "#FFFFFF" },
 ] as const;

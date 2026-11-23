@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { SpanAttributes, TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import type { AgentRunRequest } from "@ella/adapter-kit";
+import { sanitizeTelemetryPayload } from "./pi-telemetry-redaction.js";
 
 const current = new AsyncLocalStorage<TelemetryContext>();
 let exporter: Promise<{ context: TelemetryContext; shutdown(): Promise<void> }> | undefined;
@@ -60,9 +61,19 @@ export function recordPiTelemetryContent(
   key: string,
   value: unknown,
 ): void {
-  if (!span || process.env.OTEL_CAPTURE_CONTENT !== "true") return;
+  if (!span) return;
   try {
-    span.setAttributes({ [key]: JSON.stringify(value) });
+    const sanitized = sanitizeTelemetryPayload(value);
+    // Metadata is safe to keep by default: field names and sizes locate a call without its data.
+    span.setAttributes({
+      [`${key}.meta`]: JSON.stringify({
+        keys: sanitized.keys,
+        bytes: sanitized.bytes,
+        redacted: sanitized.redacted,
+      }),
+    });
+    if (process.env.OTEL_CAPTURE_CONTENT !== "true") return;
+    span.setAttributes({ [key]: JSON.stringify(sanitized.value) });
   } catch {
     /* Non-serializable content is omitted. */
   }

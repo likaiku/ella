@@ -67,13 +67,13 @@ export function avatarClock(input: {
   if (mode === "static" || !input.onScreen || !input.hasEyes) return "still";
   if (input.size <= AVATAR_STILL_MAX_SIZE) return "still";
   const resting = input.state === "idle" && !input.settling && mode !== "running";
-  if (resting) return mode === "live" ? "parked" : "still";
+  if (resting) return mode === "live" || mode === "lazy" ? "parked" : "still";
   return input.reducedMotion ? "parked" : "running";
 }
 
 /**
- * The clips a state plays. At rest only a live avatar (the call card) blinks; any other
- * avatar that still moves at rest (settling, or the chat's running avatars) holds still.
+ * The clips a state plays. At rest a live or lazy avatar only blinks; a static avatar
+ * holds its pose, and so do the clips around a settling one.
  */
 export function avatarClipPool(
   state: AvatarLifeState,
@@ -82,7 +82,7 @@ export function avatarClipPool(
 ): readonly AvatarClipName[] {
   if (state === "working") return AVATAR_CLIP_POOLS.working;
   if (state === "thinking") return AVATAR_CLIP_POOLS.thinking;
-  if (mode !== "live") return AVATAR_CLIP_POOLS.settling;
+  if (mode === "static") return AVATAR_CLIP_POOLS.settling;
   return size < AVATAR_COMPACT_SIZE ? AVATAR_CLIP_POOLS.compactIdle : AVATAR_CLIP_POOLS.idle;
 }
 

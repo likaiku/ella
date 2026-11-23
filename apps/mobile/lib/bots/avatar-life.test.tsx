@@ -145,10 +145,11 @@ describe("avatar motion on mobile", () => {
       .at(-1)?.[0];
   const workingDot = () => container.querySelector('[aria-label="Working"]');
 
-  it("keeps a resting inbox avatar a still picture: no clock, no blink", () => {
+  it("lets a resting inbox avatar blink without playing working clips", () => {
     render(<BotAvatar color={SHAPE} identity="bot-1" size={62} motion="lazy" />);
     wait(30_000);
-    expect(clockStarted()).toBe(false);
+    expect(clockStarted()).toBe(true);
+    expect(awake()).toBe(0);
   });
 
   it.each([
@@ -161,7 +162,7 @@ describe("avatar motion on mobile", () => {
   });
 
   it("keeps every other avatar still, even while its bot works, and keeps the working dot", () => {
-    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" />);
+    render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" motion="static" />);
     wait(30_000);
     expect(clockStarted()).toBe(false);
     expect(workingDot()).not.toBeNull();
@@ -176,11 +177,11 @@ describe("avatar motion on mobile", () => {
     expect(Number(workingDot()?.getAttribute("data-width"))).toBeCloseTo(10 + 2 * 28 * 0.046);
   });
 
-  it("rests a bot waiting on you: no motion, no working dot", () => {
+  it("rests a bot waiting on you: only a blink, no working dot", () => {
     render(
       <BotAvatar color={SHAPE} identity="bot-1" size={62} status="waiting_input" motion="lazy" />,
     );
-    expect(clockStarted()).toBe(false);
+    expect(awake()).toBe(0);
     expect(workingDot()).toBeNull();
   });
 
@@ -206,10 +207,10 @@ describe("avatar motion on mobile", () => {
     expect(motion.springs.at(-1)).toEqual([0, MORPH_SPRING]);
   });
 
-  it("drops the chat header's working dot while the bot writes, and keeps it a still picture", () => {
+  it("drops the chat header's working dot while the bot writes, and keeps its face", () => {
     render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" composing />);
     expect(workingDot()).toBeNull();
-    expect(clockStarted()).toBe(false);
+    expect(clockStarted()).toBe(true);
     expect(motion.springs.at(-1)?.[0]).toBe(0);
   });
 
@@ -289,13 +290,14 @@ describe("avatar motion on mobile", () => {
     expect(clockStarted()).toBe(false);
   });
 
-  it("keeps moving 1.4 s after the bot finishes so the pose settles, then goes still", () => {
+  it("settles a finished bot's pose, then keeps only its resting blink", () => {
     render(<BotAvatar color={SHAPE} identity="bot-1" size={62} status="running" motion="lazy" />);
     const cancelled = motion.cancelled;
     render(<BotAvatar color={SHAPE} identity="bot-1" size={62} status="completed" motion="lazy" />);
     expect(motion.cancelled).toBe(cancelled);
     wait(1400);
-    expect(motion.cancelled).toBeGreaterThan(cancelled);
+    expect(awake()).toBe(0);
+    expect(motion.cancelled).toBe(cancelled);
   });
 
   it("freezes a list row's avatar while it is scrolled out of view", () => {

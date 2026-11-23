@@ -73,7 +73,7 @@ export function LogoAvatar({
   );
   const reduced = useReducedMotion();
   const onScreen = useAvatarOnScreen();
-  const canMove = size >= 24 && motion !== "static" && (motion !== "lazy" || activity !== "idle");
+  const canMove = size >= 24 && motion !== "static";
   const milliseconds = useLogoAvatarClock(canMove && onScreen && !reduced);
   const frame = useDerivedValue(() =>
     logoAvatarFrame(activity, traits, milliseconds.value, reduced || !canMove),

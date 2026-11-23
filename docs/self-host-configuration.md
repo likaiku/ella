@@ -49,7 +49,18 @@ SANDBOX_IDLE_MS=600000    # pause or stop after 10 minutes idle; 0 disables idle
 COMPUTER_MAX_ACTIVE_MS=7200000 # uptime cap for providers that bill while running; minimum 60000; 0 disables
 COMPUTER_MAX_ACTIVE_UNBILLED_MS=0 # uptime cap for providers that do not bill while running (Docker, Kubernetes, Incus); minimum 60000; 0 (default) disables; needs SANDBOX_IDLE_MS on
 SANDBOX_COMMAND_TIMEOUT_MS=300000 # stop a shell command after 5 minutes; values above 3600000 (1 hour) use 3600000
-MAX_TOOL_CALLS_PER_TURN=  # optional Pi turn tool-call fuse; unset/0 = unlimited; any non-integer fails at startup
+MAX_TOOL_CALLS_PER_TURN=120 # Pi turn tool-call fuse; default 120; 0 disables; a non-integer fails at startup
+MAX_MODEL_CALLS_PER_TURN=100 # Pi turn model-call fuse; default 100; 0 disables
+MAX_INPUT_TOKENS_PER_TURN=5000000 # Pi turn input-token fuse; default 5000000; 0 disables
+MAX_OUTPUT_TOKENS_PER_TURN=500000 # Pi turn output-token fuse; default 500000; 0 disables
+MAX_TURN_DURATION_MS=3600000 # Pi turn wall-clock fuse; default 1 hour; 0 disables
+MAX_SANDBOX_COMMANDS_PER_RUN=200 # shell commands per run; default 200; 0 disables
+MAX_SANDBOX_MS_PER_RUN=1800000 # total sandbox shell time per run; default 30 minutes; 0 disables
+MAX_HELPER_DEPTH=1 # a helper at depth 1 cannot delegate again; 0 disables
+MAX_HELPER_CHILDREN_PER_RUN=8 # total helpers one parent run may start; 0 disables
+MAX_HELPER_TOKENS_PER_PARENT=4000000 # shared parent+helper token budget; 0 disables
+MAX_HELPER_COST_USD_PER_PARENT=20 # shared parent+helper cost budget in USD; 0 disables
+MAX_HELPER_LIFETIME_MS=3600000 # parent age after which no new helper starts; 0 disables
 ELLA_MESSAGE_USER_MAX_CHARS=500 # message_user length cap; narration stays at 500
 BOT_MESSAGE_MAX_HOPS=6    # bot-to-bot messages one chain may carry before the next is refused
 E2B_API_KEY=              # when SANDBOX_PROVIDER=e2b

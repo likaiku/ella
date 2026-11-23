@@ -2,7 +2,7 @@ import { runContinueJob } from "@ella/adapter-kit";
 import { settleRunSubagents } from "@ella/core";
 import type * as Db from "@ella/db";
 import { appendEventInTransaction, createThreadMessageInTransaction } from "@ella/db";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
 import { messagingTools } from "../runs/tools/run-tools-messaging.js";
@@ -64,9 +64,19 @@ function harness(
     thread: { create: vi.fn(async () => ({ id: "helper-thread" })) },
     task: { create: vi.fn(async () => ({ id: "helper-task" })) },
     run: {
-      findFirst: vi.fn(async () => null),
+      findFirst: vi.fn(
+        async (
+          _args?: unknown,
+        ): Promise<{ id: string; delegatedFromRunId: string | null } | null> => null,
+      ),
+      findMany: vi.fn(async () => [] as Array<{ id: string }>),
       count: vi.fn(async () => 0),
       create: createRun,
+    },
+    usageRecord: {
+      aggregate: vi.fn(async () => ({
+        _sum: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+      })),
     },
   };
   const prisma = {
@@ -459,5 +469,90 @@ describe("passing a helper's result back in a shared space", () => {
     await h.returned;
     expect(h.createRun).not.toHaveBeenCalled();
     expect(h.enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe("background helper budgets", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("refuses a parent that is already at the delegation depth limit", async () => {
+    vi.stubEnv("MAX_HELPER_DEPTH", "1");
+    const h = harness();
+    Object.assign(h.ctx.run, { delegatedFromRunId: "parent" });
+    h.tx.run.findFirst.mockImplementation(async (args: unknown) => {
+      const id = (args as { where?: { id?: string } })?.where?.id;
+      if (id === "parent") return { id: "parent", delegatedFromRunId: "grand" };
+      if (id === "grand") return { id: "grand", delegatedFromRunId: null };
+      return null;
+    });
+
+    await expect(startBackgroundHelper(h.ctx, START)).resolves.toEqual({
+      error: expect.stringContaining("cannot delegate further"),
+    });
+    expect(h.createRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the parent already started its total subagent limit", async () => {
+    vi.stubEnv("MAX_HELPER_CHILDREN_PER_RUN", "8");
+    const h = harness();
+    h.tx.run.count.mockResolvedValueOnce(8);
+
+    await expect(startBackgroundHelper(h.ctx, START)).resolves.toEqual({
+      error: expect.stringContaining("already started its subagent limit"),
+    });
+    expect(h.createRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the parent and its helpers spent their shared token budget", async () => {
+    vi.stubEnv("MAX_HELPER_TOKENS_PER_PARENT", "100");
+    const h = harness();
+    h.tx.usageRecord.aggregate.mockResolvedValue({
+      _sum: { inputTokens: 80, outputTokens: 20, costUsd: 0 },
+    });
+
+    await expect(startBackgroundHelper(h.ctx, START)).resolves.toEqual({
+      error: expect.stringContaining("shared budget"),
+    });
+    expect(h.createRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the parent and its helpers spent their shared cost budget", async () => {
+    vi.stubEnv("MAX_HELPER_COST_USD_PER_PARENT", "5");
+    const h = harness();
+    h.tx.usageRecord.aggregate.mockResolvedValue({
+      _sum: { inputTokens: 0, outputTokens: 0, costUsd: 5 },
+    });
+
+    await expect(startBackgroundHelper(h.ctx, START)).resolves.toEqual({
+      error: expect.stringContaining("shared budget"),
+    });
+    expect(h.createRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the parent outlived its helper lifetime budget", async () => {
+    vi.stubEnv("MAX_HELPER_LIFETIME_MS", "1000");
+    const h = harness();
+    Object.assign(h.ctx.run, { startedAt: new Date(Date.now() - 2_000) });
+
+    await expect(startBackgroundHelper(h.ctx, START)).resolves.toEqual({
+      error: expect.stringContaining("run for too long"),
+    });
+    expect(h.createRun).not.toHaveBeenCalled();
+  });
+
+  it("still starts a helper when the parent is within every budget", async () => {
+    vi.stubEnv("MAX_HELPER_TOKENS_PER_PARENT", "100");
+    vi.stubEnv("MAX_HELPER_COST_USD_PER_PARENT", "5");
+    vi.stubEnv("MAX_HELPER_LIFETIME_MS", "60000");
+    const h = harness();
+    h.tx.usageRecord.aggregate.mockResolvedValue({
+      _sum: { inputTokens: 10, outputTokens: 5, costUsd: 0.1 },
+    });
+    Object.assign(h.ctx.run, { startedAt: new Date() });
+
+    await expect(startBackgroundHelper(h.ctx, START)).resolves.toMatchObject({ ok: true });
+    expect(h.createRun).toHaveBeenCalledTimes(1);
   });
 });

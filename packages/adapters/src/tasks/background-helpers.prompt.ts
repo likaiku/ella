@@ -40,6 +40,17 @@ export function backgroundHelperLimitNote(limit: number): string {
   return `${limit} subagents are already working. End your turn; their results will return later.`;
 }
 
+export function helperBudgetNote(
+  reason: "depth" | "children" | "tokens" | "cost" | "lifetime",
+): string {
+  if (reason === "depth") return SUBAGENT_DELEGATION_UNAVAILABLE;
+  if (reason === "children")
+    return "This task has already started its subagent limit. End your turn and continue with what you have.";
+  if (reason === "tokens" || reason === "cost")
+    return "This task's subagents have reached their shared budget. End your turn and continue with what you have.";
+  return "This task has run for too long to start another subagent. End your turn and report what you have.";
+}
+
 /** Opens a helper's result as the parent bot reads it in a tool result. */
 export function helperResultLabel(name: string): string {
   return `Result from your helper "${name}" (not a message from the user):\n`;

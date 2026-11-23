@@ -29,6 +29,7 @@ import {
   terminatingToolResult,
 } from "../../../approvals/approval-effect.js";
 import { PiAgentRuntime } from "../pi-runtime.js";
+import { releaseToolCallBudget } from "../tools/pi-runtime-tools.js";
 
 const TERMINATING_REPLY =
   "I can't change that here. Make the change in Settings, or ask me again in a fresh chat.";
@@ -174,8 +175,11 @@ function refusingExecutor() {
 }
 
 const previousMaxToolCalls = process.env.MAX_TOOL_CALLS_PER_TURN;
+const previousMaxModelCalls = process.env.MAX_MODEL_CALLS_PER_TURN;
+const previousMaxInputTokens = process.env.MAX_INPUT_TOKENS_PER_TURN;
 
 beforeEach(() => {
+  releaseToolCallBudget("run", false);
   providerState.models.clear();
   providerState.models.set(`${primary.provider}/${primary.id}`, primary as never);
   providerState.stream.mockReset();
@@ -184,6 +188,10 @@ beforeEach(() => {
 afterEach(() => {
   if (previousMaxToolCalls === undefined) delete process.env.MAX_TOOL_CALLS_PER_TURN;
   else process.env.MAX_TOOL_CALLS_PER_TURN = previousMaxToolCalls;
+  if (previousMaxModelCalls === undefined) delete process.env.MAX_MODEL_CALLS_PER_TURN;
+  else process.env.MAX_MODEL_CALLS_PER_TURN = previousMaxModelCalls;
+  if (previousMaxInputTokens === undefined) delete process.env.MAX_INPUT_TOKENS_PER_TURN;
+  else process.env.MAX_INPUT_TOKENS_PER_TURN = previousMaxInputTokens;
 });
 
 it("ends the live turn at a repeated refusal mixed with another tool call", async () => {
@@ -282,6 +290,47 @@ it("keeps the tool-call budget reply ahead of a terminating result", async () =>
   expect(events.at(-1)).toEqual({
     type: "done",
     text: "I stopped after reaching the limit of 2 tool calls in this turn. Send another message to continue.",
+  });
+});
+
+it("stops before the next model call when the model-call fuse is spent", async () => {
+  process.env.MAX_MODEL_CALLS_PER_TURN = "1";
+  const executeTool = vi.fn(async () => ({ ok: true }));
+  providerState.stream
+    .mockImplementationOnce(() =>
+      toolCalls(primary, [
+        { type: "toolCall", id: "call-1", name: "update_bot", arguments: { model: "other" } },
+      ]),
+    )
+    .mockImplementation(() => reply(primary, "Trying again anyway."));
+  const events = await run(request(executeTool));
+
+  expect(executeTool).toHaveBeenCalledTimes(1);
+  expect(providerState.stream).toHaveBeenCalledTimes(1);
+  expect(events).toContainEqual({ type: "progress", text: "Stopped: MODEL_BUDGET_EXCEEDED." });
+  expect(events.at(-1)).toEqual({
+    type: "done",
+    text: expect.stringContaining("limit of 1 model calls"),
+  });
+});
+
+it("stops when cumulative usage crosses the token fuse", async () => {
+  process.env.MAX_INPUT_TOKENS_PER_TURN = "1";
+  const executeTool = vi.fn(async () => ({ ok: true }));
+  providerState.stream.mockImplementationOnce(() =>
+    toolCalls(primary, [
+      { type: "toolCall", id: "call-1", name: "update_bot", arguments: { model: "other" } },
+    ]),
+  );
+  const events = await run(request(executeTool));
+
+  // The first response's usage already crosses the fuse, so its tool call is not executed.
+  expect(executeTool).not.toHaveBeenCalled();
+  expect(providerState.stream).toHaveBeenCalledTimes(1);
+  expect(events).toContainEqual({ type: "progress", text: "Stopped: TOKEN_BUDGET_EXCEEDED." });
+  expect(events.at(-1)).toEqual({
+    type: "done",
+    text: expect.stringContaining("token limit"),
   });
 });
 
