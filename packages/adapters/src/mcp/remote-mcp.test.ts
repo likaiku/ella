@@ -108,6 +108,19 @@ describe("remote MCP URL policy", () => {
     ).resolves.toEqual(new URL("http://host.docker.internal:3927/mcp"));
   });
 
+  it("allows a proxied host whose IPv4-translated answer repeats its private IPv4", async () => {
+    await expect(
+      assertSafeRemoteUrl(
+        "https://proxied.example.test/mcp",
+        async () => [
+          { address: "198.18.0.103", family: 4 as const },
+          { address: "::ffff:0:c612:67", family: 6 as const },
+        ],
+        { allowPrivateEndpoint: true },
+      ),
+    ).resolves.toEqual(new URL("https://proxied.example.test/mcp"));
+  });
+
   it.each([
     "https://169.254.169.254/latest/meta-data",
     "https://169.254.170.2/latest/meta-data",

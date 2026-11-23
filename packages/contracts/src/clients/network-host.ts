@@ -63,14 +63,14 @@ export function ipVersion(host: string): 0 | 4 | 6 {
   return parseIpv6(value) === undefined ? 0 : 6;
 }
 
-/** 127.0.0.0/8, ::1, and their IPv4-mapped forms. */
+/** 127.0.0.0/8, ::1, and their IPv4-mapped and IPv4-translated forms. */
 export function isLoopbackAddress(address: string): boolean {
   const value = canonical(address);
   const v4 = parseIpv4(value);
   if (v4 !== undefined) return v4 >>> 24 === 127;
   const v6 = parseIpv6(value);
   if (v6 === undefined) return false;
-  const mapped = mappedIpv4(v6);
+  const mapped = mappedIpv4(v6) ?? translatedIpv4(v6);
   if (mapped !== undefined) return mapped >>> 24 === 127;
   return isIpv6Loopback(v6);
 }
@@ -272,9 +272,16 @@ function mappedIpv4(v6: Ipv6): Ipv4 | undefined {
   return isUnspecifiedPrefix(v6, 5) && group(v6, 5) === 0xffff ? lowIpv4(v6) : undefined;
 }
 
+/** ::ffff:0:0/96 IPv4-translated (RFC 2765): the mapped prefix with a zero group before the address. */
+function translatedIpv4(v6: Ipv6): Ipv4 | undefined {
+  return isUnspecifiedPrefix(v6, 4) && group(v6, 4) === 0xffff && group(v6, 5) === 0
+    ? lowIpv4(v6)
+    : undefined;
+}
+
 /** Every IPv6 form that carries an IPv4 destination. */
 function embeddedIpv4(v6: Ipv6): Ipv4 | undefined {
-  const mapped = mappedIpv4(v6);
+  const mapped = mappedIpv4(v6) ?? translatedIpv4(v6);
   if (mapped !== undefined) return mapped;
   // ::/96 IPv4-compatible (deprecated).
   if (isUnspecifiedPrefix(v6, 6)) return lowIpv4(v6);

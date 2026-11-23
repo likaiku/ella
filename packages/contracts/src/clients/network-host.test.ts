@@ -23,6 +23,8 @@ describe("address classification (moved from the adapters SSRF guard)", () => {
     "::ffff:169.254.1.1",
     "::a9fe:101",
     "::ffff:a9fe:101",
+    "::ffff:0:169.254.1.1",
+    "::ffff:0:a9fe:101",
   ])("classifies %s as link-local", (address) => {
     expect(isLinkLocalAddress(address)).toBe(true);
   });
@@ -62,6 +64,8 @@ describe("address classification (moved from the adapters SSRF guard)", () => {
     "192.88.99.1",
     "198.18.0.1",
     "198.19.255.255",
+    "::ffff:0:c612:67",
+    "198.18.0.103",
     "224.0.0.1",
     "239.255.255.250",
     "240.0.0.1",
@@ -112,8 +116,24 @@ describe("address classification (moved from the adapters SSRF guard)", () => {
     "64:ff9b::203.0.113.10",
     "2002:cb00:7101::1",
     "::ffff:203.0.113.10",
+    "::ffff:0:cb00:7101",
+    "::ffff:0:8.8.8.8",
   ])("classifies %s as public", (address) => {
     expect(isNonPublicAddress(address)).toBe(false);
+  });
+
+  it.each([
+    ["::ffff:0:7f00:1", "127.0.0.1"],
+    ["::ffff:0:127.0.0.1", "127.0.0.1"],
+    ["::ffff:0:c612:67", "198.18.0.103"],
+    ["::ffff:0:a9fe:a9fe", "169.254.169.254"],
+    ["::ffff:0:808:808", "8.8.8.8"],
+    ["::ffff:0:cb00:7101", "203.0.113.10"],
+  ])("judges IPv4-translated %s like its IPv4 address %s", (translated, plain) => {
+    expect(isNonPublicAddress(translated)).toBe(isNonPublicAddress(plain));
+    expect(isLoopbackAddress(translated)).toBe(isLoopbackAddress(plain));
+    expect(isLinkLocalAddress(translated)).toBe(isLinkLocalAddress(plain));
+    expect(isCloudMetadataAddress(translated)).toBe(isCloudMetadataAddress(plain));
   });
 
   it.each([
@@ -125,6 +145,8 @@ describe("address classification (moved from the adapters SSRF guard)", () => {
     "fd00:ec2::254",
     "fd00:0ec2:0000:0000:0000:0000:0000:0254",
     "::ffff:100.100.100.200",
+    "::ffff:0:169.254.169.254",
+    "::ffff:0:a9fe:a9fe",
     "64:ff9b::6464:64c8",
     "2002:6464:64c8::1",
   ])("classifies %s as a cloud metadata address", (address) => {
@@ -138,12 +160,17 @@ describe("address classification (moved from the adapters SSRF guard)", () => {
     },
   );
 
-  it.each(["127.0.0.1", "127.255.255.255", "::1", "::ffff:127.0.0.1", "::ffff:7f00:1"])(
-    "classifies %s as loopback",
-    (address) => {
-      expect(isLoopbackAddress(address)).toBe(true);
-    },
-  );
+  it.each([
+    "127.0.0.1",
+    "127.255.255.255",
+    "::1",
+    "::ffff:127.0.0.1",
+    "::ffff:7f00:1",
+    "::ffff:0:127.0.0.1",
+    "::ffff:0:7f00:1",
+  ])("classifies %s as loopback", (address) => {
+    expect(isLoopbackAddress(address)).toBe(true);
+  });
 
   it.each([
     "10.1.2.3",
