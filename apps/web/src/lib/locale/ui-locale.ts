@@ -27,27 +27,19 @@ function readEnvDefault(env: { VITE_DEFAULT_UI_LOCALE?: string } | undefined): s
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function readNavigatorLanguage(
-  nav: Pick<Navigator, "language" | "languages"> | null | undefined,
-): string | null {
-  if (!nav) return null;
-  if (typeof nav.language === "string" && nav.language) return nav.language;
-  const first = nav.languages?.[0];
-  return typeof first === "string" && first ? first : null;
-}
+/** The product's starting language until someone picks another in Settings. */
+export const DEFAULT_UI_LOCALE: UiLocale = "zh-CN";
 
 export type ResolveUiLocaleOptions = {
   stored?: string | null;
   envDefault?: string | null;
-  navigatorLanguage?: string | null;
   storage?: Pick<Storage, "getItem"> | null;
   env?: { VITE_DEFAULT_UI_LOCALE?: string };
-  navigator?: Pick<Navigator, "language" | "languages"> | null;
 };
 
 /**
- * Order: saved choice (`localStorage`) → `VITE_DEFAULT_UI_LOCALE` →
- * `navigator.language` → English.
+ * Order: saved choice (`localStorage`) → `VITE_DEFAULT_UI_LOCALE` → Simplified Chinese.
+ * A stored choice always wins, so the default never overrides a language someone picked.
  */
 export function resolveUiLocale(options: ResolveUiLocaleOptions = {}): UiLocale {
   const stored =
@@ -69,15 +61,7 @@ export function resolveUiLocale(options: ResolveUiLocaleOptions = {}): UiLocale 
         );
   if (envDefault) return normalizeUiLocale(envDefault);
 
-  const navigatorLanguage =
-    options.navigatorLanguage !== undefined
-      ? options.navigatorLanguage
-      : readNavigatorLanguage(
-          options.navigator ?? (typeof navigator !== "undefined" ? navigator : null),
-        );
-  if (navigatorLanguage) return normalizeUiLocale(navigatorLanguage);
-
-  return "en";
+  return DEFAULT_UI_LOCALE;
 }
 
 export function persistUiLocale(

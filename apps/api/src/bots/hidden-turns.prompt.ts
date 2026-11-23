@@ -1,7 +1,16 @@
+import { AppLocaleSchema } from "@ella/contracts";
+import { APP_LOCALE_LABELS, matchUiLocale } from "@ella/core";
+
+/** The app language the greeting should be written in; new accounts start in the default. */
+function introLanguage(locale: string | null | undefined): string {
+  return APP_LOCALE_LABELS[locale ? matchUiLocale(locale, AppLocaleSchema.options) : "zh-CN"];
+}
+
 /** The creation intro's hidden prompt. It names only the tools this bot still has. */
 export function botIntroPrompt(input: {
   userName: string;
   spaceName: string | null;
+  locale?: string | null;
   disabledBuiltinTools: readonly string[];
 }): string {
   const canAsk = !input.disabledBuiltinTools.includes("ask_user");
@@ -17,6 +26,7 @@ export function botIntroPrompt(input: {
     ]
       .filter(Boolean)
       .join(" "),
+    `Write the greeting, the question, and every option in ${introLanguage(input.locale)}, the language their app is in.`,
     // The greeting goes in the question itself, so the card stands on its own.
     canAsk
       ? `Call ask_user right away, with no text before it. Its question greets them${byName} in a few words and asks what they want you for, with ${options}. They can also type their own answer.`
