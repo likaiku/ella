@@ -31,8 +31,8 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { PluginLogo } from "../components/integrations/plugin-marketplace";
 import { useSpaceQueries } from "../lib/query/query";
+import { rpc } from "../lib/query/rpc";
 import { errorText } from "../lib/query/user-error";
-import { rpc } from "../lib/rpc";
 
 function ExternalLink({ href }: { href: string }) {
   return (

@@ -35,8 +35,8 @@ import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { useSpaceQueries } from "../../lib/query/query";
+import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
-import { rpc } from "../../lib/rpc";
 
 const CATEGORY_LABELS: Record<string, string> = {
   productivity: "Productivity",

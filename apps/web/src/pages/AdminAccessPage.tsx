@@ -22,8 +22,8 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { formatBillingAmount } from "../lib/billing/billing";
 import { useSpaceQueries } from "../lib/query/query";
+import { rpc } from "../lib/query/rpc";
 import { errorText } from "../lib/query/user-error";
-import { rpc } from "../lib/rpc";
 
 export function AdminAccessPage() {
   return (
