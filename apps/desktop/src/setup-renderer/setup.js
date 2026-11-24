@@ -518,10 +518,11 @@
           serverHeadersSection.open = true;
         }
       }
-      // A relaunch with the stack down starts it before this window opens; show that
-      // attempt instead of the saved mode, and follow it while it is still running.
+      // A relaunch with the local stack down starts it before this window opens; show that
+      // attempt only when This computer is the saved choice. Any other saved server keeps
+      // its mode, so leftover local-stack work never turns setup into a Docker prompt.
       const stack = await bridge.stack.state();
-      const attached = stack !== null && stack.phase !== "idle";
+      const attached = stack !== null && stack.phase !== "idle" && state.saved?.mode === "new";
       if (attached) document.getElementById("mode-new").checked = true;
       syncPanels();
       setBusy(false);

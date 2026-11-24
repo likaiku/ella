@@ -335,6 +335,34 @@ describe("setup", () => {
     expect(element("stack-phase").textContent).toBe("Downloading Ella…");
   });
 
+  it("keeps a saved external server when a local stack was left behind", async () => {
+    const ui = mount({ mode: "existing", serverUrl: "https://one.example" });
+    await flush();
+    ui.resolveStackState(stackState("failed"));
+    await flush();
+
+    expect(
+      document.querySelector<HTMLInputElement>('input[name="mode"][value="existing"]')?.checked,
+    ).toBe(true);
+    expect(element("panel-existing").hidden).toBe(false);
+    expect(element("panel-new").hidden).toBe(true);
+    expect(element("stack").hidden).toBe(true);
+  });
+
+  it("shows the local stack attempt for a saved This computer setup", async () => {
+    const ui = mount({ mode: "new", serverUrl: DEFAULT_LOCAL_URL });
+    await flush();
+    ui.resolveStackState(stackState("failed"));
+    await flush();
+
+    expect(
+      document.querySelector<HTMLInputElement>('input[name="mode"][value="new"]')?.checked,
+    ).toBe(true);
+    expect(element("panel-new").hidden).toBe(false);
+    expect(element("stack").hidden).toBe(false);
+    expect(element<HTMLButtonElement>("continue").textContent).toBe("Retry");
+  });
+
   it("locks the address while it is being saved and unlocks it when the save fails", async () => {
     const ui = await boot(null);
     selectMode("existing");
