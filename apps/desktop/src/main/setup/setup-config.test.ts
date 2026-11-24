@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  configuredServerOrigin,
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
+  ELLA_CLOUD_URL,
   isEllaHealth,
   managedLocalOpenUrl,
   maySendDesktopStackToken,
@@ -10,7 +12,6 @@ import {
   parseSetupInput,
   parseStoredSetup,
   probeFailureMessage,
-  ELLA_CLOUD_URL,
   readProbeJson,
   resolveStartupTarget,
   safeExternalUrl,
@@ -71,6 +72,16 @@ describe("server address normalization", () => {
 
   it("rejects embedded credentials rather than writing them to disk", () => {
     expect(normalizeServerUrl("https://user:secret@ella.example.com")).toBeNull();
+  });
+
+  it("lets a build default name a public cleartext origin but still requires http(s)", () => {
+    expect(configuredServerOrigin("http://ella.example.com")).toBe("http://ella.example.com");
+    expect(configuredServerOrigin(" https://ella.example.com/team?x=1 ")).toBe(
+      "https://ella.example.com",
+    );
+    expect(configuredServerOrigin("nope://ella.example.com")).toBeNull();
+    expect(configuredServerOrigin("http://user:secret@ella.example.com")).toBeNull();
+    expect(configuredServerOrigin("")).toBeNull();
   });
 });
 
@@ -200,6 +211,39 @@ describe("startup target", () => {
       kind: "app",
       url: "https://ella.example.com",
       source: "saved",
+    });
+  });
+
+  it("opens the server the build configured on a first launch", () => {
+    expect(resolveStartupTarget({ defaultUrl: "http://ella.example.com" })).toEqual({
+      kind: "app",
+      url: "http://ella.example.com",
+      source: "default",
+    });
+  });
+
+  it("keeps a saved instance and ELLA_WEB_URL ahead of the build default", () => {
+    expect(resolveStartupTarget({ saved, defaultUrl: "http://ella.example.com" })).toMatchObject({
+      source: "saved",
+    });
+    expect(
+      resolveStartupTarget({
+        envUrl: "http://127.0.0.1:4321",
+        saved,
+        defaultUrl: "http://ella.example.com",
+      }),
+    ).toMatchObject({ source: "env" });
+  });
+
+  it("falls back to Ella Cloud when the build has no usable default", () => {
+    expect(resolveStartupTarget({ defaultUrl: "   " })).toMatchObject({ source: "cloud" });
+    expect(resolveStartupTarget({ defaultUrl: "nope://ella.example.com" })).toMatchObject({
+      source: "cloud",
+    });
+    expect(
+      resolveStartupTarget({ defaultUrl: "http://user:secret@ella.example.com" }),
+    ).toMatchObject({
+      source: "cloud",
     });
   });
 

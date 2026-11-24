@@ -12,8 +12,15 @@ export const PROBE_RESPONSE_LIMIT_BYTES = 64 * 1024;
 
 export const SETUP_FILE_NAME = "setup.json";
 
+/**
+ * The server a fresh install opens, set by `default-server.json` when the app is
+ * built (`scripts/build.mjs`). Empty when that file has no `url`. A saved setup
+ * and `ELLA_WEB_URL` still win over it.
+ */
+export const buildDefaultServerUrl = (process.env.ELLA_DEFAULT_SERVER_URL ?? "").trim();
+
 export type StartupTarget =
-  | { kind: "app"; url: string; source: "env" | "saved" | "cloud" }
+  | { kind: "app"; url: string; source: "env" | "saved" | "default" | "cloud" }
   | { kind: "setup" };
 
 const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
@@ -48,6 +55,26 @@ export function normalizeServerUrl(input: string): string | null {
 
   // Ella serves its renderer, RPC, and auth routes from one origin. Keeping a
   // user-supplied path would make the setup probe and the loaded app disagree.
+  return url.origin;
+}
+
+/**
+ * Canonical origin for a server the build owner configured in `default-server.json`.
+ * Unlike an address a person types, that origin may be a public cleartext one, so
+ * this skips the public-HTTP rule in `normalizeServerUrl`; the build owner chose it.
+ */
+export function configuredServerOrigin(input: string): string | null {
+  const trimmed = input.trim();
+  if (trimmed === "") return null;
+
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.username !== "" || url.password !== "") return null;
   return url.origin;
 }
 
@@ -123,14 +150,16 @@ export function serializeSetup(setup: DesktopSetup): string {
 }
 
 /**
- * Decides between the setup window and the app window. A first launch opens Ella
- * Cloud; other servers are a choice made from setup later. An explicit
+ * Decides between the setup window and the app window. A first launch opens the
+ * server this build was given in `default-server.json`, or Ella Cloud when that
+ * file has none; other servers are a choice made from setup later. An explicit
  * `ELLA_WEB_URL` still wins over saved configuration so test and performance
  * harnesses can point the shell anywhere without touching a user's real setup.
  */
 export function resolveStartupTarget(input: {
   envUrl?: string;
   saved?: DesktopSetup | null;
+  defaultUrl?: string;
   forceSetup?: boolean;
 }): StartupTarget {
   if (input.forceSetup === true) return { kind: "setup" };
@@ -143,6 +172,9 @@ export function resolveStartupTarget(input: {
     if (saved !== null) return { kind: "app", url: saved.serverUrl, source: "saved" };
     return { kind: "setup" };
   }
+
+  const defaultUrl = configuredServerOrigin(input.defaultUrl ?? "");
+  if (defaultUrl !== null) return { kind: "app", url: defaultUrl, source: "default" };
   return { kind: "app", url: ELLA_CLOUD_URL, source: "cloud" };
 }
 

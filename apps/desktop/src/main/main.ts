@@ -36,6 +36,8 @@ import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
 import { installServerHeaders } from "./setup/server-request-headers.js";
 import {
+  buildDefaultServerUrl,
+  configuredServerOrigin,
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
   isEllaHealth,
@@ -193,8 +195,9 @@ async function probeServer(
   rawUrl: string,
   signal?: AbortSignal,
   headers: Record<string, string> = {},
+  configured = false,
 ): Promise<DesktopReachability> {
-  const url = normalizeServerUrl(rawUrl);
+  const url = configured ? configuredServerOrigin(rawUrl) : normalizeServerUrl(rawUrl);
   if (url === null) return { ok: false, error: t("Enter a valid http:// or https:// address.") };
   const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
 
@@ -619,9 +622,7 @@ app.whenReady().then(async () => {
       const options: Electron.MessageBoxOptions = {
         type: "info",
         title: t("Mac app control"),
-        message: readyForRestart
-          ? t("Restart Ella to finish setup")
-          : t("Set up Mac app control"),
+        message: readyForRestart ? t("Restart Ella to finish setup") : t("Set up Mac app control"),
         detail: readyForRestart
           ? undefined
           : t(
@@ -714,8 +715,7 @@ app.whenReady().then(async () => {
     appPath: app.getAppPath(),
   });
   const localWebUrl =
-    process.env.ELLA_LOCAL_WEB_URL?.trim() ||
-    (await readStackWebUrl(userStackDir, LOCAL_WEB_URL));
+    process.env.ELLA_LOCAL_WEB_URL?.trim() || (await readStackWebUrl(userStackDir, LOCAL_WEB_URL));
   const imageTag = resolveImageTag({
     version: app.getVersion(),
     packaged: app.isPackaged,
@@ -819,6 +819,7 @@ app.whenReady().then(async () => {
   const target = resolveStartupTarget({
     envUrl: process.env.ELLA_WEB_URL,
     saved: desktop.currentSetup,
+    defaultUrl: buildDefaultServerUrl,
     forceSetup: process.env.ELLA_FORCE_SETUP === "1",
   });
   if (process.env.ELLA_PERFORMANCE_CLEAR_CACHE === "1") {
@@ -1056,7 +1057,12 @@ app.whenReady().then(async () => {
       showSetupWindow();
     }
   } else if (target.source !== "env") {
-    const reachability = await probeServer(target.url, undefined, desktop.currentSetup?.headers);
+    const reachability = await probeServer(
+      target.url,
+      undefined,
+      desktop.currentSetup?.headers,
+      target.source === "default",
+    );
     if (reachability.ok) {
       if (await appOpener.open(target.url)) {
         commitPendingAppSwitch();
