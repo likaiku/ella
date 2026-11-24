@@ -1,8 +1,8 @@
 ---
-import { ANDROID_APP_STORE_URL } from "@ella/contracts/client-build";
 import type { HomeCopy } from "../i18n/home";
 import { DESKTOP_PLATFORMS, desktopDownloadHref } from "../github";
 import {
+  ANDROID_APP_URL,
   APP_URL,
   GITHUB_URL,
   IOS_APP_URL,
@@ -37,7 +37,7 @@ const githubPlatforms = ["ios", "android", "web", "mac", "windows", "linux"]
     {copy.getStarted}
   </a>
   <a class="button button--primary" href={IOS_APP_URL} data-show="ios">{copy.download.ios}</a>
-  <a class="button button--primary" href={ANDROID_APP_STORE_URL} data-show="android">
+  <a class="button button--primary" href={ANDROID_APP_URL} data-show="android">
     {copy.download.android}
   </a>
   {
@@ -50,8 +50,6 @@ const githubPlatforms = ["ios", "android", "web", "mac", "windows", "linux"]
   <a
     class="button button--secondary"
     href={GITHUB_URL}
-    target="_blank"
-    rel="noopener"
     data-show={githubPlatforms}
     data-attr={`${placement}-github`}
   >

@@ -1,6 +1,6 @@
 import { getHomeCopy, HOME_CHANNELS, HOME_FEATURE_KINDS, HOME_MODEL_PROVIDERS } from "./i18n/home";
 import { DEFAULT_LOCALE, isLocale } from "./i18n/locales";
-import { APP_URL } from "./site";
+import { SITE_URL } from "./site";
 
 export const AGENT_DISCOVERY_LINKS =
   '</llms.txt>; rel="describedby"; type="text/plain", </.well-known/ai-catalog.json>; rel="ai-catalog"; type="application/ai-catalog+json"';
@@ -45,7 +45,7 @@ ${home.selfHost.worksWith}: ${HOME_MODEL_PROVIDERS.join(", ")}.
 
 ${home.openSource.copy}
 
-[${home.openSource.cloudTitle}](${APP_URL}): ${home.openSource.cloudBadge}.
+[${home.openSource.cloudTitle}](${SITE_URL}/): ${home.openSource.cloudBadge}.
 
 ## FAQ
 
@@ -57,44 +57,44 @@ ${getHomeCopy("en")
 
 ${home.cta.copy}
 
-- [Agent setup prompt](https://github.com/likaiku/ella/blob/main/SETUP_PROMPT.md)
-- [Self-hosting guide](https://ella.com/self-hosted-ai-agent/)
-- [Full self-hosting reference](https://github.com/likaiku/ella/blob/main/docs/self-host.md)
-- [OpenClaw comparison](https://ella.com/openclaw-alternative/)
-- [Source code](https://github.com/likaiku/ella)
+- [Agent setup prompt](${SITE_URL}/docs/)
+- [Self-hosting guide](${SITE_URL}/self-hosted-ai-agent/)
+- [Full self-hosting reference](${SITE_URL}/docs/self-host/)
+- [OpenClaw comparison](${SITE_URL}/openclaw-alternative/)
+- [Source code](${SITE_URL}/docs/)
 
 ## Site index
 
-- [Agent instructions](https://ella.com/llms.txt)
-- [Self-hosted AI agent](https://ella.com/self-hosted-ai-agent/)
-- [OpenClaw comparison](https://ella.com/openclaw-alternative/)
-- [Alternatives](https://ella.com/alternatives/)
-- [Docs](https://ella.com/docs/)
-- [Integrations](https://ella.com/integrations/)
-- [Sandboxes for AI agents](https://ella.com/sandboxes/)
-- [Integration platforms for AI agents](https://ella.com/integration-platforms/)
-- [Voice providers for AI agents](https://ella.com/voice-providers/)
-- [Blog](https://ella.com/blog/)
-- [Grok Bot alternatives](https://ella.com/grok-bot-alternative/)
-- [Pricing](https://ella.com/pricing/): free to self-host, or hosted with your own model or Ella credits.
-- [Enterprise](https://ella.com/enterprise/): SSO, SCIM, audit log, encryption at rest, and approval rules on your own infrastructure.
-- [Download](https://ella.com/download/): desktop, mobile, and web apps.
-- [About](https://ella.com/about/)
-- [Brand](https://ella.com/brand/)
-- [Support](https://ella.com/support/)
-- [Privacy](https://ella.com/privacy/)
-- [Terms](https://ella.com/terms/)
-- [Sitemap](https://ella.com/sitemap-index.xml)
+- [Agent instructions](${SITE_URL}/llms.txt)
+- [Self-hosted AI agent](${SITE_URL}/self-hosted-ai-agent/)
+- [OpenClaw comparison](${SITE_URL}/openclaw-alternative/)
+- [Alternatives](${SITE_URL}/alternatives/)
+- [Docs](${SITE_URL}/docs/)
+- [Integrations](${SITE_URL}/integrations/)
+- [Sandboxes for AI agents](${SITE_URL}/sandboxes/)
+- [Integration platforms for AI agents](${SITE_URL}/integration-platforms/)
+- [Voice providers for AI agents](${SITE_URL}/voice-providers/)
+- [Blog](${SITE_URL}/blog/)
+- [Grok Bot alternatives](${SITE_URL}/grok-bot-alternative/)
+- [Pricing](${SITE_URL}/pricing/): free to self-host, or hosted with your own model or Ella credits.
+- [Enterprise](${SITE_URL}/enterprise/): SSO, SCIM, audit log, encryption at rest, and approval rules on your own infrastructure.
+- [Download](${SITE_URL}/download/): desktop, mobile, and web apps.
+- [About](${SITE_URL}/about/)
+- [Brand](${SITE_URL}/brand/)
+- [Support](${SITE_URL}/support/)
+- [Privacy](${SITE_URL}/privacy/)
+- [Terms](${SITE_URL}/terms/)
+- [Sitemap](${SITE_URL}/sitemap-index.xml)
 `;
 
 export const NOT_FOUND_MARKDOWN = `# Page not found
 
 The requested Ella page does not exist.
 
-- [Agent instructions](https://ella.com/llms.txt)
-- [Site map](https://ella.com/sitemap-index.xml)
-- [Home](https://ella.com/)
-- [Self-hosting guide](https://ella.com/self-hosted-ai-agent/)
+- [Agent instructions](${SITE_URL}/llms.txt)
+- [Site map](${SITE_URL}/sitemap-index.xml)
+- [Home](${SITE_URL}/)
+- [Self-hosting guide](${SITE_URL}/self-hosted-ai-agent/)
 `;
 
 type MediaPreference = {
@@ -181,12 +181,17 @@ export function getMarkdownAlternate(pathname: string): string | undefined {
   return hasNoTwin(normalizedPathname) ? undefined : `${normalizedPathname}.md`;
 }
 
-export function markdownResponse(body: string, method = "GET", status = 200): Response {
+export function markdownResponse(
+  body: string,
+  method = "GET",
+  status = 200,
+  language = "en",
+): Response {
   return new Response(method === "HEAD" ? null : body, {
     status,
     headers: {
       "Cache-Control": "public, max-age=0, must-revalidate",
-      "Content-Language": "en",
+      "Content-Language": language,
       "Content-Type": "text/markdown; charset=utf-8",
       Link: AGENT_DISCOVERY_LINKS,
       Vary: "Accept, Accept-Encoding",

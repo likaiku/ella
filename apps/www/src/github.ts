@@ -37,9 +37,9 @@ export async function githubStarsLabel(): Promise<string> {
 
 export const DESKTOP_PLATFORMS = ["mac", "windows", "linux"] as const;
 
-/** The redirect resolves the newest installer per request, so releases need no site rebuild. */
-export function desktopDownloadHref(platform: keyof DesktopDownloads) {
-  return `/api/download?platform=${platform}`;
+/** The download page offers every platform from one place on this site. */
+export function desktopDownloadHref(_platform: keyof DesktopDownloads) {
+  return "/download/";
 }
 
 export async function fetchDesktopDownloads(

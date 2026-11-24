@@ -7,7 +7,6 @@ import Header from "../../components/Header.astro";
 import { DOCS_PAGES, DOCS_PATH, DOCS_SLUGS, docsPath } from "../../docs";
 import { githubStarsLabel } from "../../github";
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import { GITHUB_URL } from "../../site";
 
 interface Props {
   entry: CollectionEntry<"docs">;
@@ -40,10 +39,11 @@ const markdownPath = currentPath === DOCS_PATH ? "/docs.md" : `${currentPath.sli
   title={`${title} | Ella docs`}
   description={entry.data.description ?? `${title} in the Ella documentation.`}
   markdownAlternate={markdownPath}
+  locale="en"
 >
   <div class="docs-topbar">
     <div class="docs-shell">
-      <Header starsLabel={starsLabel} section={{ label: "Docs", href: DOCS_PATH }}>
+      <Header starsLabel={starsLabel} locale="en" section={{ label: "Docs", href: DOCS_PATH }}>
         <button class="docs-search-trigger" type="button" aria-label="Search" aria-keyshortcuts="Meta+K Control+K">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="7"></circle>
@@ -112,14 +112,11 @@ const markdownPath = currentPath === DOCS_PATH ? "/docs.md" : `${currentPath.sli
       }
       <div class="docs-toc__links">
         <a href={markdownPath}>View as Markdown</a>
-        <a href={`${GITHUB_URL}/edit/main/docs/${entry.id}.md`} target="_blank" rel="noopener">
-          Edit on GitHub
-        </a>
       </div>
     </aside>
   </div>
   <div class="container">
-    <Footer />
+    <Footer locale="en" />
   </div>
   <dialog class="docs-search" aria-label="Search docs">
     <div id="docs-search"></div>

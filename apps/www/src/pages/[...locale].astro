@@ -1,12 +1,32 @@
 ---
 import HomePage from "../components/HomePage.astro";
-import { DEFAULT_LOCALE, LOCALES } from "../i18n/locales";
+import { DEFAULT_LOCALE, isLocale, LOCALES } from "../i18n/locales";
+import type { Locale } from "../i18n/locales";
 
 export function getStaticPaths() {
-  return LOCALES.map((locale) => ({
+  const paths: { params: { locale: string | undefined } }[] = LOCALES.map((locale) => ({
     params: { locale: locale === DEFAULT_LOCALE ? undefined : locale },
   }));
+  // Manual dev routing (see `astro.config.mjs`) does not apply the `/zh` redirect config,
+  // so dev serves it from the same route. Production keeps the configured redirect.
+  if (import.meta.env.DEV) paths.push({ params: { locale: DEFAULT_LOCALE } });
+  return paths;
 }
+
+const locale: Locale = isLocale(Astro.params.locale) ? Astro.params.locale : DEFAULT_LOCALE;
 ---
 
-<HomePage />
+{
+  import.meta.env.DEV && Astro.params.locale === DEFAULT_LOCALE ? (
+    <html lang="zh-CN">
+      <head>
+        <meta charset="utf-8" />
+        <meta http-equiv="refresh" content="0; url=/" />
+        <link rel="canonical" href="/" />
+      </head>
+      <body />
+    </html>
+  ) : (
+    <HomePage locale={locale} />
+  )
+}

@@ -1,25 +1,35 @@
 ---
 import { DOCS_NAV, docsPath } from "../docs";
+import { ZH_DOCS_NAV } from "../docs-zh";
 
 interface Props {
   currentPath: string;
+  locale?: "en" | "zh";
   class?: string;
 }
 
-const { currentPath, class: className } = Astro.props;
+const { currentPath, class: className, locale = "en" } = Astro.props;
+const zh = locale === "zh";
+const sections = (zh ? ZH_DOCS_NAV : DOCS_NAV).map((section) => ({
+  title: section.title,
+  pages: section.pages.map((page) => ({
+    label: page.label,
+    href: "href" in page ? page.href : docsPath(page.slug),
+  })),
+}));
 ---
 
-<nav class:list={["docs-nav", className]} aria-label="Docs">
+<nav class:list={["docs-nav", className]} aria-label={zh ? "文档" : "Docs"}>
   {
-    DOCS_NAV.map((section) => (
+    sections.map((section) => (
       <div class="docs-nav__section">
         <p>{section.title}</p>
         <ul>
           {section.pages.map((page) => (
             <li>
               <a
-                href={docsPath(page.slug)}
-                aria-current={docsPath(page.slug) === currentPath ? "page" : undefined}
+                href={page.href}
+                aria-current={page.href === currentPath ? "page" : undefined}
               >
                 {page.label}
               </a>
@@ -30,9 +40,9 @@ const { currentPath, class: className } = Astro.props;
     ))
   }
   <div class="docs-nav__section">
-    <p>Reference</p>
+    <p>{zh ? "参考" : "Reference"}</p>
     <ul>
-      <li><a href="/integrations/">Integrations</a></li>
+      <li><a href="/integrations/">{zh ? "集成" : "Integrations"}</a></li>
     </ul>
   </div>
 </nav>

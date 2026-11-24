@@ -79,6 +79,7 @@ test("homepage screenshots", async ({ page }, testInfo) => {
   await page.locator(".product-demo__takeover").waitFor({ state: "visible" });
   await captureScreenshot(page, testInfo, "04-marketing-demo-computer");
   await page.keyboard.press("Escape");
+  await openHomepage(page, "/en/");
   await openAnsweredOnboarding(page);
   await captureScreenshot(page, testInfo, "05-marketing-demo-onboarding");
 });
@@ -89,6 +90,7 @@ test.describe("on an iPhone", () => {
   test("homepage screenshot", async ({ page }, testInfo) => {
     await openHomepage(page);
     await captureScreenshot(page, testInfo, "02-marketing-homepage-iphone");
+    await openHomepage(page, "/en/");
     await openAnsweredOnboarding(page);
     await captureScreenshot(page, testInfo, "06-marketing-demo-onboarding-iphone");
     await openHomepage(page, "/pl/");

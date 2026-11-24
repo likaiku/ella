@@ -1,5 +1,4 @@
 ---
-import { ANDROID_APP_STORE_URL } from "@ella/contracts/client-build";
 import Button from "./Button.astro";
 import Footer from "./Footer.astro";
 import GetStartedActions from "./GetStartedActions.astro";
@@ -46,6 +45,7 @@ import {
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { homeStructuredData } from "../structured-data";
 import {
+  ANDROID_APP_URL,
   APP_URL,
   GITHUB_URL,
   IOS_APP_URL,
@@ -55,9 +55,12 @@ import {
 } from "../site";
 
 
-const locale: Locale = isLocale(Astro.currentLocale)
-  ? Astro.currentLocale
-  : DEFAULT_LOCALE;
+interface Props {
+  locale?: Locale;
+}
+
+const locale: Locale =
+  Astro.props.locale ?? (isLocale(Astro.currentLocale) ? Astro.currentLocale : DEFAULT_LOCALE);
 
 const copy = getHomeCopy(locale);
 const enCopy = getHomeCopy(DEFAULT_LOCALE);
@@ -316,7 +319,7 @@ const structuredData = homeStructuredData({
             </p>
           </div>
           <div class="selfhost__actions">
-            <Button href={GITHUB_URL} external data-attr="selfhost-github">{copy.hero.viewOnGithub}</Button>
+            <Button href={GITHUB_URL} data-attr="selfhost-github">{copy.hero.viewOnGithub}</Button>
             <Button href="/docs/self-host/" variant="secondary">{copy.openSource.readTheDocs}</Button>
           </div>
         </div>
@@ -379,7 +382,7 @@ const structuredData = homeStructuredData({
               <h3>{copy.platforms.mobile}</h3>
               <div class="platform-card__links">
                 <a href={IOS_APP_URL}>iPhone and iPad</a>
-                <a href={ANDROID_APP_STORE_URL}>Android</a>
+                <a href={ANDROID_APP_URL}>Android</a>
               </div>
             </article>
           </div>
@@ -394,7 +397,7 @@ const structuredData = homeStructuredData({
             {copy.openSource.copy}
           </p>
           <div class="source-links">
-            <Button href={GITHUB_URL} external data-attr="open-source-github">
+            <Button href={GITHUB_URL} data-attr="open-source-github">
               {copy.openSource.starOnGithub}
             </Button>
           </div>

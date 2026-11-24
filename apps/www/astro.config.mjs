@@ -7,20 +7,25 @@ import { buildChecks } from "./src/build-checks.ts";
 import { docsCallouts } from "./src/docs-callouts.ts";
 import { LOCALE_HREFLANG, LOCALES } from "./src/i18n/locales.ts";
 import { marketing } from "./src/marketing-site.ts";
+import { SITE_URL } from "./src/site.ts";
 import { sitemapEntry } from "./src/sitemap.ts";
 import { resolveWwwPort } from "./www-port.mjs";
 
 const wwwPort = resolveWwwPort();
+const isDev = process.argv.includes("dev");
 
 export default defineConfig({
-  site: "https://ella.com",
+  site: SITE_URL,
   output: "static",
   i18n: {
-    defaultLocale: "en",
+    defaultLocale: "zh",
     locales: [...LOCALES],
-    routing: {
-      prefixDefaultLocale: false,
-    },
+    // The site defines every locale route itself. Automatic routing rejects a default-locale
+    // prefix in dev, which would hide `/zh/docs/`; production keeps Astro's post-processing.
+    routing: isDev ? "manual" : { prefixDefaultLocale: false },
+  },
+  redirects: {
+    "/zh": "/",
   },
   integrations: [
     ...(marketing.integration ? [marketing.integration] : []),
@@ -33,7 +38,7 @@ export default defineConfig({
       },
       serialize: sitemapEntry,
       i18n: {
-        defaultLocale: "en",
+        defaultLocale: "zh",
         locales: LOCALE_HREFLANG,
       },
     }),

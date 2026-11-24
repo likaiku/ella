@@ -1,5 +1,5 @@
 import { PRICE_OFFERS } from "./pricing";
-import { DISCORD_URL, GITHUB_URL, SITE_NAME, SITE_URL, X_URL } from "./site";
+import { SITE_NAME, SITE_URL } from "./site";
 
 export type FaqItem = {
   question: string;
@@ -149,8 +149,8 @@ function softwareApplicationNode(extra: object) {
     applicationCategory: "BusinessApplication",
     applicationSubCategory: "AI agent platform",
     isAccessibleForFree: true,
-    codeRepository: GITHUB_URL,
-    license: `${GITHUB_URL}/blob/main/LICENSE`,
+    codeRepository: new URL("/docs/", SITE_URL).toString(),
+    license: new URL("/docs/", SITE_URL).toString(),
     provider: ORGANIZATION,
     offers: priceOffers(),
     ...extra,
@@ -209,7 +209,6 @@ export function homeStructuredData(input: HomeStructuredDataInput) {
         postalCode: "19713",
         addressCountry: "US",
       },
-      sameAs: [GITHUB_URL, X_URL, DISCORD_URL, "https://www.getinboxzero.com/"],
     },
     {
       "@type": "WebSite",

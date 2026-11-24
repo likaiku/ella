@@ -6,7 +6,7 @@ import {
   TRIAL_DAYS,
   TRIAL_SANDBOX_ALLOWANCE_CENTS,
 } from "@ella/contracts";
-import { APP_URL, SELF_HOST_GUIDE_PATH } from "./site";
+import { APP_URL, SELF_HOST_GUIDE_PATH, SITE_URL } from "./site";
 
 /** Whole dollars when the amount is round ("$15"), otherwise cents ("$12.50"). */
 function dollars(cents: number) {
@@ -233,7 +233,7 @@ ${plan.price}${plan.note ? ` (${plan.note})` : ""}
 
 ${plan.features.map((feature) => `- ${feature}`).join("\n")}
 
-[${plan.action.label}](${new URL(plan.action.href, "https://ella.com").href})`;
+[${plan.action.label}](${new URL(plan.action.href, SITE_URL).href})`;
 }
 
 export const PRICING_MARKDOWN = `# Ella pricing
