@@ -77,6 +77,10 @@ if (!process.env.VERIFY_LOGGING) {
 // Tests must never export product analytics to a configured collector.
 process.env.ANALYTICS_PROVIDER = "none";
 
+// The mobile app's compiled-in default server comes from the build it was made
+// for; tests run against the loopback fixtures instead.
+process.env.EXPO_PUBLIC_API_URL = "http://127.0.0.1:3100";
+
 // Postgres suites connect as the runtime login. A protected table reached
 // without runAsTenant/runAsSystem returns nothing there, as in production, so
 // fail the suite on it instead. Loaded only then: other tests need no database.

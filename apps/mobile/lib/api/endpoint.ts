@@ -10,7 +10,17 @@ export type EndpointResult = { ok: true; url: string } | { ok: false; error: str
 type HealthResponse = { json?: { ok?: boolean }; error?: { message?: string } };
 
 export function defaultApiBase() {
-  return originOnly(DEFAULT_API) ?? LOCAL_API;
+  return configuredOrigin(DEFAULT_API) ?? LOCAL_API;
+}
+
+/**
+ * The server in use: this build's default as configured, or an address by the
+ * rules a person's own entry follows.
+ */
+export function resolveApiBase(value: string): EndpointResult {
+  const origin = configuredOrigin(value);
+  if (origin !== null && origin === defaultApiBase()) return { ok: true, url: origin };
+  return normalizeApiBase(value);
 }
 
 export function normalizeApiBase(input: string): EndpointResult {
@@ -73,7 +83,7 @@ export async function probeApiBase(
   fetchImpl: typeof fetch = fetch,
   headers: Record<string, string> = {},
 ): Promise<EndpointResult> {
-  const parsed = normalizeApiBase(input);
+  const parsed = resolveApiBase(input);
   if (!parsed.ok) return parsed;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), API_PROBE_TIMEOUT_MS);
@@ -115,7 +125,21 @@ export async function probeApiBase(
   }
 }
 
-function originOnly(value: string) {
-  const parsed = normalizeApiBase(value);
-  return parsed.ok ? parsed.url : null;
+/**
+ * Canonical origin of the server this build was pointed at. Unlike an address a
+ * person types, it may be a public cleartext one because the build owner chose it.
+ */
+function configuredOrigin(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  if (!parsed.hostname || parsed.username || parsed.password) return null;
+  return parsed.origin;
 }

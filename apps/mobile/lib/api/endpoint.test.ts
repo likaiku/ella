@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import defaultServer from "../../default-server.json";
 import {
   API_PROBE_TIMEOUT_MS,
   apiBaseWarning,
@@ -53,17 +54,38 @@ describe("normalizeApiBase", () => {
 });
 
 describe("display and warnings", () => {
-  it("falls back to loopback when the compile-time endpoint is invalid", async () => {
-    vi.stubEnv("EXPO_PUBLIC_API_URL", "ftp://files.example.com");
+  it("falls back to the packaged default when no endpoint is given", async () => {
+    vi.stubEnv("EXPO_PUBLIC_API_URL", undefined);
     vi.resetModules();
     const endpoint = await import("./endpoint.js");
 
-    expect(endpoint.defaultApiBase()).toBe("http://127.0.0.1:3100");
+    expect(endpoint.defaultApiBase()).toBe(new URL(defaultServer.url).origin);
     vi.unstubAllEnvs();
   });
 
-  it("falls back to loopback when the compile-time endpoint is public HTTP", async () => {
+  it("uses a build-configured public http endpoint, unlike one a person types", async () => {
     vi.stubEnv("EXPO_PUBLIC_API_URL", "http://app.example.com");
+    vi.resetModules();
+    const endpoint = await import("./endpoint.js");
+
+    expect(endpoint.defaultApiBase()).toBe("http://app.example.com");
+    expect(endpoint.resolveApiBase("http://app.example.com")).toEqual({
+      ok: true,
+      url: "http://app.example.com",
+    });
+    expect(endpoint.normalizeApiBase("http://app.example.com")).toMatchObject({ ok: false });
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify({ json: { ok: true } }), { status: 200 }),
+    ) as unknown as typeof fetch;
+    await expect(endpoint.probeApiBase("http://app.example.com", fetchImpl)).resolves.toEqual({
+      ok: true,
+      url: "http://app.example.com",
+    });
+    vi.unstubAllEnvs();
+  });
+
+  it("still falls back to loopback when the compile-time endpoint is invalid", async () => {
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "ftp://files.example.com");
     vi.resetModules();
     const endpoint = await import("./endpoint.js");
 

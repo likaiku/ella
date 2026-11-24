@@ -38,6 +38,7 @@ describe("EllaIntents", () => {
   it("falls back to the app's own default server", () => {
     const local = constant("lib/api/server-config.ts", "LOCAL_API");
     expect(read("plugins/with-app-intents.js")).toContain(`"${local}"`);
+    expect(read("plugins/with-app-intents.js")).toContain('require("../default-server.json")');
   });
 });
 
@@ -76,6 +77,7 @@ describe("withAppIntents prebuild", () => {
           };
         if (name === "node:path") return { join };
         if (name === "./pbx-group") return createRequire(import.meta.url)("./pbx-group.js");
+        if (name === "../default-server.json") return { url: "https://default.example.test" };
         if (name === "expo/config-plugins")
           return {
             withInfoPlist: (value, mod) => {

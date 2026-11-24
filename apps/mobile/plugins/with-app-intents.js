@@ -2,6 +2,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { IOSConfig, withInfoPlist, withXcodeProject } = require("expo/config-plugins");
 const { addPbxGroupWithOwnFiles } = require("./pbx-group");
+const DEFAULT_SERVER = require("../default-server.json");
+
+/** The server native code opens before a session has chosen one, matching `lib/api/server-config.ts`. */
+function defaultApiBase() {
+  if (process.env.EXPO_PUBLIC_API_URL) return process.env.EXPO_PUBLIC_API_URL;
+  const raw = typeof DEFAULT_SERVER.url === "string" ? DEFAULT_SERVER.url.trim() : "";
+  return raw ? new URL(raw).origin : "http://127.0.0.1:3100";
+}
 
 const INTENTS = path.join(__dirname, "..", "ios-intents");
 const WIDGETS = path.join(__dirname, "..", "ios-widgets");
@@ -27,7 +35,7 @@ const WIDGET_FILES = [
 function withAppIntents(config) {
   config = withInfoPlist(config, (config) => {
     const plist = config.modResults;
-    plist.EllaDefaultApiBase = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:3100";
+    plist.EllaDefaultApiBase = defaultApiBase();
     plist.NSSupportsLiveActivities = true;
     // Keeps the microphone, and so the app, running while a recorded message sends.
     plist.UIBackgroundModes = [...new Set([...(plist.UIBackgroundModes ?? []), "audio"])];

@@ -27,7 +27,7 @@ import { reportMobileError } from "../platform/monitoring";
 import { promptAiConsent, promptPageRevisionConsent } from "../settings/ai-consent";
 import { clearUnsentSends } from "../thread/send/thread-feedback";
 import type { EndpointResult } from "./endpoint";
-import { defaultApiBase, normalizeApiBase } from "./endpoint";
+import { defaultApiBase, resolveApiBase } from "./endpoint";
 import { fetchServer } from "./server-headers";
 import {
   clearSessionToken,
@@ -135,7 +135,7 @@ export function noteServerReachable(reachable: boolean): void {
   if (reachable) void flushPendingSignOut();
 }
 export function currentApiBase() {
-  const parsed = normalizeApiBase(cachedApiBase ?? defaultApiBase());
+  const parsed = resolveApiBase(cachedApiBase ?? defaultApiBase());
   if (!parsed.ok) throw new Error(parsed.error);
   return parsed.url;
 }

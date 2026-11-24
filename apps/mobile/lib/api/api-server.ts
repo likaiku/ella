@@ -23,7 +23,7 @@ import {
   writeStoredValue,
 } from "./api";
 import type { EndpointResult } from "./endpoint";
-import { defaultApiBase, normalizeApiBase } from "./endpoint";
+import { defaultApiBase, normalizeApiBase, resolveApiBase } from "./endpoint";
 import { loadSavedServers, recordSavedServer } from "./saved-servers";
 import { API_BASE_STORAGE_KEY as ENDPOINT_KEY } from "./server-config";
 import { loadServerHeaders, saveServerHeaders, serverHeaders } from "./server-headers";
@@ -415,7 +415,7 @@ export async function saveApiBase(
   input: string,
   headers: Record<string, string> = {},
 ): Promise<EndpointResult> {
-  const parsed = normalizeApiBase(input);
+  const parsed = resolveApiBase(input);
   if (!parsed.ok) return parsed;
   if (parsed.url === defaultApiBase() && Object.keys(headers).length === 0) return resetApiBase();
   return queueEndpointChange(parsed.url, async (previous, switching) => {

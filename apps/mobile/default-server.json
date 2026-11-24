@@ -1,0 +1,4 @@
+{
+  "url": "https://ella.example.com",
+  "note": "Placeholder: a release build names the real server with EXPO_PUBLIC_API_URL; leave url empty to ship no default."
+}
