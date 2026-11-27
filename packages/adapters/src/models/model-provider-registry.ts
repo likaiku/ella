@@ -5,6 +5,14 @@ import {
   CLAUDE_CODE_CREDENTIAL_SOURCE,
   CLAUDE_CODE_PROVIDER_ID,
 } from "../providers/cli-model/claude-code/provider-id.js";
+import {
+  CODEX_CLI_CREDENTIAL_SOURCE,
+  CODEX_CLI_PROVIDER_ID,
+} from "../providers/cli-model/codex/provider-id.js";
+import {
+  CURSOR_AGENT_CREDENTIAL_SOURCE,
+  CURSOR_AGENT_PROVIDER_ID,
+} from "../providers/cli-model/cursor/provider-id.js";
 import { OpenRouterUsageLookup } from "./endpoints/openrouter-usage.js";
 
 /**
@@ -157,6 +165,12 @@ export const modelProviders = {
   "amazon-bedrock": { hostCredentials: { source: "AWS IAM", resolvedAtRequest: true } },
   [CLAUDE_CODE_PROVIDER_ID]: {
     hostCredentials: { source: CLAUDE_CODE_CREDENTIAL_SOURCE, resolvedAtRequest: true },
+  },
+  [CODEX_CLI_PROVIDER_ID]: {
+    hostCredentials: { source: CODEX_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
+  },
+  [CURSOR_AGENT_PROVIDER_ID]: {
+    hostCredentials: { source: CURSOR_AGENT_CREDENTIAL_SOURCE, resolvedAtRequest: true },
   },
 } satisfies Record<string, ModelProviderDefinition>;
 

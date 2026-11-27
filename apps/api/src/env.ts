@@ -29,6 +29,7 @@ import {
   attachmentCountFromEnv,
   parseEnvFlag,
   phoneCallSettings,
+  runLifetimeTimeoutFromSource,
   SIGNUPS_ENABLED_VALUES,
   uploadSizeFromEnv,
 } from "@ella/core";
@@ -99,10 +100,14 @@ export interface AppEnv extends MessagingEnvironmentValues {
   /** Verified accounts that review plugin submissions, add stdio MCP servers, and grant access
    * (ELLA_ADMIN_EMAILS), lowercased. */
   adminEmails: string[];
+  /** Operator opt-in for verified admins to probe local agent CLIs on ordinary servers. */
+  localAgentCliEnabled: boolean;
   phoneCallsEnabled: boolean;
   phoneCallRingSeconds: number;
   phoneCallCooldownMinutes: number;
   maxUploadSizeBytes: number;
+  /** Immutable product lifetime from Run.createdAt, shared with the worker and reconciler. */
+  runLifetimeTimeoutMs: number;
   /** What one computer save may copy; the worker reads the same setting. */
   workspaceSaveLimits: WorkspaceExportLimits;
   maxAttachmentsPerMessage: number;
@@ -307,8 +312,14 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     computerSettingsEnabled: source.COMPUTER_SETTINGS_ENABLED === "true",
     navLinks: parseNavLinks(source.ELLA_NAV_LINKS),
     adminEmails: list(source.ELLA_ADMIN_EMAILS).map((email) => email.toLowerCase()),
+    localAgentCliEnabled: parseEnvFlag(
+      "LOCAL_AGENT_CLI_ENABLED",
+      source.LOCAL_AGENT_CLI_ENABLED,
+      false,
+    ),
     ...phoneCallSettings(source),
     maxUploadSizeBytes: uploadSizeFromEnv(source),
+    runLifetimeTimeoutMs: runLifetimeTimeoutFromSource(source),
     workspaceSaveLimits: workspaceSaveLimits(source),
     maxAttachmentsPerMessage: attachmentCountFromEnv(source),
     deploymentVoice: deploymentVoiceFromEnv(

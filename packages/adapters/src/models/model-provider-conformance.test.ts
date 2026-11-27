@@ -2,6 +2,8 @@ import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { ConnectionSetupError } from "@ella/contracts";
 import { describe, expect, it } from "vitest";
 import { CLAUDE_CODE_PROVIDER_ID } from "../providers/cli-model/claude-code/provider-id.js";
+import { CODEX_CLI_PROVIDER_ID } from "../providers/cli-model/codex/provider-id.js";
+import { CURSOR_AGENT_PROVIDER_ID } from "../providers/cli-model/cursor/provider-id.js";
 import {
   catalogModelServesAgents,
   isRecommendedCatalogModel,
@@ -19,7 +21,11 @@ type KeyCheckedProvider = {
 }[ProviderId];
 
 /** Providers the model registry does not list, because Ella runs them itself. */
-const outsideCatalog: readonly string[] = [CLAUDE_CODE_PROVIDER_ID];
+const outsideCatalog: readonly string[] = [
+  CLAUDE_CODE_PROVIDER_ID,
+  CODEX_CLI_PROVIDER_ID,
+  CURSOR_AGENT_PROVIDER_ID,
+];
 
 /** How each provider answers a key it rejects, offline. */
 const rejections = {

@@ -24,6 +24,13 @@ credits, give free access at `/admin/access`. An account counts only once its em
 It grants nothing else. Plugin development rules are in
 [plugin-development.zh-CN.md](plugin-development.zh-CN.md).
 
+`localAgents.list` probes executables on the API host, so it is denied by default on ordinary
+servers. Set `LOCAL_AGENT_CLI_ENABLED=true` only when the API host is trusted to run local agent
+CLIs; verified accounts in `ELLA_ADMIN_EMAILS` may then use it. A desktop-managed stack is
+identified server-side by `ELLA_DESKTOP_STACK_TOKEN` and allows any signed-in local account without
+that opt-in. The report is machine-wide, not Space-scoped. Concurrent checks share one probe, and a
+failed probe is not cached. Client flags, Space membership, and UI visibility never grant this access.
+
 A free-access grant names an email and gives up to $1,000 of model credits, up to 12 free own-key
 months, or both. Whoever owns an organization with that verified email receives it the next time they
 open the app, whether they signed up before or after the grant. A grant can be revoked until it is

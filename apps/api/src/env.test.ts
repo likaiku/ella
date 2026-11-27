@@ -27,6 +27,27 @@ describe("loadEnv", () => {
     );
   });
 
+  it("reads the immutable run lifetime for the API runtime and reconciler", () => {
+    expect(loadEnv(base).runLifetimeTimeoutMs).toBe(6 * 60 * 60 * 1000);
+    expect(loadEnv({ ...base, RUN_LIFETIME_TIMEOUT_MS: " 90000 " }).runLifetimeTimeoutMs).toBe(
+      90_000,
+    );
+    expect(loadEnv({ ...base, RUN_LIFETIME_TIMEOUT_MS: "59999" }).runLifetimeTimeoutMs).toBe(
+      6 * 60 * 60 * 1000,
+    );
+  });
+
+  it("keeps host CLI probing off unless the operator explicitly enables it", () => {
+    expect(loadEnv(base).localAgentCliEnabled).toBe(false);
+    for (const value of ["false", "0", "", " "])
+      expect(loadEnv({ ...base, LOCAL_AGENT_CLI_ENABLED: value }).localAgentCliEnabled).toBe(false);
+    for (const value of ["true", "1", " TRUE "])
+      expect(loadEnv({ ...base, LOCAL_AGENT_CLI_ENABLED: value }).localAgentCliEnabled).toBe(true);
+    expect(() => loadEnv({ ...base, LOCAL_AGENT_CLI_ENABLED: "yes" })).toThrow(
+      "LOCAL_AGENT_CLI_ENABLED must be true or false",
+    );
+  });
+
   it("keeps calls off unless explicitly enabled", () => {
     expect(loadEnv(base).phoneCallsEnabled).toBe(false);
     for (const value of ["false", "1", ""]) {

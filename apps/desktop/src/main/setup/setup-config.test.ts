@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
   configuredServerOrigin,
@@ -204,6 +205,17 @@ describe("startup target", () => {
       source: "cloud",
     });
     expect(resolveStartupTarget({ saved: null })).toMatchObject({ source: "cloud" });
+  });
+
+  it("opens Ella Cloud on a first launch with the repository build defaults", () => {
+    const { url } = JSON.parse(
+      readFileSync(new URL("../../../default-server.json", import.meta.url), "utf8"),
+    );
+    expect(resolveStartupTarget({ defaultUrl: url })).toEqual({
+      kind: "app",
+      url: ELLA_CLOUD_URL,
+      source: "cloud",
+    });
   });
 
   it("opens the saved instance on later launches", () => {

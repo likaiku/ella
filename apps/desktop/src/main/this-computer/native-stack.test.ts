@@ -17,6 +17,7 @@ import {
   DATABASE_CONTAINER,
   NATIVE_PORTS_FILE,
   NativeStackController,
+  parseLocalModelSelection,
   POSTGRES_IMAGE,
   postgresAnswers,
   restartDelay,
@@ -208,6 +209,25 @@ function harness(
   return { deps, children, runs, byName, commands, runtime };
 }
 
+describe("parseLocalModelSelection", () => {
+  it("accepts an opaque local provider and the CLI default model", () => {
+    expect(parseLocalModelSelection({ provider: "codex", model: "auto" })).toEqual({
+      provider: "codex",
+      model: "auto",
+    });
+  });
+
+  it.each([
+    null,
+    { provider: "", model: "auto" },
+    { provider: "codex\nPI_DEFAULT_MODEL=other", model: "auto" },
+    { provider: "codex", model: "other" },
+    { provider: "codex", model: 42 },
+  ])("refuses an unsafe selection: %j", (value) => {
+    expect(parseLocalModelSelection(value)).toBeNull();
+  });
+});
+
 describe("restartDelay", () => {
   it("backs off from one second to a thirty second ceiling", () => {
     expect([0, 1, 2, 3, 4, 5, 9].map(restartDelay)).toEqual([
@@ -333,6 +353,35 @@ describe("NativeStackController", () => {
     expect(controller.managedStackRunning()).toBe(false);
     // The runtime CLI passes SIGINT on, so Postgres shuts down fast and cleanly.
     expect(byName(DATABASE_CONTAINER)[0]?.signals).toEqual(["SIGINT"]);
+  });
+
+  it("passes a selected local CLI model only to the API and worker", async () => {
+    const first = harness();
+    const controller = new NativeStackController(first.deps);
+    await controller.start();
+    await controller.stop();
+    await controller.selectLocalModel({ provider: "codex", model: "auto" });
+
+    const second = harness(undefined, first.runtime);
+    const restarted = new NativeStackController(second.deps);
+    await restarted.start();
+    const [api] = second.byName("apps/api/dist/index.js");
+    const [worker] = second.byName("apps/worker/dist/index.js");
+    const [web] = second.byName("apps/web/dist-server/index.js");
+    expect(api?.env).toMatchObject({
+      PI_DEFAULT_PROVIDER: "codex",
+      PI_DEFAULT_MODEL: "auto",
+      PI_DEFAULT_CREDENTIALS: "host",
+      LOCAL_AGENT_CLI_ENABLED: "true",
+    });
+    expect(worker?.env).toMatchObject({
+      PI_DEFAULT_PROVIDER: "codex",
+      PI_DEFAULT_MODEL: "auto",
+      PI_DEFAULT_CREDENTIALS: "host",
+      LOCAL_AGENT_CLI_ENABLED: "true",
+    });
+    expect(web?.env.PI_DEFAULT_PROVIDER).toBeUndefined();
+    await restarted.stop();
   });
 
   it("keeps its database and ports across restarts while they stay free", async () => {

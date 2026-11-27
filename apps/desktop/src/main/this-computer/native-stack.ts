@@ -9,7 +9,11 @@ import { createWriteStream } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import path from "node:path";
-import type { DesktopLocalStackPhase, DesktopLocalStackState } from "@ella/contracts";
+import type {
+  DesktopLocalStackPhase,
+  DesktopLocalStackState,
+  EllaDesktopLocalModelSelection,
+} from "@ella/contracts";
 import { t } from "../i18n.js";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
 import type { RunDocker } from "./docker-cli.js";
@@ -50,6 +54,7 @@ import {
 /** Phases between `up-start` and a stop or failure, while the stack runs or restarts. */
 const ACTIVE_PHASES = new Set<DesktopLocalStackPhase>(["starting", "waiting-healthy", "ready"]);
 export const NATIVE_PORTS_FILE = ".native-ports";
+export const LOCAL_MODEL_FILE = ".local-model";
 /** The database VM, its network and its volume; computers are `ella-<uuid>` with a bot label. */
 export const DATABASE_CONTAINER = "ella-postgres";
 /** The image and digest Compose runs, so both stacks run the same database. */
@@ -78,6 +83,19 @@ const STOP_GRACE_MS = 10_000;
 /** A process that stayed up this long starts its next crash from the shortest delay again. */
 const STABLE_RUN_MS = 60_000;
 const LOG_TAIL_LINES = 12;
+
+/** Validates an app-page selection without interpreting its opaque provider id. */
+export function parseLocalModelSelection(value: unknown): EllaDesktopLocalModelSelection | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { provider, model } = value as Record<string, unknown>;
+  if (
+    typeof provider !== "string" ||
+    !/^[a-z0-9][a-z0-9-]{0,63}$/.test(provider) ||
+    model !== "auto"
+  )
+    return null;
+  return { provider, model };
+}
 
 /** Resolves once Postgres itself answers on the loopback port; a forwarder that only accepts is not enough. */
 export function postgresAnswers(port: number, signal: AbortSignal): Promise<void> {
@@ -417,6 +435,12 @@ export class NativeStackController extends StackLifecycle {
     }
   }
 
+  async selectLocalModel(selection: EllaDesktopLocalModelSelection): Promise<void> {
+    const parsed = parseLocalModelSelection(selection);
+    if (!parsed) throw new Error("Invalid local model selection");
+    await writePrivateFile(this.dir(LOCAL_MODEL_FILE), `${JSON.stringify(parsed)}\n`);
+  }
+
   /** Stops every process; the database, data and downloads stay for the next start. */
   protected async shutdown() {
     await this.stopServices();
@@ -453,6 +477,22 @@ export class NativeStackController extends StackLifecycle {
     await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
     const stackEnv = parseStackEnv(await readFile(this.dir(STACK_ENV_FILE), "utf8"));
+    const savedModel = await readPrivateFile(this.dir(LOCAL_MODEL_FILE), 1_024);
+    if (savedModel !== null) {
+      let value: unknown;
+      try {
+        value = JSON.parse(savedModel);
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+      }
+      const selection = parseLocalModelSelection(value);
+      if (selection) {
+        stackEnv.set("PI_DEFAULT_PROVIDER", selection.provider);
+        stackEnv.set("PI_DEFAULT_MODEL", selection.model);
+        stackEnv.set("PI_DEFAULT_CREDENTIALS", "host");
+        stackEnv.set("LOCAL_AGENT_CLI_ENABLED", "true");
+      }
+    }
     await this.stopOrphans(signal);
     await this.rotateLogs();
 

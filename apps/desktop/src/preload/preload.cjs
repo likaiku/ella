@@ -40,6 +40,9 @@ contextBridge.exposeInMainWorld("ellaDesktop", {
   locale: {
     set: (locale) => ipcRenderer.invoke("desktop.locale.set", locale),
   },
+  localModels: {
+    use: (selection) => ipcRenderer.invoke("desktop.localModels.use", selection),
+  },
   menu: {
     onCommand: (listener) => {
       // The IpcRendererEvent stays in the preload: the renderer only sees the command.

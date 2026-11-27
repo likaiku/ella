@@ -15,6 +15,7 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 vi.mock("@ella/ui-web", () => ({
+  Card: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Button: ({ children, ...props }: React.ComponentProps<"button">) => (
     <button type="button" {...props}>
       {children}
@@ -105,6 +106,9 @@ vi.mock("../../components/settings/ApprovalRulesSettings", () => ({
 }));
 vi.mock("../../components/vault/VaultSettings", () => ({ VaultSettings: recordScope("vault") }));
 vi.mock("./LabsSettingsPanel", () => ({ LabsSettingsPanel: () => null }));
+vi.mock("./LocalAgentsSettingsPanel", () => ({
+  LocalAgentsSettingsPanel: () => <div data-testid="local-agents" />,
+}));
 vi.mock("./OrganizationSettingsPanel", () => ({
   OrganizationOptionsMenu: ({ onActivityLog }: { onActivityLog: () => void }) => (
     <button type="button" aria-label="Organization options" onClick={onActivityLog} />
@@ -340,6 +344,26 @@ it("shows Updates in the desktop app", async () => {
     expect(updatesNav(container)).not.toBeNull();
   } finally {
     await cleanup();
+  }
+});
+
+it("offers Agents only in the desktop app, where the server runs on the member's machine", async () => {
+  const web = await render({ section: "agents" });
+  try {
+    expect(web.container.querySelector('[data-testid="settings-nav-agents"]')).toBeNull();
+    expect(
+      web.container.querySelector("[data-settings-section]")?.getAttribute("data-settings-section"),
+    ).toBe("general");
+  } finally {
+    await web.cleanup();
+  }
+  vi.stubGlobal("ellaDesktop", {});
+  const desktop = await render({ section: "agents" });
+  try {
+    expect(desktop.container.querySelector('[data-testid="settings-nav-agents"]')).not.toBeNull();
+    expect(desktop.container.querySelector('[data-testid="local-agents"]')).not.toBeNull();
+  } finally {
+    await desktop.cleanup();
   }
 });
 

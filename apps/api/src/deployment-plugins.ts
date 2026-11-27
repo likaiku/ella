@@ -5,12 +5,32 @@ import type {
   DeploymentPluginInput,
   PluginMarketplaceEntry,
 } from "@ella/contracts";
-import { PLUGIN_CATEGORIES } from "@ella/core";
+import { ClientError, PLUGIN_CATEGORIES } from "@ella/core";
 import type { DeploymentPlugin as DeploymentPluginRow, PrismaClient } from "@ella/db";
 import { isUniqueViolation } from "@ella/db";
-import { ORPCError } from "@orpc/server";
 
 const REGISTRY = "Deployment";
+
+class DeploymentPluginInputError extends ClientError {
+  constructor(message: string, options?: ErrorOptions) {
+    super("BAD_REQUEST", message, "BAD_REQUEST", options);
+    this.name = "DeploymentPluginInputError";
+  }
+}
+
+class DeploymentPluginConflictError extends ClientError {
+  constructor(options?: ErrorOptions) {
+    super("CONFLICT", "This plugin source is already listed", "CONFLICT", options);
+    this.name = "DeploymentPluginConflictError";
+  }
+}
+
+class DeploymentPluginNotFoundError extends ClientError {
+  constructor(options?: ErrorOptions) {
+    super("NOT_FOUND", "Plugin not found", "NOT_FOUND", options);
+    this.name = "DeploymentPluginNotFoundError";
+  }
+}
 
 /** The catalog source and the source an install is saved under both drop any ref. */
 function checkedSource(source: string) {
@@ -18,10 +38,10 @@ function checkedSource(source: string) {
   try {
     ref = parsePluginSource(source);
   } catch (error) {
-    throw new ORPCError("BAD_REQUEST", { message: (error as Error).message });
+    throw new DeploymentPluginInputError((error as Error).message, { cause: error });
   }
   if (new URL(ref.gitUrl).hostname !== "github.com")
-    throw new ORPCError("BAD_REQUEST", { message: "Use a public GitHub repository" });
+    throw new DeploymentPluginInputError("Use a public GitHub repository");
   const pinned = `${ref.gitUrl}${ref.ref ? `@${ref.ref}` : ""}${ref.subdir ? `#${ref.subdir}` : ""}`;
   const installed = `${ref.gitUrl}${ref.subdir ? `#${ref.subdir}` : ""}`;
   return { source: pinned, installedSource: installed };
@@ -30,7 +50,7 @@ function checkedSource(source: string) {
 function checkedCategory(category: string | null | undefined) {
   if (!category) return null;
   if (!(PLUGIN_CATEGORIES as readonly string[]).includes(category))
-    throw new ORPCError("BAD_REQUEST", { message: "Unknown plugin category" });
+    throw new DeploymentPluginInputError("Unknown plugin category");
   return category;
 }
 
@@ -60,7 +80,7 @@ function pluginRowDto(row: DeploymentPluginRow): DeploymentPlugin {
 
 function writeData(input: DeploymentPluginInput) {
   const name = pluginSlug(input.displayName);
-  if (!name) throw new ORPCError("BAD_REQUEST", { message: "Use a name with letters or digits" });
+  if (!name) throw new DeploymentPluginInputError("Use a name with letters or digits");
   return {
     name,
     displayName: input.displayName,
@@ -85,8 +105,7 @@ export async function createDeploymentPlugin(
   try {
     return pluginRowDto(await prisma.deploymentPlugin.create({ data: writeData(input) }));
   } catch (error) {
-    if (isUniqueViolation(error))
-      throw new ORPCError("CONFLICT", { message: "This plugin source is already listed" });
+    if (isUniqueViolation(error)) throw new DeploymentPluginConflictError({ cause: error });
     throw error;
   }
 }
@@ -101,10 +120,9 @@ export async function updateDeploymentPlugin(
       await prisma.deploymentPlugin.update({ where: { id }, data: writeData(input) }),
     );
   } catch (error) {
-    if (isUniqueViolation(error))
-      throw new ORPCError("CONFLICT", { message: "This plugin source is already listed" });
+    if (isUniqueViolation(error)) throw new DeploymentPluginConflictError({ cause: error });
     if (error && typeof error === "object" && "code" in error && error.code === "P2025")
-      throw new ORPCError("NOT_FOUND", { message: "Plugin not found" });
+      throw new DeploymentPluginNotFoundError({ cause: error });
     throw error;
   }
 }

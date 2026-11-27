@@ -1,6 +1,5 @@
-import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
-import type { BotAvatarSet, LabFeature, SpaceMemoryConfig } from "@ella/contracts";
+import type { LabFeature, SpaceMemoryConfig } from "@ella/contracts";
 import {
   Button,
   Dialog,
@@ -9,6 +8,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -46,6 +46,7 @@ import {
 } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
 import { LabsSettingsPanel } from "./LabsSettingsPanel";
+import { LocalAgentsSettingsPanel } from "./LocalAgentsSettingsPanel";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
 import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
 import type { OrganizationPage } from "./OrganizationSettingsPanel";
@@ -69,8 +70,6 @@ export function SettingsOverlay({
   onNameSaved,
   timezone,
   onTimezoneChange,
-  botAvatarSet,
-  onBotAvatarSetChange,
   onAccountImported,
   onImportAgent,
   labs,
@@ -103,8 +102,6 @@ export function SettingsOverlay({
   onNameSaved?: () => Promise<void>;
   timezone: string | null;
   onTimezoneChange: (timezone: string, client: RpcClient) => Promise<void>;
-  botAvatarSet?: BotAvatarSet;
-  onBotAvatarSetChange?: (set: BotAvatarSet) => Promise<void>;
   onAccountImported?: () => Promise<void>;
   onImportAgent?: () => void;
   labs: readonly LabFeature[];
@@ -159,9 +156,13 @@ export function SettingsOverlay({
     thisComputer !== null ||
     plainHttp;
   const showUpdates = Boolean(desktopBridge()?.update);
+  // The tools run on the machine that runs the server; the desktop app is the one that runs it
+  // for the member, while a hosted deployment's machine is not theirs.
+  const showAgents = Boolean(desktopBridge());
   // A section that isn't available yet (billing before its flag loads) shows General until it is.
   const section =
     (requestedSection === "computer" && !showComputer) ||
+    (requestedSection === "agents" && !showAgents) ||
     (requestedSection === "billing" && !billingEnabled) ||
     (requestedSection === "messaging" && !messagingEnabled) ||
     (requestedSection === "wallet" && !paymentWalletProvider) ||
@@ -193,6 +194,7 @@ export function SettingsOverlay({
     messaging: messagingEnabled,
     wallet: Boolean(paymentWalletProvider),
     computer: showComputer,
+    agents: showAgents,
     billing: billingEnabled,
     updates: showUpdates,
     labs: labsAvailable.length > 0,
@@ -319,22 +321,23 @@ export function SettingsOverlay({
                 // A space's page is reached from General, so General stays marked.
                 const active = item.id === (section === "space" ? "general" : section);
                 return (
-                  <button
+                  <Button
                     key={item.id}
-                    type="button"
+                    variant="ghost"
+                    size="lg"
                     data-testid={`settings-nav-${item.id}`}
                     aria-current={active ? "page" : undefined}
                     disabled={panelBusy}
                     onClick={() => onSectionChange(item.id)}
-                    className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body transition-colors disabled:pointer-events-none disabled:opacity-50 ${
+                    className={`shrink-0 gap-2.5 px-2.5 text-start text-body ${
                       active
                         ? "bg-accent text-accent-foreground"
-                        : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                        : "font-normal text-muted-foreground"
                     }`}
                   >
                     <Icon className="size-4 shrink-0" strokeWidth={1.75} />
                     <span className="whitespace-nowrap">{item.label}</span>
-                  </button>
+                  </Button>
                 );
               })}
             </nav>
@@ -419,8 +422,6 @@ export function SettingsOverlay({
                         onNameSaved={onNameSaved}
                         timezone={timezone}
                         onTimezoneChange={onTimezoneChange}
-                        botAvatarSet={botAvatarSet}
-                        onBotAvatarSetChange={onBotAvatarSetChange}
                         onAccountImported={onAccountImported}
                         onImportAgent={onImportAgent}
                       />
@@ -507,6 +508,7 @@ export function SettingsOverlay({
                       onLabsChange={onLabsChange}
                     />
                   ) : null}
+                  {section === "agents" && showAgents ? <LocalAgentsSettingsPanel /> : null}
                   {section === "billing" && billingEnabled ? (
                     <BillingSettingsPanel client={shellRpc} />
                   ) : null}

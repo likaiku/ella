@@ -1,4 +1,4 @@
 {
-  "url": "https://ella.example.com",
-  "note": "Placeholder: a release build names the real server with ELLA_DEFAULT_SERVER_URL; leave url empty to ship no default."
+  "url": "",
+  "note": "An empty URL opens Ella Cloud. Set ELLA_DEFAULT_SERVER_URL when building for another server."
 }

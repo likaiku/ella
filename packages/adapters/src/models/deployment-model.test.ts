@@ -114,6 +114,32 @@ describe("resolveDeploymentModel", () => {
     });
   });
 
+  it.each(["claude-code", "codex-cli", "cursor-agent"])(
+    "runs an explicitly configured %s model with the CLI sign-in on this host",
+    (provider) => {
+      expect(
+        resolveDeploymentModel({
+          PI_DEFAULT_PROVIDER: provider,
+          PI_DEFAULT_MODEL: "example-model",
+          PI_DEFAULT_CREDENTIALS: "host",
+          OPENROUTER_API_KEY: "or-key",
+        }),
+      ).toEqual({
+        provider,
+        model: "example-model",
+        key: undefined,
+        configured: true,
+        hostCredentials: true,
+      });
+      expect(
+        resolveDeploymentModel({
+          PI_DEFAULT_PROVIDER: provider,
+          PI_DEFAULT_MODEL: "example-model",
+        }).configured,
+      ).toBe(false);
+    },
+  );
+
   it("does not assume host authentication for other providers", () => {
     expect(
       resolveDeploymentModel({

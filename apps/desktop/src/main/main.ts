@@ -106,7 +106,7 @@ import {
 } from "./this-computer/local-stack.js";
 import type { ServerBundle } from "./this-computer/mac-runtime.js";
 import { nativeStackEligible, readServerBundle } from "./this-computer/mac-runtime.js";
-import { NativeStackController } from "./this-computer/native-stack.js";
+import { NativeStackController, parseLocalModelSelection } from "./this-computer/native-stack.js";
 import {
   StackStopMenuAvailability,
   stopStackLeftBehind,
@@ -989,6 +989,27 @@ app.whenReady().then(async () => {
   );
   handleIpc("desktop.passkeys.rpIds", () => passkeyRpIds);
   handleIpc("desktop.monitoring.enabled", () => reportsErrors);
+  let switchingLocalModel = false;
+  handleIpc("desktop.localModels.use", async (_event, input) => {
+    const stack = desktop.localStack;
+    if (
+      switchingLocalModel ||
+      desktop.currentSetup?.mode !== "new" ||
+      remoteServerOrigin() !== null ||
+      !(stack instanceof NativeStackController)
+    )
+      return false;
+    const selection = parseLocalModelSelection(input);
+    if (!selection) return false;
+    switchingLocalModel = true;
+    try {
+      await stack.stop();
+      await stack.selectLocalModel(selection);
+      return (await stack.start()).phase === "ready";
+    } finally {
+      switchingLocalModel = false;
+    }
+  });
   handleIpc("desktop.server.change", () => {
     showSetupWindow();
   });
