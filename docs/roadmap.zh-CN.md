@@ -90,7 +90,7 @@
 
 实现位置：
 
-- 共享推导与动效参数：`packages/core/src/avatar-presence.ts`（纯函数，含睡眠阈值、点阵、摇头、z 漂浮）。
+- 共享推导与动效参数：`packages/core/src/avatars/avatar-presence.ts`（纯函数，含睡眠阈值、点阵、摇头、z 漂浮）。
 - 活动存储记录 `getLastActiveAt`：`packages/core/src/logo-avatar-activity-store.ts`，供两端判断睡眠。
 - Web：`packages/ui-web/src/avatar-presence.tsx` + `styles.css`，全部动画可被 `prefers-reduced-motion` 关闭。
 - App：`apps/mobile/components/bot-avatar.tsx` 的 Reanimated 版本，复用同一组 core 采样函数；`logo-avatar.tsx` 支持睡眠时闭眼。

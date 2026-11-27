@@ -26,7 +26,7 @@ OpenBot 的许可证不是 Apache-2.0。只对齐行为，不搬源码。它把�
 
 - 产品名 Ella，以及指向本仓库的文档和镜像链接。
 - `/admin` 管理后台、插件审核和插件说明。
-- 头像 presence：工作、等待、失败摇头、长时间无活动睡眠。参数在 `packages/core/src/avatar-presence.ts`。
+- 头像 presence：工作、等待、失败摇头、长时间无活动睡眠。参数在 `packages/core/src/avatars/avatar-presence.ts`。
 - 未提交的后台界面调整，以及部署插件写入时只保留校验后的 `source`。
 
 ## 从 Rakazo 接入
