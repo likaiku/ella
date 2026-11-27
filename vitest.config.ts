@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { lingui } from "@lingui/vite-plugin";
 import { defineConfig } from "vitest/config";
 
+const mobileBeuiTests = "apps/mobile/components/ui/beui/**/*.test.{ts,tsx}";
 const include = [
   ".agents/skills/*/*.test.ts",
   "packages/*/src/**/*.test.{ts,tsx}",
@@ -29,8 +30,9 @@ const isolated = include
   .flatMap((pattern) => globSync(pattern, { cwd: root }))
   .filter(
     (file) =>
-      process.env.COPY_TEST_DATABASE ||
-      mutatesSharedState.test(readFileSync(path.join(root, file), "utf8")),
+      !file.startsWith("apps/mobile/components/ui/beui/") &&
+      (process.env.COPY_TEST_DATABASE ||
+        mutatesSharedState.test(readFileSync(path.join(root, file), "utf8"))),
   );
 
 export default defineConfig({
@@ -79,6 +81,24 @@ export default defineConfig({
           ),
         }),
       ),
+      {
+        find: /^react-native-reanimated$/,
+        replacement: fileURLToPath(
+          new URL("./apps/mobile/test-support/reanimated-mock.tsx", import.meta.url),
+        ),
+      },
+      {
+        find: /^react-native-worklets$/,
+        replacement: fileURLToPath(
+          new URL("./apps/mobile/test-support/worklets-mock.ts", import.meta.url),
+        ),
+      },
+      {
+        find: /^uniwind$/,
+        replacement: fileURLToPath(
+          new URL("./apps/mobile/test-support/uniwind-mock.ts", import.meta.url),
+        ),
+      },
     ],
   },
   test: {
@@ -86,12 +106,42 @@ export default defineConfig({
     // react-native can be mocked in node tests.
     server: { deps: { inline: [/react-native-markdown-display/] } },
     environment: "node",
+    execArgv: ["--no-use-env-proxy"],
     setupFiles: ["./packages/testkit/src/pin-test-env.ts"],
     testTimeout: 30_000,
     hookTimeout: 60_000,
     projects: [
-      { extends: true, test: { name: "isolated", include: isolated } },
-      { extends: true, test: { name: "shared", include, exclude: isolated, isolate: false } },
+      {
+        extends: true,
+        resolve: {
+          alias: [
+            {
+              find: /^react-native$/,
+              replacement: fileURLToPath(
+                new URL("./apps/mobile/components/ui/beui/native-test-host.cjs", import.meta.url),
+              ),
+            },
+          ],
+        },
+        test: {
+          name: "mobile-beui",
+          include: [mobileBeuiTests],
+          setupFiles: ["./apps/mobile/beui-test-setup.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: { name: "isolated", include: isolated, exclude: [mobileBeuiTests] },
+      },
+      {
+        extends: true,
+        test: {
+          name: "shared",
+          include,
+          exclude: [...isolated, mobileBeuiTests],
+          isolate: false,
+        },
+      },
     ],
   },
 });

@@ -24,6 +24,15 @@
     },
     "test": {
       "dependsOn": ["^generate"],
+      "env": [
+        "COPY_TEST_DATABASE",
+        "VERIFY_DATABASE",
+        "VERIFY_PROVIDERS",
+        "VERIFY_LOGGING",
+        "DATABASE_URL",
+        "DATABASE_MIGRATION_URL",
+        "REALTIME_DATABASE_URL"
+      ],
       "outputs": ["coverage/**"]
     },
     "dev": {
