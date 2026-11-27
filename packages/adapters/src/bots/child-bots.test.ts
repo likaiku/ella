@@ -247,7 +247,10 @@ describe("spawned bot archival", () => {
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
         callback({
           ...noGroupMemberships(),
-          run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          run: {
+            findMany: vi.fn().mockResolvedValue([]),
+            updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          },
           task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -281,6 +284,16 @@ describe("spawned bot archival", () => {
     expect(prisma.bot.findMany).toHaveBeenCalledWith({
       where: { spaceId: "workspace-1", id: "child-1" },
       take: 2,
+    });
+    expect(prisma.run.findMany).not.toHaveBeenCalled();
+    const transaction = vi.mocked(prisma.$transaction);
+    const tx = await transaction.mock.results[0]!.value;
+    expect(tx.$queryRaw).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.stringContaining("FROM bots")]),
+    );
+    expect(tx.run.findMany).toHaveBeenCalledWith({
+      where: { botId: "child-1", status: { in: expect.any(Array) } },
+      select: { id: true, taskId: true, userId: true, spaceId: true },
     });
   });
 });

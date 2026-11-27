@@ -1,7 +1,14 @@
 import type { ProductAnalytics, RealtimeFanout } from "@ella/adapter-kit";
-import type { ChatAlert, MessageBlock, ProductEvent, SpaceChangeKind } from "@ella/contracts";
+import type {
+  ChatAlert,
+  MessageBlock,
+  ProductEvent,
+  RunFailurePayload,
+  SpaceChangeKind,
+} from "@ella/contracts";
 import {
   AnalyticsTrigger,
+  assertVersionedRunEvent,
   hasThinkingActivityMarker,
   STEP_SCREENSHOT_MIME_TYPES,
   ThreadActivityPayloadSchema,
@@ -100,6 +107,10 @@ export interface AppendEventInput {
   type: ProductEvent["type"];
   payload: Record<string, unknown>;
   runId?: string;
+  payloadVersion?: number;
+  actorType?: string;
+  actorId?: string;
+  traceId?: string;
   /** Terminal echo after the run is already cancelled. Every other event stays rejected. */
   allowCancelledRun?: boolean;
   /** The executing attempt's lease; a superseded attempt cannot write. Never serialized. */
@@ -192,6 +203,7 @@ export type FinalizeRunInput = FinalizeRunBase &
     | {
         outcome: "failed";
         error: string;
+        failure?: RunFailurePayload;
         /** Reply text the user saw streaming before the failure, kept as a bot message. */
         partialReply?: MessageBlock[];
       }
@@ -253,7 +265,6 @@ export function createThreadEvents(
   prisma: PrismaClient,
   realtime?: RealtimeFanout,
   options: {
-    catchUpMs?: number;
     runSecretWriter?: RunSecretWriter;
     analytics?: ProductAnalytics;
   } = {},
@@ -291,7 +302,7 @@ export function createThreadEvents(
     pauseRunForTakeover: (input) => pauseRunForTakeover(prisma, input, realtime),
     sendUserMessage: (input) => sendUserMessage(prisma, input, realtime, options.analytics),
     follow: (threadId, cursor, signal) =>
-      followThreadEvents(prisma, threadId, cursor, realtime, signal, options.catchUpMs),
+      followThreadEvents(prisma, threadId, cursor, realtime, signal),
   };
 }
 
@@ -691,6 +702,7 @@ export async function appendEvent(
  * A rejected write still uses its seq; readers already skip gaps left by deleted events.
  */
 async function insertEventAlone(prisma: PrismaClient, input: AppendEventInput) {
+  assertVersionedRunEvent(input);
   const activity = isActivityEvent(input);
   const { runId, lease } = input;
   if (input.type === "run.cancelled" && !runId) throw new RunHistoryWriteError();
@@ -702,6 +714,10 @@ async function insertEventAlone(prisma: PrismaClient, input: AppendEventInput) {
     threadId: input.threadId,
     botId: input.botId,
     payload,
+    payloadVersion: input.payloadVersion ?? null,
+    actorType: input.actorType ?? null,
+    actorId: input.actorId ?? null,
+    traceId: input.traceId ?? null,
   };
   const stored = (await contentEncryptionOf(prisma)?.sealRow("Event", row)) ?? row;
   const runWritable =
@@ -741,9 +757,14 @@ async function insertEventAlone(prisma: PrismaClient, input: AppendEventInput) {
       FOR SHARE OF r
     ),
     inserted AS (
-      INSERT INTO events (id, "spaceId", "threadId", "botId", seq, type, payload, "runId")
+      INSERT INTO events (
+        id, "spaceId", "threadId", "botId", seq, type, payload, "runId",
+        "payloadVersion", "actorType", "actorId", "traceId"
+      )
       SELECT ${row.id}, ${input.spaceId}, ${input.threadId}, ${input.botId}, next.seq,
-        ${input.type}, ${JSON.stringify(stored.payload)}::jsonb, ${runId ?? null}
+        ${input.type}, ${JSON.stringify(stored.payload)}::jsonb, ${runId ?? null},
+        ${input.payloadVersion ?? null}, ${input.actorType ?? null}, ${input.actorId ?? null},
+        ${input.traceId ?? null}
       FROM next
       WHERE ${runId ? Prisma.sql`EXISTS (SELECT 1 FROM run)` : Prisma.sql`TRUE`}
       RETURNING id, seq, "createdAt", "runId"
@@ -933,13 +954,24 @@ async function finalizeRunOnce(
       });
       firstResponse = response.firstResponse;
     }
+    const failure = input.outcome === "failed" ? input.failure : undefined;
     const lastEvent = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
       threadId: input.threadId,
       botId: input.botId,
       type: input.outcome === "completed" ? "run.completed" : "run.failed",
       runId: input.runId,
-      payload: input.outcome === "completed" ? {} : { error: input.error },
+      ...(failure
+        ? {
+            payloadVersion: 1,
+            payload: failure,
+            actorType: "system",
+            actorId: input.runId,
+            traceId: input.runId,
+          }
+        : {
+            payload: input.outcome === "completed" ? {} : { error: input.error },
+          }),
     });
     await tx.event.deleteMany({
       where: { runId: input.runId, ...transientRunEventsWhere() },
@@ -970,6 +1002,7 @@ export async function appendEventInTransaction(
   tx: Prisma.TransactionClient,
   input: AppendEventInput,
 ) {
+  assertVersionedRunEvent(input);
   const activity = isActivityEvent(input);
   const thread = await tx.thread
     .update({
@@ -1009,6 +1042,10 @@ export async function appendEventInTransaction(
       type: input.type,
       payload: payload as Prisma.InputJsonValue,
       runId: input.runId,
+      payloadVersion: input.payloadVersion ?? null,
+      actorType: input.actorType ?? null,
+      actorId: input.actorId ?? null,
+      traceId: input.traceId ?? null,
     },
   });
   const firstResponse = Boolean(

@@ -106,7 +106,11 @@ async function cancelInThread(
       botId: run.botId,
       type: "run.cancelled",
       runId: run.id,
-      payload: { reason: "account_deactivated" },
+      payloadVersion: 1,
+      payload: { reasonCode: "account_deactivated", requestedBy: "system" },
+      actorType: "system",
+      actorId: run.id,
+      traceId: run.id,
     });
     seq = event.seq;
   }

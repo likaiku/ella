@@ -239,6 +239,19 @@ describe("a turn whose process starts stopping", () => {
     expect(events.at(-1)).toEqual({ type: "done", text: "Done." });
   });
 
+  it("hands back a model-only turn at a user pause boundary", async () => {
+    const pausing = new AbortController();
+    pausing.abort();
+    const input = { ...request(new AbortController()), pauseSignal: pausing.signal };
+    script([undefined]);
+
+    const events = await run(input);
+
+    expect(events.some((event) => event.type === "yielded")).toBe(true);
+    expect(events.some((event) => event.type === "done")).toBe(false);
+    expect(fake.stream).toHaveBeenCalledTimes(1);
+  });
+
   it("finishes a turn whose last step is in flight instead of handing it back", async () => {
     const stopping = new AbortController();
     stopping.abort();

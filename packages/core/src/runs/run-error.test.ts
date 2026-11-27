@@ -27,6 +27,7 @@ import {
   MODEL_UNPRICED_FOR_CREDITS_ERROR,
   modelFallbackFailure,
   normalizeRunError,
+  runFailureOf,
   userRunError,
   VERBATIM_TOOL_RESULT_TOO_LARGE_ERROR,
 } from "./run-error.js";
@@ -656,6 +657,41 @@ it.each([
   const error = normalizeRunError(details);
   expect(error.kind).toBe(kind);
   expect(error.period).toBe(period);
+});
+
+describe("runFailureOf", () => {
+  it.each([
+    ['429: {"message":"Too many requests"}', "rate", true],
+    ['400: {"message":"Provider finish_reason: error"}', "output", true],
+    ["unknown-model", "model", true],
+    ['401: {"message":"Invalid API key"}', "auth", false],
+    ["Monthly key limit exceeded", "key", false],
+    ["Insufficient credit balance", "credit", false],
+    ["Monthly spending limit exceeded", "spending", false],
+    ['403: {"message":"Access denied"}', "access", false],
+    [MODEL_CONTEXT_TOO_SMALL_ERROR, "context", false],
+  ])("persists only the safe classification for %s", (message, kind, retryable) => {
+    const failure = runFailureOf(message);
+    expect(failure).toEqual({
+      code: `provider_${kind}`,
+      kind,
+      retryable,
+      userSummary: normalizeRunError(message).summary,
+    });
+    expect(failure).not.toContain("details");
+  });
+
+  it("leaves an unclassified failure in the legacy format", () => {
+    expect(runFailureOf('500: {"message":"secret upstream diagnostic"}')).toBeUndefined();
+  });
+
+  it("removes server paths and stack frames from a classified summary", () => {
+    const failure = runFailureOf(
+      '400: {"message":"Provider finish_reason: error"}\n at run (/srv/ella/run.ts:1:2)',
+    );
+    expect(failure?.userSummary).toBe("The model returned an unusable response. Try again.");
+    expect(JSON.stringify(failure)).not.toContain("/srv");
+  });
 });
 
 describe("isModelRequiredSendError", () => {

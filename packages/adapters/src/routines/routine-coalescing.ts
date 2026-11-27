@@ -113,7 +113,11 @@ export async function findPendingRoutineTick(
       botId: config.botId,
       type: "run.cancelled",
       runId: candidate.id,
-      payload: { reason: "routine_coalesced", supersededByRunId: retained.id },
+      payloadVersion: 1,
+      payload: { reasonCode: "routine_coalesced", requestedBy: "system" },
+      actorType: "system",
+      actorId: candidate.id,
+      traceId: candidate.id,
     });
     cancelledEvents.push({ threadId: config.threadId, seq: event.seq });
   }

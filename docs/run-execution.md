@@ -147,3 +147,184 @@ in the last two minutes (use the deployment's configured dataset):
 
 The application emits the signal; notification routing belongs in the deployment's
 monitor configuration. No hosted monitoring service is required for dispatch.
+
+## Run detail reads
+
+`runs.get`, `runs.events`, and `runs.children` require an authenticated Space member.
+The server checks the Run, Bot, and Thread against the actor's Space in the same scoped
+query. Historical detail remains readable after its Bot is archived. A missing or
+cross-Space Run is answered as not found, without reading its events or children.
+
+`runs.get` returns the persisted status alongside a projected product state, explicit
+phase, retry time, safe failure metadata, and direct children. The projection never
+replaces the persisted Run state machine. `runs.events` returns versioned safe payloads
+only; its cursor is the stored Thread `Event.seq`, includes sequence 0 on the first page,
+and advances across malformed rows so one corrupt payload cannot block later rows. `runs.children` uses the persisted
+`delegatedFromRunId` relation and a stable `(createdAt, id)` cursor. Parent ids inside
+event JSON are never authorization evidence.
+
+New lifecycle events use payload version 1 and a type-specific strict allowlist. The
+write path validates version, payload, actor, and trace before allocating an event
+sequence. Missing versions remain readable as legacy version 0 through known-field
+projection. The executor writes the initial `planning` phase; other controls acquire
+their versioned writers with their own consistency changes.
+
+Clients keep their event cursor and re-read after the existing Thread realtime signal
+or reconnect. There is no Run subscription endpoint, timed data reread, or materialized
+Run view. Recovery continues to use persisted Run, Attempt, checkpoint, and
+ExternalEffect records rather than transient progress.
+
+The metadata migration only adds nullable Event columns. It is compatible with the
+previous release; rollback can leave those columns unused while old writers continue
+writing null metadata. Invalid version-1 writes fail before storage. Malformed stored
+rows are reported and skipped without exposing their JSON. The PostgreSQL integration
+harness verifies the migration, encrypted-payload reads, same-Space and cross-Space HTTP
+authorization, sequence-zero cursor progress, and stable child pagination.
+
+## Run controls
+
+`runs.cancel`, `runs.retry`, `runs.pause`, and `runs.resume` require an authenticated
+member of the Run's Space. The server loads the Run with its Bot and Thread in that
+Space; a missing or cross-Space Run is a 404. Historical reads remain available for an
+archived Bot, but retry, pause, and resume require an active Bot and a Space that accepts
+work. Client-supplied Bot, Thread, parent, actor, lease, and fence values are never
+authorization evidence.
+
+Every control requires an `idempotencyKey`. `RunControlRequest` stores a hash of the
+Run and action-specific request, plus a strict result containing only stable status and
+Run references. Reusing a key with the same request returns the committed result;
+reusing it with a different request returns conflict. The unique key is scoped by
+Space, actor, and action. State changes, lifecycle events, and the control record commit
+in one transaction. Prompts, tool output, provider errors, and credentials are not
+stored in the control result.
+
+### Cancellation
+
+Single-Run cancellation selects the Run and its active direct child Runs. It uses the
+same `cancelRunsInTransaction` transition as Thread Stop: Run/Task/Attempt state,
+transient-progress purge, and version-1 `run.cancelled` events commit atomically. Each
+child event uses that child's own Thread and Bot. Computer leases and Computer rows are
+snapshotted in the transaction before cancellation becomes visible.
+
+Only the request that commits cancellation receives cleanup data. After commit it
+notifies the affected Threads, publishes the content-free Space Run signal, settles
+helper cards, cancels provider work, releases screens, and expires Computer execution
+leases. The same transaction stores a strict durable cleanup snapshot containing only
+stable references. If the API process dies after commit, the API and worker reconcilers
+replay pending snapshots; `cleanupCompletedAt` is written only after required teardown
+and lease expiry succeed, so partial failures remain retryable. Durable cleanup asks
+Computer teardown to propagate provider failures rather than using the default
+best-effort behavior; a failure therefore leaves the snapshot pending. Notification, Space
+publish, helper-card and screen-release failures do not skip Computer teardown, and a
+lease-expiry failure does not mark cleanup complete. External cleanup remains
+at-least-once and must therefore be idempotent. Malformed snapshots are reported and
+left pending rather than guessed. A duplicate or replayed request returns the stored
+result without repeating those effects. A stale worker cannot save a checkpoint or
+append lifecycle output after cancellation because the existing owner/fence checks
+still apply.
+
+Rollback does not reverse an already committed cancellation or replay provider side
+effects. Before rolling back API code, stop new control requests and let old and new
+workers drain; keep the additive control-request table and event metadata so committed
+results remain readable.
+
+### Manual retry
+
+Retry creates a fresh Task and queued Run from the original Task prompt. It preserves
+Space, user, Bot, Thread, trigger, source message, and pinned model selection. It does
+not copy `clientNonce`, because the source Run's nonce cannot uniquely identify a second
+Run. `Run.retryOfRunId` links the new Run and is globally unique: a source Run can have
+at most one direct manual retry, and a Run that is itself a retry cannot be retried
+again. A different idempotency key does not bypass that restriction.
+
+Only a failed Run in an active Space with an active Bot is eligible. The latest strict
+version-1 `run.failed` event must explicitly allow retry when present. Every
+`ExternalEffect` belonging to the source Run blocks manual retry, regardless of status,
+including `completed` and `media_failed`. Completed effects still belong to the original
+Run, and effect idempotency keys include the original Run id, so a fresh retry cannot
+prove that repeating them is safe. Legacy failed Runs without a v1 failure event remain
+eligible only when they have no external effects at all.
+
+The new Run, `run.retry.scheduled`, and control result commit together. The committing
+request then calls `wakeRun` and publishes the Space signal; Graphile remains the
+durable backup. `wakeRun` logs a failed nudge without failing committed work, and the
+queued row remains recoverable. If the post-commit Space publish rejects, the HTTP call
+can fail even though retry committed. Replaying the same key returns the stored result
+without invoking the callback again; the client should reread on error or reconnect,
+and recovery will still start the queued Run. Operators must not interpret that HTTP
+failure as proof that no retry Run exists.
+
+### Failure metadata
+
+Production failure finalization first derives a safe user message, then stores a strict
+version-1 failure payload only when the existing classifier recognizes its kind. The
+stable code is `provider_<kind>`; rate, model, and output failures are retryable, while
+key, credit, spending, auth, access, and context failures are not. The summary is capped
+at 2,000 characters. Raw provider diagnostics, status metadata, stacks, and server paths
+do not enter the event. Unclassified failures retain the legacy event shape.
+
+A failure payload with `kind: "timeout"` projects as `timed_out` while the persisted
+Run remains `failed`. Production execution enforces `RUN_LIFETIME_TIMEOUT_MS` from the
+immutable `Run.createdAt`; pause, resume, retry and takeover do not reset it. The default
+is six hours. Values below one minute, above thirty days, or invalid values fall
+back to the default. API, worker and reconcilers read the same setting. The active
+attempt holds a chunked abort timer, so accepted long lifetimes never exceed Node's
+single-timer maximum, while reconciliation expires overdue queued, confirmed paused,
+takeover, and expired-lease rows through a fenced transaction using the same
+terminal-event and cleanup paths. Lease expiry itself remains recovery, not a product
+timeout.
+
+### Cooperative pause and resume
+
+Pause is cooperative, not an abort of an in-flight model or tool call. For a `running`
+or `leased` Run, the API locks the Thread and then the Run, sets `pausedAt`, increments
+`pauseGeneration`, and stores the idempotent `pausing` result in one transaction. The
+persisted status and lease remain active. Queued Runs are cancelled rather than paused.
+No `run.pause.requested` event is emitted; `pausedAt` is the durable request marker.
+Control paths lock the affected Threads before their Runs to match helper creation and
+finalization; single-Run cancellation locks the root Thread first, discovers active
+direct-child Threads, then locks every affected Thread before locking the root and child
+Runs. This prevents new helper children from entering the cancellation snapshot while
+it is being built.
+
+The worker observes the marker at a safe runtime boundary. A quiet model call triggers
+the one-second lease watchdog, which aborts only the pause controller; the main run
+controller stays live until the call finishes. The Pi hand-back gate permits a pause
+after a complete model-only turn, but not with pending tool joins, pending shells, a
+failed hand-back, an already terminated reply, or another host pause. After the runtime
+returns a complete checkpoint, the worker locks the Thread and then the Run and
+verifies Space, Thread, Bot, `running` status, owner, fence, and pause marker before
+writing anything. The encrypted checkpoint, `running -> waiting_input` transition,
+lease release, Attempt completion, Task wait, and version-1 `run.paused` event then
+commit atomically. A replaced worker returns no result and writes no checkpoint or
+pause event.
+
+A live worker keeps renewing its Run and Computer leases while confirming a pause,
+including during drain. The Run claim predicate itself requires `pausedAt: null`, so a
+stale pre-pause snapshot cannot be claimed after the pause request commits. Another
+worker cannot claim or directly start a Run with a non-null pause marker. If setup parks
+the Run for a fresh attempt or releases a takeover hold, it explicitly clears the
+pending pause marker; the pause request is abandoned rather than leaving a queued or
+takeover row that neither resume nor recovery can reclaim. The user can request another
+pause after the Run starts again. If a live pause
+lease expires before confirmation, recovery clears only that expired pending marker and
+allows takeover. Confirmed `waiting_input` pauses are never cleared by this recovery path.
+Only the transaction that records the pause request publishes its Space signal; a replay,
+concurrent duplicate, or unique-conflict resolution returns the stored result without
+repeating the callback. If that post-commit publish fails, the HTTP request can fail even
+though pause committed; rereading the Run shows the durable `pausing` request.
+
+Resume requires `waiting_input`, a non-null marker, the exact generation, an active Bot,
+and a Space that accepts work. It queues the same Run and Task, clears `pausedAt` and
+`wakeAt`, writes version-1 `run.resumed`, and commits the control result atomically.
+The committing request then wakes the same Run and publishes the Space signal. A stale
+generation returns conflict; a repeated key returns the original result. Resume does
+not create a new Run or reset the checkpoint, Attempt history, or pause generation.
+
+Deploy workers that understand `pausedAt` first, drain all old workers, and only then
+expose pause/resume. Old workers ignore the marker and could otherwise continue running
+or overwrite pause state. The migration only adds a nullable timestamp and a zero
+default integer, so old schemas and clients remain readable. For rollback, stop new
+pause/resume requests, resume or cancel every confirmed pause, drain workers, and keep
+the additive columns and control records. Do not drop them while committed results or
+paused Runs still exist.

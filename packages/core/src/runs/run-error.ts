@@ -1,4 +1,4 @@
-import type { RunErrorKind } from "@ella/contracts";
+import type { RunErrorKind, RunFailurePayload } from "@ella/contracts";
 import {
   COMPUTER_DAMAGED_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
@@ -114,6 +114,17 @@ export function userRunError(error: unknown): string {
     .replace(SERVER_FILE_PATH, "[path]")
     .trim();
   return cleaned || INTERNAL_RUN_ERROR;
+}
+
+export function runFailureOf(message: string): RunFailurePayload | undefined {
+  const { summary, kind } = normalizeRunError(userRunError(message));
+  if (!kind) return;
+  return {
+    code: `provider_${kind}`,
+    kind,
+    retryable: kind === "rate" || kind === "model" || kind === "output",
+    userSummary: summary.slice(0, 2_000),
+  };
 }
 
 const MODEL_OUTPUT_RUN_ERRORS = new Set([

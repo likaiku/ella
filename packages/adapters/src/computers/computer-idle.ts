@@ -245,6 +245,7 @@ export async function cancelComputerRunWork(
   computerId: string,
   runId: string,
   context: AdapterContext,
+  options: { propagateErrors?: boolean } = {},
 ): Promise<void> {
   if (!computerId || !runId) return;
   try {
@@ -261,7 +262,8 @@ export async function cancelComputerRunWork(
     )) {
       // Drain so providers can finish the exec session.
     }
-  } catch {
+  } catch (error) {
+    if (options.propagateErrors) throw error;
     // Best effort after the run is already cancelled.
   }
 }

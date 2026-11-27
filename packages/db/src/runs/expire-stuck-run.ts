@@ -119,7 +119,11 @@ export async function expireStuckRun(
     botId: run.botId,
     type: "run.cancelled",
     runId: input.runId,
-    payload: {},
+    payloadVersion: 1,
+    payload: { reasonCode: "stuck_work_expired", requestedBy: "system" },
+    actorType: "system",
+    actorId: input.runId,
+    traceId: input.runId,
   });
   await tx.event.deleteMany({
     where: { runId: input.runId, ...transientRunEventsWhere() },

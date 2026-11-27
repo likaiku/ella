@@ -243,6 +243,13 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           "thread.message.updated",
           "run.cancelled",
         ]);
+        expect(events.find((event) => event.type === "run.cancelled")).toMatchObject({
+          payloadVersion: 1,
+          payload: { reasonCode: "waiting_question_retired", requestedBy: "system" },
+          actorType: "system",
+          actorId: fixture.run.id,
+          traceId: fixture.run.id,
+        });
         expect(
           await runAsTenant(actor, () =>
             answerRunInput(prisma, {

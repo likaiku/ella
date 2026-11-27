@@ -59,6 +59,7 @@ import {
   RunJobPublisher,
   RunStarter,
   RunWorkerHost,
+  recoverRunCancellationCleanups,
   resolvePiSessionRoot,
   resolveSandboxProvider,
   runRuntimeEnvFromProcess,
@@ -341,6 +342,7 @@ async function main() {
     paymentWallet,
     stoppingSignal: shutdown.signal,
     shutdownSignal: runDrain.signal,
+    runLifetimeTimeoutMs: env.runLifetimeTimeoutMs,
   });
 
   const jobHost: JobWorkerHost =
@@ -359,6 +361,7 @@ async function main() {
       jobs,
       events,
       notifications,
+      runLifetimeTimeoutMs: env.runLifetimeTimeoutMs,
       cloudAgent,
       userCloudAgents: connectors.userCloudAgents,
       paymentWallet,
@@ -366,6 +369,9 @@ async function main() {
     },
     {
       leadership: createPostgresReconciliationLeadership(pool),
+      reconcileRunCancellationCleanups: async () => {
+        await recoverRunCancellationCleanups({ prisma, sandbox, events });
+      },
       reconcileRoutineRetryNotices: inMemoryJobs
         ? undefined
         : createRoutineRetryNoticeReconciler(pool, (runId) =>

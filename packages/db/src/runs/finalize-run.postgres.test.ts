@@ -55,6 +55,65 @@ describePostgres("finalizing a run (PostgreSQL)", () => {
     }
   });
 
+  it("persists a versioned timeout failure with redacted user-facing metadata", async () => {
+    const task = await system.task.create({
+      data: { spaceId, botId, threadId, userId, prompt: "sample timeout", status: "running" },
+    });
+    const run = await system.run.create({
+      data: {
+        spaceId,
+        botId,
+        threadId,
+        taskId: task.id,
+        userId,
+        status: "running",
+        trigger: "user",
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+      },
+    });
+    const attempt = await system.attempt.create({
+      data: { runId: run.id, fence: 1, status: "running" },
+    });
+    const finalized = await runAsTenant({ spaceId, userId }, () =>
+      finalizeRun(prisma, {
+        spaceId,
+        threadId,
+        botId,
+        runId: run.id,
+        taskId: task.id,
+        attemptId: attempt.id,
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+        outcome: "failed",
+        error: "raw timeout diagnostics",
+        failure: {
+          code: "run_deadline_exceeded",
+          kind: "timeout",
+          retryable: true,
+          userSummary: "This run took too long. Try again.",
+        },
+      }),
+    );
+    expect(finalized).toEqual({ continuationRunId: null });
+    const event = await system.event.findFirstOrThrow({
+      where: { runId: run.id, type: "run.failed" },
+    });
+    expect(event).toMatchObject({
+      payloadVersion: 1,
+      actorType: "system",
+      actorId: run.id,
+      traceId: run.id,
+      payload: {
+        code: "run_deadline_exceeded",
+        kind: "timeout",
+        retryable: true,
+        userSummary: "This run took too long. Try again.",
+      },
+    });
+    expect(event.payload).not.toHaveProperty("error");
+  });
+
   it(
     "completes a run that waited behind a long thread read, steering included",
     async () => {

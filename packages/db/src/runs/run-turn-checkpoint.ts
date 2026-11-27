@@ -1,4 +1,4 @@
-import type { PrismaClient } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import type { JsonColumnRow } from "../database/json-column.js";
 import { ciphertextKeyId, decryptText, encryptText } from "../encryption/content-crypto.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
@@ -56,27 +56,37 @@ export async function saveRunTurnCheckpoint(
   const result = encryption?.ring.encryptWrites
     ? encryptText(await encryption.ring.current(run.spaceId), locationOf(run.id), blob)
     : blob;
-  await prisma.$transaction(async (tx) => {
-    // Lock and fence the run before writing: cancellation/finalization must either
-    // follow this write and remove it, or win first and reject it.
-    const locked = await tx.run.updateMany({
-      where: { id: run.id, spaceId: run.spaceId, status: "running", leaseOwner, leaseFence },
-      data: { leaseFence },
-    });
-    if (locked.count !== 1) throw new Error("Run lease expired before checkpoint");
-    await tx.externalEffect.upsert({
-      where: { idempotencyKey: keyOf(run.id) },
-      create: {
-        spaceId: run.spaceId,
-        runId: run.id,
-        kind: RUN_TURN_CHECKPOINT_KIND,
-        status: RUN_TURN_CHECKPOINT_KIND,
-        idempotencyKey: keyOf(run.id),
-        request: {},
-        result,
-      },
-      update: { result },
-    });
+  await prisma.$transaction((tx) =>
+    saveRunTurnCheckpointInTransaction(tx, run, leaseOwner, leaseFence, result),
+  );
+}
+
+export async function saveRunTurnCheckpointInTransaction(
+  tx: Pick<Prisma.TransactionClient, "run" | "externalEffect">,
+  run: { id: string; spaceId: string },
+  leaseOwner: string,
+  leaseFence: number,
+  result: string,
+): Promise<void> {
+  // Lock and fence the run before writing: cancellation/finalization must either
+  // follow this write and remove it, or win first and reject it.
+  const locked = await tx.run.updateMany({
+    where: { id: run.id, spaceId: run.spaceId, status: "running", leaseOwner, leaseFence },
+    data: { leaseFence },
+  });
+  if (locked.count !== 1) throw new Error("Run lease expired before checkpoint");
+  await tx.externalEffect.upsert({
+    where: { idempotencyKey: keyOf(run.id) },
+    create: {
+      spaceId: run.spaceId,
+      runId: run.id,
+      kind: RUN_TURN_CHECKPOINT_KIND,
+      status: RUN_TURN_CHECKPOINT_KIND,
+      idempotencyKey: keyOf(run.id),
+      request: {},
+      result,
+    },
+    update: { result },
   });
 }
 

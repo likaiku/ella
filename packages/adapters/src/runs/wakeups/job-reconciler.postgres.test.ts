@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob, JobPublisher } from "@ella/adapter-kit";
+import { RUN_DEADLINE_FAILURE } from "@ella/core";
 import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@ella/db";
 import { Pool } from "pg";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { FakeSandboxProvider } from "../../providers/computer/fake/fake-sandbox.js";
+import { recoverRunCancellationCleanups } from "../lifecycle/run-cancellation-cleanup.js";
 import { createJobReconciler, createPostgresReconciliationLeadership } from "./job-reconciler.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -25,6 +28,107 @@ describePostgres("job reconciliation leadership (PostgreSQL contract)", () => {
       await first.release();
       await second.release();
       await pool.end();
+    }
+  });
+});
+
+describePostgres("product run deadlines (PostgreSQL contract)", () => {
+  it("expires queued, confirmed paused and abandoned runs without resetting creation or touching terminal rows", async () => {
+    const db = createDb(databaseUrl!);
+    const system = asSystem(db.prisma);
+    const address = `deadline-${randomUUID()}@example.test`;
+    let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> | undefined;
+    try {
+      identity = await runAsSystem("deadline fixture", () =>
+        provisionMessagingIdentity(db.prisma, { provider: "email", address }),
+      );
+      const { spaceId, userId, botId, threadId } = identity;
+      const createdAt = new Date(Date.now() - 120_000);
+      const makeRun = async (name: string, status: string, extra: Record<string, unknown> = {}) => {
+        const task = await system.task.create({
+          data: {
+            spaceId,
+            botId,
+            threadId,
+            userId,
+            prompt: name,
+            status: status === "completed" ? "completed" : status,
+          },
+        });
+        return system.run.create({
+          data: {
+            spaceId,
+            botId,
+            threadId,
+            userId,
+            taskId: task.id,
+            trigger: "user",
+            status,
+            createdAt,
+            ...extra,
+          },
+        });
+      };
+      const queued = await makeRun("queued", "queued");
+      const paused = await makeRun("paused", "waiting_input", { pausedAt: createdAt });
+      const abandoned = await makeRun("abandoned", "running", {
+        leaseOwner: "gone-worker",
+        leaseFence: 2,
+        leaseExpiresAt: new Date(Date.now() - 1_000),
+      });
+      const live = await makeRun("live", "running", {
+        leaseOwner: "live-worker",
+        leaseFence: 1,
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+      });
+      const terminal = await makeRun("completed", "completed", { completedAt: createdAt });
+      const jobs: JobPublisher = {
+        enqueue: async () => undefined,
+        enqueueIn: async () => undefined,
+        enqueueManyIn: async () => undefined,
+        cancelIn: async () => undefined,
+        cancel: async () => undefined,
+        close: async () => undefined,
+      };
+      await runAsSystem("expire product deadlines", () =>
+        createJobReconciler(
+          { prisma: db.prisma, jobs, runLifetimeTimeoutMs: 60_000 },
+          { batchSize: 100 },
+        ).reconcileOnce(),
+      );
+      for (const run of [queued, paused, abandoned]) {
+        const stored = await system.run.findUniqueOrThrow({ where: { id: run.id } });
+        expect(stored).toMatchObject({
+          status: "failed",
+          error: RUN_DEADLINE_FAILURE.userSummary,
+          createdAt,
+          leaseOwner: null,
+          leaseExpiresAt: null,
+        });
+        const event = await system.event.findFirstOrThrow({
+          where: { runId: run.id, type: "run.failed" },
+        });
+        expect(event.payload).toEqual(RUN_DEADLINE_FAILURE);
+        expect(event.payload).not.toHaveProperty("error");
+      }
+      expect(await system.run.findUniqueOrThrow({ where: { id: live.id } })).toMatchObject({
+        status: "running",
+        leaseOwner: "live-worker",
+        createdAt,
+      });
+      expect(await system.run.findUniqueOrThrow({ where: { id: terminal.id } })).toMatchObject({
+        status: "completed",
+        createdAt,
+        completedAt: createdAt,
+      });
+    } finally {
+      if (identity) {
+        await system.messagingIdentity.deleteMany({ where: { address } });
+        await system.organization.deleteMany({ where: { id: identity.spaceId } });
+        await system.user.deleteMany({ where: { id: identity.userId } });
+      }
+      await db.prisma.$disconnect();
+      await db.pool.end();
     }
   });
 });

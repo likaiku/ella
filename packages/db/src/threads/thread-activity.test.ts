@@ -40,6 +40,10 @@ describe("transient thread activity writes", () => {
         type: "thread.meta",
         seq: 1,
         payload: { activity: { thinking: true } },
+        payloadVersion: null,
+        actorType: null,
+        actorId: null,
+        traceId: null,
       },
     });
   });

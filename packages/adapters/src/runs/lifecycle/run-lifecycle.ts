@@ -1,10 +1,9 @@
 import {
-  SandboxDamagedError,
   SandboxDiskTooLargeError,
   SandboxUnavailableError,
   SandboxUnresponsiveError,
 } from "@ella/adapter-kit";
-import type { RunStatus } from "@ella/contracts";
+import type { RunFailurePayload, RunStatus } from "@ella/contracts";
 import {
   assertTransition,
   BACKGROUND_HELPER_TRIGGER,
@@ -12,6 +11,7 @@ import {
   isTerminal,
   nextFence,
   redactSecrets,
+  runFailureOf,
   truncatePlainText,
   userRunError,
 } from "@ella/core";
@@ -106,6 +106,7 @@ export async function failRunBeforeTurn(
   botName: string,
   lease: { attemptId: string; workerId: string; fence: number },
   message: string,
+  failure: RunFailurePayload | undefined = runFailureOf(message),
 ): Promise<boolean> {
   const failed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
@@ -118,6 +119,7 @@ export async function failRunBeforeTurn(
     leaseFence: lease.fence,
     outcome: "failed",
     error: message,
+    ...(failure ? { failure } : {}),
   });
   if (!failed) return false;
   await enqueueSteeringContinuation(deps, failed.continuationRunId);
@@ -278,6 +280,7 @@ function computerRunRequeueData(
   return {
     status:
       heldForTakeover && !resumeCheckpoint ? ("waiting_takeover" as const) : ("queued" as const),
+    pausedAt: null,
     error,
     leaseOwner: null,
     leaseExpiresAt: null,
@@ -305,6 +308,7 @@ export async function writeComputerRunRequeue(
   const queuedWakeAt = retryAt ?? new Date();
   const releasedHold = {
     status: "queued" as const,
+    pausedAt: null,
     wakeAt: queuedWakeAt,
     error,
     leaseOwner: null,
@@ -423,6 +427,7 @@ export async function claimRun(
       : tx.run.updateMany({
           where: {
             id: run.id,
+            pausedAt: null,
             ...continueRunClaimFence(run),
             AND: [
               { OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },

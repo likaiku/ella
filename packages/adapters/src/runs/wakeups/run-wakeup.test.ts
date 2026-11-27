@@ -21,26 +21,61 @@ import {
 afterEach(() => vi.useRealTimers());
 
 function fixture() {
-  const rows = new Map<string, { status: string; wakeAt: Date | null; trigger?: string }>();
+  const rows = new Map<
+    string,
+    {
+      status: string;
+      wakeAt: Date | null;
+      trigger?: string;
+      pausedAt?: Date | null;
+      leaseExpiresAt?: Date | null;
+      createdAt?: Date;
+    }
+  >();
   const updateMany = vi.fn(async ({ where, data }) => {
+    if (where.id?.in) {
+      let count = 0;
+      for (const id of where.id.in) {
+        const result = await updateMany({ where: { ...where, id }, data });
+        count += result.count;
+      }
+      return { count };
+    }
     const row = rows.get(where.id);
-    if (!row || !where.status.in.includes(row.status) || (where.wakeAt === null && row.wakeAt))
+    if (
+      !row ||
+      !where.status.in.includes(row.status) ||
+      (where.wakeAt === null && row.wakeAt) ||
+      (where.pausedAt === null && row.pausedAt) ||
+      (where.pausedAt?.not !== undefined && !row.pausedAt) ||
+      (where.leaseExpiresAt?.lte &&
+        (!row.leaseExpiresAt || row.leaseExpiresAt > where.leaseExpiresAt.lte))
+    )
       return { count: 0 };
     Object.assign(row, data);
     return { count: 1 };
   });
   const findMany = vi.fn(
-    async (args: { where: { trigger: { in?: string[]; notIn?: string[] } } }) =>
-      [...rows]
+    async (args: {
+      where: {
+        trigger?: { in?: string[]; notIn?: string[] };
+        pausedAt?: null | { not: unknown };
+      };
+    }) => {
+      if (args.where.pausedAt?.not !== undefined) return [];
+      const trigger = args.where.trigger;
+      return [...rows]
         .filter(
           ([, row]) =>
             row.status === "queued" &&
+            !row.pausedAt &&
             (!row.wakeAt || row.wakeAt.getTime() <= Date.now()) &&
-            (args.where.trigger.in
-              ? args.where.trigger.in.includes(row.trigger ?? "user")
-              : !args.where.trigger.notIn!.includes(row.trigger ?? "user")),
+            (trigger?.in
+              ? trigger.in.includes(row.trigger ?? "user")
+              : !(trigger?.notIn ?? []).includes(row.trigger ?? "user")),
         )
-        .map(([id]) => ({ id, botId: id, bot: { computerId: "computer" } })),
+        .map(([id]) => ({ id, botId: id, bot: { computerId: "computer" } }));
+    },
   );
   const leases = vi.fn(
     async () => [] as { computerId: string; botId: string; runId: string; expiresAt: Date }[],
@@ -108,7 +143,8 @@ describe("durable direct run wakeups", () => {
     const f = fixture();
     const counts = { interactive: 0, background: 0 };
     f.findMany.mockImplementation(async ({ where }) => {
-      const lane = where.trigger.in ? "background" : "interactive";
+      if (where.pausedAt?.not !== undefined) return [];
+      const lane = where.trigger?.in ? "background" : "interactive";
       const page = counts[lane]++;
       if (page >= (lane === "interactive" ? 1 : 2)) return [];
       return Array.from({ length: 100 }, (_, index) => ({
@@ -140,7 +176,8 @@ describe("durable direct run wakeups", () => {
       let backgroundPage = 0;
       let notified = false;
       f.findMany.mockImplementation(async ({ where }) => {
-        const lane = where.trigger.in ? "background" : "interactive";
+        if (where.pausedAt?.not !== undefined) return [];
+        const lane = where.trigger?.in ? "background" : "interactive";
         scans.push(lane);
         const readyAtSnapshot = chatReady;
         if (lane === notifiedLane && !notified) {
@@ -195,7 +232,8 @@ describe("durable direct run wakeups", () => {
       let backgroundReady = false;
       const blocked = deferred();
       f.findMany.mockImplementation(async ({ where }) => {
-        if (where.trigger.in) {
+        if (where.pausedAt?.not !== undefined) return [];
+        if (where.trigger?.in) {
           if (!backgroundReady) return [];
           backgroundReady = false;
           // Chat pagination has not reached its final, empty page yet.
@@ -237,7 +275,7 @@ describe("durable direct run wakeups", () => {
         await vi.advanceTimersByTimeAsync(1);
         expect(entered).toEqual(["chat-0", "chat-1", "chat-2", trigger]);
         const thirdChatQuery = f.findMany.mock.calls.filter(
-          ([query]) => !query.where.trigger.in,
+          ([query]) => query.where.trigger && !query.where.trigger.in,
         )[2]![0];
         expect(thirdChatQuery).toMatchObject({
           where: {
@@ -400,6 +438,98 @@ describe("durable direct run wakeups", () => {
     }
   });
 
+  it("clears an expired pause request for recovery without dispatching a confirmed pause", async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.rows.set("crashed", {
+      status: "running",
+      wakeAt: null,
+      pausedAt: new Date(0),
+      leaseExpiresAt: new Date(0),
+      createdAt: new Date(0),
+    });
+    f.rows.set("confirmed", {
+      status: "waiting_input",
+      wakeAt: null,
+      pausedAt: new Date(0),
+      leaseExpiresAt: null,
+      createdAt: new Date(1),
+    });
+    f.findMany.mockImplementation(async ({ where }) => {
+      if (where.pausedAt?.not !== undefined) {
+        const now = Date.now();
+        return [...f.rows]
+          .filter(
+            ([, row]) =>
+              row.pausedAt &&
+              ["leased", "running"].includes(row.status) &&
+              row.leaseExpiresAt &&
+              row.leaseExpiresAt <= new Date(now),
+          )
+          .map(([id, row]) => ({
+            id,
+            createdAt: row.createdAt ?? new Date(0),
+            botId: id,
+            bot: { computerId: "computer" },
+          }));
+      }
+      expect(where.pausedAt).toBeNull();
+      const now = Date.now();
+      return [...f.rows]
+        .filter(([, row]) => {
+          if (row.pausedAt) return false;
+          if (row.status === "queued") return !row.wakeAt || row.wakeAt <= new Date(now);
+          return (
+            ["leased", "running"].includes(row.status) &&
+            Boolean(row.leaseExpiresAt && row.leaseExpiresAt <= new Date(now))
+          );
+        })
+        .map(([id, row]) => ({
+          id,
+          createdAt: row.createdAt,
+          botId: id,
+          bot: { computerId: "computer" },
+        }));
+    });
+    const entered: string[] = [];
+    try {
+      await f.host.start({
+        "run.continue": async ({ runId }: { runId: string }) => {
+          entered.push(runId);
+          f.rows.get(runId)!.status = "completed";
+        },
+      } as unknown as BackgroundJobHandlers);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(entered).toEqual(["crashed"]);
+      expect(f.rows.get("crashed")).toMatchObject({ status: "completed", pausedAt: null });
+      expect(f.rows.get("confirmed")).toMatchObject({
+        status: "waiting_input",
+        pausedAt: expect.any(Date),
+      });
+    } finally {
+      await f.host.stop();
+    }
+  });
+
+  it("does not start a run while its pause request is pending", async () => {
+    const f = fixture();
+    f.rows.set("pausing", { status: "running", wakeAt: null, pausedAt: new Date() });
+    const handler = vi.fn();
+    f.starter.attach({ "run.continue": handler } as unknown as BackgroundJobHandlers);
+    try {
+      await f.publisher.enqueue(runContinueJob("pausing"));
+      await flush();
+      expect(handler).not.toHaveBeenCalled();
+      expect(f.rows.get("pausing")).toMatchObject({
+        status: "running",
+        wakeAt: null,
+        pausedAt: expect.any(Date),
+      });
+    } finally {
+      await f.starter.stop();
+    }
+  });
+
   it("leaves schedules and maintenance with the background scheduler", async () => {
     const f = fixture();
     const job = { name: "routine.retry", payload: { runId: "routine" } } as const;
@@ -521,6 +651,10 @@ describe("durable direct run wakeups", () => {
 
   it("never holds one run's start behind another run, however slow", async () => {
     const f = fixture();
+    f.rows.set("stuck", { status: "queued", wakeAt: null });
+    for (let index = 0; index < 20; index += 1) {
+      f.rows.set(`chat-${index}`, { status: "queued", wakeAt: null });
+    }
     const stuck = deferred();
     const entered: string[] = [];
     try {
@@ -588,6 +722,7 @@ describe("durable direct run wakeups", () => {
 
   it("does not hand a taken run back and forth when this process cannot run it", async () => {
     const f = fixture();
+    f.rows.set("full", { status: "queued", wakeAt: null });
     const publish = vi.spyOn(f.realtime, "publish");
     const admission = vi.spyOn(RunExecutionHost.prototype, "execute").mockResolvedValue(false);
     try {
@@ -604,6 +739,7 @@ describe("durable direct run wakeups", () => {
 
   it("starts a run again when it is made due while this process is still finishing it", async () => {
     const f = fixture();
+    f.rows.set("answered", { status: "queued", wakeAt: null });
     const finishing = deferred();
     const handler = vi.fn(async () => {
       if (handler.mock.calls.length === 1) await finishing.promise;

@@ -1,6 +1,6 @@
 import type { AgentRunRequest } from "@ella/adapter-kit";
 import { modelRoleConnectionId } from "@ella/contracts";
-import { BACKGROUND_HELPER_TRIGGER, redactSecrets } from "@ella/core";
+import { BACKGROUND_HELPER_TRIGGER, RunDeadlineExceededError, redactSecrets } from "@ella/core";
 import { isDatabaseUnavailable, recordUsage } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
@@ -67,12 +67,19 @@ export async function runModelTurn(
       ...context,
       signal: AbortSignal.any([context.signal, ctx.runtimeAbortController.signal]),
     });
-    if (await consumeRunEvents(ctx, runtimeEvents)) return;
+    if (await consumeRunEvents(ctx, runtimeEvents)) {
+      if (hold.deadlineError) throw hold.deadlineError;
+      return;
+    }
     if (await interruptedByShutdown()) return;
+    if (hold.deadlineError) throw hold.deadlineError;
     await completeRun(ctx);
   } catch (turnError) {
     if (await interruptedByShutdown()) return;
-    let caughtError = turnError;
+    let caughtError =
+      hold.deadlineError ??
+      (turnError instanceof RunDeadlineExceededError ? turnError : undefined) ??
+      turnError;
     if (handoffEndedTurn(state, caughtError)) {
       try {
         await completeRun(ctx);
@@ -322,6 +329,7 @@ function modelTurnRequest(
     resumeFromCheckpoint: takeoverResume?.checkpoint,
     turnCheckpoint,
     yieldSignal: deps.stoppingSignal,
+    pauseSignal: ctx.pauseController.signal,
     onCheckpoint: async (capture, executionId) => {
       effects.pendingTurnCheckpoints.set(executionId, capture);
     },

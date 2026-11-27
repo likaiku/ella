@@ -1,4 +1,5 @@
 import type * as DbModule from "@ella/db";
+import { RUN_DEADLINE_FAILURE } from "@ella/core";
 import { RunHistoryWriteError } from "@ella/db";
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -42,11 +43,19 @@ function fixture(
     dedicated?: boolean;
     heldBy?: string;
     checkpoint?: string;
+    createdAt?: Date;
+    expired?: boolean;
   } = {},
 ) {
   const run = {
     id: "run-1",
     botId: "bot-1",
+    spaceId: "space-1",
+    userId: "user-1",
+    threadId: "thread-1",
+    taskId: "task-1",
+    trigger: "routine",
+    createdAt: options.createdAt,
     status: "queued",
     leaseFence: 0,
     checkpoint: options.checkpoint ?? null,
@@ -60,6 +69,7 @@ function fixture(
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
     run: {
       findUnique: vi.fn(async () => run),
+      findFirst: vi.fn(async () => null),
       findUniqueOrThrow: vi.fn(async () => ({ ...run, status: "leased" })),
       updateMany: vi.fn(async (_args: { data: { startedAt?: Date } }) => ({
         count: 1,
@@ -77,24 +87,61 @@ function fixture(
     },
     // Stop at attempt setup so the fixture exercises only the real startup path.
     attempt: {
-      create: vi.fn(async () => Promise.reject(new Error("attempt setup failed"))),
+      create: options.expired
+        ? vi.fn(async () => ({ id: "attempt-1" }))
+        : vi.fn(async () => Promise.reject(new Error("attempt setup failed"))),
       findFirst: vi.fn(async (): Promise<{ id: string } | null> => null),
+      updateMany: vi.fn(async () => ({ count: 1 })),
     },
   };
   const enqueue = vi.fn(async () => undefined);
+  const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
   const executor = createRunExecutor({
     prisma,
     jobs: { enqueue },
+    events: { finalizeRun },
+    secrets: [],
+    now: options.expired ? () => new Date("2026-01-01T02:00:00.000Z") : undefined,
+    runLifetimeTimeoutMs: options.expired ? 60_000 : undefined,
     stoppingSignal: options.stoppingSignal,
   } as unknown as Parameters<typeof createRunExecutor>[0]);
   return {
     prisma,
     enqueue,
+    finalizeRun,
     start: () => executor.continueRun("run-1", "worker-1"),
   };
 }
 
 describe("execution start timing", () => {
+  it("fails an already expired claim before computer or model setup", async () => {
+    const { prisma, enqueue, finalizeRun, start } = fixture({
+      expired: true,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    await start();
+    expect(prisma.bot.findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(leases.acquire).not.toHaveBeenCalled();
+    expect(leases.dedicated).not.toHaveBeenCalled();
+    expect(prisma.attempt.create).toHaveBeenCalledExactlyOnceWith({
+      data: { runId: "run-1", fence: 1, status: "running" },
+    });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(finalizeRun).toHaveBeenCalledExactlyOnceWith({
+      spaceId: "space-1",
+      threadId: "thread-1",
+      botId: "bot-1",
+      runId: "run-1",
+      taskId: "task-1",
+      attemptId: "attempt-1",
+      leaseOwner: "worker-1",
+      leaseFence: 1,
+      outcome: "failed",
+      error: RUN_DEADLINE_FAILURE.userSummary,
+      failure: RUN_DEADLINE_FAILURE,
+    });
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     sink.events.length = 0;

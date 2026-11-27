@@ -56,6 +56,10 @@ const NOT_PASSED: Record<string, string> = {
   NODE_USE_ENV_PROXY:
     "Node's own proxy switch, read to match it; Compose sends proxied traffic through HTTP_PROXY",
   NODE_OPTIONS: "Node's own startup flags, read to match its proxy switch; never set by Compose",
+  APPDATA: "Windows host paths used only by local desktop CLI discovery",
+  LOCALAPPDATA: "Windows host paths used only by local desktop CLI discovery",
+  PATHEXT: "Windows host executable lookup used only by local desktop CLI discovery",
+  PATH: "host executable lookup used only by local desktop CLI discovery",
   NODE_TLS_REJECT_UNAUTHORIZED:
     "Node's own switch, read so a hostname CONNECT stays off while verification is disabled",
   AWS_KMS_PROFILE: "for maintainer laptops; servers use AWS_KMS_ACCESS_KEY_ID and its secret",
@@ -139,6 +143,8 @@ const READ_PATTERNS = [
   new RegExp(`(?:process\\.env|\\benv|\\bsource)\\[\\s*["'\`](${ENV_NAME})["'\`]\\s*\\]`, "g"),
   // required("NAME") / required(source, "NAME")
   new RegExp(`\\brequired\\(\\s*(?:\\w+,\\s*)?["'\`](${ENV_NAME})["'\`]`, "g"),
+  // readLimit(env, "NAME", fallback)
+  new RegExp(`\\breadLimit\\(\\s*\\w+,\\s*["'\`](${ENV_NAME})["'\`]`, "g"),
   // const SOMETHING_ENV = "NAME"
   new RegExp(`\\b[A-Z][A-Z0-9_]*_ENV\\s*=\\s*["'\`](${ENV_NAME})["'\`]`, "g"),
 ];
@@ -255,6 +261,10 @@ describe("api and worker environment allowlists", () => {
     expect(worker).toContain("AWS_BEARER_TOKEN_BEDROCK");
     expect(worker).toContain("GRAPHILE_WORKER_CONCURRENCY");
     expect(api).not.toContain("GRAPHILE_WORKER_CONCURRENCY");
+  });
+
+  it("finds runtime budget keys read through helpers", () => {
+    expect(scanEnvReads(SOURCES.api).has("MAX_TOOL_CALLS_PER_TURN")).toBe(true);
   });
 
   it("only excludes settings the code still reads", () => {

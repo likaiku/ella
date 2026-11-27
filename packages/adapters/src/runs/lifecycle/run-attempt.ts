@@ -1,6 +1,12 @@
 import type { AgentContextStrategy } from "@ella/adapter-kit";
 import type { RunStatus } from "@ella/contracts";
-import { BACKGROUND_HELPER_TRIGGER, isTerminal } from "@ella/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  isTerminal,
+  RUN_LIFETIME_TIMEOUT_MS,
+  RunDeadlineExceededError,
+  runDeadlineRemainingMs,
+} from "@ella/core";
 import {
   accountDeactivated,
   appendEventInTransaction,
@@ -40,6 +46,7 @@ import { wakeRun } from "../wakeups/wake-run.js";
 import { claimRun, finishRunAttempt, renewRunLease, requeueComputerRun } from "./run-lifecycle.js";
 
 const RUN_HEARTBEAT_MS = 60_000;
+const MAX_DEADLINE_TIMER_MS = 2_147_483_647;
 
 /** What createRunExecutor builds once; every run it continues shares these. */
 export interface RunExecutorServices extends Omit<RunProviders, "cloudAgent"> {
@@ -65,7 +72,7 @@ export async function findContinuableRun(
     where: { id: runId },
     include: { routine: { select: { name: true, inChat: true } } },
   });
-  if (!run) return;
+  if (!run || run.pausedAt) return;
   // Logs and security events raised by this run's tools name its account and space.
   enrichLogContext({
     "run.id": runId,
@@ -99,6 +106,33 @@ export async function claimRunAttempt(deps: ExecutorDeps, run: ContinuableRun, w
   const claimed = await claimRun(deps, run, workerId);
   if (!claimed) return;
   const claim = { run, runId: run.id, workerId, ...claimed, takeover };
+  const deadlineAt = new Date(
+    (run.createdAt?.getTime() ?? Number.NaN) +
+      (deps.runLifetimeTimeoutMs ?? RUN_LIFETIME_TIMEOUT_MS),
+  );
+  const remaining = runDeadlineRemainingMs(
+    run.createdAt,
+    deps.runLifetimeTimeoutMs ?? RUN_LIFETIME_TIMEOUT_MS,
+    deps.now?.() ?? new Date(),
+  );
+  if (remaining !== undefined && remaining <= 0) {
+    const attempt = await retryWhileDatabaseUnavailable(
+      () =>
+        deps.prisma.attempt.create({
+          data: { runId: run.id, fence: claimed.fence, status: "running" },
+        }),
+      { source: "expired run attempt", signal: deps.shutdownSignal },
+    );
+    return {
+      ...claim,
+      computerLease: null,
+      attempt,
+      executionStartedAt: claimed.current.startedAt ?? new Date(),
+      firstLateSince: undefined,
+      setupFailure: { error: new RunDeadlineExceededError(deadlineAt) },
+      helperConversationThreadId: undefined,
+    };
+  }
   let started: Awaited<ReturnType<typeof startClaimedAttempt>>;
   let setupFailure: { error: unknown } | undefined;
   try {
@@ -291,6 +325,10 @@ export interface RunHold extends RunClaim {
   settleHelpers: () => Promise<void>;
   heartbeat: ReturnType<typeof setInterval>;
   stopHeartbeatAfterCompletion: () => void;
+  /** Product lifetime for this attempt; pause has no attempt timer. */
+  deadlineTimer: ReturnType<typeof setTimeout> | null;
+  deadlineError: RunDeadlineExceededError | null;
+  disposeDeadline: () => void;
   /** Every value redacted from what the run shows or stores. Grows during setup and the turn. */
   secrets: string[];
   /** Replaced when a takeover is released while the turn is being assembled. */
@@ -360,6 +398,42 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
     lease.completed = true;
     clearInterval(heartbeat);
   };
+  const deadlineAt = new Date(
+    (run.createdAt?.getTime() ?? Number.NaN) +
+      (baseDeps.runLifetimeTimeoutMs ?? RUN_LIFETIME_TIMEOUT_MS),
+  );
+  let deadlineTimer: RunHold["deadlineTimer"] = null;
+  let deadlineDisposed = false;
+  const deadlineState: { error: RunDeadlineExceededError | null } = { error: null };
+  const disposeDeadline = () => {
+    deadlineDisposed = true;
+    if (deadlineTimer) clearTimeout(deadlineTimer);
+    deadlineTimer = null;
+  };
+  const scheduleDeadline = () => {
+    if (deadlineDisposed || lease.completed) return;
+    const left = runDeadlineRemainingMs(
+      run.createdAt,
+      baseDeps.runLifetimeTimeoutMs ?? RUN_LIFETIME_TIMEOUT_MS,
+      baseDeps.now?.() ?? new Date(),
+    );
+    if (left === undefined) return;
+    if (left <= 0) {
+      const error = new RunDeadlineExceededError(deadlineAt);
+      deadlineState.error = error;
+      abort.controller?.abort(error);
+      return;
+    }
+    deadlineTimer = setTimeout(
+      () => {
+        deadlineTimer = null;
+        scheduleDeadline();
+      },
+      Math.min(left, MAX_DEADLINE_TIMER_MS),
+    );
+    deadlineTimer.unref?.();
+  };
+  scheduleDeadline();
 
   const runSecrets = [...deps.secrets];
   const hold: RunHold = {
@@ -371,6 +445,11 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
     settleHelpers,
     heartbeat,
     stopHeartbeatAfterCompletion,
+    deadlineTimer,
+    get deadlineError() {
+      return deadlineState.error;
+    },
+    disposeDeadline,
     secrets: runSecrets,
     abort,
     detachShutdown: undefined,
@@ -380,6 +459,7 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
 }
 
 export async function releaseRunHold(hold: RunHold, endRunConnectorState: (runId: string) => void) {
+  hold.disposeDeadline();
   const {
     deps,
     run,
@@ -450,7 +530,11 @@ async function cancelRunOfFormerMember(
       botId: run.botId,
       runId: run.id,
       type: "run.cancelled",
-      payload: {},
+      payloadVersion: 1,
+      payload: { reasonCode: "space_member_departed", requestedBy: "system" },
+      actorType: "system",
+      actorId: run.id,
+      traceId: run.id,
     });
     // Remaining members' messages waited behind this run; give them their own.
     const continuationId = await createPendingSteeringRun(tx, run);

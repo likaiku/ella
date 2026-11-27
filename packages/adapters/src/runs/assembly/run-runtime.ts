@@ -16,6 +16,7 @@ import {
   availableChatApps,
   messagingProviderName,
   phoneCallSettings,
+  runLifetimeTimeoutFromSource,
   uploadSizeFromEnv,
 } from "@ella/core";
 import { resolveEncryptionKey } from "@ella/core/node/secrets-guard";
@@ -100,6 +101,8 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues {
   phoneCallRingSeconds: number;
   phoneCallCooldownMinutes: number;
   maxUploadSizeBytes: number;
+  /** Immutable product lifetime from Run.createdAt, shared by API, worker and reconciler. */
+  runLifetimeTimeoutMs: number;
   /** What one computer save may copy; read once from `WORKSPACE_SAVE_MAX_GB`. */
   workspaceSaveLimits: WorkspaceExportLimits;
   /** Only names a bot's address to it; the API receives the mail. */
@@ -135,6 +138,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     deploymentLabs: deploymentLabsFromEnv(source),
     ...phoneCallSettings(source),
     maxUploadSizeBytes: uploadSizeFromEnv(source),
+    runLifetimeTimeoutMs: runLifetimeTimeoutFromSource(source),
     workspaceSaveLimits: workspaceSaveLimits(source),
     inboundEmailDomain: source.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,
   };
@@ -143,8 +147,8 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
 /** Test stand-ins the API can put in place of the configured connectors. */
 export interface ConnectorRuntimeOverrides {
   network?: RemoteConnectorDependencies;
-  composio?: ComposioProvider;
-  pipedream?: ManagedConnectorProvider;
+  primaryConnector?: ComposioProvider;
+  secondaryConnector?: ManagedConnectorProvider;
   /** Registered beside the configured providers. */
   connectors?: ConnectorProvider[];
 }
@@ -161,7 +165,7 @@ export function createConnectorRuntime(
   overrides: ConnectorRuntimeOverrides = {},
 ) {
   const { prisma, secrets } = deps;
-  const { network, composio } = overrides;
+  const { network, primaryConnector: composio } = overrides;
   const mcpOAuth = new McpOAuthBroker(
     prisma,
     secrets,
@@ -184,7 +188,7 @@ export function createConnectorRuntime(
   );
   const pipedreamConfig = pipedreamConfigFromEnv(env);
   const pipedream =
-    overrides.pipedream ??
+    overrides.secondaryConnector ??
     (isPipedreamEnabled(pipedreamConfig) ? new PipedreamConnector(pipedreamConfig) : undefined);
   const installed = new InstalledConnectorProvider(
     prisma,
@@ -213,7 +217,15 @@ export function createConnectorRuntime(
     ...network,
     allowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
   });
-  return { mcpOAuth, mcp, pipedream, installed, integrationSettings, stack, userCloudAgents };
+  return {
+    mcpOAuth,
+    mcp,
+    secondaryConnector: pipedream,
+    installed,
+    integrationSettings,
+    stack,
+    userCloudAgents,
+  };
 }
 
 export type ConnectorRuntime = ReturnType<typeof createConnectorRuntime>;
@@ -300,6 +312,7 @@ export function createRunRuntime(
   const executor = createRunExecutor({
     ...executorDeps,
     runtime,
+    runLifetimeTimeoutMs: env.runLifetimeTimeoutMs,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
     connector: connectors.stack.connector,
     connectors: connectors.stack.connector,
@@ -387,13 +400,18 @@ export function createRunReconciler(
     | "mediaGeneration"
     | "secretStore"
   > & {
+    runLifetimeTimeoutMs: number;
     cloudAgent: NonNullable<ExecutorDeps["cloudAgent"]> | null;
     userCloudAgents?: ExecutorDeps["userCloudAgents"];
     paymentWallet: NonNullable<ExecutorDeps["paymentWallet"]> | null;
   },
   workerOnly: Pick<
     JobReconcilerDeps,
-    "leadership" | "reconcileRoutineRetryNotices" | "reconcileHomeStorage" | "reconcileDeadJobs"
+    | "leadership"
+    | "reconcileRunCancellationCleanups"
+    | "reconcileRoutineRetryNotices"
+    | "reconcileHomeStorage"
+    | "reconcileDeadJobs"
   > = {},
   chat: { messagingDelivery?: MessagingDelivery; teamChat?: TeamChat } = {},
 ) {
@@ -405,6 +423,7 @@ export function createRunReconciler(
     jobs,
     events: deps.events,
     notifications: deps.notifications,
+    runLifetimeTimeoutMs: deps.runLifetimeTimeoutMs,
     ...workerOnly,
     reconcileChatDelivery:
       messagingDelivery && teamChat

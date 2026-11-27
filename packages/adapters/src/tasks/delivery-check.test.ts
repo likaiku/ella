@@ -6,7 +6,7 @@ describe("delivery check gate", () => {
     const prisma = {
       deliveryFinding: {
         findFirst: vi.fn(async () => ({
-          checkPassedAt: null,
+          checkPassedAt: null as Date | null,
           handoff: { checkCommand: "pnpm test" },
         })),
       },

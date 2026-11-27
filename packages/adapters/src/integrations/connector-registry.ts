@@ -151,11 +151,14 @@ function isManagedConnectorProvider(
 }
 
 export function createConnectorStack(
-  composio: ComposioProvider | undefined,
+  primaryConnector: ComposioProvider | undefined,
   providers: ConnectorProvider[] = [],
 ) {
   return {
-    composio,
-    connector: new ConnectorRegistry([...(composio ? [composio] : []), ...providers]),
+    primaryConnector,
+    connector: new ConnectorRegistry([
+      ...(primaryConnector ? [primaryConnector] : []),
+      ...providers,
+    ]),
   };
 }

@@ -6,13 +6,18 @@ import { createReplyState } from "../lifecycle/run-progress.js";
 import { consumeRunEvents } from "./run-turn.js";
 
 const requeued = vi.hoisted(() => vi.fn(async () => {}));
+const pauseCommitted = vi.hoisted(() => vi.fn());
+vi.mock("@ella/db", async (actual) => ({
+  ...(await actual<typeof import("@ella/db")>()),
+  completeRunPause: pauseCommitted,
+}));
 vi.mock("../lifecycle/run-lifecycle.js", async (actual) => ({
   ...(await actual<typeof import("../lifecycle/run-lifecycle.js")>()),
   requeueComputerRun: requeued,
 }));
 
 // Stop marks the run cancelled in the database, possibly from another server.
-async function context(row: { status: string }) {
+async function context(row: { status: string; pausedAt?: Date | null }) {
   const findUnique = vi.fn(async () => ({
     ...row,
     leaseOwner: "worker-1",
@@ -61,6 +66,7 @@ async function context(row: { status: string }) {
       overLimitActionCalls: 0,
     },
     abortController: new AbortController(),
+    pauseController: new AbortController(),
     computer: {
       lazy: { throwIfFailed: () => {} },
       checkpoint: { flush: vi.fn() },
@@ -87,6 +93,7 @@ function quietCall(ctx: RunContext, ms: number) {
 describe("consumeRunEvents and Stop", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    pauseCommitted.mockReset();
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -115,6 +122,34 @@ describe("consumeRunEvents and Stop", () => {
     expect(ctx.state.reply.assembled).toBe("");
   });
 
+  it("keeps the turn ended when notification fails after a pause commits", async () => {
+    const row = { status: "running", pausedAt: new Date() };
+    const { ctx } = await context(row);
+    ctx.pauseController.abort();
+    pauseCommitted.mockResolvedValue({ threadId: ctx.run.threadId, seq: 1 });
+    const notify = vi.fn(async () => {
+      throw new Error("realtime unavailable");
+    });
+    ctx.deps.events.notify = notify;
+    let answered: boolean | undefined;
+    async function* runtime(): AsyncIterable<AgentRuntimeEvent> {
+      yield {
+        type: "yielded",
+        checkpoint: '{"messages":[]}',
+        answer: (ended) => {
+          answered = ended;
+        },
+      };
+      yield { type: "done", text: "must not continue" };
+    }
+    const consumed = consumeRunEvents(ctx, runtime());
+    await expect(consumed).resolves.toBe(true);
+    expect(pauseCommitted).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(answered).toBe(true);
+    expect(ctx.state.lease.completed).toBe(true);
+  });
+
   it("aborts a long tool and takes no tool call after Stop", async () => {
     const row = { status: "running" };
     const { ctx } = await context(row);
@@ -137,6 +172,28 @@ describe("consumeRunEvents and Stop", () => {
     expect(ctx.abortController.signal.aborted).toBe(true);
     await expect(consumed).resolves.toBe(true);
     expect(JSON.stringify(appended.mock.calls)).not.toContain("next_tool");
+  });
+
+  it("notices a pending pause while a model call is quiet without aborting the call", async () => {
+    const row: { status: string; pausedAt: Date | null } = { status: "running", pausedAt: null };
+    const { ctx, findUnique } = await context(row);
+    let outcome: string | undefined;
+    async function* runtime(): AsyncIterable<AgentRuntimeEvent> {
+      yield { type: "thinking", active: true };
+      outcome = await quietCall(ctx, 5_000);
+      yield { type: "text", text: "Finished." };
+      yield { type: "done", text: "Finished." };
+    }
+    const consumed = consumeRunEvents(ctx, runtime());
+    row.pausedAt = new Date();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(ctx.pauseController.signal.aborted).toBe(true);
+    expect(ctx.abortController.signal.aborted).toBe(false);
+    expect(outcome).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(4_000);
+    await expect(consumed).resolves.toBe(false);
+    expect(outcome).toBe("finished");
+    expect(findUnique.mock.calls.length).toBeLessThanOrEqual(6);
   });
 
   it("leaves a quiet call alone while the run is still running, and stops checking after", async () => {

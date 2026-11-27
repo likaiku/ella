@@ -12,6 +12,14 @@ export const STUCK_WORK_EXPIRE_AFTER_MS = 24 * 60 * 60 * 1000;
 const STUCK_WORK_MIN_AFTER_MS = 60 * 1000;
 const STUCK_WORK_MAX_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** Product lifetime from immutable Run.createdAt; independent of the recoverable execution lease. */
+export const RUN_LIFETIME_TIMEOUT_MS = 6 * 60 * 60 * 1000;
+
+/** The API and worker read the same bounded lifetime override from their supplied environment. */
+export function runLifetimeTimeoutFromSource(source: { RUN_LIFETIME_TIMEOUT_MS?: string }): number {
+  return stuckWorkMsFromEnv(source.RUN_LIFETIME_TIMEOUT_MS, RUN_LIFETIME_TIMEOUT_MS);
+}
+
 /** A self-hoster's override, in ms. Blank, invalid, or outside one minute to thirty days keeps `fallback`. */
 function stuckWorkMsFromEnv(raw: string | undefined, fallback: number): number {
   const value = raw?.trim() ? Number(raw) : Number.NaN;

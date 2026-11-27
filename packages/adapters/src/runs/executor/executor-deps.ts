@@ -34,6 +34,8 @@ import type { TicketChangeNotifier } from "../../tasks/ticket-changes.js";
 export interface ExecutorDeps {
   /** The present moment the agent is told; evals move it to a follow-up's due time. */
   now?: () => Date;
+  /** Product lifetime from Run.createdAt; omitted only by standalone tests. */
+  runLifetimeTimeoutMs?: number;
   maxUploadSizeBytes?: number;
   contextStrategy?: AgentContextStrategy;
   prisma: PrismaClient;

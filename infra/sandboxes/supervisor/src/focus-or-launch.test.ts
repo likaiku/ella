@@ -68,7 +68,7 @@ describe("focus-or-launch desktop helper", () => {
                 .split("\n")
                 .map((line) => line.trim())
                 .filter(Boolean);
-              expect(actual).toEqual(expected);
+              expect([...actual].sort()).toEqual([...expected].sort());
             },
             { timeout: 5_000, interval: 20 },
           );
@@ -81,7 +81,7 @@ describe("focus-or-launch desktop helper", () => {
         ].join("\n");
         await run(listing, ["xterm"], ["wmctrl -ia 0x04000003"]);
         await run("", ["xterm"], ["xterm"]);
-        // A URI still reaches the live browser's launcher, then raises its window.
+        // A URI still reaches the live browser's launcher, and its window is raised.
         await run(
           listing,
           ["ella-browser", "https://example.test"],

@@ -211,7 +211,8 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
     oauthLogins,
     modelCreditsEnabled,
   } = input;
-  const { mcpOAuth, mcp, pipedream, integrationSettings, stack, userCloudAgents } = connectors;
+  const { mcpOAuth, mcp, secondaryConnector, integrationSettings, stack, userCloudAgents } =
+    connectors;
   const router = createRouter({
     pageRevisions,
     meetings,
@@ -308,6 +309,7 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
       integrationsCatalogUrl: env.integrationsCatalogUrl,
       mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
       desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
+      localAgentCliEnabled: env.localAgentCliEnabled,
       computerSettingsEnabled: env.computerSettingsEnabled,
       mcpStdioEnabled: env.mcpStdioEnabled,
       mcpStdioAllowedCommands: env.mcpStdioAllowedCommands,
@@ -657,7 +659,7 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
       () => ({
         runtime: env.agentRuntime,
         sandbox: env.sandboxProvider,
-        integrations: [stack.composio, pipedream].flatMap((provider) =>
+        integrations: [stack.primaryConnector, secondaryConnector].flatMap((provider) =>
           provider ? [provider.describe().id] : [],
         ),
         messaging: Boolean(messaging),

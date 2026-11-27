@@ -78,7 +78,15 @@ describe("a run whose sender has left the space", () => {
     });
     expect(appendEventInTransaction).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({ runId: "run-1", type: "run.cancelled" }),
+      expect.objectContaining({
+        runId: "run-1",
+        type: "run.cancelled",
+        payloadVersion: 1,
+        payload: { reasonCode: "space_member_departed", requestedBy: "system" },
+        actorType: "system",
+        actorId: "run-1",
+        traceId: "run-1",
+      }),
     );
     expect(notify).toHaveBeenCalledWith("thread-1", 9);
     // Another member's message waiting behind it starts their own run.

@@ -198,8 +198,16 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
       status: "cancelled",
     });
     expect(
-      await system.event.count({ where: { runId: duplicate.id, type: "run.cancelled" } }),
-    ).toBe(1);
+      await system.event.findFirstOrThrow({
+        where: { runId: duplicate.id, type: "run.cancelled" },
+      }),
+    ).toMatchObject({
+      payloadVersion: 1,
+      payload: { reasonCode: "routine_coalesced", requestedBy: "system" },
+      actorType: "system",
+      actorId: duplicate.id,
+      traceId: duplicate.id,
+    });
     expect(await system.run.findUnique({ where: { id: attempted.id } })).toMatchObject({
       status: "queued",
     });

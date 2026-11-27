@@ -653,9 +653,9 @@ export class PiAgentRuntime implements AgentRuntime {
             // output would only reach this process, so the turn keeps going until it is read.
             // The hand-back is only a shortcut: when it fails, the turn goes on here as before.
             if (
-              request.yieldSignal?.aborted &&
+              (request.yieldSignal?.aborted || request.pauseSignal?.aborted) &&
               !handBackFailed &&
-              turn.toolResults.length > 0 &&
+              (turn.toolResults.length > 0 || request.pauseSignal?.aborted) &&
               !turnSignal?.aborted &&
               !host.pausePending &&
               !reply.terminatedReply &&

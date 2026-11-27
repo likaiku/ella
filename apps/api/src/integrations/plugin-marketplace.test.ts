@@ -1,6 +1,6 @@
-import { createRouterClient } from "@orpc/server";
 import type { PluginRepoFetcher } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
+import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -33,6 +33,7 @@ function setup(approvedRows: (typeof approved)[] = [], pluginRepoFetcher?: Plugi
   });
   const router = createRouter({
     prisma: {
+      deploymentPlugin: { findMany: async () => [] },
       pluginSubmission: { findMany: async () => approvedRows },
       user: { findUnique: async () => ({ email: actor.email, emailVerified: true }) },
     } as never,

@@ -160,8 +160,11 @@ describe("local model stream through a proxy", () => {
     const address = proxy.address();
     if (!address || typeof address === "string") throw new Error("Fixture proxy unavailable");
     vi.stubEnv("NODE_USE_ENV_PROXY", "1");
-    vi.stubEnv("HTTP_PROXY", `http://127.0.0.1:${address.port}`);
+    const proxyUrl = `http://127.0.0.1:${address.port}`;
+    vi.stubEnv("HTTP_PROXY", proxyUrl);
+    vi.stubEnv("http_proxy", proxyUrl);
     vi.stubEnv("NO_PROXY", "");
+    vi.stubEnv("no_proxy", "");
     try {
       const events = await runTurn("local", (response) => {
         response.writeHead(200, { "content-type": "text/event-stream" });

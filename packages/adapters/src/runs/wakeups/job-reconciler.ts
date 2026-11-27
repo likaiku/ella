@@ -1,7 +1,11 @@
 import { setImmediate } from "node:timers/promises";
 import type { JobPublisher, NotificationProvider } from "@ella/adapter-kit";
 import { routineWakeupJob, runContinueJob } from "@ella/adapter-kit";
-import { BACKGROUND_HELPER_TRIGGER, stuckWorkStatusMessages } from "@ella/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  RUN_LIFETIME_TIMEOUT_MS,
+  stuckWorkStatusMessages,
+} from "@ella/core";
 import type { DatabaseOutage, Pool, PrismaClient, ThreadEvents } from "@ella/db";
 import { databaseOutage, reconcileComputerRuns, storedMessageBlocks } from "@ella/db";
 import { getLogger } from "@ella/logging";
@@ -11,6 +15,7 @@ import { scheduleComputerControlExpiry } from "../../computers/screens/computer-
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
 import { messageBlocksText } from "../assembly/run-replies.prompt.js";
+import { reconcileRunDeadlines } from "../lifecycle/run-deadlines.js";
 import { findRunRecoveryBlockers } from "../lifecycle/run-recovery.js";
 import { reconcileStuckWork } from "../lifecycle/stuck-work.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
@@ -115,8 +120,11 @@ export function createJobReconciler(
     jobs: JobPublisher;
     events?: ThreadEvents;
     notifications?: NotificationProvider;
+    /** Immutable product lifetime from Run.createdAt, independent of recoverable leases. */
+    runLifetimeTimeoutMs?: number;
     leadership?: ReconciliationLeadership;
     reconcileComputerUpdates?: () => Promise<void>;
+    reconcileRunCancellationCleanups?: () => Promise<void>;
     reconcileCloudAgents?: () => Promise<void>;
     reconcilePurchases?: () => Promise<void>;
     reconcileMediaVideos?: () => Promise<void>;
@@ -168,6 +176,7 @@ export function createJobReconciler(
     deps.reconcileMediaVideos,
     deps.reconcileModelCredits,
     deps.reconcileComputerUpdates,
+    deps.reconcileRunCancellationCleanups,
     deps.reconcileRoutineRetryNotices,
     deps.reconcileStrategicInitiatives,
     deps.reconcileSecurityEventRetention,
@@ -207,6 +216,19 @@ export function createJobReconciler(
       }
 
       const now = new Date();
+      try {
+        await reconcileRunDeadlines({
+          prisma: deps.prisma,
+          jobs: deps.jobs,
+          events: deps.events,
+          now,
+          lifetimeMs: deps.runLifetimeTimeoutMs ?? RUN_LIFETIME_TIMEOUT_MS,
+          batchSize,
+          maxPagesPerPass,
+        });
+      } catch (error) {
+        report("run deadline reconciliation", error);
+      }
       try {
         stuckCursor = await reconcileStuckWork({
           prisma: deps.prisma,

@@ -1,27 +1,16 @@
 import type { SandboxProvider } from "@ella/adapter-kit";
-import {
-  cancelComputerRunWork,
-  returnHelperOutcome,
-  screenLeaseIdForRun,
-  toComputerRef,
-} from "@ella/adapters";
+import { finishRunCancellation } from "@ella/adapters";
 import type { Actor, MessageBlock } from "@ella/contracts";
-import {
-  ACTIVE_RUN_STATUSES,
-  BACKGROUND_HELPER_TRIGGER,
-  parseMessagingCommand,
-} from "@ella/core";
+import { ACTIVE_RUN_STATUSES, BACKGROUND_HELPER_TRIGGER, parseMessagingCommand } from "@ella/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
 import {
   appendEventInTransaction,
-  clearEndedRunState,
+  cancelRunsInTransaction,
   conversationRunsWhere,
   createThreadMessageInTransaction,
-  expireComputerExecutionLeases,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   transientRunEventsWhere,
 } from "@ella/db";
-import { getLogger } from "@ella/logging";
 import type { ThreadTarget } from "./thread-target.js";
 
 /** A bare "stop" or "stop now" with nothing attached: the owner's Stop, sent as text. */
@@ -60,7 +49,7 @@ export async function stopThreadRuns(
  * helper behind that card. Call finishThreadStop after commit.
  */
 export function cancelThreadRuns(
-  actor: Pick<Actor, "spaceId">,
+  actor: Pick<Actor, "spaceId" | "userId">,
   target:
     | { kind: "bot"; botId: string; threadId: string }
     | { kind: "group"; memberBotIds: string[]; threadId: string },
@@ -74,16 +63,16 @@ export function cancelThreadRuns(
   };
   return async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    const cancelled = await tx.run.updateManyAndReturn({
+    const candidates = await tx.run.findMany({
       where: {
+        status: { in: [...ACTIVE_RUN_STATUSES] },
         ...(helperMessageId
           ? { ...helpers, sourceMessageId: helperMessageId }
           : conversationRunsWhere(target.threadId)),
-        status: { in: [...ACTIVE_RUN_STATUSES] },
       },
-      data: { status: "cancelled", completedAt: new Date() },
       select: {
         id: true,
+        taskId: true,
         botId: true,
         userId: true,
         spaceId: true,
@@ -94,8 +83,8 @@ export function cancelThreadRuns(
         routine: { select: { name: true } },
       },
     });
+    const cancelled = await cancelRunsInTransaction(tx, candidates, new Date());
     const ids = cancelled.map((run) => run.id);
-    await clearEndedRunState(tx, ids);
     if (!helperMessageId) {
       await tx.steeringMessage.deleteMany({
         where: {
@@ -134,7 +123,11 @@ export function cancelThreadRuns(
         botId: run.botId,
         type: "run.cancelled",
         runId: run.id,
-        payload: {},
+        payloadVersion: 1,
+        payload: { reasonCode: "user_stop", requestedBy: "user" },
+        actorType: "user",
+        actorId: actor.userId,
+        traceId: run.id,
       });
       eventSeq = event.seq;
     }
@@ -208,60 +201,11 @@ export async function finishThreadStop(
     stoppedHelpers,
   }: Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>,
 ) {
-  if (eventSeq !== null) {
-    // The events are durable; subscribers refetch from their persisted cursor.
-    await deps.events.notify(target.threadId, eventSeq).catch((error) => {
-      getLogger().error("thread stop realtime notification", error);
-    });
-  }
-  if (runIds.length > 0) await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
-  // Settle each stopped helper's card now rather than at the next reconciliation.
-  for (const helper of stoppedHelpers) {
-    await returnHelperOutcome(deps, helper, { status: "stopped", text: "" }).catch((error) => {
-      getLogger().error("stopped helper card", error);
-    });
-  }
-  // Keep the DB lease until after teardown so a replacement run cannot claim the
-  // screen while we still need the cancelled run's screenLeaseId to release it.
-  const computerById = new Map(computers.map((computer) => [computer.id, computer]));
-  const teardownTargets: Array<{
-    computer: (typeof computers)[number];
-    botId: string;
-    runId: string;
-    lease: (typeof leases)[number];
-  }> = [];
-  const seenTargets = new Set<string>();
-  for (const lease of leases) {
-    const computer = computerById.get(lease.computerId);
-    if (!computer) continue;
-    const key = `${computer.id}:${lease.runId}`;
-    if (seenTargets.has(key)) continue;
-    seenTargets.add(key);
-    teardownTargets.push({
-      computer,
-      botId: lease.botId,
-      runId: lease.runId,
-      lease,
-    });
-  }
-  await Promise.all(
-    teardownTargets.map(async ({ computer, botId, runId, lease }) => {
-      if (!computer.providerRef) return;
-      const context = {
-        operationId: "stop",
-        traceId: "stop",
-        spaceId: actor.spaceId,
-        userId: actor.userId,
-        botId,
-        runId,
-        screenLeaseId: screenLeaseIdForRun(lease, runId),
-        cancelRunWork: true,
-        signal: new AbortController().signal,
-      };
-      const ref = toComputerRef(computer);
-      await cancelComputerRunWork(deps.sandbox, ref, computer.id, runId, context);
-      await deps.sandbox.releaseScreen?.(ref, context).catch(() => undefined);
-    }),
-  );
-  await expireComputerExecutionLeases(deps.prisma, { runId: { in: runIds } });
+  await finishRunCancellation(deps, actor, {
+    runIds,
+    computers,
+    leases,
+    eventSeqByThread: eventSeq === null ? new Map() : new Map([[target.threadId, eventSeq]]),
+    stoppedHelpers,
+  });
 }

@@ -48,7 +48,7 @@ model User {
   updatedAt                   DateTime                     @updatedAt
   avatarStyle                 String                       @default("organic")
   /// The icon set this user's bots wear unless one is pinned to another: "organic" or "ella".
-  botAvatarSet                String                       @default("organic")
+  botAvatarSet                String                       @default("ella")
   /// IANA timezone such as "Pacific/Auckland". Null until set; bots then get UTC only.
   timezone                    String?
   /// The app language last chosen, such as "es" or "pt-BR". Null until an app reports it;
@@ -676,6 +676,7 @@ model Member {
 model Space {
   meetingSessions MeetingSession[]
   meetingAllowanceUses MeetingAllowanceUse[]
+  runControlRequests RunControlRequest[]
   aiDataConsents              AiDataConsent[]
   id                          String                       @id
   organizationId              String
@@ -1307,6 +1308,10 @@ model Event {
   type      String
   payload   Json
   runId     String?
+  payloadVersion Int?
+  actorType String?
+  actorId   String?
+  traceId   String?
   createdAt DateTime @default(now())
 
   @@unique([threadId, seq])
@@ -1361,6 +1366,9 @@ model Run {
   leaseOwner           String?
   leaseFence           Int               @default(0)
   leaseExpiresAt       DateTime?
+  // A cooperative pause request. The worker clears it only after saving a complete checkpoint.
+  pausedAt             DateTime?
+  pauseGeneration      Int               @default(0)
   // Set when the current worker claims the computer; reset on a new attempt.
   computerUseStartedAt DateTime?
   // Original run for delegated work; authorization is recovered from its user message.
@@ -1391,6 +1399,7 @@ model Run {
   nativeCalendarRequests NativeCalendarRequest[]
   steeringMessages     SteeringMessage[]
   externalMessage      ExternalMessage?
+  controlRequests     RunControlRequest[]
 
   @@unique([spaceId, clientNonce])
   @@index([status, wakeAt])
@@ -1408,6 +1417,26 @@ model Run {
   // Partial index runs_helper_outcome_pending_idx (unreturned background-helper outcomes) is created in SQL.
   @@index([routineId, createdAt])
   @@map("runs")
+}
+
+model RunControlRequest {
+  id             String   @id @default(cuid())
+  spaceId        String
+  space          Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  runId          String
+  run            Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  actorId        String
+  action         String
+  idempotencyKey String
+  requestHash       String
+  result            Json
+  cleanup           Json?
+  cleanupCompletedAt DateTime?
+  createdAt         DateTime @default(now())
+
+  @@unique([spaceId, actorId, action, idempotencyKey])
+  @@index([spaceId, runId, createdAt])
+  @@map("run_control_requests")
 }
 
 model SteeringMessage {

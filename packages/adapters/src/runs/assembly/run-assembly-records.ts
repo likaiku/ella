@@ -364,6 +364,7 @@ export async function connectRun(
   const runAbortController = new AbortController();
   hold.abort.controller = runAbortController;
   if (!lease.valid) runAbortController.abort();
+  if (hold.deadlineError) runAbortController.abort(hold.deadlineError);
   if (deps.shutdownSignal?.aborted) runAbortController.abort(deps.shutdownSignal.reason);
   const onShutdown = () => runAbortController?.abort(deps.shutdownSignal?.reason);
   deps.shutdownSignal?.addEventListener("abort", onShutdown);
@@ -417,6 +418,19 @@ export async function connectRun(
       routineId: run.routineId,
       ...(run.routine ? { routineName: run.routine.name } : {}),
     },
+  });
+
+  await deps.events.append({
+    spaceId: run.spaceId,
+    threadId: thread.id,
+    botId: bot.id,
+    type: "run.phase.changed",
+    runId,
+    payloadVersion: 1,
+    payload: { phase: "planning" },
+    actorType: "system",
+    actorId: runId,
+    traceId: runId,
   });
 
   // A question a tool asked in an earlier attempt lost its call with that attempt's process.

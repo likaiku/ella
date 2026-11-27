@@ -1,4 +1,5 @@
 import { DEFAULT_CONTEXT_STRATEGY } from "@ella/adapter-kit";
+import { RUN_DEADLINE_FAILURE, RunDeadlineExceededError } from "@ella/core";
 import type { ThreadEvents } from "@ella/db";
 import { retryWhileDatabaseUnavailable } from "@ella/db";
 import { createBrowserProvider } from "../../browser/browser-provider-factory.js";
@@ -19,7 +20,11 @@ import {
   holdRun,
   releaseRunHold,
 } from "../lifecycle/run-attempt.js";
-import { retryRunSetup, runEndedForThisWorker } from "../lifecycle/run-lifecycle.js";
+import {
+  failRunBeforeTurn,
+  retryRunSetup,
+  runEndedForThisWorker,
+} from "../lifecycle/run-lifecycle.js";
 import { resolveConnectedRunModel, resolveRunModel } from "../turn/run-model.js";
 import { runModelTurn } from "../turn/run-model-turn.js";
 import type { ExecutorDeps } from "./executor-deps.js";
@@ -94,9 +99,25 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         hold.dispatchHandedOff = Boolean(onRunStarted);
         if (hold.setupFailure) throw hold.setupFailure.error;
         const turn = await assembleRunTurn(services, hold);
-        if (!turn) return;
+        if (!turn) {
+          if (hold.deadlineError) throw hold.deadlineError;
+          return;
+        }
+        if (hold.deadlineError) throw hold.deadlineError;
         await runModelTurn(services, hold, turn);
       } catch (setupError) {
+        const caughtError = hold.deadlineError ?? setupError;
+        if (caughtError instanceof RunDeadlineExceededError) {
+          await failRunBeforeTurn(
+            hold.deps,
+            run,
+            "Bot",
+            { attemptId: hold.attempt.id, workerId, fence: hold.fence },
+            RUN_DEADLINE_FAILURE.userSummary,
+            RUN_DEADLINE_FAILURE,
+          );
+          return;
+        }
         await retryRunSetup(
           hold.deps,
           run,
@@ -108,7 +129,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             leaseValid: hold.lease.valid,
             secrets: hold.secrets,
           },
-          setupError,
+          caughtError,
         );
       } finally {
         await releaseRunHold(hold, endRunConnectorState);

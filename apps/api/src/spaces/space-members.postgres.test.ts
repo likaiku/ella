@@ -588,9 +588,19 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     await expect(
       system.run.findUniqueOrThrow({ where: { id: ownersRun.id } }),
     ).resolves.toMatchObject({ status: "queued" });
-    await expect(
-      system.event.count({ where: { threadId: thread.id, type: "run.cancelled" } }),
-    ).resolves.toBe(2);
+    const cancelledEvents = await system.event.findMany({
+      where: { threadId: thread.id, type: "run.cancelled" },
+    });
+    expect(cancelledEvents).toHaveLength(2);
+    for (const event of cancelledEvents) {
+      expect(event).toMatchObject({
+        payloadVersion: 1,
+        payload: { reasonCode: "space_member_departed", requestedBy: "system" },
+        actorType: "system",
+      });
+      expect(event.actorId).toBe(event.runId);
+      expect(event.traceId).toBe(event.runId);
+    }
     expect(notify).toHaveBeenCalledWith(thread.id, expect.any(Number));
   });
 

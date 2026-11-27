@@ -820,27 +820,13 @@ describe("followThreadEvents", () => {
       .mockResolvedValue([]);
     const prisma = { event: { findMany } } as unknown as PrismaClient;
     const abort = new AbortController();
-    const stream = followThreadEvents(prisma, "thread-1", -1, fanout, abort.signal, 10_000);
+    const stream = followThreadEvents(prisma, "thread-1", -1, fanout, abort.signal);
 
     await expect(stream.next()).resolves.toMatchObject({ value: { seq: 0 }, done: false });
     expect(findMany).toHaveBeenCalledTimes(2);
     abort.abort();
     await stream.return(undefined);
     expect(fanout.unsubscribed).toBe(true);
-  });
-
-  it("periodically catches up when a signal is missed", async () => {
-    const findMany = vi
-      .fn()
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([event(0)]);
-    const prisma = { event: { findMany } } as unknown as PrismaClient;
-    const abort = new AbortController();
-    const stream = followThreadEvents(prisma, "thread-1", -1, undefined, abort.signal, 1);
-
-    await expect(stream.next()).resolves.toMatchObject({ value: { seq: 0 }, done: false });
-    abort.abort();
-    await stream.return(undefined);
   });
 });
 

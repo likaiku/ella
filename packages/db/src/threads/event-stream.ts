@@ -1,13 +1,13 @@
 import type { RealtimeFanout } from "@ella/adapter-kit";
 import type { ProductEvent } from "@ella/contracts";
-import { getLogger } from "@ella/logging";
+import { retry } from "@ella/core";
+import { bestEffort, getLogger } from "@ella/logging";
 import type { PrismaClient } from "../database/client.js";
 import { JsonObject, readJsonColumn } from "../database/json-column.js";
 import { readRunTimingFields } from "../runs/run-timing.js";
 
 const EVENT_BATCH_SIZE = 200;
 const PUSH_CATCH_UP_MS = 30_000;
-const POLL_ONLY_CATCH_UP_MS = 400;
 const INCOMING_CALL_POLL_MS = 3_000;
 
 /** Timing metadata is returned by the transaction that recorded first output. */
@@ -31,7 +31,15 @@ export async function notifyRealtime(
   threadId: string,
   cursor: number,
 ): Promise<void> {
-  await realtime?.publish(threadTopic(threadId), JSON.stringify({ cursor })).catch(() => undefined);
+  if (!realtime) return;
+  await bestEffort(
+    "thread event realtime notification",
+    retry(() => realtime.publish(threadTopic(threadId), JSON.stringify({ cursor })), {
+      attempts: 3,
+      delayMs: [0, 50],
+      retryable: () => true,
+    }),
+  );
 }
 
 export async function eventsAfter(
@@ -53,14 +61,11 @@ export async function* followThreadEvents(
   cursor: number,
   realtime?: RealtimeFanout,
   signal?: AbortSignal,
-  catchUpMs = realtime ? PUSH_CATCH_UP_MS : POLL_ONLY_CATCH_UP_MS,
 ): AsyncGenerator<ProductEvent> {
   let seq = cursor;
   const latch = new ChangeLatch();
   const unsubscribe = realtime
-    ? await realtime
-        .subscribe(threadTopic(threadId), () => latch.notify())
-        .catch(() => async () => {})
+    ? await realtime.subscribe(threadTopic(threadId), () => latch.notify())
     : async () => {};
   try {
     while (!signal?.aborted) {
@@ -75,7 +80,7 @@ export async function* followThreadEvents(
         }
       } while (batchSize === EVENT_BATCH_SIZE && !signal?.aborted);
       if (signal?.aborted) break;
-      await latch.waitForChange(observedGeneration, catchUpMs, signal);
+      await latch.waitForChange(observedGeneration, undefined, signal);
     }
   } finally {
     await unsubscribe();
@@ -117,6 +122,10 @@ export function mapProductEvent(event: {
   type: string;
   payload: unknown;
   runId: string | null;
+  payloadVersion?: number | null;
+  actorType?: string | null;
+  actorId?: string | null;
+  traceId?: string | null;
   createdAt: Date;
 }): ProductEvent {
   return {
@@ -127,6 +136,10 @@ export function mapProductEvent(event: {
     seq: event.seq,
     type: event.type as ProductEvent["type"],
     runId: event.runId ?? undefined,
+    payloadVersion: event.payloadVersion ?? undefined,
+    actorType: event.actorType ?? undefined,
+    actorId: event.actorId ?? undefined,
+    traceId: event.traceId ?? undefined,
     createdAt: event.createdAt.toISOString(),
     payload: readJsonColumn(
       JsonObject,
@@ -172,7 +185,11 @@ export class ChangeLatch {
     this.wake?.();
   }
 
-  async waitForChange(expected: number, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+  async waitForChange(
+    expected: number,
+    timeoutMs: number | undefined,
+    signal?: AbortSignal,
+  ): Promise<void> {
     if (this.generation !== expected || signal?.aborted) return;
     await new Promise<void>((resolve) => {
       let settled = false;
@@ -184,7 +201,7 @@ export class ChangeLatch {
         if (this.wake === finish) this.wake = undefined;
         resolve();
       };
-      const timer = setTimeout(finish, timeoutMs);
+      const timer = timeoutMs === undefined ? undefined : setTimeout(finish, timeoutMs);
       this.wake = finish;
       signal?.addEventListener("abort", finish, { once: true });
       if (this.generation !== expected || signal?.aborted) finish();

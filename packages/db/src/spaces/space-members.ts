@@ -740,7 +740,11 @@ async function departSpace(
                 botId: run.botId,
                 runId: run.id,
                 type: "run.cancelled",
-                payload: {},
+                payloadVersion: 1,
+                payload: { reasonCode: "space_member_departed", requestedBy: "system" },
+                actorType: "system",
+                actorId: run.id,
+                traceId: run.id,
               });
               latestSeq.set(run.threadId, event.seq);
             }

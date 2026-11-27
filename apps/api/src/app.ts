@@ -52,6 +52,7 @@ import {
   ObjectAgentHomeStore,
   PiAgentRuntime,
   PrismaPushTokenStore,
+  recoverRunCancellationCleanups,
   removePiUserSessions,
   resolveDeploymentModel,
   StripeBillingProvider,
@@ -369,8 +370,8 @@ async function buildAppWithResources(
     events,
     jobs,
     network: remoteConnectors,
-    composio: composioOverride,
-    pipedream: pipedreamOverride,
+    primaryConnector: composioOverride,
+    secondaryConnector: pipedreamOverride,
     connectors: connectorOverrides,
   });
   const { mcp, installed, stack, userCloudAgents } = connectors;
@@ -607,6 +608,7 @@ async function buildAppWithResources(
         web,
         stoppingSignal: shutdown.signal,
         shutdownSignal: runDrain.signal,
+        runLifetimeTimeoutMs: env.runLifetimeTimeoutMs,
         now,
       },
     });
@@ -623,13 +625,18 @@ async function buildAppWithResources(
           jobs,
           events,
           notifications,
+          runLifetimeTimeoutMs: env.runLifetimeTimeoutMs,
           cloudAgent,
           userCloudAgents,
           paymentWallet,
           mediaGeneration,
           billingEnabled: modelCreditsEnabled,
         },
-        {},
+        {
+          reconcileRunCancellationCleanups: async () => {
+            await recoverRunCancellationCleanups({ prisma, sandbox, events });
+          },
+        },
         { messagingDelivery, teamChat },
       )
     : undefined;
@@ -786,7 +793,7 @@ async function buildAppWithResources(
     prisma,
     jobs,
     sandbox,
-    composio: stack.composio,
+    composio: stack.primaryConnector,
     connectors: stack.connector,
     messaging,
     email,

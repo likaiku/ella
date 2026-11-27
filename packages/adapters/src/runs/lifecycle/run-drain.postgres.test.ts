@@ -41,6 +41,7 @@ import {
 } from "../wakeups/run-wakeup.js";
 import { wakeRun } from "../wakeups/wake-run.js";
 import type * as RunLifecycle from "./run-lifecycle.js";
+import { writeComputerRunRequeue } from "./run-lifecycle.js";
 
 /** Arms the next workspace flush to fail, as a sandbox that cannot save its files would. */
 const workspaceFlush = vi.hoisted(() => ({ failNext: false }));
@@ -390,6 +391,148 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
     // The model was called once, by the process that was stopping.
     expect(leaving.turnsOf(run.id)).toHaveLength(1);
     expect(replacement.turnsOf(run.id)).toHaveLength(0);
+  });
+
+  it("keeps renewing a draining worker's lease until its pending pause is confirmed", async () => {
+    const aMinutePasses = leaseHeartbeats();
+    const { createRun } = await seedBot();
+    const run = await createRun();
+    const leaving = startProcess("leaving", { drains: true, steps: 2 });
+    const replacement = startProcess("replacement", { drains: false, steps: 2 });
+    await leaving.start();
+    const turn = await runInFlight(leaving, run);
+    await replacement.start();
+
+    await system.run.update({
+      where: { id: run.id },
+      data: { pausedAt: new Date(), pauseGeneration: 1 },
+    });
+    leaving.signalStop();
+    const soon = new Date(Date.now() + 1_000);
+    await system.run.update({ where: { id: run.id }, data: { leaseExpiresAt: soon } });
+    await system.computerExecutionLease.updateMany({
+      where: { runId: run.id },
+      data: { expiresAt: soon },
+    });
+    aMinutePasses();
+    const renewed = Date.now() + 4 * 60_000;
+    await wait(async () => {
+      expect((await runRow(run.id)).leaseExpiresAt!.getTime()).toBeGreaterThan(renewed);
+      const computerLease = await system.computerExecutionLease.findFirstOrThrow({
+        where: { runId: run.id },
+      });
+      expect(computerLease.expiresAt.getTime()).toBeGreaterThan(renewed);
+    });
+    await replacement.continueRun(run.id);
+    expect(replacement.turnsOf(run.id)).toHaveLength(0);
+    expect(turn.signal.aborted).toBe(false);
+
+    turn.finish.resolve();
+    await leaving.stop();
+    expect(await runRow(run.id)).toMatchObject({
+      status: "waiting_input",
+      leaseOwner: null,
+      leaseExpiresAt: null,
+      pausedAt: expect.any(Date),
+      pauseGeneration: 1,
+    });
+    expect(await attemptsOf(run.id)).toEqual([{ fence: 1, status: "completed" }]);
+    expect(
+      await system.externalEffect.count({ where: { runId: run.id, kind: "runtime_checkpoint" } }),
+    ).toBe(1);
+    expect(replacement.turnsOf(run.id)).toHaveLength(0);
+
+    await system.run.update({
+      where: { id: run.id },
+      data: { status: "queued", pausedAt: null, wakeAt: null },
+    });
+    await wake(replacement, run);
+    await wait(async () =>
+      expect(replacement.turnsOf(run.id).map((next) => next.step)).toEqual([1]),
+    );
+    replacement.turnsOf(run.id)[0]!.finish.resolve();
+    await wait(async () => expect((await runRow(run.id)).status).toBe("completed"));
+  });
+
+  it("clears a pending pause when setup parks the run for another attempt", async () => {
+    const { createRun } = await seedBot();
+    const run = await createRun();
+    await system.run.update({
+      where: { id: run.id },
+      data: {
+        status: "running",
+        leaseOwner: "setup-worker",
+        leaseFence: 4,
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        pausedAt: new Date(),
+        pauseGeneration: 1,
+      },
+    });
+    const retryAt = new Date(Date.now() + 60_000);
+
+    await expect(
+      runAsSystem("run drain fixture", () =>
+        writeComputerRunRequeue(
+          { prisma } as Parameters<typeof writeComputerRunRequeue>[0],
+          run.id,
+          "setup-worker",
+          4,
+          null,
+          false,
+          "Computer is busy",
+          retryAt,
+        ),
+      ),
+    ).resolves.toBe(true);
+
+    expect(await runRow(run.id)).toMatchObject({
+      status: "queued",
+      pausedAt: null,
+      leaseOwner: null,
+      leaseExpiresAt: null,
+      wakeAt: retryAt,
+      error: "Computer is busy",
+    });
+  });
+
+  it("recovers an expired pending pause on another worker and refuses the old result", async () => {
+    const { createRun } = await seedBot();
+    const run = await createRun();
+    const first = startProcess("first", { drains: true });
+    const replacement = startProcess("replacement", { drains: false });
+    await first.start();
+    const oldTurn = await runInFlight(first, run);
+    await replacement.start();
+
+    await system.run.update({ where: { id: run.id }, data: { pausedAt: new Date() } });
+    await replacement.continueRun(run.id);
+    expect(replacement.turnsOf(run.id)).toHaveLength(0);
+    expect(await runRow(run.id)).toMatchObject({ status: "running", leaseOwner: "first" });
+
+    const expired = new Date(Date.now() - 1_000);
+    await system.run.update({ where: { id: run.id }, data: { leaseExpiresAt: expired } });
+    await system.computerExecutionLease.updateMany({
+      where: { runId: run.id },
+      data: { expiresAt: expired },
+    });
+    await wait(() => expect(replacement.turnsOf(run.id)).toHaveLength(1));
+    expect(await runRow(run.id)).toMatchObject({
+      status: "running",
+      leaseOwner: "replacement",
+      leaseFence: 2,
+      pausedAt: null,
+    });
+
+    replacement.turnsOf(run.id)[0]!.finish.resolve();
+    await wait(async () => expect((await runRow(run.id)).status).toBe("completed"));
+    oldTurn.finish.resolve();
+    await first.stop();
+    expect(await runRow(run.id)).toMatchObject({ status: "completed", error: null, leaseFence: 2 });
+    expect(await attemptsOf(run.id)).toEqual([
+      { fence: 1, status: "interrupted" },
+      { fence: 2, status: "completed" },
+    ]);
+    expect(await repliesOf(run.id)).toBe(1);
   });
 
   describe("a turn of several steps", () => {

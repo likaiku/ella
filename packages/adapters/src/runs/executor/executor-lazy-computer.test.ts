@@ -7,6 +7,8 @@ import {
 } from "@ella/adapter-kit";
 import type { MessageBlock } from "@ella/contracts";
 import { COMPUTER_DAMAGED_ERROR, COMPUTER_START_FAILED_ERROR } from "@ella/contracts";
+import { RUN_DEADLINE_FAILURE, RunDeadlineExceededError } from "@ella/core";
+import { deferred } from "@ella/core/test-async";
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
@@ -54,6 +56,10 @@ async function runRoutine(
     /** User stop already flipped the run to cancelled before the turn ends. */
     cancelRun?: boolean;
     onRunStarted?: () => void;
+    createdAt?: Date;
+    runLifetimeTimeoutMs?: number;
+    waitForAbort?: boolean;
+    onRuntimeStarted?: () => void;
   } = {},
 ) {
   const attachment: Extract<MessageBlock, { kind: "file" | "image" }> = {
@@ -75,6 +81,7 @@ async function runRoutine(
     sourceMessageId: options.attachments && !options.steering ? "message-1" : null,
     routineId: "routine-1",
     retryOfRunId: null,
+    createdAt: options.createdAt,
     leaseOwner: null as string | null,
     leaseFence: 0,
     leaseExpiresAt: null as Date | null,
@@ -85,7 +92,21 @@ async function runRoutine(
   // A test-owned signal cannot be aborted mid-run, so the runtime fake trips this
   // relay; the executor still sees the option's signal through AbortSignal.any.
   const shutdownRelay = new AbortController();
-  const runtimeRun = vi.fn(async function* (request: AgentRunRequest) {
+  let observedAbort: unknown;
+  const runtimeRun = vi.fn(async function* (
+    request: AgentRunRequest,
+    runtimeOptions?: { signal?: AbortSignal },
+  ) {
+    options.onRuntimeStarted?.();
+    if (options.waitForAbort) {
+      const aborted = deferred<void>();
+      const signal = runtimeOptions?.signal;
+      if (signal?.aborted) aborted.resolve();
+      else signal?.addEventListener("abort", () => aborted.resolve(), { once: true });
+      await aborted.promise;
+      observedAbort = signal?.reason;
+      throw observedAbort;
+    }
     if (options.cancelRun) run.status = "cancelled";
     if (options.steering && !options.steeringAfterFirst) {
       steeringInputs.push(...((await request.claimSteering?.([])) ?? []));
@@ -300,6 +321,7 @@ async function runRoutine(
     jobs: { enqueue },
     notifications: { send: vi.fn(async () => undefined) },
     secrets: [],
+    runLifetimeTimeoutMs: options.runLifetimeTimeoutMs,
     shutdownSignal: options.shutdownSignal
       ? AbortSignal.any([options.shutdownSignal, shutdownRelay.signal])
       : undefined,
@@ -346,6 +368,7 @@ async function runRoutine(
     steeringInputs,
     prisma,
     run,
+    observedAbort: () => observedAbort,
     resumeOnNextWorker,
   };
 }
@@ -363,6 +386,27 @@ afterEach(() => {
 });
 
 describe("run computer provisioning", () => {
+  it("aborts an active model at the product deadline and records only the strict timeout", async () => {
+    const started = vi.fn();
+    const pending = runRoutine([], {
+      createdAt: new Date(),
+      runLifetimeTimeoutMs: 1_000,
+      waitForAbort: true,
+      onRuntimeStarted: started,
+    });
+    await vi.waitFor(() => expect(started).toHaveBeenCalledOnce());
+    const { finalizeRun, observedAbort } = await pending;
+    expect(observedAbort()).toBeInstanceOf(RunDeadlineExceededError);
+    expect(finalizeRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "failed",
+        error: RUN_DEADLINE_FAILURE.userSummary,
+        failure: RUN_DEADLINE_FAILURE,
+      }),
+    );
+    expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("private-diagnostic");
+  });
+
   it("retries handed-off setup failures with durable attempt accounting and backoff", async () => {
     const onRunStarted = vi.fn();
     const { run, enqueue, runtimeRun, prisma } = await runRoutine([], {

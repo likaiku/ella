@@ -84,10 +84,9 @@ postgres("a tool's question in a running run (PostgreSQL)", () => {
     signal = new AbortController().signal,
   ) {
     const deps = withRunLease(
-      // A slow safety-net re-read: only the realtime signal can wake the wait in time.
       {
         prisma,
-        events: createThreadEvents(prisma, realtime, { catchUpMs: 600_000 }),
+        events: createThreadEvents(prisma, realtime),
       } as unknown as ExecutorDeps,
       run.id,
       { owner: "worker-1", fence: 1 },

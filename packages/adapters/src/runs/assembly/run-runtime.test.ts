@@ -36,6 +36,7 @@ function previousWorkerValues(source: NodeJS.ProcessEnv) {
     deploymentLabs: deploymentLabsFromEnv(source),
     ...phoneCallSettings(source),
     maxUploadSizeBytes: uploadSizeFromEnv(source),
+    runLifetimeTimeoutMs: Number(source.RUN_LIFETIME_TIMEOUT_MS) || 6 * 60 * 60 * 1000,
     workspaceSaveLimits: workspaceSaveLimits(source),
     inboundEmailDomain: source.INBOUND_EMAIL_DOMAIN?.trim().toLowerCase() || undefined,
   };
@@ -64,6 +65,7 @@ describe("runRuntimeEnvFromProcess", () => {
       PHONE_CALLS_ENABLED: "true",
       PHONE_CALL_RING_SECONDS: "30",
       MAX_UPLOAD_SIZE_MB: "20",
+      RUN_LIFETIME_TIMEOUT_MS: "90000",
       WORKSPACE_SAVE_MAX_GB: "20",
       INBOUND_EMAIL_DOMAIN: " Bots.Example.Test ",
       TEAM_CHAT_JUDGE_PROVIDER: " openrouter ",
@@ -72,6 +74,20 @@ describe("runRuntimeEnvFromProcess", () => {
     { NODE_ENV: "test", INBOUND_EMAIL_DOMAIN: "  ", PIPEDREAM_ENVIRONMENT: "staging" },
   ])("reads the values the worker read before (%#)", (source) => {
     expect(runRuntimeEnvFromProcess(source)).toEqual(previousWorkerValues(source));
+  });
+
+  it("reads the bounded product lifetime once for this worker", () => {
+    expect(
+      runRuntimeEnvFromProcess({ NODE_ENV: "test", RUN_LIFETIME_TIMEOUT_MS: "90000" })
+        .runLifetimeTimeoutMs,
+    ).toBe(90_000);
+    expect(runRuntimeEnvFromProcess({ NODE_ENV: "test" }).runLifetimeTimeoutMs).toBe(
+      6 * 60 * 60 * 1000,
+    );
+    expect(
+      runRuntimeEnvFromProcess({ NODE_ENV: "test", RUN_LIFETIME_TIMEOUT_MS: "59999" })
+        .runLifetimeTimeoutMs,
+    ).toBe(6 * 60 * 60 * 1000);
   });
 
   it("reads the computer save limit and rejects a bad one", () => {

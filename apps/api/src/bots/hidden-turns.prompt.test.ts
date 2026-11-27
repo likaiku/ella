@@ -37,7 +37,7 @@ describe("hidden turn prompts", () => {
   });
 
   it("writes the greeting in the person's app language, Simplified Chinese by default", () => {
-    const line = (locale: string | null) =>
+    const line = (locale: string | null | undefined) =>
       botIntroPrompt({ userName: "Ada", spaceName: null, locale, disabledBuiltinTools: [] })
         .split("\n")
         .find((entry) => entry.startsWith("Write the greeting"));

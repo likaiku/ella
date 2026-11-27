@@ -4857,13 +4857,40 @@ describe("stopThreadRuns", () => {
       },
       message: { findMany: vi.fn(async () => []) },
       run: {
-        findMany: vi.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "run-a",
+            taskId: "task-a",
+            userId: "user-1",
+            spaceId: "workspace-1",
+            botId: "bot-a",
+            threadId: "thread-1",
+            trigger: "user",
+            sourceMessageId: null,
+            routineId: null,
+            routine: null,
+          },
+          {
+            id: "run-b",
+            taskId: "task-b",
+            userId: "user-1",
+            spaceId: "workspace-1",
+            botId: "bot-b",
+            threadId: "thread-1",
+            trigger: "user",
+            sourceMessageId: null,
+            routineId: null,
+            routine: null,
+          },
+        ]),
         updateManyAndReturn: vi.fn().mockResolvedValue([
           { id: "run-a", botId: "bot-a", threadId: "thread-1" },
           { id: "run-b", botId: "bot-b", threadId: "thread-1" },
         ]),
         findUnique: vi.fn().mockResolvedValue({ status: "cancelled" }),
       },
+      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
       steeringMessage: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       secret: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       computer: {
@@ -4991,8 +5018,30 @@ describe("stopThreadRuns", () => {
       message: { findMany: vi.fn(async () => []) },
       run: {
         findMany: vi.fn().mockResolvedValue([
-          { id: "run-a", userId: "user-1", spaceId: "workspace-1" },
-          { id: "run-b", userId: "user-1", spaceId: "workspace-1" },
+          {
+            id: "run-a",
+            taskId: "task-a",
+            userId: "user-1",
+            spaceId: "workspace-1",
+            botId: "bot-a",
+            threadId: "thread-1",
+            trigger: "user",
+            sourceMessageId: null,
+            routineId: null,
+            routine: null,
+          },
+          {
+            id: "run-b",
+            taskId: "task-b",
+            userId: "user-1",
+            spaceId: "workspace-1",
+            botId: "bot-b",
+            threadId: "thread-1",
+            trigger: "user",
+            sourceMessageId: null,
+            routineId: null,
+            routine: null,
+          },
         ]),
         updateManyAndReturn: vi.fn().mockResolvedValue([
           {
@@ -5013,6 +5062,8 @@ describe("stopThreadRuns", () => {
         // appendEventInTransaction re-reads the run after the flip.
         findUnique: vi.fn().mockResolvedValue({ status: "cancelled" }),
       },
+      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
       steeringMessage: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       secret: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       computer: { findMany: vi.fn().mockResolvedValue([]) },
@@ -5068,7 +5119,11 @@ describe("stopThreadRuns", () => {
         botId: "bot-a",
         type: "run.cancelled",
         runId: "run-a",
-        payload: {},
+        payloadVersion: 1,
+        payload: { reasonCode: "user_stop", requestedBy: "user" },
+        actorType: "user",
+        actorId: "user-1",
+        traceId: "run-a",
         seq: 2,
       }),
       expect.objectContaining({
@@ -5077,7 +5132,11 @@ describe("stopThreadRuns", () => {
         botId: "bot-b",
         type: "run.cancelled",
         runId: "run-b",
-        payload: {},
+        payloadVersion: 1,
+        payload: { reasonCode: "user_stop", requestedBy: "user" },
+        actorType: "user",
+        actorId: "user-1",
+        traceId: "run-b",
         seq: 3,
       }),
     ]);
@@ -5122,6 +5181,7 @@ describe("stopThreadRuns", () => {
       $queryRaw: vi.fn(),
       thread: { update: vi.fn() },
       run: {
+        findMany: vi.fn().mockResolvedValue([]),
         updateManyAndReturn: vi.fn().mockResolvedValue([]),
         findUnique: vi.fn(),
       },
@@ -5171,7 +5231,10 @@ describe("stopThreadRuns", () => {
     const transaction = {
       $executeRaw: vi.fn(async () => 0),
       $queryRaw: vi.fn(),
-      run: { updateManyAndReturn: vi.fn().mockResolvedValue([]) },
+      run: {
+        findMany: vi.fn().mockResolvedValue([]),
+        updateManyAndReturn: vi.fn().mockResolvedValue([]),
+      },
       steeringMessage: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     };
     const $transaction = vi.fn(async (callback: (client: typeof transaction) => unknown) =>

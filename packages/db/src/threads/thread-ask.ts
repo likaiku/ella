@@ -693,7 +693,15 @@ export async function retireWaitingQuestionInTransaction(
       payload: { messageId: question.id, role: "bot", blocks: question.blocks },
     });
   }
-  await appendEventInTransaction(tx, { ...input, type: "run.cancelled", payload: {} });
+  await appendEventInTransaction(tx, {
+    ...input,
+    type: "run.cancelled",
+    payloadVersion: 1,
+    payload: { reasonCode: "waiting_question_retired", requestedBy: "system" },
+    actorType: "system",
+    actorId: input.runId,
+    traceId: input.runId,
+  });
   return true;
 }
 

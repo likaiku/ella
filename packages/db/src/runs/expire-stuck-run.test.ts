@@ -154,7 +154,15 @@ describe("expireStuckRun", () => {
           type: "thread.message.created",
           payload: expect.objectContaining({ messageId: "message-expired", role: "system" }),
         }),
-        expect.objectContaining({ type: "run.cancelled", runId: "run-1" }),
+        expect.objectContaining({
+          type: "run.cancelled",
+          runId: "run-1",
+          payloadVersion: 1,
+          payload: { reasonCode: "stuck_work_expired", requestedBy: "system" },
+          actorType: "system",
+          actorId: "run-1",
+          traceId: "run-1",
+        }),
       ]),
     );
     expect(client.computerExecutionLease.updateMany).toHaveBeenCalledWith({

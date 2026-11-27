@@ -12,7 +12,10 @@ import {
   displayName,
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
   normalizeRunError,
+  RUN_DEADLINE_FAILURE,
+  RunDeadlineExceededError,
   redactSecrets,
+  runFailureOf,
   userRunError,
 } from "@ella/core";
 import { isDatabaseUnavailable, retryWhileDatabaseUnavailable } from "@ella/db";
@@ -102,38 +105,40 @@ export async function failRun(
   const { deps, run, runId, bot, thread } = ctx;
   const { reply } = ctx.state;
   let error = caughtError;
+  const deadline = error instanceof RunDeadlineExceededError ? error : undefined;
   let computerFailed = false;
   // The whole failed start, kept for the log when the run reports one refusal from within it.
   let startFailure: unknown;
   // A refused account limit or a computer only Recover fixes needs user/operator action, not
   // setup-job retries. Keep the provisioning error even if aborting the model masked it.
-  try {
-    ctx.computer.lazy.throwIfFailed();
-  } catch (computerError) {
-    // Setup waits out a database outage, including one that kept a failed start unrecorded.
-    if (isDatabaseUnavailable(computerError)) throw computerError;
-    const refusal = [
-      computerError,
-      ...(computerError instanceof AggregateError ? computerError.errors : []),
-    ].find(
-      (cause) =>
-        cause instanceof SandboxRateLimitError ||
-        cause instanceof SandboxAllowanceUsedError ||
-        cause instanceof SandboxProviderAccountError,
-    );
-    if (!refusal && !computerNeedsRecovery(computerError))
-      throw new RunComputerFailedError(computerError);
-    error = refusal ?? computerError;
-    if (refusal && refusal !== computerError) startFailure = computerError;
-    computerFailed = true;
+  if (!deadline) {
+    try {
+      ctx.computer.lazy.throwIfFailed();
+    } catch (computerError) {
+      // Setup waits out a database outage, including one that kept a failed start unrecorded.
+      if (isDatabaseUnavailable(computerError)) throw computerError;
+      const refusal = [
+        computerError,
+        ...(computerError instanceof AggregateError ? computerError.errors : []),
+      ].find(
+        (cause) =>
+          cause instanceof SandboxRateLimitError ||
+          cause instanceof SandboxAllowanceUsedError ||
+          cause instanceof SandboxProviderAccountError,
+      );
+      if (!refusal && !computerNeedsRecovery(computerError))
+        throw new RunComputerFailedError(computerError);
+      error = refusal ?? computerError;
+      if (refusal && refusal !== computerError) startFailure = computerError;
+      computerFailed = true;
+    }
   }
   if (!ctx.state.terminalCheckpointComplete) {
     await ctx.computer.checkpoint.flush().catch(() => undefined);
   }
-  const message = redactSecrets(
-    computerFailed ? computerRunError(error) : userRunError(error),
-    ctx.secrets,
-  );
+  const message = deadline
+    ? RUN_DEADLINE_FAILURE.userSummary
+    : redactSecrets(computerFailed ? computerRunError(error) : userRunError(error), ctx.secrets);
   // Reply text the user watched stream in since the last saved message stays in the
   // thread, above the error, instead of vanishing with the live row.
   recordExplicitNoResponse(reply, reply.assistantTurnText);
@@ -152,6 +157,7 @@ export async function failRun(
       ? [{ kind: "text" as const, text: partialText }]
       : [];
   await ctx.settleRunningHelpers();
+  const failure = deadline ? RUN_DEADLINE_FAILURE : runFailureOf(message);
   const failed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
     threadId: thread.id,
@@ -163,6 +169,7 @@ export async function failRun(
     leaseFence: ctx.fence,
     outcome: "failed",
     error: message,
+    ...(failure ? { failure } : {}),
     ...(partialReply.length > 0 ? { partialReply } : {}),
   });
   if (!failed) return;
@@ -234,7 +241,8 @@ export async function failRun(
       refusal?.resetAt,
     );
   }
-  const retrying = !failed.continuationRunId && (await scheduleRoutineRetry(deps, run, error));
+  const retrying =
+    !deadline && !failed.continuationRunId && (await scheduleRoutineRetry(deps, run, error));
   // Nobody asked for a check-in, so its failure is not news to the user.
   if (
     runSendsFinishNotification(run.trigger) &&

@@ -63,6 +63,9 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
             createdAt: new Date(Date.now() - 1000),
           },
         });
+        const attempt = await prisma.attempt.create({
+          data: { runId: running.id, fence: 1, status: "running" },
+        });
         const queued = await prisma.run.create({
           data: { ...scope, taskId: task.id, status: "queued", trigger: "user" },
         });
@@ -156,6 +159,35 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
             select: { status: true },
           }),
         ).toEqual([{ status: "cancelled" }, { status: "cancelled" }]);
+        expect(await prisma.attempt.findUniqueOrThrow({ where: { id: attempt.id } })).toMatchObject({
+          status: "cancelled",
+          finishedAt: expect.any(Date),
+        });
+        expect(await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+          status: "cancelled",
+        });
+        const cancelledEvents = await prisma.event.findMany({
+          where: { runId: { in: [running.id, queued.id] }, type: "run.cancelled" },
+        });
+        expect(cancelledEvents).toHaveLength(2);
+        expect(cancelledEvents).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              payload: { reasonCode: "user_stop", requestedBy: "user" },
+              payloadVersion: 1,
+              actorType: "user",
+              actorId: actor.userId,
+              traceId: running.id,
+            }),
+            expect.objectContaining({
+              payload: { reasonCode: "user_stop", requestedBy: "user" },
+              payloadVersion: 1,
+              actorType: "user",
+              actorId: actor.userId,
+              traceId: queued.id,
+            }),
+          ]),
+        );
         expect(await threadSnapshot({ prisma }, target)).toMatchObject({
           run: null,
           activeRuns: [],

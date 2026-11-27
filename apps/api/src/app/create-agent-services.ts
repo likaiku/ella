@@ -3,14 +3,13 @@ import type {
   ConnectorProvider,
   JobPublisher,
   JobQueueOrder,
-  ManagedConnectorProvider,
   ProductAnalytics,
   SandboxProvider,
   SecretStore,
 } from "@ella/adapter-kit";
 import type {
-  ComposioProvider,
   ConnectorRuntime,
+  ConnectorRuntimeOverrides,
   RemoteConnectorDependencies,
   RunRuntimeEnv,
 } from "@ella/adapters";
@@ -89,8 +88,8 @@ export interface ConnectorServicesInput {
   events: ThreadEvents;
   jobs: JobPublisher & JobQueueOrder;
   network?: RemoteConnectorDependencies;
-  composio?: ComposioProvider;
-  pipedream?: ManagedConnectorProvider;
+  primaryConnector?: ConnectorRuntimeOverrides["primaryConnector"];
+  secondaryConnector?: ConnectorRuntimeOverrides["secondaryConnector"];
   /** Test-only connector providers registered beside the configured ones. */
   connectors?: ConnectorProvider[];
 }
@@ -103,8 +102,8 @@ export function createConnectorServices(input: ConnectorServicesInput): Connecto
     { prisma, secrets, events, jobs },
     {
       network: input.network,
-      composio: input.composio,
-      pipedream: input.pipedream,
+      primaryConnector: input.primaryConnector,
+      secondaryConnector: input.secondaryConnector,
       connectors: input.connectors,
     },
   );

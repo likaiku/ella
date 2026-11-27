@@ -1,6 +1,6 @@
 import type { AgentRuntimeEvent } from "@ella/adapter-kit";
 import { isBackgroundRunTrigger, redactSecrets, redactSecretsAfter } from "@ella/core";
-import { RunHistoryWriteError, recordUsage } from "@ella/db";
+import { completeRunPause, RunHistoryWriteError, recordUsage } from "@ella/db";
 import { bestEffort } from "@ella/logging";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { withRuntimeCleanup } from "../../runtime/runtime-stream.js";
@@ -183,7 +183,13 @@ async function runLeaseLost(ctx: RunContext, active = () => true) {
   lease.lastCheckAt = now;
   const still = await deps.prisma.run.findUnique({
     where: { id: runId },
-    select: { status: true, leaseOwner: true, leaseFence: true, checkpoint: true },
+    select: {
+      status: true,
+      leaseOwner: true,
+      leaseFence: true,
+      checkpoint: true,
+      pausedAt: true,
+    },
   });
   if (!active()) return false;
   if (!still || still.status === "cancelled" || still.leaseOwner !== workerId) {
@@ -195,6 +201,10 @@ async function runLeaseLost(ctx: RunContext, active = () => true) {
     // fence): only this attempt's writes must stop, the run's state stays.
     lease.valid = false;
     return true;
+  }
+  if (still.pausedAt) {
+    ctx.pauseController.abort();
+    return false;
   }
   const releasedHold = takeoverCheckpointOf(still.checkpoint);
   if (ctx.computer.heldForTakeover && releasedHold) {
@@ -321,17 +331,39 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
 }
 
 /**
- * The process is stopping and the turn finished a step: keep its narration, save the turn and
- * queue the run, so another process resumes with the next model call instead of repeating one.
- * Returns whether the turn ends here; when any part fails the turn goes on in this process, and
- * the shutdown path hands it back if it is still running at the drain limit.
+ * Ends a turn at a complete checkpoint when the user pauses or the process stops. A pause that
+ * commits ends the turn even if notification fails; shutdown may continue if hand-back fails.
  */
 async function handBackBetweenSteps(ctx: RunContext, checkpoint: string): Promise<boolean> {
-  const { deps, runId, workerId, fence } = ctx;
+  const { deps, run, runId, workerId, fence, thread, bot } = ctx;
   const ended = await bestEffort(
     "run.hand_back",
     (async () => {
       await publishMidTurnNarration(ctx);
+      if (ctx.pauseController.signal.aborted) {
+        await ctx.computer.checkpoint.flush();
+        const paused = await completeRunPause(deps.prisma, {
+          runId,
+          spaceId: run.spaceId,
+          threadId: thread.id,
+          botId: bot.id,
+          workerId,
+          fence,
+          attemptId: ctx.attempt.id,
+          checkpoint,
+        });
+        if (!paused) return false;
+        ctx.state.lease.completed = true;
+        await bestEffort(
+          "notify paused run",
+          Promise.resolve().then(() => deps.events.notify(paused.threadId, paused.seq)),
+        );
+        await bestEffort(
+          "signal paused run",
+          Promise.resolve().then(() => deps.events.publishSpaceChange?.(run.spaceId, "runs")),
+        );
+        return true;
+      }
       // Saved before the flush, so a shutdown that cuts the flush short still resumes after
       // this step.
       await saveTurnCheckpoint(ctx, checkpoint, snapshotReply(ctx.state.reply));

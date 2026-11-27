@@ -768,6 +768,8 @@ export interface AgentRunRequest {
    * call; one that does not keeps going until the turn ends or `signal` aborts.
    */
   yieldSignal?: AbortSignal;
+  /** Aborts when the user asked to pause; unlike shutdown, model-only turns can yield too. */
+  pauseSignal?: AbortSignal;
   /** Human answer or takeover outcome for the pending interaction. Never secret input. */
   resumeToolResult?: { content: Array<{ type: "text"; text: string }> };
   script?: ScriptedTurn[];

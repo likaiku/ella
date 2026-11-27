@@ -179,10 +179,10 @@ export async function observeShellCommand(
     quietMs?: number;
     onOutput?: (snapshot: ShellCommandSnapshot) => void;
   },
-): Promise<{
-  result: ShellCommandResult;
-  completion?: Promise<FinishedShellCommand>;
-}> {
+): Promise<
+  | { result: RunningShellCommand; completion: Promise<FinishedShellCommand> }
+  | { result: FinishedShellCommand; completion?: undefined }
+> {
   const idleMs = options.idleMs ?? SHELL_STREAM_IDLE_MS;
   const quietMs = options.quietMs ?? SHELL_STREAM_QUIET_MS;
   let stdout = "";

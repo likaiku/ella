@@ -98,7 +98,20 @@ describePostgres("a deactivated account's work (PostgreSQL)", () => {
       where: { runId: { in: [queued.id, waiting.id] }, type: "run.cancelled" },
     });
     expect(cancelled).toHaveLength(2);
-    expect(cancelled[0]?.payload).toMatchObject({ reason: "account_deactivated" });
+    expect(cancelled).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          payloadVersion: 1,
+          payload: { reasonCode: "account_deactivated", requestedBy: "system" },
+          actorType: "system",
+          traceId: expect.any(String),
+        }),
+      ]),
+    );
+    for (const event of cancelled) {
+      expect(event.actorId).toBe(event.runId);
+      expect(event.traceId).toBe(event.runId);
+    }
     expect(await system.task.findUniqueOrThrow({ where: { id: queued.taskId } })).toMatchObject({
       status: "cancelled",
     });

@@ -186,6 +186,7 @@ export async function createRunContext(
     context,
     abortController: runAbortController,
     runtimeAbortController: new AbortController(),
+    pauseController: new AbortController(),
     fleetRun,
     secrets: runSecrets,
     source: {

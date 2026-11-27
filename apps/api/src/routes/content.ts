@@ -1,5 +1,11 @@
 import type { UsageOperationKind } from "@ella/adapter-kit";
-import { planLimitsReader, readMemberPlanLimits, resolveBotWorkspacePath } from "@ella/adapters";
+import {
+  finishRunCancellation,
+  planLimitsReader,
+  readMemberPlanLimits,
+  resolveBotWorkspacePath,
+  wakeRun,
+} from "@ella/adapters";
 import type { ExportManifest } from "@ella/contracts";
 import { attachmentMaxBytes, resolveBotAvatarSet } from "@ella/contracts";
 import {
@@ -21,6 +27,17 @@ import {
   listSpaceArtifacts,
 } from "../content/artifacts.js";
 import { querySpaceSearch } from "../content/search.js";
+import {
+  cancelSpaceRun,
+  pauseSpaceRun,
+  resumeSpaceRun,
+  retrySpaceRun,
+} from "../threads/run-controls.js";
+import {
+  getSpaceRunChildren,
+  getSpaceRunDetail,
+  getSpaceRunEvents,
+} from "../threads/run-detail.js";
 import { listSpaceRuns } from "../threads/runs.js";
 import { loadAllMessages } from "../threads/thread-message-pages.js";
 import type { RouterContext } from "./context.js";
@@ -550,6 +567,37 @@ export function contentRoutes(ctx: RouterContext) {
       list: authed.runs.list.handler(async ({ context, input }) => ({
         runs: await listSpaceRuns(deps.prisma, context.actor, input.filter, input.status),
       })),
+      get: authed.runs.get.handler(async ({ context, input }) =>
+        getSpaceRunDetail(deps.prisma, context.actor, input.runId),
+      ),
+      events: authed.runs.events.handler(async ({ context, input }) =>
+        getSpaceRunEvents(deps.prisma, context.actor, input),
+      ),
+      children: authed.runs.children.handler(async ({ context, input }) =>
+        getSpaceRunChildren(deps.prisma, context.actor, input),
+      ),
+      cancel: authed.runs.cancel.handler(async ({ context, input }) =>
+        cancelSpaceRun(deps.prisma, context.actor, input, (cleanup, requestId) =>
+          finishRunCancellation(deps, context.actor, cleanup, requestId),
+        ),
+      ),
+      retry: authed.runs.retry.handler(async ({ context, input }) =>
+        retrySpaceRun(deps.prisma, context.actor, input, async ({ retryRunId }) => {
+          await wakeRun(deps.jobs, retryRunId);
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "runs");
+        }),
+      ),
+      pause: authed.runs.pause.handler(async ({ context, input }) =>
+        pauseSpaceRun(deps.prisma, context.actor, input, async () => {
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "runs");
+        }),
+      ),
+      resume: authed.runs.resume.handler(async ({ context, input }) =>
+        resumeSpaceRun(deps.prisma, context.actor, input, async () => {
+          await wakeRun(deps.jobs, input.runId);
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "runs");
+        }),
+      ),
     },
   };
 }

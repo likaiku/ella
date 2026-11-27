@@ -12,6 +12,7 @@ import type {
 import { dispatchBackgroundJob } from "@ella/adapter-kit";
 import type { DatabaseOutage, Prisma, PrismaClient } from "@ella/db";
 import {
+  clearCrashedPauseRequests,
   databaseOutage,
   endTakeoverWaits,
   isTooManyDatabaseConnections,
@@ -183,15 +184,16 @@ export class RunJobPublisher implements JobPublisher, JobQueueOrder {
 
   async enqueue(job: BackgroundJob): Promise<void> {
     if (job.name !== "run.continue") return this.background.enqueue(job);
-    await this.prisma.run.updateMany({
+    const updated = await this.prisma.run.updateMany({
       where: {
         id: job.payload.runId,
         status: { in: RESUMABLE },
+        pausedAt: null,
         ...(job.keepExisting ? { wakeAt: null } : {}),
       },
       data: { wakeAt: job.availableAt ?? new Date() },
     });
-    this.starter.start(job.payload.runId, job.availableAt);
+    if (updated.count === 1) this.starter.start(job.payload.runId, job.availableAt);
   }
 
   async enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void> {
@@ -407,12 +409,33 @@ export class RunWorkerHost implements JobWorkerHost {
       this.laneDone.background = false;
       this.wakeRequested = false;
     }
+    await this.clearExpiredPauseRequests();
     if (!this.laneDone.interactive) await this.scanLane("interactive");
     if (!this.stopping && !this.laneDone.background) await this.scanLane("background");
     if (this.laneDone.interactive && this.laneDone.background) {
       this.laneDone.interactive = false;
       this.laneDone.background = false;
     } else this.scanAgain = true;
+  }
+
+  private async clearExpiredPauseRequests(): Promise<void> {
+    const batchSize = this.options.batchSize ?? 100;
+    while (!this.stopping) {
+      const now = new Date();
+      const rows = await this.prisma.run.findMany({
+        where: {
+          status: { in: ["leased", "running"] },
+          pausedAt: { not: null },
+          leaseExpiresAt: { lte: now },
+        },
+        orderBy: { id: "asc" },
+        take: batchSize,
+        select: { id: true },
+      });
+      if (rows.length === 0) return;
+      await clearCrashedPauseRequests(this.prisma, rows.map((row) => row.id), now);
+      if (rows.length < batchSize) return;
+    }
   }
 
   private async scanLane(lane: "interactive" | "background"): Promise<void> {
@@ -428,6 +451,7 @@ export class RunWorkerHost implements JobWorkerHost {
           lane === "background"
             ? { in: ["routine", "reaction"] }
             : { notIn: ["routine", "reaction"] },
+        pausedAt: null,
         ...(cursor
           ? {
               AND: [

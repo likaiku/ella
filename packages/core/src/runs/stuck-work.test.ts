@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isAgedStuckWork,
   isStuckWorkStatus,
+  RUN_LIFETIME_TIMEOUT_MS,
+  runLifetimeTimeoutFromSource,
   STUCK_WORK_EXPIRE_AFTER_MS,
   STUCK_WORK_NOTIFY_AFTER_MS,
   stuckWorkAction,
@@ -59,6 +61,23 @@ describe("stuck work age", () => {
       title: "Ada still needs you",
     });
     expect(stuckWorkReminder("queued", "Ada").kind).toBe("help");
+  });
+});
+
+describe("run lifetime timeout", () => {
+  it("uses six hours by default and accepts only finite values from one minute to thirty days", () => {
+    expect(RUN_LIFETIME_TIMEOUT_MS).toBe(6 * 60 * 60 * 1000);
+    expect(runLifetimeTimeoutFromSource({})).toBe(RUN_LIFETIME_TIMEOUT_MS);
+    expect(runLifetimeTimeoutFromSource({ RUN_LIFETIME_TIMEOUT_MS: " 90000 " })).toBe(90_000);
+    expect(runLifetimeTimeoutFromSource({ RUN_LIFETIME_TIMEOUT_MS: "60000" })).toBe(60_000);
+    expect(
+      runLifetimeTimeoutFromSource({ RUN_LIFETIME_TIMEOUT_MS: String(30 * 24 * 60 * 60 * 1000) }),
+    ).toBe(30 * 24 * 60 * 60 * 1000);
+    for (const value of ["", "  ", "nope", "0", "-1", "59999", "2592000001", "Infinity"]) {
+      expect(runLifetimeTimeoutFromSource({ RUN_LIFETIME_TIMEOUT_MS: value })).toBe(
+        RUN_LIFETIME_TIMEOUT_MS,
+      );
+    }
   });
 });
 

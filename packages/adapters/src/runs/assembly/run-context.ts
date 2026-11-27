@@ -327,6 +327,8 @@ export interface RunContext {
   abortController: AbortController;
   /** Stops the model and its next tool calls; the run's own signal stays live to save and finish. */
   runtimeAbortController: AbortController;
+  /** Ends this turn at a complete checkpoint without aborting its in-flight provider call. */
+  pauseController: AbortController;
   fleetRun: FleetRun;
   /** Every value redacted from what this run shows or stores. Grows during the run. */
   secrets: string[];

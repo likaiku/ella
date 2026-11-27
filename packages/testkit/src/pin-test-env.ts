@@ -22,6 +22,51 @@ if (dom) {
   });
 }
 
+// jsdom has no IntersectionObserver; the shared motion surfaces watch visibility with one.
+if (dom && !("IntersectionObserver" in globalThis)) {
+  Object.defineProperty(globalThis, "IntersectionObserver", {
+    configurable: true,
+    writable: true,
+    value: class {
+      readonly callback: (
+        entries: Array<{ target: Element; isIntersecting: boolean; intersectionRatio: number }>,
+        observer: unknown,
+      ) => void;
+      constructor(
+        callback: (
+          entries: Array<{ target: Element; isIntersecting: boolean; intersectionRatio: number }>,
+          observer: unknown,
+        ) => void,
+      ) {
+        this.callback = callback;
+      }
+      // Without a viewport everything is in view, so lazy content still loads.
+      // The entry carries its target: watchers key their state on it.
+      observe(target: Element) {
+        this.callback([{ target, isIntersecting: true, intersectionRatio: 1 }], this);
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    },
+  });
+}
+
+// jsdom has no ResizeObserver; the shared BEUI surfaces measure their content with one.
+if (dom && !("ResizeObserver" in globalThis)) {
+  Object.defineProperty(globalThis, "ResizeObserver", {
+    configurable: true,
+    writable: true,
+    value: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  });
+}
+
 /**
  * `pnpm test` must stay emulator-only even when a developer .env points at
  * Pi, Docker, Graphile, or live Composio. Opt-in canaries set VERIFY_PROVIDERS.
@@ -72,6 +117,19 @@ delete process.env.SENTRY_DSN;
 delete process.env.SENTRY_BROWSER_DSN;
 if (!process.env.VERIFY_LOGGING) {
   process.env.LOG_LEVEL = "off";
+}
+
+// Tests must never inherit a developer's proxy or Node's host proxy mode.
+delete process.env.NODE_USE_ENV_PROXY;
+for (const name of [
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+]) {
+  delete process.env[name];
 }
 
 // Tests must never export product analytics to a configured collector.

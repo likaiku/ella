@@ -10,7 +10,7 @@ import {
   COMPUTER_RECOVERY_REQUIRED_ERROR,
   COMPUTER_START_FAILED_ERROR,
 } from "@ella/contracts";
-import { normalizeRunError } from "@ella/core";
+import { MODEL_CONTEXT_TOO_SMALL_ERROR, normalizeRunError } from "@ella/core";
 import { databaseOutage } from "@ella/db";
 import type { TestSink } from "@ella/logging";
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
@@ -24,12 +24,14 @@ import { returnHelperOutcome } from "../../tasks/background-helpers.js";
 import { RunComputerFailedError } from "../assembly/run-computer.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
+  claimRun,
   failRunBeforeTurn,
   PausedTurnToolsUnavailableError,
   RUN_SETUP_FAILURE_REASON_MAX,
   requeueComputerRun,
   retryRunSetup,
   startNextWaitingRun,
+  writeComputerRunRequeue,
 } from "./run-lifecycle.js";
 import { notifyRun } from "./run-notifications.js";
 
@@ -47,6 +49,78 @@ function deps(next: { id: string } | null) {
     enqueue,
   };
 }
+
+describe("claiming a run", () => {
+  it("does not claim a stale snapshot after a pause request commits", async () => {
+    const updateMany = vi.fn(async ({ where }: { where: { pausedAt?: unknown } }) => ({
+      count: where.pausedAt === null ? 0 : 1,
+    }));
+    const deps = {
+      prisma: {
+        $transaction: vi.fn(async (callback: (client: unknown) => unknown) =>
+          callback({
+            $queryRaw: vi.fn(),
+            space: { findUnique: vi.fn(async () => ({ deletingAt: null })) },
+            run: { updateMany },
+          }),
+        ),
+        run: {
+          updateMany,
+          findUniqueOrThrow: vi.fn(async () => ({ status: "leased" })),
+        },
+      },
+    } as unknown as ExecutorDeps;
+    const snapshot = {
+      id: "run-1",
+      spaceId: "space-1",
+      botId: "bot-1",
+      trigger: "user",
+      status: "running",
+      checkpoint: null,
+      leaseFence: 1,
+      startedAt: new Date(),
+      createdAt: new Date(),
+    };
+
+    expect(await claimRun(deps, snapshot, "worker-2")).toBeUndefined();
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ pausedAt: null }) }),
+    );
+  });
+
+  it("does not claim a stale snapshot after its bot is archived", async () => {
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const deps = {
+      prisma: {
+        $transaction: vi.fn(async (callback: (client: unknown) => unknown) =>
+          callback({
+            $queryRaw: vi.fn(async () => []),
+            space: { findUnique: vi.fn(async () => ({ deletingAt: null })) },
+            run: { updateMany },
+          }),
+        ),
+        run: {
+          updateMany,
+          findUniqueOrThrow: vi.fn(async () => ({ status: "leased" })),
+        },
+      },
+    } as unknown as ExecutorDeps;
+    const snapshot = {
+      id: "run-1",
+      spaceId: "space-1",
+      botId: "bot-1",
+      trigger: "user",
+      status: "queued",
+      checkpoint: null,
+      leaseFence: 1,
+      startedAt: null,
+      createdAt: new Date(),
+    };
+
+    expect(await claimRun(deps, snapshot, "worker-2")).toBeUndefined();
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+});
 
 describe("starting the next run waiting for a bot's computer", () => {
   it("starts the oldest other due run of the bot, leaving failure backoff alone", async () => {
@@ -89,6 +163,16 @@ describe("parking a run until its bot's computer is released", () => {
     };
   }
 
+  it("clears a pending pause when setup failure parks the run for another attempt", async () => {
+    const queued = parking();
+    await writeComputerRunRequeue(queued.deps, "run", "worker", 3, null);
+    expect(queued.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "queued", pausedAt: null }),
+      }),
+    );
+  });
+
   it("leaves the run due for the release, and a takeover wait for its person", async () => {
     const now = new Date("2026-11-01T12:00:00Z");
     vi.useFakeTimers({ now });
@@ -117,6 +201,38 @@ describe("parking a run until its bot's computer is released", () => {
 });
 
 describe("failing a run before its turn", () => {
+  it("records a strict retry decision only for classified failures", async () => {
+    const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
+    const deps = { events: { finalizeRun } } as unknown as ExecutorDeps;
+    const run = {
+      id: "run",
+      spaceId: "space",
+      userId: "user",
+      botId: "bot",
+      threadId: "thread",
+      taskId: "task",
+      trigger: "user",
+    };
+    const lease = { attemptId: "attempt", workerId: "worker", fence: 1 };
+
+    await failRunBeforeTurn(deps, run, "Chief", lease, MODEL_CONTEXT_TOO_SMALL_ERROR);
+    expect(finalizeRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        failure: {
+          code: "provider_context",
+          kind: "context",
+          retryable: false,
+          userSummary: MODEL_CONTEXT_TOO_SMALL_ERROR,
+        },
+      }),
+    );
+
+    await failRunBeforeTurn(deps, run, "Chief", lease, "unclassified upstream diagnostic");
+    expect(finalizeRun).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ failure: expect.anything() }),
+    );
+  });
+
   it("brings a background helper's failure back to its chat instead of pushing a notice", async () => {
     const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
     const deps = { events: { finalizeRun } } as unknown as ExecutorDeps;
