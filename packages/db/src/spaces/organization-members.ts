@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { OrganizationRole } from "@ella/contracts";
 import { ClientError } from "@ella/core";
-import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
+import { GUEST_ROLE, LIVE_ORGANIZATION } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import { isOwnerRole, organizationRole } from "./roles.js";
 import { createOwnSpace, lockOrganizationSpaces, MAX_SPACES_PER_MEMBER } from "./spaces.js";
+
+export { organizationRole };
 
 export const ORGANIZATION_INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Pending invitations per organization, so a mistaken or abusive batch of email stays small. */
@@ -103,12 +106,6 @@ export class OwnedOrganizationHasMembersError extends ClientError {
     super("CONFLICT", "Remove the other members of your organization before deleting your account");
     this.name = "OwnedOrganizationHasMembersError";
   }
-}
-
-/** The role shown and checked for a stored Better Auth role; guests are never listed. */
-export function organizationRole(role: string): OrganizationRole {
-  if (isOwnerRole(role)) return "owner";
-  return role.split(",").some((value) => value.trim() === "admin") ? "admin" : "member";
 }
 
 /** Serializes one organization's membership changes, so each check holds until it commits. */

@@ -30,6 +30,7 @@ export default function NewOrganization() {
       const created = await send("organizations/create", { name: ask.name });
       const target = {
         ...created,
+        kind: "enterprise" as const,
         spaceIds: [created.defaultSpaceId],
         canManage: true,
         role: "owner" as const,

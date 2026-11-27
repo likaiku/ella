@@ -75,6 +75,13 @@ export const spacesRpc = {
     remove: oc
       .input(z.object({ organizationId: Id }))
       .output(z.object({ ok: z.literal(true), activeSpaceId: Id })),
+    /**
+     * Members leave as themselves. The only owner, and anyone still owning one of its Spaces,
+     * hands it over or deletes it first; a personal workspace is never left.
+     */
+    leave: oc
+      .input(z.object({ organizationId: Id }))
+      .output(z.object({ ok: z.literal(true), activeSpaceId: Id })),
     members: {
       list: oc.input(z.object({ organizationId: Id })).output(OrganizationMembersSchema),
       /** Owner and admins. The owner's role never changes. */

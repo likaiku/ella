@@ -27,7 +27,7 @@ import { isBlockedAuthPath, publicSignInProviders } from "@ella/auth";
 import type { AuthCapabilities } from "@ella/contracts";
 import { PLUGIN_SUBMISSIONS_PATH, SERVER_BUILD_HEADER } from "@ella/contracts";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
-import { databaseOutage, requireMembership, runAsSystem } from "@ella/db";
+import { databaseOutage, resolveWorkspace, runAsSystem } from "@ella/db";
 import type { Logger } from "@ella/logging";
 import { enrichLogContext, getLogger } from "@ella/logging";
 import { requestLogging } from "@ella/logging/hono";
@@ -55,9 +55,9 @@ import { marketingEmailRoutes } from "../email/marketing-email.js";
 import type { AppEnv } from "../env.js";
 import { mountAppAssociation, nativePasskeys } from "../http/app-association.js";
 import {
-  actorFromMembership,
   isTrustedOrigin,
   withAuthLibraryFailures,
+  workspaceFromMembership,
 } from "../http/auth-request.js";
 import { clientBuildMiddleware, readDeployedWebBuild } from "../http/client-build.js";
 import type { createClientIpResolver } from "../http/client-ip.js";
@@ -504,15 +504,15 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
     // The bearer plugin turns a signed `Authorization: Bearer` into the session cookie.
     const session = await readSession(request, disableRefresh);
     if (!session?.user) return null;
-    const actor = await actorFromMembership(
-      requireMembership(
+    const resolved = await workspaceFromMembership(
+      resolveWorkspace(
         prisma,
         session.user,
         request.headers.get("x-ella-space-id"),
         session.session,
       ),
     );
-    return actor && { actor, sessionId: session.session.id };
+    return resolved && { ...resolved, sessionId: session.session.id };
   };
   const sessionActor = async (request: Request) => (await requestSession(request))?.actor ?? null;
   if (userDeviceHub && userDevices) {
@@ -556,6 +556,7 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
       prefix: "/rpc",
       context: {
         actor,
+        workspace: session?.workspace ?? null,
         sessionId: session?.sessionId,
         nativeSessionId:
           c.req.header("origin") === "ella://" &&

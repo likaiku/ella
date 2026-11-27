@@ -18,16 +18,23 @@ function newId(): string {
  */
 export async function createOrganizationWithDefaultSpace(
   prisma: OrganizationClient,
-  input: { userId: string; orgId: string; name: string; slug: string },
+  input: {
+    userId: string;
+    orgId: string;
+    name: string;
+    slug: string;
+    kind: "personal" | "enterprise";
+  },
 ): Promise<string> {
-  const { userId, name, slug } = input;
+  const { userId, name, slug, kind } = input;
   let orgId = input.orgId;
   try {
     await prisma.organization.create({
-      data: { id: orgId, name, slug, createdAt: new Date() },
+      data: { id: orgId, name, slug, kind, createdAt: new Date() },
     });
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
+    // The slug identifies the row, so a collision is this user's concurrent bootstrap.
     orgId = (await prisma.organization.findUniqueOrThrow({ where: { slug } })).id;
   }
   // Before the Space, so the trigger joining members to the default Space finds none and the
@@ -98,13 +105,21 @@ export async function bootstrapUserSpace(
   prisma: PrismaClient,
   user: { id: string },
 ): Promise<{ spaceId: string }> {
-  // Concurrent bootstraps for the same user (e.g. overlapping first phone inbounds) share the slug.
+  // The slug carries the whole user id, so a collision can only be this user's own concurrent
+  // bootstrap, never another user whose id shares the prefix.
   const spaceId = await createOrganizationWithDefaultSpace(prisma, {
     userId: user.id,
     orgId: newId(),
     name: "Personal",
-    slug: `user-${user.id.slice(0, 12)}`,
+    slug: `user-${user.id}`,
+    kind: "personal",
   });
+  // A joined row is still checked: the workspace this user opens must be one they own.
+  const owned = await prisma.member.findFirst({
+    where: { organizationId: spaceId, userId: user.id, role: { contains: "owner" } },
+    select: { id: true },
+  });
+  if (!owned) throw new Error(`Personal workspace ${spaceId} is not owned by its user`);
   await prisma.deploymentSettings.upsert({
     where: { id: "default" },
     create: { id: "default" },

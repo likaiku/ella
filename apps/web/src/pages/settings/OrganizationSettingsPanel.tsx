@@ -1,4 +1,8 @@
-import { canDeleteOrganization, canManageOrganizationMembers } from "@ella/core";
+import {
+  canDeleteOrganization,
+  canLeaveOrganization,
+  canManageOrganizationMembers,
+} from "@ella/core";
 import {
   Button,
   DropdownMenu,
@@ -48,11 +52,12 @@ export function OrganizationSettingsPanel({
   );
 }
 
-/** In the page header: the organization's activity log and, when allowed, its deletion. */
+/** In the page header: the organization's activity log and, when allowed, leaving or deleting it. */
 export function OrganizationOptionsMenu({ onActivityLog }: { onActivityLog: () => void }) {
   const { t } = useLingui();
   const { organizations, activeOrganizationId } = useOrganizations();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingLeave, setConfirmingLeave] = useState(false);
   const organization = organizations.find((candidate) => candidate.id === activeOrganizationId);
   if (!organization) return null;
   return (
@@ -74,6 +79,11 @@ export function OrganizationOptionsMenu({ onActivityLog }: { onActivityLog: () =
           <DropdownMenuItem onClick={onActivityLog}>
             <Trans>Activity log</Trans>
           </DropdownMenuItem>
+          {canLeaveOrganization(organization) ? (
+            <DropdownMenuItem variant="destructive" onClick={() => setConfirmingLeave(true)}>
+              <Trans>Leave organization</Trans>
+            </DropdownMenuItem>
+          ) : null}
           {canDeleteOrganization(organizations, organization) ? (
             <DropdownMenuItem variant="destructive" onClick={() => setConfirmingDelete(true)}>
               <Trans>Delete organization</Trans>
@@ -86,6 +96,13 @@ export function OrganizationOptionsMenu({ onActivityLog }: { onActivityLog: () =
           organization={organization}
           onCancel={() => setConfirmingDelete(false)}
           onConfirm={() => removeOrganization(organization)}
+        />
+      ) : null}
+      {confirmingLeave ? (
+        <LeaveOrganizationDialog
+          organization={organization}
+          onCancel={() => setConfirmingLeave(false)}
+          onConfirm={() => leaveOrganization(organization)}
         />
       ) : null}
     </>
@@ -218,6 +235,44 @@ export async function removeOrganization(organization: Organization): Promise<vo
   const { activeSpaceId } = await rpc.organizations.remove({ organizationId: organization.id });
   if (!selectSpace(activeSpaceId)) clearSpaceSelection();
   window.location.assign("/");
+}
+
+/** Leaves it, then reloads into the Space the server chose. */
+export async function leaveOrganization(organization: Organization): Promise<void> {
+  const { activeSpaceId } = await rpc.organizations.leave({ organizationId: organization.id });
+  if (!selectSpace(activeSpaceId)) clearSpaceSelection();
+  window.location.assign("/");
+}
+
+export function LeaveOrganizationDialog({
+  organization,
+  onCancel,
+  onConfirm,
+}: {
+  organization: Organization;
+  onCancel: () => void;
+  onConfirm: () => Promise<void>;
+}) {
+  const [leaving, setLeaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <ConfirmDialog
+      onCancel={onCancel}
+      title={<Trans>Leave {organization.name}?</Trans>}
+      description={<Trans>You lose access to its Spaces. What you made there stays.</Trans>}
+      error={error}
+      busy={leaving}
+      onConfirm={() => {
+        setLeaving(true);
+        setError(null);
+        void onConfirm().catch((reason: unknown) => {
+          setError(errorText(reason));
+          setLeaving(false);
+        });
+      }}
+      confirmLabel={leaving ? <Trans>Leaving…</Trans> : <Trans>Leave</Trans>}
+    />
+  );
 }
 
 export function DeleteOrganizationDialog({

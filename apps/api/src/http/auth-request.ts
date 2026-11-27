@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { buildTrustedOrigins } from "@ella/auth";
 import type { Actor } from "@ella/contracts";
+import type { ResolvedWorkspace } from "@ella/db";
 import { databaseOutage, IsolationError } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import type { AppEnv } from "../env.js";
@@ -49,6 +50,18 @@ export function trustedRequestOrigins(
  * so a blip does not look like a rejected session.
  */
 export async function actorFromMembership(membership: Promise<Actor>): Promise<Actor | null> {
+  try {
+    return await membership;
+  } catch (error) {
+    if (error instanceof IsolationError) return null;
+    throw error;
+  }
+}
+
+/** The resolved workspace of a request, or null when its session holds no membership. */
+export async function workspaceFromMembership(
+  membership: Promise<ResolvedWorkspace>,
+): Promise<ResolvedWorkspace | null> {
   try {
     return await membership;
   } catch (error) {

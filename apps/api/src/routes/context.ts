@@ -1,4 +1,3 @@
-import { implement, ORPCError } from "@orpc/server";
 import { SecretStoreUnavailableError } from "@ella/adapter-kit";
 import type { CatalogReads } from "@ella/adapters";
 import {
@@ -54,8 +53,10 @@ import {
   modelSupportsRole,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@ella/contracts";
+import type { WorkspaceContext } from "@ella/db";
 import { createGroupRepos, createRepos, recordSecurityEvent, runAsTenant } from "@ella/db";
 import { bestEffort } from "@ella/logging";
+import { implement, ORPCError } from "@orpc/server";
 import { procedureSecurityEvent } from "../auth/security-audit.js";
 import { createAgentImportServices } from "../bots/agent-import-services.js";
 import { createAgentSkillsService } from "../bots/agent-skills.js";
@@ -102,6 +103,8 @@ export async function asTenant<T extends { output: unknown }>(
 export function createRouterContext(deps: RouterDeps) {
   const os = implement(appContract).$context<{
     actor: Actor | null;
+    /** The workspace the resolver opened for this request, so policy reads one shape. */
+    workspace?: WorkspaceContext | null;
     /** The signed-in session, so a push token ends with the session that registered it. */
     sessionId?: string;
     nativeSessionId?: string;

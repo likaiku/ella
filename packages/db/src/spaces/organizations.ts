@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import type { Actor, OrganizationList } from "@ella/contracts";
 import { ClientError } from "@ella/core";
 import { createOrganizationWithDefaultSpace } from "../account/bootstrap-user.js";
-import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION as LIVE } from "../billing/billing.js";
+import { LIVE_ORGANIZATION as LIVE } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
-import { organizationRole } from "./organization-members.js";
+import { GUEST_ROLE, isOwnerRole, organizationRole } from "./roles.js";
+import type { SpaceDeparture } from "./space-members.js";
+import { leaveSpace, SpaceOwnerCannotLeaveError } from "./space-members.js";
 import {
   claimSpaceForDeletion,
   homeOrganizationId,
@@ -67,10 +69,73 @@ export async function createOrganizationForUser(
         orgId,
         name,
         slug: `org-${randomUUID()}`,
+        kind: "enterprise",
       });
     }),
   );
   return { id: orgId, name, defaultSpaceId: orgId };
+}
+
+/** An organization the account shares with others is left from inside, never from a personal one. */
+export class PersonalWorkspaceLeaveError extends ClientError {
+  constructor() {
+    super("BAD_REQUEST", "Your personal workspace cannot be left");
+    this.name = "PersonalWorkspaceLeaveError";
+  }
+}
+
+export class OrganizationOwnerLeaveError extends ClientError {
+  constructor() {
+    super(
+      "BAD_REQUEST",
+      "An organization's owner cannot leave it; delete the organization instead",
+    );
+    this.name = "OrganizationOwnerLeaveError";
+  }
+}
+
+/**
+ * Takes someone out of an organization they belong to as a full member: they leave each of its
+ * Spaces as themselves, what they made there passes to each Space's owner, and their membership
+ * is removed. An owner deletes the organization instead, and someone who still owns a Space has
+ * to hand it over or delete it first. Each departure's follow-up runs once it commits.
+ */
+export async function leaveOrganization(
+  prisma: PrismaClient,
+  input: { userId: string; organizationId: string },
+  onDeparture: (departure: SpaceDeparture & { spaceId: string }) => Promise<void>,
+): Promise<void> {
+  const membership = await prisma.member.findUnique({
+    where: {
+      organizationId_userId: {
+        organizationId: input.organizationId,
+        userId: input.userId,
+      },
+    },
+    select: { role: true, organization: { select: { kind: true } } },
+  });
+  if (!membership || membership.role === GUEST_ROLE) throw new IsolationError();
+  if (membership.organization.kind === "personal") throw new PersonalWorkspaceLeaveError();
+  if (isOwnerRole(membership.role)) throw new OrganizationOwnerLeaveError();
+  const spaces = await prisma.spaceMember.findMany({
+    where: { organizationId: input.organizationId, userId: input.userId },
+    select: { spaceId: true, role: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  // Checked before the first departure, so a Space they own never leaves them half gone.
+  if (spaces.some((space) => isOwnerRole(space.role))) throw new SpaceOwnerCannotLeaveError();
+  for (const { spaceId } of spaces) {
+    const departure = await leaveSpace(prisma, { spaceId, userId: input.userId });
+    await onDeparture({ spaceId, ...departure });
+  }
+  await prisma.member.deleteMany({
+    where: { organizationId: input.organizationId, userId: input.userId },
+  });
+  // The organization no longer opens for them in this session.
+  await prisma.session.updateMany({
+    where: { userId: input.userId, activeOrganizationId: input.organizationId },
+    data: { activeOrganizationId: null },
+  });
 }
 
 /**
@@ -89,6 +154,7 @@ export async function listMemberOrganizations(
       select: {
         id: true,
         name: true,
+        kind: true,
         spaces: { where: { isDefault: true }, select: { id: true }, take: 1 },
         members: { where: { userId: actor.userId }, select: { role: true }, take: 1 },
         _count: { select: { members: { where: { role: { not: GUEST_ROLE } } } } },
@@ -114,6 +180,7 @@ export async function listMemberOrganizations(
       return {
         id: organization.id,
         name: organization.name,
+        kind: organization.kind === "personal" ? "personal" : "enterprise",
         // Another member's default Space is not theirs: they land in their own.
         defaultSpaceId:
           own.find((membership) => membership.spaceId === defaultSpaceId)?.spaceId ??

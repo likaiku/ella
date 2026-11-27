@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canDeleteOrganization,
+  canLeaveOrganization,
   canManageOrganizationMembers,
   organizationLandingSpaceId,
   organizationOfSpace,
@@ -62,6 +63,15 @@ describe("canManageOrganizationMembers", () => {
     expect(canManageOrganizationMembers(home)).toBe(true);
     expect(canManageOrganizationMembers({ ...home, role: "admin" })).toBe(true);
     expect(canManageOrganizationMembers({ ...home, role: "member" })).toBe(false);
+  });
+});
+
+describe("canLeaveOrganization", () => {
+  it("is for anyone but an enterprise's owner, and never for a personal workspace", () => {
+    expect(canLeaveOrganization({ ...work, kind: "enterprise", role: "admin" })).toBe(true);
+    expect(canLeaveOrganization({ ...work, kind: "enterprise", role: "member" })).toBe(true);
+    expect(canLeaveOrganization({ ...work, kind: "enterprise", role: "owner" })).toBe(false);
+    expect(canLeaveOrganization({ ...work, kind: "personal", role: "admin" })).toBe(false);
   });
 });
 

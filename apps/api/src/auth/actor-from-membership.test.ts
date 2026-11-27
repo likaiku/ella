@@ -14,9 +14,18 @@ const user = { id: actor.userId, email: actor.email };
 function prisma(options: { membership: boolean; failure?: Error }) {
   return {
     spaceMember: {
-      findFirst: vi.fn(async () => {
+      findUnique: vi.fn(async () => {
         if (options.failure) throw options.failure;
-        return options.membership ? { spaceId: actor.spaceId } : null;
+        if (!options.membership) return null;
+        return {
+          id: "space-member-1",
+          spaceId: actor.spaceId,
+          role: "owner",
+          space: {
+            organizationId: "org-1",
+            organization: { kind: "enterprise", members: [{ role: "owner" }] },
+          },
+        };
       }),
     },
     deploymentSettings: {

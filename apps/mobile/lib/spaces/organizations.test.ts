@@ -42,6 +42,7 @@ vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 const work: Organization = {
   id: "org-work",
   name: "Work",
+  kind: "enterprise",
   defaultSpaceId: "space-a1",
   spaceIds: ["space-a1", "space-a2"],
   canManage: true,
@@ -51,6 +52,7 @@ const work: Organization = {
 const home: Organization = {
   id: "org-home",
   name: "Home",
+  kind: "personal",
   defaultSpaceId: "space-b1",
   spaceIds: ["space-b1", "space-b2"],
   canManage: true,
@@ -121,6 +123,7 @@ describe("switchOrganization", () => {
     const third: Organization = {
       id: "org-side",
       name: "Side",
+      kind: "enterprise",
       defaultSpaceId: "space-c1",
       spaceIds: ["space-c1"],
       canManage: true,

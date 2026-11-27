@@ -40,6 +40,11 @@ export function canManageOrganizationMembers(organization: Organization): boolea
   return organization.role !== "member";
 }
 
+/** Anyone but its owner may leave a company workspace; a personal one is never left. */
+export function canLeaveOrganization(organization: Organization): boolean {
+  return organization.kind === "enterprise" && organization.role !== "owner";
+}
+
 /**
  * Who an address typed into a Space's invite belongs to: someone already in the Space, someone in
  * its organization to add directly, or someone from outside, who joins this Space alone. Null

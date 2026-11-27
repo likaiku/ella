@@ -22,6 +22,7 @@ import {
   OwnedOrganizationHasMembersError,
   personalOrganizationIds,
   recordSecurityEvent,
+  runAsSystem,
   SpaceDeletionInProgressError,
 } from "@ella/db";
 import { bestEffort } from "@ella/logging";
@@ -225,11 +226,15 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
    */
   const claimable = async (userId: string) => {
     if (!env.directoryProvisioning) return false;
-    const [subject, membership, user] = await Promise.all([
-      prisma.scimSubject.findUnique({ where: { userId }, select: { profileSourceId: true } }),
-      prisma.spaceMember.findFirst({ where: { userId }, select: { userId: true } }),
-      prisma.user.findUnique({ where: { id: userId }, select: { deactivatedAt: true } }),
-    ]);
+    const [subject, membership, user] = await runAsSystem(
+      "read whether a directory account is claimable",
+      () =>
+        Promise.all([
+          prisma.scimSubject.findUnique({ where: { userId }, select: { profileSourceId: true } }),
+          prisma.spaceMember.findFirst({ where: { userId }, select: { userId: true } }),
+          prisma.user.findUnique({ where: { id: userId }, select: { deactivatedAt: true } }),
+        ]),
+    );
     // A deactivated account takes no new login, so nothing is linked while it is off.
     return Boolean(subject?.profileSourceId) && !membership && !user?.deactivatedAt;
   };
@@ -463,19 +468,24 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               throw new APIError("CONFLICT", { message: error.message });
             throw error;
           }
-          const organizationIds = await personalOrganizationIds(prisma, user.id);
+          const organizationIds = await runAsSystem(
+            "find a deleted account's personal workspaces",
+            () => personalOrganizationIds(prisma, user.id),
+          );
 
-          await prisma.$transaction(async (tx) => {
-            // Messaging identities are deliberately FK-free, so clear them
-            // here or the unique address would point at a deleted bot forever.
-            await tx.messagingIdentity.deleteMany({
-              where: { userId: user.id },
-            });
-            await tx.passkey.deleteMany({ where: { userId: user.id } });
-            await tx.organization.deleteMany({
-              where: { id: { in: organizationIds } },
-            });
-          });
+          await runAsSystem("delete an account's personal workspaces", () =>
+            prisma.$transaction(async (tx) => {
+              // Messaging identities are deliberately FK-free, so clear them
+              // here or the unique address would point at a deleted bot forever.
+              await tx.messagingIdentity.deleteMany({
+                where: { userId: user.id },
+              });
+              await tx.passkey.deleteMany({ where: { userId: user.id } });
+              await tx.organization.deleteMany({
+                where: { id: { in: organizationIds } },
+              });
+            }),
+          );
         },
         afterDelete: async (user) => {
           await recordSecurityEvent({ type: "auth.account.deleted", userId: user.id });
@@ -793,8 +803,11 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
               });
             }
             // Only admitted sessions provision a workspace; never assign administration.
-            const membership = await prisma.spaceMember.findFirst({ where: { userId: user.id } });
-            if (!membership) {
+            await runAsSystem("provision a workspace for an admitted session", async () => {
+              const membership = await prisma.spaceMember.findFirst({
+                where: { userId: user.id },
+              });
+              if (membership) return;
               if (
                 (!policy.enabled ||
                   (!bypassAllowlist && !emailAllowed(user.email, policy.allowlist))) &&
@@ -806,7 +819,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
                 });
               }
               await bootstrapUserSpace(prisma, user);
-            }
+            });
           },
           after: async (session, ctx) => {
             await env.afterSignIn?.(session.userId, ctx?.headers);

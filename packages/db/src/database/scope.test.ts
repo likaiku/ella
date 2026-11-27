@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { resolveWorkspace } from "../spaces/workspace.js";
 import type { PrismaClient } from "./client.js";
 import { IsolationError, requireMembership } from "./scope.js";
 
@@ -23,6 +24,12 @@ function prismaForMembership(
       })),
     },
     spaceMember: {
+      findUnique: vi.fn(
+        async ({ where }: { where: { spaceId_userId: { spaceId: string; userId: string } } }) => {
+          const { spaceId } = where.spaceId_userId;
+          return found ? workspaceRow(spaceId) : null;
+        },
+      ),
       findFirst: vi.fn(
         async ({
           where,
@@ -44,6 +51,18 @@ function prismaForMembership(
   } as unknown as PrismaClient;
 }
 
+function workspaceRow(spaceId: string) {
+  return {
+    id: "space-member-1",
+    spaceId,
+    role: "owner",
+    space: {
+      organizationId: `org-of-${spaceId}`,
+      organization: { kind: "personal", members: [{ role: "owner" }] },
+    },
+  };
+}
+
 const user = { id: "user-1", email: "owner@example.test" };
 const signedIn = (activeOrganizationId: string | null = null) => ({
   id: "session-1",
@@ -60,9 +79,9 @@ describe("requireMembership", () => {
       email: "owner@example.test",
       isDeploymentOwner: false,
     });
-    expect(prisma.spaceMember.findFirst).toHaveBeenCalledWith(
+    expect(prisma.spaceMember.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { userId: "user-1", spaceId: "space-support" },
+        where: { spaceId_userId: { spaceId: "space-support", userId: "user-1" } },
       }),
     );
   });
@@ -177,5 +196,42 @@ describe("requireMembership", () => {
       spaceId: "space-support",
     });
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe("resolveWorkspace", () => {
+  it("reports the Space as a personal workspace of the organization that owns it", async () => {
+    const prisma = prismaForMembership(true);
+
+    const { actor, workspace } = await resolveWorkspace(prisma, user, "space-support");
+
+    expect(actor.spaceId).toBe("space-support");
+    expect(workspace).toEqual({
+      workspaceId: "space-support",
+      organizationId: "org-of-space-support",
+      workspaceType: "personal",
+      membershipId: "space-member-1",
+      organizationRole: "owner",
+      spaceRole: "owner",
+    });
+  });
+
+  it("reads a shared organization as an enterprise workspace", async () => {
+    const prisma = prismaForMembership(true);
+    vi.mocked(prisma.spaceMember.findUnique).mockResolvedValueOnce({
+      id: "space-member-2",
+      spaceId: "space-team",
+      role: "member",
+      space: {
+        organizationId: "org-team",
+        organization: { kind: "enterprise", members: [{ role: "admin" }] },
+      },
+    } as never);
+
+    const { workspace } = await resolveWorkspace(prisma, user, "space-team");
+
+    expect(workspace.workspaceType).toBe("enterprise");
+    expect(workspace.organizationRole).toBe("admin");
+    expect(workspace.spaceRole).toBe("member");
   });
 });

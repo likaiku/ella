@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { DesktopUpdateState } from "@ella/contracts";
+import type { DesktopUpdateState, OrganizationList } from "@ella/contracts";
 import { Toaster } from "@ella/ui-web";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -244,22 +244,24 @@ it("keeps at most three marks with the same tile and a missing-logo fallback", a
   expect(tiles[1]!.textContent).toBe("N");
 });
 
-const personal = {
+const personal: OrganizationList["organizations"][number] = {
   id: "org-personal",
   name: "Personal",
+  kind: "personal",
   defaultSpaceId: "s1",
   spaceIds: ["s1"],
   canManage: true,
-  role: "owner" as const,
+  role: "owner",
   memberCount: 1,
 };
-const work = {
+const work: OrganizationList["organizations"][number] = {
   id: "org-work",
   name: "Work",
+  kind: "enterprise",
   defaultSpaceId: "s2",
   spaceIds: ["s2"],
   canManage: true,
-  role: "owner" as const,
+  role: "owner",
   memberCount: 1,
 };
 

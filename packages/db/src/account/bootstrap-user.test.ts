@@ -11,7 +11,7 @@ function makePrisma(settings: { id: string; ownerUserId: string | null } | null)
         throw new Error("not found");
       }),
     },
-    member: { create: create() },
+    member: { create: create(), findFirst: vi.fn(async () => ({ id: "member-1" })) },
     space: { create: create() },
     spaceMember: { create: create() },
     deploymentSettings: {
@@ -38,7 +38,8 @@ describe("bootstrapUserSpace", () => {
     expect(prisma.organization.create).toHaveBeenCalledTimes(1);
     const orgData = prisma.organization.create.mock.calls[0]![0].data;
     expect(orgData.name).toBe("Personal");
-    expect(orgData.slug).toBe("user-user-1".slice(0, 16));
+    expect(orgData.slug).toBe("user-user-1");
+    expect(orgData.kind).toBe("personal");
     expect(result.spaceId).toBe(orgData.id);
 
     const memberData = prisma.member.create.mock.calls[0]![0].data;
@@ -102,7 +103,10 @@ describe("bootstrapUserSpace concurrency", () => {
         create: vi.fn(uniqueViolation),
         findUniqueOrThrow: vi.fn(async () => ({ id: "org-winner" })),
       },
-      member: { create: vi.fn(uniqueViolation) },
+      member: {
+        create: vi.fn(uniqueViolation),
+        findFirst: vi.fn(async () => ({ id: "member-1" })),
+      },
       space: { create: vi.fn(uniqueViolation) },
       spaceMember: { create: vi.fn(uniqueViolation) },
       deploymentSettings: {
@@ -132,6 +136,7 @@ describe("createOrganizationWithDefaultSpace", () => {
       orgId: "org-work",
       name: "Work",
       slug: "org-random",
+      kind: "enterprise",
     });
 
     expect(id).toBe("org-work");
@@ -139,6 +144,7 @@ describe("createOrganizationWithDefaultSpace", () => {
       id: "org-work",
       name: "Work",
       slug: "org-random",
+      kind: "enterprise",
     });
     expect(prisma.space.create.mock.calls[0]![0].data).toMatchObject({
       id: "org-work",

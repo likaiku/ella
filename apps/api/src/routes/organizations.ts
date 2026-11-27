@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { organizationInvitationEmail } from "@ella/auth";
 import {
   acceptOrganizationInvitation,
@@ -9,6 +8,7 @@ import {
   forgetRevokedMember,
   GUEST_ROLE,
   InvalidSpaceNameError,
+  leaveOrganization,
   leaveOrganizationSpaces,
   listMemberOrganizations,
   listOrganizationMembers,
@@ -20,6 +20,7 @@ import {
   setOrganizationMemberRole,
 } from "@ella/db";
 import { bestEffort } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import { deleteOrganization } from "../account/account-deletion.js";
 import { invitationRecipientKey, sendInvitationEmail } from "../email/invitation-email.js";
 import type { RouterDeps } from "../router.js";
@@ -80,6 +81,37 @@ export function organizationsRoutes(ctx: RouterContext) {
             target: { type: "organization", id: renamed.id, label: renamed.name },
           });
           return renamed;
+        }),
+      ),
+      leave: authed.organizations.leave.handler(({ context, input }) =>
+        runAsSystem("leave an organization", async () => {
+          const userId = context.actor.userId;
+          await leaveOrganization(
+            deps.prisma,
+            { organizationId: input.organizationId, userId },
+            async (departure) => {
+              await afterSpaceDeparture(
+                deps,
+                { spaceId: departure.spaceId, userId },
+                departure,
+                userId,
+              );
+              // Whoever took over the Space sees it change, as when it is left on its own.
+              void deps.events?.publishRosterChange?.({ spaceIds: [departure.spaceId] });
+            },
+          );
+          // Their list loses the organization, and its members see them gone.
+          void deps.events?.publishOrganizationChange?.(input.organizationId, [userId]);
+          await recordAuditEvent({
+            action: "organization.member.left",
+            actor: { type: "user", id: userId },
+            organizationId: input.organizationId,
+            target: { type: "user", id: userId },
+          });
+          return {
+            ok: true as const,
+            activeSpaceId: await firstOrganizationSpace(deps.prisma, userId),
+          };
         }),
       ),
       members: {

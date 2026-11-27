@@ -480,6 +480,8 @@ model Organization {
   id           String              @id
   name         String
   slug         String
+  /// "personal" for the workspace every user gets at signup, "enterprise" for one a company shares.
+  kind         String              @default("enterprise")
   logo         String?
   createdAt    DateTime
   metadata     String?

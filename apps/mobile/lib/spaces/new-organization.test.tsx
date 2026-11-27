@@ -93,6 +93,7 @@ vi.mock("../../components/native/native-action-button", () => ({
 const created = { id: "org-2", name: "Second", defaultSpaceId: "space-2" };
 const opened = {
   ...created,
+  kind: "enterprise",
   spaceIds: ["space-2"],
   canManage: true,
   role: "owner",

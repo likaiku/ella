@@ -8,27 +8,42 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import OrganizationSettings from "../../app/(settings)/organization";
 
-const work = {
+type ListedOrganization = {
+  id: string;
+  name: string;
+  kind: "personal" | "enterprise";
+  defaultSpaceId: string;
+  spaceIds: string[];
+  canManage: boolean;
+  role: "owner" | "admin" | "member";
+  memberCount: number;
+};
+
+const work: ListedOrganization = {
   id: "org-work",
   name: "Work",
+  kind: "enterprise",
   defaultSpaceId: "space-1",
   spaceIds: ["space-1"],
   canManage: true,
-  role: "owner" as const,
+  role: "owner",
   memberCount: 1,
 };
-const home = {
+const home: ListedOrganization = {
   id: "org-home",
   name: "Home",
+  kind: "personal",
   defaultSpaceId: "space-2",
   spaceIds: ["space-2"],
   canManage: true,
-  role: "owner" as const,
+  role: "owner",
   memberCount: 1,
 };
 const state = vi.hoisted(() => ({
   selectedSpace: "space-1",
   rpc: vi.fn(),
+  alert: vi.fn(),
+  activeOrganization: undefined as ListedOrganization | undefined,
   refreshOrganizations: vi.fn(),
   leaveDeletedOrganization: vi.fn(),
 }));
@@ -47,7 +62,7 @@ vi.mock("../api/api", () => ({
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("./organizations", () => ({
   useOrganizations: () => ({ data: { organizations: [work, home] } }),
-  activeOrganization: () => work,
+  activeOrganization: () => state.activeOrganization ?? work,
   refreshOrganizations: state.refreshOrganizations,
   leaveDeletedOrganization: state.leaveDeletedOrganization,
 }));
@@ -68,6 +83,7 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => <progress />,
+  Alert: { alert: state.alert },
   StyleSheet: { create: (styles: unknown) => styles },
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Text: ({ children, accessibilityRole }: { children?: ReactNode; accessibilityRole?: string }) => (
@@ -118,6 +134,8 @@ let root: Root;
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.rpc.mockReset();
+  state.alert.mockReset();
+  state.activeOrganization = undefined;
   state.refreshOrganizations.mockReset().mockResolvedValue(undefined);
   state.leaveDeletedOrganization.mockReset().mockResolvedValue(undefined);
   container = document.createElement("div");
@@ -209,4 +227,32 @@ it("shows why a deletion failed and offers Delete again", async () => {
   expect(alertText()).toBe("Still has members");
   expect(button("Delete").disabled).toBe(false);
   expect(state.leaveDeletedOrganization).not.toHaveBeenCalled();
+});
+
+it("asks before leaving, then follows the Space another organization chose", async () => {
+  state.activeOrganization = { ...work, role: "admin" };
+  await act(async () => root.render(<OrganizationSettings />));
+  state.rpc.mockResolvedValue({ ok: true, activeSpaceId: "space-2" });
+
+  await act(async () => button("Leave organization").click());
+  expect(state.rpc).not.toHaveBeenCalled();
+  const [, , actions] = state.alert.mock.calls[0] as [
+    string,
+    string,
+    { text: string; onPress?: () => void }[],
+  ];
+  await act(async () => actions.find((action) => action.text === "Leave")!.onPress!());
+  await act(flush);
+
+  expect(sent("organizations/leave")).toEqual([
+    [
+      "organizations/leave",
+      { organizationId: "org-work" },
+      expect.objectContaining({ requestContext: expect.anything() }),
+    ],
+  ]);
+  expect(state.leaveDeletedOrganization).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ id: "org-work" }),
+    "space-2",
+  );
 });

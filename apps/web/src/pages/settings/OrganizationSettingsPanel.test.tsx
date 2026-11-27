@@ -120,6 +120,7 @@ it("enables Delete only once the organization's exact name is typed", async () =
         organization={{
           id: "org-work",
           name: "Work",
+          kind: "enterprise",
           defaultSpaceId: "s2",
           spaceIds: ["s2"],
           canManage: true,
@@ -154,6 +155,7 @@ describe("renaming the organization", () => {
       {
         id: "org-work",
         name,
+        kind: "enterprise",
         defaultSpaceId: "space-work",
         spaceIds: ["space-work"],
         canManage: true,

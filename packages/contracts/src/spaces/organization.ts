@@ -39,6 +39,10 @@ export const OrganizationInvitationPreviewSchema = z.object({
 });
 export type OrganizationInvitationPreview = z.infer<typeof OrganizationInvitationPreviewSchema>;
 
+/** A workspace the user holds: the personal one, or one a company gave them. */
+export const WorkspaceKindSchema = z.enum(["personal", "enterprise"]);
+export type WorkspaceKind = z.infer<typeof WorkspaceKindSchema>;
+
 /** Every organization the signed-in user belongs to, and which one the current Space belongs to. */
 export const OrganizationListSchema = z.object({
   activeOrganizationId: Id,
@@ -46,6 +50,8 @@ export const OrganizationListSchema = z.object({
     z.object({
       id: Id,
       name: z.string(),
+      /** Personal is the account's own workspace; enterprise is a company's. */
+      kind: WorkspaceKindSchema,
       /** Where the user lands in it: its default Space if they belong to it, else their own. */
       defaultSpaceId: Id,
       spaceIds: z.array(Id),

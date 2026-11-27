@@ -19,6 +19,7 @@ vi.mock("../query/rpc", async (importOriginal) => ({
 const personal = {
   id: "org-personal",
   name: "Personal",
+  kind: "personal" as const,
   defaultSpaceId: "home",
   spaceIds: ["home", "side"],
   canManage: true,
@@ -28,6 +29,7 @@ const personal = {
 const work = {
   id: "org-work",
   name: "Work",
+  kind: "enterprise" as const,
   defaultSpaceId: "work-home",
   spaceIds: ["work-home"],
   canManage: true,

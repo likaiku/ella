@@ -2,13 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createRouterClient } from "@orpc/server";
-import type {
-  ArtifactStore,
-  ComputerRef,
-  JobPublisher,
-  SandboxProvider,
-} from "@ella/adapter-kit";
+import type { ArtifactStore, ComputerRef, JobPublisher, SandboxProvider } from "@ella/adapter-kit";
 import { BillingEmulator, ObjectAgentHomeStore, PrismaAgentHomeRecords } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import { deferred } from "@ella/core/test-async";
@@ -28,9 +22,11 @@ import {
   LocalKeyProvider,
   personalOrganizationIds,
   requireMembership,
+  resolveWorkspace,
   runAsSystem,
   setOrganizationDeletionLease,
 } from "@ella/db";
+import { createRouterClient } from "@orpc/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryObjectStorage } from "../../../../packages/adapters/src/storage/object-storage.test-support.js";
 import {
@@ -177,6 +173,7 @@ describePostgres("organizations (PostgreSQL)", () => {
         {
           id: ada.spaceId,
           name: "Personal",
+          kind: "personal",
           defaultSpaceId: ada.spaceId,
           spaceIds: [ada.spaceId],
           canManage: true,
@@ -186,6 +183,7 @@ describePostgres("organizations (PostgreSQL)", () => {
         {
           id: work.id,
           name: "Work",
+          kind: "enterprise",
           defaultSpaceId: work.id,
           spaceIds: [work.id],
           canManage: true,
@@ -378,6 +376,177 @@ describePostgres("organizations (PostgreSQL)", () => {
     expect(await system.space.findUnique({ where: { id: theirs.id } })).toMatchObject({
       name: "Theirs",
     });
+  });
+
+  it("refuses every organization action from outside it", async () => {
+    const ada = await signup();
+    const grace = await signup();
+    const team = await client(grace).organizations.create({ name: "Theirs" });
+    const outsider = client(ada);
+
+    await expect(
+      outsider.organizations.members.list({ organizationId: team.id }),
+    ).rejects.toBeInstanceOf(IsolationError);
+    await expect(
+      outsider.organizations.members.setRole({
+        organizationId: team.id,
+        userId: grace.userId,
+        role: "member",
+      }),
+    ).rejects.toBeInstanceOf(IsolationError);
+    await expect(
+      outsider.organizations.members.remove({ organizationId: team.id, userId: grace.userId }),
+    ).rejects.toBeInstanceOf(IsolationError);
+    await expect(
+      outsider.organizations.invitations.create({
+        organizationId: team.id,
+        email: "new@ella.test",
+      }),
+    ).rejects.toBeInstanceOf(IsolationError);
+    await expect(
+      outsider.organizations.invitations.cancel({
+        organizationId: team.id,
+        invitationId: randomUUID(),
+      }),
+    ).rejects.toBeInstanceOf(IsolationError);
+
+    // Nothing in it changed.
+    await expect(
+      system.member.findUniqueOrThrow({
+        where: {
+          organizationId_userId: { organizationId: team.id, userId: grace.userId },
+        },
+      }),
+    ).resolves.toMatchObject({ role: "owner" });
+    await expect(system.invitation.count({ where: { organizationId: team.id } })).resolves.toBe(0);
+
+    // Each organization's Spaces stay its own.
+    expect((await client(ada).spaces.list()).spaces.map((space) => space.id)).toEqual([
+      ada.spaceId,
+    ]);
+    expect(
+      (await client(asUser(grace, team.id)).spaces.list()).spaces.map((space) => space.id),
+    ).toEqual([team.id]);
+  });
+
+  it("lets a member leave an enterprise organization, losing its Spaces everywhere", async () => {
+    const ada = await signup();
+    const grace = await signup();
+    const team = await client(grace).organizations.create({ name: "Team" });
+    const side = await client(asUser(grace, team.id)).spaces.create({ name: "Side" });
+    await system.member.create({
+      data: {
+        id: randomUUID(),
+        organizationId: team.id,
+        userId: ada.userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    for (const spaceId of [team.id, side.id]) {
+      await system.spaceMember.create({
+        data: {
+          id: randomUUID(),
+          spaceId,
+          organizationId: team.id,
+          userId: ada.userId,
+          role: "member",
+          createdAt: new Date(),
+        },
+      });
+    }
+
+    await expect(
+      client(asUser(ada, team.id)).organizations.leave({ organizationId: team.id }),
+    ).resolves.toEqual({ ok: true, activeSpaceId: ada.spaceId });
+
+    // Its list and its Spaces no longer open for them, in any client.
+    expect((await client(ada).organizations.list()).organizations.map((org) => org.id)).toEqual([
+      ada.spaceId,
+    ]);
+    await expect(
+      resolveWorkspace(system, { id: ada.userId, email: ada.email }, team.id),
+    ).rejects.toBeInstanceOf(IsolationError);
+    await expect(
+      system.spaceMember.count({ where: { organizationId: team.id, userId: ada.userId } }),
+    ).resolves.toBe(0);
+    await expect(
+      system.member.count({ where: { organizationId: team.id, userId: ada.userId } }),
+    ).resolves.toBe(0);
+    // The organization and its owner keep the Spaces.
+    await expect(
+      system.space.findUniqueOrThrow({ where: { id: team.id }, include: { memberships: true } }),
+    ).resolves.toMatchObject({
+      memberships: [{ userId: grace.userId, role: "owner" }],
+    });
+    await expect(
+      system.auditEvent.count({
+        where: { action: "organization.member.left", organizationId: team.id, actorId: ada.userId },
+      }),
+    ).resolves.toBe(1);
+  });
+
+  it("refuses to leave a personal workspace, an owned organization or an owned Space", async () => {
+    const ada = await signup();
+    const grace = await signup();
+    const team = await client(grace).organizations.create({ name: "Team" });
+    const side = await client(asUser(grace, team.id)).spaces.create({ name: "Side" });
+    await system.member.create({
+      data: {
+        id: randomUUID(),
+        organizationId: team.id,
+        userId: ada.userId,
+        role: "admin",
+        createdAt: new Date(),
+      },
+    });
+    await system.spaceMember.create({
+      data: {
+        id: randomUUID(),
+        spaceId: team.id,
+        organizationId: team.id,
+        userId: ada.userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    await system.spaceMember.create({
+      data: {
+        id: randomUUID(),
+        spaceId: side.id,
+        organizationId: team.id,
+        userId: ada.userId,
+        role: "owner",
+        createdAt: new Date(),
+      },
+    });
+
+    await expect(
+      client(ada).organizations.leave({ organizationId: ada.spaceId }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: "Your personal workspace cannot be left",
+    });
+    await expect(
+      client(asUser(grace, team.id)).organizations.leave({ organizationId: team.id }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: "An organization's owner cannot leave it; delete the organization instead",
+    });
+    await expect(
+      client(asUser(ada, team.id)).organizations.leave({ organizationId: team.id }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: "The space owner cannot leave; delete the space instead",
+    });
+
+    // A refused leave changes nothing.
+    await expect(
+      system.member.count({ where: { organizationId: team.id, userId: ada.userId } }),
+    ).resolves.toBe(1);
+    await expect(
+      system.spaceMember.count({ where: { organizationId: team.id, userId: ada.userId } }),
+    ).resolves.toBe(2);
   });
 
   it("cancels the organization's billing and deletes its content, leaving the other intact", async () => {

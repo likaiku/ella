@@ -1,9 +1,13 @@
+import {
+  canDeleteOrganization,
+  canLeaveOrganization,
+  canManageOrganizationMembers,
+} from "@ella/core";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { canDeleteOrganization, canManageOrganizationMembers } from "@ella/core";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   SettingsGroup,
@@ -57,8 +61,17 @@ export default function OrganizationSettings() {
     },
     closesScreen: true,
   });
-  const pending = renaming.pending || removal.pending;
-  const failure = removal.error ?? renaming.error;
+  const leaving = useSave({
+    // Leaving selects a Space of another organization too.
+    target: ACCOUNT_SETTINGS,
+    save: async (left: Organization, send) => {
+      const { activeSpaceId } = await send("organizations/leave", { organizationId: left.id });
+      await leaveDeletedOrganization(left, activeSpaceId);
+    },
+    closesScreen: true,
+  });
+  const pending = renaming.pending || removal.pending || leaving.pending;
+  const failure = removal.error ?? leaving.error ?? renaming.error;
   const error = failure ? errorText(failure) : null;
 
   if (!organization) {
@@ -77,6 +90,7 @@ export default function OrganizationSettings() {
   const current = organization;
   const name = draft ?? current.name;
   const canDelete = canDeleteOrganization(query.data?.organizations ?? [], current);
+  const canLeave = canLeaveOrganization(current);
 
   function rename() {
     const next = name.trim();
@@ -92,6 +106,26 @@ export default function OrganizationSettings() {
     if (confirmation.trim() !== current.name.trim() || pending) return;
     renaming.reset();
     removal.run(current);
+  }
+
+  function confirmLeave() {
+    if (pending) return;
+    Alert.alert(
+      t`Leave ${ph({ name: current.name })}?`,
+      t`You lose access to its Spaces. What you made there stays.`,
+      [
+        { text: t`Cancel`, style: "cancel" },
+        {
+          text: t`Leave`,
+          style: "destructive",
+          onPress: () => {
+            renaming.reset();
+            removal.reset();
+            leaving.run(current);
+          },
+        },
+      ],
+    );
   }
 
   return (
@@ -179,6 +213,24 @@ export default function OrganizationSettings() {
                 onPress={remove}
               />
             ) : null}
+          </SettingsGroup>
+        ) : null}
+        {canLeave ? (
+          <SettingsGroup>
+            <SettingsRow
+              key="leave"
+              accessibilityRole="button"
+              destructive
+              disabled={pending}
+              dimmed={pending}
+              title={t`Leave organization`}
+              trailing={
+                leaving.pending ? (
+                  <ActivityIndicator color={mobileTokens().destructive} />
+                ) : undefined
+              }
+              onPress={confirmLeave}
+            />
           </SettingsGroup>
         ) : null}
         {error ? (
