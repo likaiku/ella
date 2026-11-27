@@ -29,16 +29,36 @@ vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../settings/settings-sheet", () => ({ closeSettingsSheet: state.close }));
 vi.mock("../calls/call-keyboard-context", () => ({ CallKeyboardContext: createContext(false) }));
 vi.mock("../native/native", () => ({
+  useMobileTokens: () => ({
+    primary: "#111",
+    primaryForeground: "#fff",
+    mutedForeground: "#666",
+    border: "#ddd",
+    destructive: "#c00",
+    destructiveFill: "#c00",
+    destructiveForeground: "#fff",
+    link: "#06c",
+  }),
+
   native: {},
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      announceForAccessibility: () => undefined,
+    },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     KeyboardAvoidingView: View,
     ScrollView: View,
     View,
-    Platform: { OS: "ios" },
+    Platform: {
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+      OS: "ios",
+    },
     StyleSheet: { create: (styles: unknown) => styles },
     TextInput: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
       <input aria-label={accessibilityLabel} />

@@ -1,5 +1,3 @@
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@ella/chat-ui/web";
 import type {
   BotAvatarSet,
@@ -12,6 +10,8 @@ import type {
 import type { ChildBotBlock, PeerExchange } from "@ella/core";
 import { isPeerReceiptBlocks, isToolActivityBlock, otherAuthor } from "@ella/core";
 import { BotAvatar, Button, cn, resolvePersonaColorDef } from "@ella/ui-web";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { UserRound } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
@@ -748,16 +748,17 @@ function BotMention({
     );
   }
   return (
-    <button
-      type="button"
+    <Button
+      variant="text"
+      size="inline"
       data-testid="bot-mention"
       onClick={() => onOpenBot(block.botId)}
-      className="-mx-1 inline-flex items-baseline gap-1.5 rounded-md px-1 transition-colors hover:bg-accent"
+      className="-mx-1 items-baseline gap-1.5 rounded-md px-1"
     >
       <span className="self-center">
         <BotAvatar avatarSet={avatarSet} color={color} identity={block.botId} size={18} />
       </span>
       {name}
-    </button>
+    </Button>
   );
 }

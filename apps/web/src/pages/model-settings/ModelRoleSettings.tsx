@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   ModelBackupChoice,
   ModelCredential,
@@ -37,6 +36,7 @@ import {
   DropdownMenuTrigger,
   SectionHeading,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GripVertical, MoreHorizontal, Plus } from "lucide-react";
 import type { ReactNode } from "react";
@@ -329,13 +329,13 @@ export function ModelRoleSettings({
     </span>
   );
   const pickerTrigger = (label: string, sub?: string) => (
-    <button
-      type="button"
-      className="flex min-w-0 flex-1 items-baseline gap-2 rounded-md py-1 text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    <Button
+      variant="ghost"
+      className="min-w-0 flex-1 justify-start items-baseline gap-2 rounded-md px-0 text-start font-normal"
     >
       <span className="truncate text-body-lg text-foreground">{label}</span>
       {sub ? <span className="truncate text-body-sm text-muted-foreground">{sub}</span> : null}
-    </button>
+    </Button>
   );
 
   const optionsLabel = (name: string) => t`${name} options`;
@@ -553,13 +553,14 @@ export function ModelRoleSettings({
           <li>
             <RoleModelPicker
               trigger={
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 rounded-b-xl px-3 py-3 text-start text-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  className="w-full justify-start gap-2 rounded-b-xl px-3 text-start text-body text-muted-foreground"
                 >
                   <Plus className="size-4" aria-hidden />
                   <Trans>Add fallback</Trans>
-                </button>
+                </Button>
               }
               label={t`Add fallback`}
               options={options.filter((option) =>

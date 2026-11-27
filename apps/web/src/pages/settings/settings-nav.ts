@@ -12,6 +12,7 @@ import {
   Monitor,
   Settings,
   ShieldCheck,
+  TerminalSquare,
   Volume2,
   Wallet,
 } from "lucide-react";
@@ -31,6 +32,7 @@ export function useSettingsNavItems(available: {
   messaging: boolean;
   wallet: boolean;
   computer: boolean;
+  agents: boolean;
   billing: boolean;
   updates: boolean;
   labs: boolean;
@@ -87,6 +89,16 @@ export function useSettingsNavItems(available: {
       : []),
     ...(available.computer
       ? [{ id: "computer" as const, label: t`Computers`, icon: Monitor }]
+      : []),
+    ...(available.agents
+      ? [
+          {
+            id: "agents" as const,
+            label: t`Agents`,
+            icon: TerminalSquare,
+            description: t`Coding agent tools on this server.`,
+          },
+        ]
       : []),
     ...(available.labs ? [{ id: "labs" as const, label: t`Labs`, icon: FlaskConical }] : []),
     { id: "usage", label: t`Usage`, icon: Gauge },

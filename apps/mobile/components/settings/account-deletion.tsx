@@ -1,17 +1,8 @@
-import { useLingui } from "@lingui/react/macro";
 import type { AccountSecurity } from "@ella/contracts";
 import { identityConfirmationProviders } from "@ella/contracts";
+import { useLingui } from "@lingui/react/macro";
 import { useRef, useState } from "react";
-import {
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { promptAccountDeletion } from "../../lib/account/delete-account-prompt";
 import { errorText } from "../../lib/api/user-error";
@@ -26,6 +17,8 @@ import { forgetSignedIn } from "../../lib/auth/returning-user";
 import { continueWithSso } from "../../lib/auth/sso";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaInput } from "../ui/beui/ella-input";
 
 /**
  * Deleting the account: confirms it's the owner (password, a fresh SSO sign-in, or an emailed
@@ -163,7 +156,8 @@ export function useAccountDeletion({
     >
       <View style={Platform.OS === "ios" ? styles.sheet : styles.dialogOverlay}>
         {Platform.OS !== "ios" ? (
-          <Pressable
+          <EllaCard
+            tone="plain"
             accessibilityLabel={t`Cancel`}
             style={StyleSheet.absoluteFill}
             onPress={close}
@@ -214,8 +208,9 @@ export function useAccountDeletion({
               ) : null}
             </>
           ) : null}
+          {/* Password and one-time-code autofill stay on the native field; BEUI owns the surface. */}
           {security?.hasPassword || codeSent ? (
-            <TextInput
+            <EllaInput
               accessibilityLabel={security?.hasPassword ? t`Current password` : t`Deletion code`}
               autoCapitalize="none"
               autoCorrect={false}
@@ -228,6 +223,7 @@ export function useAccountDeletion({
               placeholder={security?.hasPassword ? t`Current password` : t`Deletion code`}
               placeholderTextColor={native.tertiaryLabel}
               secureTextEntry={security?.hasPassword}
+              classNames={{ field: "rounded-xl" }}
               style={styles.dialogInput}
               textContentType={security?.hasPassword ? "password" : "oneTimeCode"}
               value={password}

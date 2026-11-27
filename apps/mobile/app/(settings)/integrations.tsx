@@ -27,16 +27,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { NativeStackNavigationOptions } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  Alert,
-  Linking,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Alert, Linking, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import type {
@@ -57,6 +48,8 @@ import {
 import { PluginIcon } from "../../components/integrations/plugin-icon";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
+import { EllaCard } from "../../components/ui/beui/ella-card";
+import { EllaInput } from "../../components/ui/beui/ella-input";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { Chevron } from "../../components/ui/row-accessories";
 import { rpc } from "../../lib/api/api";
@@ -527,13 +520,14 @@ export default function Integrations() {
   function renderInstalledPlugin(install: CapabilityInstall, summary: string, signIn: boolean) {
     const params = installedParams(install);
     return (
-      <Pressable
+      <EllaCard
         key={install.id}
         testID="installed-plugin"
+        tone="plain"
         accessibilityRole="button"
         accessibilityLabel={params.name}
         onPress={() => openPlugin(params)}
-        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+        style={styles.row}
       >
         <PluginIcon logo={params.logo} name={params.name} site={params.site} size={LOGO_SIZE} />
         <View style={styles.grow}>
@@ -552,7 +546,7 @@ export default function Integrations() {
             prominence="secondary"
           />
         ) : null}
-      </Pressable>
+      </EllaCard>
     );
   }
 
@@ -962,8 +956,9 @@ export default function Integrations() {
     const tileStyle = [styles.row, catalogColumns === 2 ? styles.catalogCell : null];
     if (connected || brandPlugin) {
       return (
-        <Pressable
+        <EllaCard
           key={catalogItemKey(item)}
+          tone="plain"
           accessibilityRole="button"
           onPress={() =>
             brandPlugin ? openPlugin(managedPluginParams(brandPlugin, item)) : openDetail(item)
@@ -971,7 +966,7 @@ export default function Integrations() {
           style={tileStyle}
         >
           {body}
-        </Pressable>
+        </EllaCard>
       );
     }
     return (
@@ -1060,7 +1055,7 @@ export default function Integrations() {
           <>
             {!detailItem ? <AddCustomMenu options={addOptions} onSelect={startAdding} /> : null}
             {!detailItem ? (
-              <TextInput
+              <EllaInput
                 value={query}
                 onChangeText={(value) => {
                   setQuery(value);
@@ -1073,6 +1068,7 @@ export default function Integrations() {
                 autoCapitalize="none"
                 autoCorrect={false}
                 returnKeyType="search"
+                classNames={{ field: "rounded-xl" }}
                 style={styles.input}
               />
             ) : null}
@@ -1098,16 +1094,18 @@ export default function Integrations() {
 
             {!detailItem && !filtering ? renderConnected() : null}
             {!detailItem && !filtering ? (
-              <Pressable
+              <EllaCard
                 testID="open-bot-templates"
+                tone="plain"
                 accessibilityRole="button"
+                accessibilityLabel={t`Templates`}
                 onPress={() => router.push("/bot-templates")}
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                style={styles.row}
               >
                 <BotTemplateIcon size={LOGO_SIZE} />
                 <Text style={[styles.title, styles.grow]}>{t`Templates`}</Text>
                 <Chevron />
-              </Pressable>
+              </EllaCard>
             ) : null}
             {!detailItem && savedServerMatches.length ? (
               <View testID="connected-apps" style={styles.catalogStack}>

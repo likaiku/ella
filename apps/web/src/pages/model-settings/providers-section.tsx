@@ -183,20 +183,21 @@ function AddProvider({
       <PopoverTrigger
         disabled={disabled}
         render={
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 rounded-b-xl px-3 py-3 text-start text-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          <Button
+            variant="ghost"
+            size="lg"
+            className="w-full justify-start gap-2 rounded-b-xl px-3 text-start text-body text-muted-foreground"
           >
             <Plus className="size-4" aria-hidden />
             <Trans>Add provider</Trans>
-          </button>
+          </Button>
         }
       />
       <PopoverContent
         align="start"
         sideOffset={6}
         initialFocus={showSearch ? searchRef : undefined}
-        className="w-[min(360px,var(--available-width))] gap-0 overflow-hidden p-0 motion-reduce:animate-none"
+        className="w-[min(360px,var(--available-width))] gap-0 overflow-hidden p-0"
       >
         <Command
           tabIndex={showSearch ? undefined : 0}
@@ -256,12 +257,15 @@ export function SettingsListRow({
   children?: ReactNode;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      render={<div />}
+      nativeButton={false}
+      variant="ghost"
+      size="xl"
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "flex min-h-[52px] w-full items-center gap-2.5 py-2 ps-3 pe-3 text-start outline-none first:rounded-t-xl hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring/50",
+        "w-full justify-start gap-2.5 rounded-none px-3 text-start font-normal first:rounded-t-xl hover:bg-accent/50",
         className,
       )}
     >
@@ -273,6 +277,6 @@ export function SettingsListRow({
       </span>
       {children}
       <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden />
-    </button>
+    </Button>
   );
 }

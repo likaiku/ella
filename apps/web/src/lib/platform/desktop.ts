@@ -12,6 +12,10 @@ export function desktopBridge(): EllaDesktop | undefined {
   return typeof window === "undefined" ? undefined : window.ellaDesktop;
 }
 
+export function isMacDesktop(): boolean {
+  return desktopBridge()?.platform === "darwin";
+}
+
 /** Which app this is, as measurement names it. */
 export function analyticsSurface(): "desktop" | "web" {
   return desktopBridge() ? "desktop" : "web";

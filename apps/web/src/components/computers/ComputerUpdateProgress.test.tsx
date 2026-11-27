@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ComputerUpdate } from "@ella/contracts";
-import { deferred } from "@ella/core/test-async";
+import { deferred, flush } from "@ella/core/test-async";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -15,34 +15,38 @@ vi.mock("@lingui/react/macro", () => ({
   }),
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@ella/ui-web", () => ({
-  Button: (props: ComponentProps<"button">) => <button {...props} />,
-  Dialog: ({
-    open,
-    onOpenChange,
-    children,
-  }: {
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-    children: ReactNode;
-  }) =>
-    open ? (
-      <div
-        role="dialog"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") onOpenChange(false);
-        }}
-      >
-        {children}
-      </div>
-    ) : null,
-  DialogContent: ({ children, ...props }: ComponentProps<"div">) => (
-    <div {...props}>{children}</div>
-  ),
-  DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
-  Spinner: () => <span />,
-  cn: (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" "),
-}));
+vi.mock("@ella/ui-web", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ella/ui-web")>();
+  return {
+    ...actual,
+    Button: (props: ComponentProps<"button">) => <button {...props} />,
+    Dialog: ({
+      open,
+      onOpenChange,
+      children,
+    }: {
+      open: boolean;
+      onOpenChange: (open: boolean) => void;
+      children: ReactNode;
+    }) =>
+      open ? (
+        <div
+          role="dialog"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") onOpenChange(false);
+          }}
+        >
+          {children}
+        </div>
+      ) : null,
+    DialogContent: ({
+      children,
+      showCloseButton: _showCloseButton,
+      ...props
+    }: ComponentProps<"div"> & { showCloseButton?: boolean }) => <div {...props}>{children}</div>,
+    DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
+  };
+});
 const computer = vi.hoisted(() => ({
   updates: vi.fn(),
   recover: vi.fn(),
@@ -81,13 +85,29 @@ const healthy = {
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: vi.fn((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  });
   computer.updates.mockResolvedValue([failed]);
   host = document.createElement("div");
   root = createRoot(host);
 });
-afterEach(() => act(() => root.unmount()));
+afterEach(() => {
+  act(() => root.unmount());
+  vi.unstubAllGlobals();
+});
 
-const render = () => act(() => root.render(<ComputerUpdateProgress onCompleted={() => {}} />));
+const render = async () => {
+  await act(async () => root.render(<ComputerUpdateProgress onCompleted={() => {}} />));
+  await act(flush);
+};
 const button = (label: string) =>
   [...host.querySelectorAll("button")].find((item) => item.textContent?.includes(label));
 const click = (label: string) => act(async () => button(label)?.click());
@@ -113,6 +133,24 @@ it("shows the failed recovery's error after its Recover press is refused", async
   await openFailed();
   await click("Recover computer");
   expect(failureShown()).toBe(true);
+});
+
+it("uses the shared BEUI spinner without a local reduced-motion override", async () => {
+  computer.updates.mockResolvedValue([healthy]);
+  await render();
+  await vi.waitFor(() => expect(button("Recovering Ben’s Computer")).toBeDefined());
+  const spinner = button("Recovering Ben’s Computer")?.querySelector<SVGSVGElement>(
+    '[data-beui="spinner"]',
+  );
+  expect(spinner).not.toBeNull();
+  expect(spinner?.getAttribute("aria-hidden")).toBe("true");
+  expect(spinner?.getAttribute("class")).not.toContain("motion-reduce:animate-none");
+  await click("Recovering Ben’s Computer");
+  const current = dialog()?.querySelector<SVGSVGElement>(
+    '[aria-current="step"] [data-beui="spinner"]',
+  );
+  expect(current).not.toBeNull();
+  expect(current?.getAttribute("class")).not.toContain("motion-reduce:animate-none");
 });
 
 it("starts a recovery opened from bot settings without the earlier failure's error", async () => {

@@ -103,6 +103,14 @@ describe("hold to talk", () => {
     act(() => emit({ status: "listening", transcript: text }));
   }
 
+  it("uses shared motion for the recording indicator and lock target", () => {
+    const mic = button("Hold to talk");
+    expect(mic.dataset.beui).toBe("button");
+    pointer(mic, "pointerdown");
+    expect(container?.querySelector('[data-beui="pulse"]')).not.toBeNull();
+    expect(container?.querySelector('[data-beui="surface"]')).not.toBeNull();
+  });
+
   it("sends what was said when the hold is released", () => {
     const mic = button("Hold to talk");
     pointer(mic, "pointerdown");

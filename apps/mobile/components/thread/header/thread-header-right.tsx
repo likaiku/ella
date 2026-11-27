@@ -1,8 +1,8 @@
 import { t } from "@lingui/core/macro";
 import type { ImperativeRouter, NativeStackNavigationOptions } from "expo-router";
-import { Pressable } from "react-native";
 import { iosAtLeast } from "../../../lib/native/native-controls";
 import { NativeSymbol } from "../../native/native-symbol";
+import { EllaIconButton } from "../../ui/beui/ella-button";
 
 export function openInvite(router: ImperativeRouter) {
   router.push("/invite");
@@ -47,19 +47,19 @@ export function threadHeaderRight({
         }
       : { unstable_headerRightItems: undefined }),
     headerRight: () => (
-      <Pressable
-        accessibilityRole="button"
+      <EllaIconButton
         accessibilityLabel={label}
         hitSlop={8}
         onPress={onPress}
-      >
-        <NativeSymbol
-          ios={inGroup ? "gearshape" : "gift"}
-          android={inGroup ? "settings-outline" : "gift-outline"}
-          size={21}
-          color={color}
-        />
-      </Pressable>
+        icon={
+          <NativeSymbol
+            ios={inGroup ? "gearshape" : "gift"}
+            android={inGroup ? "settings-outline" : "gift-outline"}
+            size={21}
+            color={color}
+          />
+        }
+      />
     ),
   };
 }

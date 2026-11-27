@@ -91,6 +91,15 @@ vi.mock("react-native", () => {
   }
 
   return {
+    Platform: {
+      OS: "ios",
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+    },
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      announceForAccessibility: () => undefined,
+    },
     ActivityIndicator: (props: { size?: string }) =>
       createElement("progress", { "data-size": props.size }),
     AppState: {
@@ -419,7 +428,7 @@ describe("computer screen", () => {
     let token = "first";
     rpc.mockImplementation(async (method: string, ...args: unknown[]) =>
       method === "computer/screenUrl"
-        ? { url: "https://screen.example.test/novnc/session/view/1." + token + "/vnc.html" }
+        ? { url: `https://screen.example.test/novnc/session/view/1.${token}/vnc.html` }
         : original(method, ...args),
     );
     const view = await render();

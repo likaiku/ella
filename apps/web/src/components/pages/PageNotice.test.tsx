@@ -4,10 +4,12 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { PageLoading, PageNotice } from "./PageNotice";
+import { PageLoading } from "../PageLoading";
+import { PageNotice, PageLoading as PageShapeLoading } from "./PageNotice";
 
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
+  useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
 }));
 
 let host: HTMLDivElement;
@@ -21,10 +23,24 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it("shows the whole-page spinner only after a quick wait, through the BEUI reveal", async () => {
+  vi.useFakeTimers();
+  const view = createRoot(host.appendChild(document.createElement("div")));
+  await act(async () => view.render(<PageLoading />));
+  expect(host.querySelector('[data-slot="spinner"]')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(499));
+  expect(host.querySelector('[data-slot="spinner"]')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(host.querySelector('[data-beui="fade-up"]')).not.toBeNull();
+  expect(host.querySelector('[data-slot="spinner"]')).not.toBeNull();
+  await act(async () => view.unmount());
 });
 
 it("exposes one loading status separately from the decorative skeleton", async () => {
-  await act(async () => root.render(<PageLoading />));
+  await act(async () => root.render(<PageShapeLoading />));
 
   const skeleton = host.querySelector('[data-testid="page-loading"]');
   expect(skeleton?.getAttribute("aria-hidden")).toBe("true");
@@ -33,12 +49,13 @@ it("exposes one loading status separately from the decorative skeleton", async (
   expect(status?.textContent).toBe("Loading page…");
   expect(status?.classList.contains("sr-only")).toBe(true);
   expect(status?.closest('[aria-hidden="true"]')).toBeNull();
+  expect(skeleton?.querySelector('[data-beui="pulse"]')).not.toBeNull();
   expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("removes loading status when an error replaces it and keeps Retry usable", async () => {
   const retry = vi.fn();
-  await act(async () => root.render(<PageLoading />));
+  await act(async () => root.render(<PageShapeLoading />));
   await act(async () =>
     root.render(
       <PageNotice title="Could not open page" detail="Try again later." onRetry={retry} />,

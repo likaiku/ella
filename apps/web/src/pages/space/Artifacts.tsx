@@ -1,14 +1,15 @@
-import { t } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import type { Artifact, Bot } from "@ella/contracts";
 import { artifactPreviewKind } from "@ella/contracts";
 import { artifactTypeLabel } from "@ella/core";
 import { writeSaved } from "@ella/core/query";
 import {
+  BeuiFadeUp,
+  BeuiVisibilityFade,
   BotAvatar,
   Button,
   buttonVariants,
+  Card,
   CopyTextFallback,
   Empty,
   EmptyDescription,
@@ -27,6 +28,8 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
@@ -446,7 +449,7 @@ function BrowsingPane({
           ))}
         </div>
       ) : (
-        <div className="flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border">
+        <Card className="flex flex-col divide-y divide-border gap-0 overflow-hidden p-0">
           {items.map((item) => (
             <ArtifactRow
               key={item.id}
@@ -455,7 +458,7 @@ function BrowsingPane({
               onRequestDelete={onRequestDelete}
             />
           ))}
-        </div>
+        </Card>
       )}
       {nextCursor ? <LoadMoreButton loading={loadingMore} onClick={onLoadMore} /> : null}
     </div>
@@ -602,7 +605,7 @@ function SearchToggle({
   }
   return (
     <search
-      className="w-56 max-w-full animate-in fade-in-0 slide-in-from-right-2 duration-150"
+      className="block w-56 max-w-full"
       onBlur={() => {
         if (!query.trim()) setOpen(false);
       }}
@@ -612,13 +615,15 @@ function SearchToggle({
         setOpen(false);
       }}
     >
-      <ListSearchInput
-        query={query}
-        setQuery={onQueryChange}
-        label={t`Search artifacts`}
-        placeholder={t`Search artifacts…`}
-        inputRef={inputRef}
-      />
+      <BeuiFadeUp className="w-full">
+        <ListSearchInput
+          query={query}
+          setQuery={onQueryChange}
+          label={t`Search artifacts`}
+          placeholder={t`Search artifacts…`}
+          inputRef={inputRef}
+        />
+      </BeuiFadeUp>
     </search>
   );
 }
@@ -740,68 +745,70 @@ function ArtifactCard({
 }) {
   const { t } = useLingui();
   return (
-    <div className="group relative">
+    <Card interactive className="group relative gap-4 rounded-2xl p-4 hover:bg-accent/40">
       <Link
         to={`/app/artifacts/${artifact.id}`}
-        className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 text-foreground hover:bg-accent/40"
-      >
-        <div className="flex items-start justify-between">
-          <span className="grid h-9 w-9 place-items-center rounded-md bg-accent text-accent-foreground">
-            <ArtifactMimeIcon mimeType={artifact.mimeType} />
-          </span>
-          <div className="flex items-center gap-1.5">
-            {artifact.versionCount > 1 ? (
-              <span className="rounded-md bg-muted px-2 py-1 text-caption font-semibold text-muted-foreground">
-                {`v${artifact.version}`}
-              </span>
-            ) : null}
+        aria-label={artifact.name}
+        className="absolute inset-0 rounded-2xl"
+      />
+      <div className="flex items-start justify-between">
+        <span className="grid h-9 w-9 place-items-center rounded-md bg-accent text-accent-foreground">
+          <ArtifactMimeIcon mimeType={artifact.mimeType} />
+        </span>
+        <div className="flex items-center gap-1.5">
+          {artifact.versionCount > 1 ? (
             <span className="rounded-md bg-muted px-2 py-1 text-caption font-semibold text-muted-foreground">
-              {artifactTypeLabel(artifact.mimeType)}
+              {`v${artifact.version}`}
             </span>
-          </div>
-        </div>
-        <div className="min-w-0">
-          <div className="truncate text-body-lg font-semibold">{artifact.name}</div>
-          {artifact.description ? (
-            <div className="mt-1 line-clamp-2 text-body-sm leading-relaxed text-muted-foreground">
-              {artifact.description}
-            </div>
           ) : null}
+          <span className="rounded-md bg-muted px-2 py-1 text-caption font-semibold text-muted-foreground">
+            {artifactTypeLabel(artifact.mimeType)}
+          </span>
         </div>
-        <div className="mt-auto flex items-center gap-2 text-label text-muted-foreground">
-          {bot ? (
-            <>
-              <BotAvatar
-                avatarSet={bot.avatarSet}
-                color={bot.color}
-                identity={bot.id}
-                size={20}
-                status={bot.status}
-              />
-              <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-            </>
-          ) : (
-            <span className="flex-1" />
-          )}
-          <span className="shrink-0">{formatRelativeTime(artifact.createdAt)}</span>
-        </div>
-      </Link>
+      </div>
+      <div className="min-w-0">
+        <div className="truncate text-body-lg font-semibold">{artifact.name}</div>
+        {artifact.description ? (
+          <div className="mt-1 line-clamp-2 text-body-sm leading-relaxed text-muted-foreground">
+            {artifact.description}
+          </div>
+        ) : null}
+      </div>
+      <div className="mt-auto flex items-center gap-2 text-label text-muted-foreground">
+        {bot ? (
+          <>
+            <BotAvatar
+              avatarSet={bot.avatarSet}
+              color={bot.color}
+              identity={bot.id}
+              size={20}
+              status={bot.status}
+            />
+            <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+          </>
+        ) : (
+          <span className="flex-1" />
+        )}
+        <span className="shrink-0">{formatRelativeTime(artifact.createdAt)}</span>
+      </div>
       <IconTooltip label={t`Delete ${artifact.name}`}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t`Delete ${artifact.name}`}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onRequestDelete(artifact);
-          }}
-          className="absolute bottom-3 end-3 bg-card text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100"
-        >
-          <Trash2 strokeWidth={1.9} />
-        </Button>
+        <BeuiVisibilityFade className="absolute bottom-3 end-3 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t`Delete ${artifact.name}`}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onRequestDelete(artifact);
+            }}
+            className="bg-card text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          >
+            <Trash2 strokeWidth={1.9} />
+          </Button>
+        </BeuiVisibilityFade>
       </IconTooltip>
-    </div>
+    </Card>
   );
 }
 
@@ -853,19 +860,21 @@ function ArtifactRow({
         </div>
       </Link>
       <IconTooltip label={t`Delete ${artifact.name}`}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t`Delete ${artifact.name}`}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onRequestDelete(artifact);
-          }}
-          className="absolute inset-y-0 end-2 my-auto text-muted-foreground opacity-0 hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100"
-        >
-          <Trash2 strokeWidth={1.9} />
-        </Button>
+        <BeuiVisibilityFade className="absolute inset-y-0 end-2 my-auto flex items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t`Delete ${artifact.name}`}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onRequestDelete(artifact);
+            }}
+            className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          >
+            <Trash2 strokeWidth={1.9} />
+          </Button>
+        </BeuiVisibilityFade>
       </IconTooltip>
     </div>
   );

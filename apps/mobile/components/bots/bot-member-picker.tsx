@@ -1,12 +1,14 @@
+import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "@ella/contracts";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "@ella/contracts";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import type { MobileBot } from "../../lib/api/mobile-types";
-import { native, useMobileTokens } from "../../lib/native/native";
-import { NativeActionButton } from "../native/native-action-button";
+import { useMobileTokens } from "../../lib/native/native";
 import { NativeSwitch } from "../native/native-switch";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaInput } from "../ui/beui/ella-input";
 import { BotAvatar } from "./bot-avatar";
 
 export function BotMemberPicker({
@@ -44,28 +46,22 @@ export function BotMemberPicker({
         <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>
           {t`Members (${ph({ count: selected.length })})`}
         </Text>
-        <NativeActionButton
+        <EllaButton
           label={expanded ? t`Show selected` : t`Show all`}
-          prominence="quiet"
+          variant="ghost"
+          size="sm"
           onPress={() => setExpanded((value) => !value)}
         />
       </View>
       {expanded ? (
         <>
-          <TextInput
+          <EllaInput
             value={query}
             onChangeText={setQuery}
             placeholder={t`Filter bots`}
-            placeholderTextColor={tokens.faintForeground}
             accessibilityLabel={t`Filter bots`}
-            style={{
-              marginTop: 8,
-              backgroundColor: native.fill,
-              borderRadius: 11,
-              padding: 10,
-              color: tokens.foreground,
-              fontSize: 16,
-            }}
+            containerStyle={{ marginTop: 8 }}
+            style={{ fontSize: 16 }}
           />
           <Text style={{ color: tokens.mutedForeground, fontSize: 14, marginTop: 8 }}>
             {t`Pick ${ph({ min: GROUP_MEMBER_MIN })}–${ph({ max: GROUP_MEMBER_MAX })}`}
@@ -90,15 +86,16 @@ export function BotMemberPicker({
           return (
             <View key={bot.id} style={styles.row}>
               {onOpenBot ? (
-                <Pressable
+                <EllaCard
+                  tone="plain"
                   accessibilityRole="button"
                   accessibilityLabel={bot.name}
                   disabled={disabled}
                   onPress={() => onOpenBot(bot)}
-                  style={({ pressed }) => [styles.identity, { opacity: pressed ? 0.6 : 1 }]}
+                  style={styles.identity}
                 >
                   {identity}
-                </Pressable>
+                </EllaCard>
               ) : (
                 identity
               )}

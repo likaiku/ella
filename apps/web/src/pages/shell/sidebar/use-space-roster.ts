@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type {
   AppBootstrap,
   Bot,
@@ -10,6 +9,7 @@ import type {
   ThreadSnapshot,
 } from "@ella/contracts";
 import { reorderBotTo } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -20,6 +20,7 @@ import {
   linkedBotRoute,
   linkedGroupRoute,
 } from "../../../lib/bootstrap-target";
+import { isMacDesktop } from "../../../lib/platform/desktop";
 import { markOnce } from "../../../lib/platform/performance";
 import type { ChatTarget } from "../../../lib/query/query";
 import { lastChatKey, queryClient, seedOnLeave, spaceSeedKey } from "../../../lib/query/query";
@@ -40,6 +41,10 @@ function routeChatListed(route: ChatRoute, bots: readonly Bot[], groups: readonl
   return route.groupId
     ? groups.some((group) => group.id === route.groupId)
     : bots.some((bot) => bot.id === route.botId);
+}
+
+function needsFirstBotOnboarding(firstBotDue?: boolean): boolean {
+  return firstBotDue !== false && !isMacDesktop();
 }
 
 /** The space's bots, groups, sections and spaces, refreshed while the shell is open. */
@@ -65,8 +70,9 @@ export function useSpaceRoster({
   const savingBotOrderRef = useRef(false);
   const [botSections, setBotSections] = useState<BotSection[]>(seed?.botSections ?? []);
   const [spaces, setSpaces] = useState<Space[]>(seed?.spaces ?? []);
-  // Until the server says otherwise, an account with nothing in sight is treated as new.
-  const [firstBotDue, setFirstBotDue] = useState(true);
+  const [firstBotOnboardingDue, setFirstBotOnboardingDue] = useState(() =>
+    needsFirstBotOnboarding(seed?.firstBotDue),
+  );
   const [archivedBots, setArchivedBots] = useState<Bot[]>(seed?.archivedBots ?? []);
   const [archivedGroups, setArchivedGroups] = useState<Group[]>(seed?.archivedGroups ?? []);
   const [initialBotsLoaded, setInitialBotsLoaded] = useState(Boolean(seed));
@@ -162,7 +168,8 @@ export function useSpaceRoster({
       setBotSections((previous) => replaceEqualDeep(previous, sections));
       setGroups((previous) => replaceEqualDeep(previous, groupList));
       setSpaces((previous) => replaceEqualDeep(previous, navigation.spaces));
-      setFirstBotDue(navigation.firstBotDue !== false);
+      const onboardingDue = needsFirstBotOnboarding(navigation.firstBotDue);
+      setFirstBotOnboardingDue(onboardingDue);
       setInitialBotsLoaded(true);
       botsRefreshApplied.current = request;
       const route = liveRoute();
@@ -174,7 +181,7 @@ export function useSpaceRoster({
         groupList.length === 0 &&
         archivedGroupList?.length === 0 &&
         !navigation.spaces.some((space) => space.hasContent) &&
-        navigation.firstBotDue !== false
+        onboardingDue
       ) {
         // Only the very first bot everywhere needs onboarding, which the server
         // says: an empty space beside used ones, or in a new organization of
@@ -269,8 +276,8 @@ export function useSpaceRoster({
     botSections,
     spaces,
     setSpaces,
-    firstBotDue,
-    setFirstBotDue,
+    firstBotOnboardingDue,
+    setFirstBotOnboardingDue,
     archivedBots,
     setArchivedBots,
     archivedGroups,
@@ -343,7 +350,7 @@ export function useSpaceBootstrap({
     setArchivedGroups,
     spaces,
     setSpaces,
-    setFirstBotDue,
+    setFirstBotOnboardingDue,
     setInitialBotsLoaded,
     setInitialLoadFailed,
     bootstrapMe,
@@ -411,6 +418,7 @@ export function useSpaceBootstrap({
         saveSeed(bootstrap);
         if (cancelled) return;
         const groupList = bootstrap.groups;
+        const onboardingDue = needsFirstBotOnboarding(bootstrap.firstBotDue);
         setBootstrapMe(bootstrap.me);
         // Skip list/route writes only if a later refreshBots() successfully
         // committed (failed refreshes bump epoch but not botsRefreshApplied).
@@ -422,7 +430,7 @@ export function useSpaceBootstrap({
           setArchivedGroups(bootstrap.archivedGroups);
           setGroups(groupList);
           setSpaces(bootstrap.spaces);
-          setFirstBotDue(bootstrap.firstBotDue !== false);
+          setFirstBotOnboardingDue(onboardingDue);
           setInitialBotsLoaded(true);
         }
         // A seeded shell already loads its chat live; this older copy must not replace it.
@@ -460,7 +468,7 @@ export function useSpaceBootstrap({
           groupList.length === 0 &&
           bootstrap.archivedGroups.length === 0 &&
           !bootstrap.spaces.some((space) => space.hasContent) &&
-          bootstrap.firstBotDue !== false
+          onboardingDue
         ) {
           navigate("/onboarding", { replace: true });
           return;

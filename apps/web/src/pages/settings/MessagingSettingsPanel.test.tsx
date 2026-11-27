@@ -60,6 +60,7 @@ vi.mock("@ella/ui-web", () => {
         {children}
       </button>
     ),
+    Card: Pass,
     Dialog: Pass,
     DialogClose: Pass,
     DialogContent: Pass,

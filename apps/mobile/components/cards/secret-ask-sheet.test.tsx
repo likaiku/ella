@@ -123,6 +123,57 @@ vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }))
 vi.mock("../../lib/native/native", () => ({
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaButton: ({
+    label,
+    onPress,
+    disabled,
+    loading,
+  }: {
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+    loading?: boolean;
+  }) => (
+    <button type="button" disabled={disabled || loading} onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
+vi.mock("../ui/beui/ella-input", async () => {
+  const { TextInput } = await import("react-native");
+  return {
+    EllaInput: ({
+      disabled,
+      editable,
+      ...props
+    }: { disabled?: boolean; editable?: boolean } & Record<string, unknown>) => (
+      <TextInput {...props} editable={!disabled && editable !== false} />
+    ),
+  };
+});
+vi.mock("../ui/beui/components/switch/switch", () => ({
+  Switch: ({
+    checked,
+    onCheckedChange,
+    accessibilityLabel,
+    disabled,
+  }: {
+    checked: boolean;
+    onCheckedChange: (checked: boolean) => void;
+    accessibilityLabel: string;
+    disabled?: boolean;
+  }) => (
+    <input
+      type="checkbox"
+      aria-label={accessibilityLabel}
+      checked={checked}
+      disabled={disabled}
+      readOnly
+      onClick={() => onCheckedChange(!checked)}
+    />
+  ),
+}));
 vi.mock("../native/native-action-button", () => ({
   NativeActionButton: ({
     label,

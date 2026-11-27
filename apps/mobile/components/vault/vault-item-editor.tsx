@@ -1,5 +1,3 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { ContactFields, VaultKind, VaultPolicy, VaultRevealed } from "@ella/contracts";
 import {
   commandVariableName,
@@ -10,10 +8,12 @@ import {
 } from "@ella/contracts";
 import { vaultAccessControls, vaultLoginSave } from "@ella/core";
 import { secretAnswerErrorText, vaultPolicyLabels } from "@ella/i18n/vault";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import type { TextInputInstance, TextInputProps } from "react-native";
-import { Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { MobileBot } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -40,6 +40,7 @@ import { NativeActionButton } from "../native/native-action-button";
 import { NativeSegmentedControl } from "../native/native-segmented-control";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsRow } from "../settings/settings-group";
+import { EllaInput } from "../ui/beui/ella-input";
 import { MenuPicker } from "../ui/menu-picker";
 import type { LoginFieldRow } from "./login-fields-editor";
 import { LoginFieldsEditor } from "./login-fields-editor";
@@ -208,7 +209,8 @@ export function VaultItemEditor({
     return (
       <View key={label} style={styles.row}>
         <Text style={styles.label}>{label}</Text>
-        <TextInput
+        {/* Autofill and password/OTP traits require the native field; BEUI owns its surface. */}
+        <EllaInput
           ref={
             slot === undefined
               ? undefined
@@ -221,11 +223,13 @@ export function VaultItemEditor({
           onChangeText={onChange}
           placeholderTextColor={styles.placeholder.color}
           autoCorrect={false}
-          editable={editable}
+          disabled={!editable}
           onEndEditing={
             slot === undefined ? undefined : (event) => endEditing(event.nativeEvent.text)
           }
           {...input}
+          classNames={{ field: "rounded-none border-0 bg-transparent" }}
+          containerStyle={styles.inputContainer}
           style={styles.input}
         />
       </View>
@@ -653,6 +657,7 @@ function createStyles() {
     group: { backgroundColor: tokens.muted, borderRadius: 13, overflow: "hidden" },
     row: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8, gap: 2 },
     label: { color: tokens.mutedForeground, fontSize: 13 },
+    inputContainer: { flex: 1 },
     input: { color: tokens.foreground, fontSize: 17, paddingVertical: 4, minHeight: 28 },
     brand: {
       position: "absolute",

@@ -27,8 +27,12 @@ vi.mock("@lingui/react/macro", () => ({
       "message" in parts ? parts.message : String.raw(parts, ...values),
   }),
 }));
-vi.mock("@ella/ui-web", () => ({
+vi.mock("@ella/ui-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ella/ui-web")>()),
   BotAvatar: () => null,
+  BeuiPulse: ({ children, ...props }: { children?: ReactNode }) => (
+    <span {...props}>{children}</span>
+  ),
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
   defaultBotAvatarValue: () => "",
   Button: ({ children, ...props }: { children: ReactNode }) => (

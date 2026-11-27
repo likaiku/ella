@@ -1,9 +1,15 @@
-import { i18n } from "@lingui/core";
-import { useLingui } from "@lingui/react/macro";
 import { computerHoursOut } from "@ella/contracts";
 import { isModelRequiredSendError, normalizeRunError } from "@ella/core";
 import { translateRunError } from "@ella/i18n/run-error";
-import { Button } from "@ella/ui-web";
+import {
+  BeuiSurface,
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@ella/ui-web";
+import { i18n } from "@lingui/core";
+import { useLingui } from "@lingui/react/macro";
 import { FileIcon, X } from "lucide-react";
 import type { RefObject } from "react";
 import { useEffect, useId, useRef } from "react";
@@ -152,22 +158,25 @@ export function ComposerError({
 
   const warning = Boolean(sendError) && imageConfirmation;
   return sendError || runError ? (
-    <div
+    <BeuiSurface
       ref={runErrorRef}
       role="alert"
+      side="bottom"
+      distance={8}
       data-testid="composer-error"
-      className={`mb-3 flex items-center gap-2 rounded-[14px] border px-4 py-2 text-body-sm animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none ${warning ? "border-warning/40 bg-warning/10 text-warning" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
+      className={`mb-3 flex w-full items-center gap-2 rounded-[14px] border px-4 py-2 text-body-sm ${warning ? "border-warning/40 bg-warning/10 text-warning" : "border-destructive/40 bg-destructive/10 text-destructive"}`}
     >
       <div className="min-w-0 flex-1">
         {isModelRequiredSendError(sendError) ? (
-          <button
-            type="button"
+          <Button
+            variant="link"
+            size="inline"
             data-testid="composer-error-open-models"
             onClick={onOpenConnections}
-            className="text-left underline underline-offset-2 hover:text-foreground"
+            className="text-left whitespace-normal underline underline-offset-2"
           >
             {sendError}
-          </button>
+          </Button>
         ) : (
           (sendError ?? hoursOutSummary ?? normalizedRunError?.summary ?? null)
         )}
@@ -194,37 +203,43 @@ export function ComposerError({
         {recoveryAction ? (
           <>
             {" "}
-            <button
-              type="button"
+            <Button
+              variant="link"
+              size="inline"
               data-testid="composer-error-action"
               onClick={recoveryAction.onClick}
-              className="font-medium underline underline-offset-2 hover:text-foreground"
+              className="font-medium underline underline-offset-2"
             >
               {recoveryAction.label}
-            </button>
+            </Button>
           </>
         ) : null}
         {!sendError && runError ? (
-          <details key={runError} className="mt-1">
-            <summary className="w-fit cursor-pointer">{t`Details`}</summary>
-            <pre className="mt-2 whitespace-pre-wrap break-words text-label">
-              {normalizedRunError?.details}
-            </pre>
-          </details>
+          <Collapsible key={runError} className="mt-1">
+            <CollapsibleTrigger className="w-fit cursor-pointer text-label">
+              {t`Details`}
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <pre className="mt-2 whitespace-pre-wrap break-words text-label">
+                {normalizedRunError?.details}
+              </pre>
+            </CollapsibleContent>
+          </Collapsible>
         ) : null}
       </div>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-xs"
         aria-label={t`Dismiss error`}
         data-testid="composer-error-dismiss"
         onClick={() => {
           onDismissError();
           window.requestAnimationFrame(() => textareaRef.current?.focus());
         }}
-        className={`shrink-0 hover:text-foreground ${warning ? "text-warning" : "text-destructive"}`}
+        className={`shrink-0 rounded-full hover:text-foreground ${warning ? "text-warning" : "text-destructive"}`}
       >
         <X size={13} strokeWidth={2} />
-      </button>
-    </div>
+      </Button>
+    </BeuiSurface>
   ) : null;
 }

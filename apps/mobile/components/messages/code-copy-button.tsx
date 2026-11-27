@@ -1,10 +1,11 @@
-import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
+import { useLingui } from "@lingui/react/macro";
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
-import { Pressable, StyleSheet } from "react-native";
+import { StyleSheet } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaIconButton } from "../ui/beui/ella-button";
 
 const COPIED_MS = 2000;
 
@@ -25,19 +26,22 @@ export function CodeCopyButton({ code }: { code: string }) {
   };
 
   return (
-    <Pressable
-      accessibilityRole="button"
+    <EllaIconButton
       accessibilityLabel={copied ? t`Copied` : t`Copy code`}
       onPress={copy}
-      style={({ pressed }) => [styles.button, { opacity: pressed ? 0.6 : 1 }]}
-    >
-      <NativeSymbol
-        ios={copied ? "checkmark" : "doc.on.doc"}
-        android={copied ? "checkmark" : "copy-outline"}
-        size={15}
-        color={tokens.mutedForeground}
-      />
-    </Pressable>
+      variant="ghost"
+      size="sm"
+      className="border-0"
+      style={styles.button}
+      icon={
+        <NativeSymbol
+          ios={copied ? "checkmark" : "doc.on.doc"}
+          android={copied ? "checkmark" : "copy-outline"}
+          size={15}
+          color={tokens.mutedForeground}
+        />
+      }
+    />
   );
 }
 

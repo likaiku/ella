@@ -15,15 +15,7 @@ import {
 } from "@ella/core";
 import type { ReactNode } from "react";
 import { useEffect, useId, useMemo } from "react";
-import { Pressable } from "react-native";
-import Animated, {
-  cancelAnimation,
-  useAnimatedProps,
-  useAnimatedStyle,
-  useDerivedValue,
-  useReducedMotion,
-  useSharedValue,
-} from "react-native-reanimated";
+import { View } from "react-native";
 import Svg, {
   ClipPath,
   Defs,
@@ -39,11 +31,22 @@ import Svg, {
 import { useAvatarOnScreen, usePoke } from "../../lib/bots/avatar-life";
 import { useLogoAvatarClock } from "../../lib/bots/logo-avatar-clock";
 import { useMobileTokens } from "../../lib/native/native";
+import { EllaCard } from "../ui/beui/ella-card";
+import {
+  BEUIAnimated,
+  MotionView,
+  stopMotion,
+  useMotionDerivedValue,
+  useMotionStyle,
+  useMotionSvgProps,
+  useMotionValue,
+  useBEUIReducedMotion as useReducedMotion,
+} from "../ui/beui/ella-motion";
 
-const AnimatedG = Animated.createAnimatedComponent(G);
-const AnimatedEllipse = Animated.createAnimatedComponent(Ellipse);
-const AnimatedPath = Animated.createAnimatedComponent(Path);
-const AnimatedRect = Animated.createAnimatedComponent(Rect);
+const AnimatedG = BEUIAnimated.createAnimatedComponent(G);
+const AnimatedEllipse = BEUIAnimated.createAnimatedComponent(Ellipse);
+const AnimatedPath = BEUIAnimated.createAnimatedComponent(Path);
+const AnimatedRect = BEUIAnimated.createAnimatedComponent(Rect);
 
 /** Native SVG renderer: paths/gradients only, driven by shared deterministic motion. */
 export function LogoAvatar({
@@ -75,11 +78,11 @@ export function LogoAvatar({
   const onScreen = useAvatarOnScreen();
   const canMove = size >= 24 && motion !== "static";
   const milliseconds = useLogoAvatarClock(canMove && onScreen && !reduced);
-  const frame = useDerivedValue(() =>
+  const frame = useMotionDerivedValue(() =>
     logoAvatarFrame(activity, traits, milliseconds.value, reduced || !canMove),
   );
   // SVG's native host consumes six-value matrices; no JS transform extraction per frame.
-  const body = useAnimatedProps(() => ({
+  const body = useMotionSvgProps(() => ({
     opacity: 1,
     matrix: [
       frame.value.bodyScale,
@@ -100,25 +103,25 @@ export function LogoAvatar({
       ry: (eyes.height / 2) * frame.value.lid * frame.value.blink,
     };
   };
-  const leftEye = useAnimatedProps(eyeProps(eyes.leftCx));
-  const rightEye = useAnimatedProps(eyeProps(eyes.rightCx));
-  const page = useAnimatedProps(() => ({
+  const leftEye = useMotionSvgProps(eyeProps(eyes.leftCx));
+  const rightEye = useMotionSvgProps(eyeProps(eyes.rightCx));
+  const page = useMotionSvgProps(() => ({
     opacity: 1,
     matrix: [1, 0, 0, 1, frame.value.pageX, frame.value.pageY],
   }));
-  const keyLeft = useAnimatedProps(() => ({
+  const keyLeft = useMotionSvgProps(() => ({
     opacity: frame.value.keyLeft,
     matrix: [1, 0, 0, 1, 0, frame.value.keyLeftY],
   }));
-  const keyRight = useAnimatedProps(() => ({
+  const keyRight = useMotionSvgProps(() => ({
     opacity: frame.value.keyRight,
     matrix: [1, 0, 0, 1, 0, frame.value.keyRightY],
   }));
-  const pointer = useAnimatedProps(() => ({
+  const pointer = useMotionSvgProps(() => ({
     opacity: 1,
     matrix: [1, 0, 0, 1, frame.value.pointerX, frame.value.pointerY],
   }));
-  const selection = useAnimatedProps(() => ({ opacity: frame.value.selection }));
+  const selection = useMotionSvgProps(() => ({ opacity: frame.value.selection }));
   const stroke = Math.max(2.4, 100 / Math.max(1, size));
   const compact = size <= 38;
   const artwork = (
@@ -411,10 +414,10 @@ function PokeableLogoAvatar({
   size: number;
   children: ReactNode;
 }) {
-  const poke = useSharedValue<AvatarPoke | null>(null);
-  const pokeProgress = useSharedValue(1);
+  const poke = useMotionValue<AvatarPoke | null>(null);
+  const pokeProgress = useMotionValue(1);
   const play = usePoke({ poke, pokeProgress }, enabled);
-  const style = useAnimatedStyle(() => {
+  const style = useMotionStyle(() => {
     const extra = poke.value ? avatarPokeFrame(poke.value, pokeProgress.value) : null;
     return {
       transform: [
@@ -426,16 +429,24 @@ function PokeableLogoAvatar({
   });
   useEffect(() => {
     if (!enabled) {
-      cancelAnimation(pokeProgress);
+      stopMotion(pokeProgress);
       poke.value = null;
       pokeProgress.value = 1;
     }
-    return () => cancelAnimation(pokeProgress);
+    return () => stopMotion(pokeProgress);
   }, [enabled, poke, pokeProgress]);
   // Like the original avatar, this is a visual toy rather than an accessible action.
   return (
-    <Pressable accessible={false} onPress={play}>
-      <Animated.View style={style}>{children}</Animated.View>
-    </Pressable>
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <EllaCard
+        tone="plain"
+        accessibilityRole="none"
+        disableAnimation
+        onPress={play}
+        style={{ width: size, height: size, padding: 0, borderWidth: 0 }}
+      >
+        <MotionView sample={style}>{children}</MotionView>
+      </EllaCard>
+    </View>
   );
 }

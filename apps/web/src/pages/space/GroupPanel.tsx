@@ -1,7 +1,7 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Group } from "@ella/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, GROUP_NAME_MAX_LENGTH } from "@ella/contracts";
 import { BotAvatar, Button, Checkbox, Input, SectionHeading } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -104,10 +104,11 @@ function MemberPicker({
                 checked ? "bg-accent" : "hover:bg-accent"
               }`}
             >
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="xl"
                 onClick={() => onOpenBot?.(bot.id)}
-                className="flex min-w-0 flex-1 items-center gap-3 text-start"
+                className="min-w-0 flex-1 justify-start gap-3 rounded-none px-0 text-start font-normal"
               >
                 <BotAvatar
                   avatarSet={bot.avatarSet}
@@ -119,7 +120,7 @@ function MemberPicker({
                 <span className="flex-1 text-body-lg text-foreground" dir="auto">
                   {bot.name}
                 </span>
-              </button>
+              </Button>
               <Checkbox
                 checked={checked}
                 aria-label={

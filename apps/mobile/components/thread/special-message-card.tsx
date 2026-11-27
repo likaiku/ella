@@ -1,17 +1,11 @@
-import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, useNativeLinkConfirm } from "@ella/chat-ui/native";
 import type { MessageBlock } from "@ella/contracts";
 import { cloudAgentHttpsUrl, helperCardState, displayName as safeDisplayName } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
-import { useEffect, useRef, useState } from "react";
+import { useLingui } from "@lingui/react/macro";
+import { useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
 import { Pressable, Text, View } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
 import type { MobileBot, MobileSnapshot } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { UserBubble } from "../../lib/messages/user-bubble";
@@ -19,8 +13,12 @@ import { withUserBubble } from "../../lib/messages/user-bubble";
 import { useResolvedAppearance } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { BotMention } from "../messages/bot-mention";
-import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { ButtonRoot } from "../ui/beui/components/button/button";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { useReducedMotionPreference } from "../ui/beui/hooks/use-reduced-motion";
+import { RiseIn } from "../ui/beui/primitives/rise-in";
 import type { MessageActionProps } from "./message-bubble";
 import type { MessageRowActions } from "./message-row";
 
@@ -63,19 +61,8 @@ function HelperMessageCard({
   const { t } = useLingui();
   const helperHeader = useRef<ViewInstance>(null);
   const helperCard = useRef<ViewInstance>(null);
-  const helperReducedMotion = useReducedMotion();
+  const reduce = useReducedMotionPreference();
   const [subagentOpen, setSubagentOpen] = useState(() => openHelpers.has(special.agentId));
-  const helperRotation = useSharedValue(subagentOpen ? 180 : 0);
-  useEffect(() => {
-    helperRotation.value = helperReducedMotion
-      ? subagentOpen
-        ? 180
-        : 0
-      : withTiming(subagentOpen ? 180 : 0, { duration: 150 });
-  }, [subagentOpen, helperReducedMotion, helperRotation]);
-  const helperChevronStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${helperRotation.value}deg` }],
-  }));
   // The card settles from the chat's events once the helper stops, so a stop that went through
   // stays busy until then.
   const stop = useSave({
@@ -85,6 +72,8 @@ function HelperMessageCard({
   const running = special.status === "running";
   const { stopped, failed, body } = helperCardState(special);
   return (
+    // Long-press host for the whole helper card. The header's BEUI button owns the tap, while
+    // this raw surface keeps the nested press target and measured card boundary independent.
     <Pressable
       {...actionProps}
       ref={helperCard}
@@ -95,7 +84,7 @@ function HelperMessageCard({
         backgroundColor: tokens.card,
       }}
     >
-      <Pressable
+      <ButtonRoot
         {...actionProps}
         onPress={() => {
           const toggle = () => {
@@ -116,8 +105,10 @@ function HelperMessageCard({
             );
           } else toggle();
         }}
-        accessibilityRole="button"
         accessibilityState={{ expanded: subagentOpen }}
+        variant="ghost"
+        size="sm"
+        className="border-0 p-0"
         style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 14, minHeight: 44 }}
       >
         <View ref={helperHeader} collapsable={false}>
@@ -161,14 +152,12 @@ function HelperMessageCard({
                       ? t`Completed`
                       : special.status}
             </Text>
-            <Animated.View style={helperChevronStyle}>
-              <NativeSymbol
-                ios="chevron.down"
-                android="chevron-down"
-                size={12}
-                color={tokens.mutedForeground}
-              />
-            </Animated.View>
+            <NativeSymbol
+              ios={subagentOpen ? "chevron.up" : "chevron.down"}
+              android={subagentOpen ? "chevron-up" : "chevron-down"}
+              size={12}
+              color={tokens.mutedForeground}
+            />
           </View>
           {special.task ? (
             <Text
@@ -179,23 +168,25 @@ function HelperMessageCard({
             </Text>
           ) : null}
         </View>
-      </Pressable>
+      </ButtonRoot>
       {running && stopHelper ? (
-        <NativeActionButton
+        <EllaButton
           label={t`Stop`}
-          prominence="secondary"
-          size="compact"
-          busy={stop.pending}
+          variant="secondary"
+          size="sm"
+          loading={stop.pending}
           style={{ marginHorizontal: 16, marginBottom: 14 }}
           onPress={() => stop.run(stopHelper)}
         />
       ) : null}
       {subagentOpen && body ? (
-        <View style={{ paddingHorizontal: 16, paddingBottom: 14, marginTop: -6 }}>
-          <ChatMarkdown palette={tokens} colorScheme={colorScheme} streaming={running}>
-            {body}
-          </ChatMarkdown>
-        </View>
+        <RiseIn reduce={reduce} appear={subagentOpen}>
+          <View style={{ paddingHorizontal: 16, paddingBottom: 14, marginTop: -6 }}>
+            <ChatMarkdown palette={tokens} colorScheme={colorScheme} streaming={running}>
+              {body}
+            </ChatMarkdown>
+          </View>
+        </RiseIn>
       ) : null}
     </Pressable>
   );
@@ -224,15 +215,20 @@ export function SpecialMessageCard(props: SpecialMessageCardProps) {
     const prHref = cloudAgentHttpsUrl(special.prUrl);
     const href = prHref ?? cloudAgentHttpsUrl(special.url);
     return (
-      <Pressable
+      <EllaCard
         {...actionProps}
-        onPress={() => {
-          if (href) openLink(href);
-        }}
+        onPress={
+          href
+            ? () => {
+                openLink(href);
+              }
+            : undefined
+        }
         testID="cloud-agent-card"
         accessibilityRole={href ? "link" : "text"}
         accessibilityLabel={`${title}: ${statusLabel}`}
         disabled={!href}
+        padded
         style={{
           width: "90%",
           borderRadius: 18,
@@ -263,7 +259,7 @@ export function SpecialMessageCard(props: SpecialMessageCardProps) {
             {special.branch}
           </Text>
         ) : null}
-      </Pressable>
+      </EllaCard>
     );
   }
   if (special.kind === "child_bot") {

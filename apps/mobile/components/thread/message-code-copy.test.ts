@@ -37,6 +37,14 @@ vi.mock("../messages/message-context-menu", () => ({
   MessageContextMenu: ({ children }: { children: unknown }) => children,
 }));
 vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => null }));
+vi.mock("../ui/beui/ella-card", () => ({
+  EllaCard: ({ children }: { children: unknown }) => children,
+}));
+vi.mock("../ui/beui/primitives/rise-in", () => ({ RiseIn: "div" }));
+vi.mock("../ui/beui/ella-motion", () => ({
+  BEUIAnimated: { View: "div" },
+  useMotionStyle: (sample: () => unknown) => sample(),
+}));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("./reply-line", () => ({ ReplyLine: () => null }));
 vi.mock("./time-separator", () => ({ TimeSeparator: () => null }));

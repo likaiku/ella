@@ -1,8 +1,8 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { LoginFieldInput } from "@ella/contracts";
 import { LoginSecretValue, loginCardFields } from "@ella/contracts";
 import { secretAnswerErrorText } from "@ella/i18n/vault";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
 import type { TextInputInstance } from "react-native";
 import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -10,8 +10,8 @@ import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSheetPadding } from "../../lib/layout/side-insets";
 import { useThemedStyles } from "../../lib/native/native";
 import { useSecretSheetClose } from "../../lib/vault/secret-sheet-close";
-import { NativeActionButton } from "../native/native-action-button";
-import { NativeSwitch } from "../native/native-switch";
+import { Switch as BeUISwitch } from "../ui/beui/components/switch/switch";
+import { EllaButton } from "../ui/beui/ella-button";
 import type { LoginFieldRow } from "../vault/login-fields-editor";
 import { LoginFieldsEditor } from "../vault/login-fields-editor";
 
@@ -90,14 +90,13 @@ export function SecretAskSheet({
     >
       <View accessibilityViewIsModal style={[styles.sheet, sheetPadding]}>
         <View style={styles.header}>
-          <NativeActionButton label={t`Cancel`} onPress={close} prominence="plain" />
-          <NativeActionButton
+          <EllaButton label={t`Cancel`} variant="ghost" onPress={close} />
+          <EllaButton
             disabled={incomplete}
-            busy={submitting}
-            fill={false}
+            loading={submitting}
             label={remember ? t`Save` : t`Continue`}
             onPress={() => void save()}
-            prominence={incomplete ? "plain" : "primary"}
+            variant={incomplete ? "ghost" : "primary"}
           />
         </View>
         <ScrollView
@@ -126,11 +125,11 @@ export function SecretAskSheet({
           />
           <View style={[styles.group, styles.row]}>
             <Text style={styles.switchLabel}>{t`Save to Vault`}</Text>
-            <NativeSwitch
+            <BeUISwitch
               accessibilityLabel={t`Save to Vault`}
               disabled={submitting || closing}
-              value={remember}
-              onValueChange={setRemember}
+              checked={remember}
+              onCheckedChange={setRemember}
             />
           </View>
           {error ? (

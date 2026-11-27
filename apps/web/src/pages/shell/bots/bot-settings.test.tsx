@@ -37,6 +37,10 @@ vi.mock("@lingui/react/macro", () => {
   return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 vi.mock("@ella/ui-web", async (importOriginal) => ({
+  BeuiCollapsibleIndicator: (await importOriginal<typeof UiWeb>()).BeuiCollapsibleIndicator,
+  Collapsible: (await importOriginal<typeof UiWeb>()).Collapsible,
+  CollapsibleContent: (await importOriginal<typeof UiWeb>()).CollapsibleContent,
+  CollapsibleTrigger: (await importOriginal<typeof UiWeb>()).CollapsibleTrigger,
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
   SectionHeading: ({ variant, ...props }: ComponentProps<"h3"> & { variant?: string }) => (
     <h3 data-variant={variant} {...props} />
@@ -83,6 +87,7 @@ vi.mock("../../space/KnowledgeSection", () => ({ KnowledgeSection: () => null })
 vi.mock("./avatar-studio-popover", () => ({ AvatarStudioPopover: () => null }));
 vi.mock("../../../components/pages/PagesList", () => ({ PagesList: () => null }));
 
+import { stubIntersectionObserver } from "../test-intersection-observer";
 import { BotSettings } from "./bot-panel";
 
 const bot = {
@@ -124,6 +129,7 @@ let root: Root;
 let queryClient: QueryClient;
 
 beforeEach(() => {
+  stubIntersectionObserver();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -136,6 +142,7 @@ afterEach(() => {
   });
   queryClient.clear();
   container.remove();
+  vi.unstubAllGlobals();
 });
 
 type SavePatch = {

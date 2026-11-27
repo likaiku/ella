@@ -1,6 +1,7 @@
-import { Text, TextInput, View } from "react-native";
+import { Text, View } from "react-native";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { SettingsRow } from "../settings/settings-group";
+import { EllaInput } from "../ui/beui/ella-input";
 import { createModelsStyles } from "./model-connection-styles";
 
 /** A row that shows or hides the section below it. */
@@ -48,7 +49,7 @@ export function LimitField({
   return (
     <View>
       <Text style={styles.sectionTitle}>{label}</Text>
-      <TextInput
+      <EllaInput
         accessibilityLabel={label}
         editable={!busy}
         keyboardType="number-pad"

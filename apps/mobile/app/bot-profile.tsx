@@ -9,7 +9,6 @@ import { BotAvatar } from "../components/bots/bot-avatar";
 import { useBotEmail, useBotEmailRows } from "../components/bots/bot-email";
 import { botProfileMenuOptions, useBotProfileActions } from "../components/bots/bot-profile-menu";
 import { glassHeaderOptions } from "../components/native/glass-title";
-import { NativeActionButton } from "../components/native/native-action-button";
 import { NativeSymbol } from "../components/native/native-symbol";
 import {
   SettingsGroup,
@@ -17,6 +16,7 @@ import {
   SettingsSwitch,
   useStackedSettings,
 } from "../components/settings/settings-group";
+import { EllaButton } from "../components/ui/beui/ella-button";
 import { currentApiBase, rpc, selectedSpaceId } from "../lib/api/api";
 import type { MobileBot } from "../lib/api/mobile-types";
 import { loadSessionToken } from "../lib/api/session";
@@ -134,9 +134,9 @@ export default function BotProfile() {
         <Text accessibilityRole="header" style={styles.name}>
           {name}
         </Text>
-        <NativeActionButton
+        <EllaButton
           label={t`Edit`}
-          prominence="secondary"
+          variant="secondary"
           style={styles.edit}
           onPress={() => router.push({ pathname: "/bot-settings", params: { botId } })}
         />

@@ -1,5 +1,3 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import type { ComputerMode, ComputerReleaseReason } from "@ella/contracts";
 import { isComputerAllowanceUsed } from "@ella/contracts";
@@ -14,6 +12,8 @@ import {
   waitForScreenPage,
 } from "@ella/core";
 import { computerPreviewPlaceholder } from "@ella/i18n/computer-preview";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +21,6 @@ import {
   ActivityIndicator,
   AppState,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -39,6 +38,7 @@ import { ComputerKeyboardBar } from "../components/computers/computer-keyboard-b
 import { ComputerModePicker } from "../components/computers/computer-mode-picker";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
+import { EllaCard } from "../components/ui/beui/ella-card";
 import { currentApiBase, rpc } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { stacksAtTextScale } from "../lib/appearance/text-scale";
@@ -557,7 +557,8 @@ export default function Computer() {
             </Text>
           </View>
         )}
-        <Pressable
+        <EllaCard
+          tone="plain"
           accessibilityRole="button"
           accessibilityLabel={bootPending ? placeholder : t`Open computer`}
           accessibilityState={{ disabled: bootPending, busy: bootPending }}

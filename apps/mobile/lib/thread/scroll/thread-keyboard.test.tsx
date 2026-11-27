@@ -29,16 +29,72 @@ vi.mock("react-native-keyboard-controller", () => ({
   useReanimatedFocusedInput: () => ({ input: mocks.input }),
 }));
 
-vi.mock("react-native-reanimated", () => ({
-  useSharedValue: <T,>(value: T) => useRef({ value }).current,
-  useAnimatedReaction: <T,>(prepare: () => T, react: (current: T, previous: T | null) => void) => {
-    const previous = useRef<T | null>(null);
-    mocks.reaction = () => {
-      const current = prepare();
-      react(current, previous.current);
-      previous.current = current;
-    };
+vi.mock("react-native-reanimated", () => {
+  const builder = () => {
+    const self: Record<string, unknown> = {};
+    for (const key of [
+      "duration",
+      "delay",
+      "springify",
+      "reduceMotion",
+      "withInitialValues",
+      "easing",
+    ]) {
+      self[key] = () => self;
+    }
+    return self;
+  };
+  const Animated = {
+    View: ({ children }: { children?: unknown }) => children,
+    Text: ({ children }: { children?: unknown }) => children,
+    ScrollView: ({ children }: { children?: unknown }) => children,
+    createAnimatedComponent: (component: unknown) => component,
+  };
+  return {
+    default: Animated,
+    ...Animated,
+    Animated,
+    cancelAnimation: () => undefined,
+    Easing: Object.assign((value: number) => value, {
+      out: (fn: (value: number) => number) => fn,
+      in: (fn: (value: number) => number) => fn,
+      inOut: (fn: (value: number) => number) => fn,
+      cubic: (value: number) => value,
+      bezier: () => (value: number) => value,
+    }),
+    FadeIn: builder(),
+    FadeOut: builder(),
+    ReduceMotion: { System: "system", Always: "always", Never: "never" },
+    useAnimatedProps: () => ({}),
+    useAnimatedStyle: (factory: () => unknown) => factory(),
+    useDerivedValue: <T,>(factory: () => T) => ({ value: factory() }),
+    useReducedMotion: () => false,
+    withRepeat: <T,>(value: T) => value,
+    withSpring: <T,>(value: T) => value,
+    withTiming: <T,>(value: T) => value,
+    useSharedValue: <T,>(value: T) => useRef({ value }).current,
+    useAnimatedReaction: <T,>(
+      prepare: () => T,
+      react: (current: T, previous: T | null) => void,
+    ) => {
+      const previous = useRef<T | null>(null);
+      mocks.reaction = () => {
+        const current = prepare();
+        react(current, previous.current);
+        previous.current = current;
+      };
+    },
+  };
+});
+
+vi.mock("react-native", () => ({
+  Platform: {
+    OS: "ios",
+    select: (values: Record<string, unknown>) => values.ios ?? values.default,
   },
+  StyleSheet: { create: (styles: unknown) => styles, flatten: (styles: unknown) => styles },
+  Dimensions: { get: () => ({ width: 390, height: 844 }) },
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
 }));
 
 vi.mock("react-native-worklets", () => ({

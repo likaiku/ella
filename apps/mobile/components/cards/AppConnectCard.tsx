@@ -1,19 +1,20 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@ella/contracts";
 import { appConnectedInput, appConnectLabel, waitForSignIn } from "@ella/core";
 import { fontWeight, typeScale } from "@ella/ui-tokens";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
 import type { ViewProps } from "react-native";
 import { AppState, Linking, Text, View } from "react-native";
 import { rpc } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { appConnectPresentation } from "../../lib/cards/app-connect";
-import { native, useMobileTokens } from "../../lib/native/native";
+import { useMobileTokens } from "../../lib/native/native";
 import { refreshRpcQueries } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { ConnectorIcon } from "../integrations/connector-icon";
-import { NativeActionButton } from "../native/native-action-button";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
 
 export function AppConnectCard({
   botId,
@@ -96,16 +97,10 @@ export function AppConnectCard({
   }
 
   return (
-    <View
+    <EllaCard
       accessibilityLabel={t`${ph({ name: block.name })} connection`}
-      style={{
-        width: "100%",
-        borderRadius: 18,
-        backgroundColor: native.fill,
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        gap: 8,
-      }}
+      padded
+      style={{ width: "100%", borderRadius: 18, borderWidth: 0, gap: 8 }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <ConnectorIcon name={block.name} logo={block.logo} size={40} />
@@ -122,11 +117,10 @@ export function AppConnectCard({
           </Text>
         </View>
         {view.showAuthorize && !readOnly && threadId ? (
-          <NativeActionButton
+          <EllaButton
             label={view.actionLabel}
             accessibilityLabel={t`Connect ${ph({ name: block.name })}`}
-            fill={false}
-            busy={busy}
+            loading={busy}
             style={{ alignSelf: "center" }}
             onPress={() => void authorize()}
           />
@@ -141,6 +135,6 @@ export function AppConnectCard({
       {error ? (
         <Text style={{ color: tokens.destructive, ...typeScale.caption }}>{error}</Text>
       ) : null}
-    </View>
+    </EllaCard>
   );
 }

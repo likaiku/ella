@@ -97,20 +97,14 @@
 }
 
 .rk-chat-markdown .rk-chat-markdown-image {
-  display: inline-flex;
   max-width: 100%;
   align-items: center;
   gap: 0.4em;
-  border: 1px solid var(--border);
-  border-radius: 0.5em;
-  background: var(--muted);
   color: var(--foreground);
-  padding: 0.25em 0.6em;
   font: inherit;
   font-size: 0.92em;
   line-height: 1.4;
   vertical-align: middle;
-  cursor: pointer;
 }
 
 .rk-chat-markdown .rk-chat-markdown-linked-image {
@@ -120,15 +114,6 @@
   align-items: flex-start;
   gap: 0.25em;
   margin: 0.65em 0;
-}
-
-.rk-chat-markdown .rk-chat-markdown-image:hover {
-  background: var(--accent);
-}
-
-.rk-chat-markdown .rk-chat-markdown-image:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
 }
 
 .rk-chat-markdown .rk-chat-markdown-image-host {
@@ -216,28 +201,12 @@
   position: absolute;
   top: 0.5em;
   right: 0.5em;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.75em;
-  height: 1.75em;
-  border: 1px solid var(--border);
-  border-radius: 0.4em;
-  background: var(--muted);
-  color: var(--muted-foreground);
   opacity: 0;
-  transition: opacity 0.12s;
-  cursor: pointer;
 }
 
 .rk-chat-markdown-pre-wrap:hover .rk-chat-markdown-copy,
 .rk-chat-markdown-copy:focus-visible {
   opacity: 1;
-}
-
-.rk-chat-markdown-copy:hover {
-  background: var(--accent);
-  color: var(--foreground);
 }
 
 .rk-chat-markdown blockquote {
@@ -296,31 +265,28 @@
   border-radius: 0;
 }
 
-.rk-chat-markdown input[type="checkbox"] {
+.rk-chat-markdown [data-slot="checkbox"] {
   margin-right: 0.4em;
-  accent-color: var(--primary);
+  vertical-align: middle;
 }
 
 .rk-chat-markdown-streaming {
   position: relative;
-  padding-right: 0.8em;
+  padding-right: 1.25em;
 }
 
 .rk-chat-markdown-cursor {
   position: absolute;
   right: 0;
-  bottom: 0.24em;
-  width: 0.16em;
+  bottom: 0;
+  width: 1em;
   height: 1em;
-  border-radius: 999px;
-  background: var(--muted-foreground);
-  animation: rkMarkdownCursor 1s steps(2, jump-none) infinite;
+  color: var(--muted-foreground);
 }
 
-@keyframes rkMarkdownCursor {
-  50% {
-    opacity: 0;
-  }
+.rk-chat-markdown-cursor > svg {
+  width: 100%;
+  height: 100%;
 }
 
 /* A website link: its site icon, then the label. The icon never ends a line on its own. */
@@ -387,14 +353,10 @@ a.rk-chat-link:hover .rk-chat-link-label {
 
 /* A page named in a message: its glyph, then its title underlined in the text's own colour. */
 .rk-chat-page-chip {
-  display: inline;
-  padding: 0;
-  border: 0;
-  background: none;
   color: inherit;
   font: inherit;
   text-align: inherit;
-  cursor: pointer;
+  vertical-align: baseline;
 }
 
 /* Sized to the text: 17px tall at 16px, the bottom 2px below the baseline, 7px before the title. */
@@ -422,10 +384,4 @@ a.rk-chat-link:hover .rk-chat-link-label {
 
 .rk-chat-page-chip:hover .rk-chat-page-chip-title {
   text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
-}
-
-.rk-chat-page-chip:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-  border-radius: 2px;
 }

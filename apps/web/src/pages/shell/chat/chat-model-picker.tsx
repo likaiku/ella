@@ -1,7 +1,7 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { ChatModelChoice, ModelMark } from "@ella/core";
 import { groupModelChoices, modelChoiceSearchText, modelMark } from "@ella/core";
 import {
+  Button,
   Command,
   CommandEmpty,
   CommandGroup,
@@ -15,6 +15,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useId, useMemo, useState } from "react";
@@ -97,7 +98,13 @@ export function ChatModelPicker({
       aria-label={detail ? t`Model: ${model}, ${detail}` : t`Model: ${model}`}
       aria-describedby={textOnly ? imagesHintId : undefined}
       aria-keyshortcuts={keyShortcuts}
-      className="flex h-8 min-w-0 max-w-64 items-center gap-1.5 rounded-full px-2.5 text-body-sm text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+      render={
+        <Button
+          variant="text"
+          size="compact"
+          className="min-w-0 max-w-64 gap-1.5 rounded-full px-2.5 text-body-sm"
+        />
+      }
     >
       <ModelMarkIcon mark={mark} className="size-3.5 shrink-0 text-foreground" />
       <span className="min-w-0 truncate text-foreground">{model}</span>
@@ -125,7 +132,13 @@ export function ChatModelPicker({
           id={id}
           disabled={disabled}
           aria-describedby={textOnly ? imagesHintId : undefined}
-          className="flex min-h-12 w-full items-center justify-between gap-3 text-start text-body text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          render={
+            <Button
+              variant="text"
+              size="touch"
+              className="w-full justify-between gap-3 text-start text-body"
+            />
+          }
         >
           <Trans>Model</Trans>
           <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
@@ -146,7 +159,7 @@ export function ChatModelPicker({
               : sidePanel
                 ? "w-[min(40rem,calc(100vw-2rem))] flex-col sm:flex-row"
                 : "w-80"
-          } max-h-(--available-height) gap-0 overflow-hidden bg-popover p-0 opacity-100 animate-none! backdrop-filter-none`}
+          } max-h-(--available-height) gap-0 overflow-hidden bg-popover p-0 backdrop-filter-none`}
         >
           <Command
             shouldFilter={false}

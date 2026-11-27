@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import type {
   MessagingAgentConnection,
@@ -28,6 +27,7 @@ import {
   DropdownMenuTrigger,
   SectionHeading,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -601,14 +601,15 @@ export function MessagingSettingsPanel() {
           ) : null}
           {memberLink ? memberLinkRow : null}
           {slackInstall && slackInstallations.length ? (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="lg"
               onClick={installSlack}
-              className="flex w-full items-center gap-2 px-4 py-3 text-start text-body text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="w-full justify-start gap-2 px-4 text-start text-body text-muted-foreground"
             >
               <PlusIcon className="size-4" aria-hidden />
               <Trans>Add workspace</Trans>
-            </button>
+            </Button>
           ) : null}
           {linkProviders.map((provider) => {
             const linked = identitiesOf(provider);

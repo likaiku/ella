@@ -1,5 +1,3 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { useCompatibleModelDiscovery } from "@ella/chat-ui/model-discovery";
 import type { ModelApiProtocol, ModelHeaderRow, ThinkingLevel } from "@ella/contracts";
 import {
@@ -26,20 +24,11 @@ import {
   savedCompatibleModelIds,
 } from "@ella/core";
 import { localizeModelEntry } from "@ella/i18n/model-provider";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  AccessibilityInfo,
-  ActivityIndicator,
-  Alert,
-  Keyboard,
-  Linking,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { AccessibilityInfo, Alert, Keyboard, Linking, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { CompatibleEndpointForm } from "../../components/models/compatible-endpoint-form";
 import { ConnectionModelList } from "../../components/models/connection-model-list";
@@ -47,6 +36,9 @@ import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { createModelsStyles } from "../../components/models/model-connection-styles";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
+import { EllaCard } from "../../components/ui/beui/ella-card";
+import { EllaInput } from "../../components/ui/beui/ella-input";
+import { EllaLoader } from "../../components/ui/beui/ella-loader";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import type { MobileMe, MobileModel, MobileModelCredential } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
@@ -70,6 +62,8 @@ type FeedbackAnchor = "model" | "connection";
 /** Connects or manages one provider for the model list that opened it. */
 export default function ModelConnection() {
   const styles = useThemedStyles(createModelsStyles);
+  const keyInputStyle = { color: native.label, backgroundColor: native.fill, fontSize: 17 };
+  const keyInputContainerStyle = { marginTop: 4 };
   const router = useRouter();
   const { requestId = "" } = useLocalSearchParams<{ requestId?: string }>();
   const [request] = useState(() => modelConnectionRequest(requestId));
@@ -501,12 +495,12 @@ export default function ModelConnection() {
           />
         )}
         {showApiKey || compatibleKeyRequired ? (
-          <TextInput
+          <EllaInput
             accessibilityLabel={t`API key`}
             autoCapitalize="none"
             autoCorrect={false}
             autoComplete="off"
-            editable={!busy}
+            disabled={busy}
             importantForAutofill="no"
             onChangeText={updateApiKey}
             placeholder={
@@ -516,9 +510,9 @@ export default function ModelConnection() {
                   ? undefined
                   : t`Optional`
             }
-            placeholderTextColor={native.tertiaryLabel}
             secureTextEntry
-            style={styles.keyInput}
+            style={keyInputStyle}
+            containerStyle={keyInputContainerStyle}
             textContentType="none"
             value={apiKey}
           />
@@ -565,13 +559,15 @@ export default function ModelConnection() {
         {subscriptionSignIn &&
         signInSetup &&
         (oauth || credential?.authKind !== "oauth" || credential.reconnectRequired) ? (
-          <Pressable
+          <EllaCard
+            tone="plain"
             accessibilityRole="link"
+            accessibilityLabel={`1. ${signInSetup.label}`}
             onPress={() => void Linking.openURL(signInSetup.url)}
-            style={{ marginTop: 12 }}
+            style={{ marginTop: 12, alignSelf: "flex-start" }}
           >
             <Text style={styles.link}>{`1. ${signInSetup.label}`}</Text>
-          </Pressable>
+          </EllaCard>
         ) : null}
         {subscriptionSignIn ? (
           oauth ? (
@@ -587,15 +583,15 @@ export default function ModelConnection() {
                     onPress={() => void openSignInPage(oauth.verificationUri)}
                     style={{ marginTop: 12 }}
                   />
-                  <TextInput
+                  <EllaInput
                     accessibilityLabel={t`Code from ${ph({ host: signInHost })}`}
                     placeholder={t`Paste code`}
-                    placeholderTextColor={native.tertiaryLabel}
                     value={pasteCode}
                     onChangeText={setPasteCode}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    style={[styles.keyInput, styles.nestedInput]}
+                    style={[keyInputStyle, styles.nestedInput]}
+                    containerStyle={keyInputContainerStyle}
                   />
                   <NativeActionButton
                     disabled={!pasteCode.trim()}
@@ -663,17 +659,18 @@ export default function ModelConnection() {
                 <Text style={styles.sectionTitle}>
                   {needsProject ? t`Project ID` : t`Account ID`}
                 </Text>
-                <TextInput
+                <EllaInput
                   accessibilityLabel={needsProject ? t`Project ID` : t`Account ID`}
                   autoCapitalize="none"
                   autoCorrect={false}
                   autoComplete="off"
-                  editable={!busy}
+                  disabled={busy}
                   onChangeText={(value) => {
                     (needsProject ? setProjectId : setAccountId)(value);
                     clearFeedback();
                   }}
-                  style={styles.keyInput}
+                  style={keyInputStyle}
+                  containerStyle={keyInputContainerStyle}
                   value={needsProject ? projectId : accountId}
                 />
                 {needsGateway || needsProject ? (
@@ -681,17 +678,18 @@ export default function ModelConnection() {
                     <Text style={styles.sectionTitle}>
                       {needsProject ? t`Region` : t`Gateway ID`}
                     </Text>
-                    <TextInput
+                    <EllaInput
                       accessibilityLabel={needsProject ? t`Region` : t`Gateway ID`}
                       autoCapitalize="none"
                       autoCorrect={false}
                       autoComplete="off"
-                      editable={!busy}
+                      disabled={busy}
                       onChangeText={(value) => {
                         (needsProject ? setRegion : setGatewayId)(value);
                         clearFeedback();
                       }}
-                      style={styles.keyInput}
+                      style={keyInputStyle}
+                      containerStyle={keyInputContainerStyle}
                       value={needsProject ? region : gatewayId}
                     />
                   </>
@@ -703,18 +701,18 @@ export default function ModelConnection() {
                 <Text style={styles.sectionTitle}>
                   {!credential && subscriptionSignIn ? t`Or connect an API key` : t`API key`}
                 </Text>
-                <TextInput
+                <EllaInput
                   accessibilityLabel={t`API key`}
                   autoCapitalize="none"
                   autoCorrect={false}
                   autoComplete="off"
-                  editable={!busy}
+                  disabled={busy}
                   importantForAutofill="no"
                   onChangeText={updateApiKey}
                   placeholder={credential?.hasKey ? t`Paste a replacement key` : t`sk-…`}
-                  placeholderTextColor={native.tertiaryLabel}
                   secureTextEntry
-                  style={styles.keyInput}
+                  style={keyInputStyle}
+                  containerStyle={keyInputContainerStyle}
                   textContentType="none"
                   value={apiKey}
                 />
@@ -820,7 +818,7 @@ export default function ModelConnection() {
   if (loading && catalog.length === 0) {
     return (
       <SafeAreaView edges={["bottom"]} style={[styles.screen, styles.centered]}>
-        <ActivityIndicator color={native.secondaryLabel} />
+        <EllaLoader label={t`Loading…`} />
       </SafeAreaView>
     );
   }

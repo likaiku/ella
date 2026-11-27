@@ -1,7 +1,7 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { ScratchpadItem } from "@ella/contracts";
 import { writeSaved } from "@ella/core/query";
-import { Button, Checkbox, Input, SectionHeading } from "@ella/ui-web";
+import { BeuiVisibilityFade, Button, Card, Checkbox, Input, SectionHeading } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
@@ -89,7 +89,7 @@ export function ScratchpadSection({ botId }: { botId: string }) {
           <Plus className="size-4" />
         </Button>
       </SectionHeading>
-      <div className="rounded-xl bg-muted/50 p-4">
+      <Card className="gap-0 border-transparent bg-muted/50 p-4 ring-0">
         {(showAll ? items : items.slice(0, 5)).map((item) => (
           <div
             key={item.id}
@@ -115,16 +115,18 @@ export function ScratchpadSection({ botId }: { botId: string }) {
                 </div>
               ) : null}
             </div>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t`Remove`}
-              disabled={busy}
-              onClick={() => run({ remove: true, item })}
-              className="-mt-0.5 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
-            >
-              <X />
-            </Button>
+            <BeuiVisibilityFade className="-mt-0.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100">
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t`Remove`}
+                disabled={busy}
+                onClick={() => run({ remove: true, item })}
+                className="text-muted-foreground"
+              >
+                <X />
+              </Button>
+            </BeuiVisibilityFade>
           </div>
         ))}
         {items.length > 5 && !showAll ? (
@@ -159,7 +161,7 @@ export function ScratchpadSection({ botId }: { botId: string }) {
             </Button>
           </form>
         ) : null}
-      </div>
+      </Card>
       {error ? <div className="mt-2 text-body-sm text-destructive">{error}</div> : null}
     </div>
   );

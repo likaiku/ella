@@ -1,8 +1,8 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { PageVisibility } from "@ella/contracts";
 import { accountDisplay } from "@ella/core";
 import {
   Button,
+  Input,
   Popover,
   PopoverContent,
   PopoverTitle,
@@ -10,6 +10,7 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ArrowUpRight, Check, Globe, Lock, Share, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCopyText } from "../../lib/copy-text";
@@ -112,10 +113,17 @@ export function SharePopover({
           shared ? t`Share, anyone with the link can view` : compact ? t`Share` : undefined
         }
         data-shared={shared || undefined}
+        render={
+          <Button
+            variant="ghost"
+            size={compact ? "icon-compact" : "compact"}
+            className="rounded-full"
+          />
+        }
         className={
           compact
-            ? "relative grid size-11 place-items-center rounded-full border border-foreground/[0.06] text-foreground outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-foreground/[0.06]"
-            : "flex h-[35px] items-center gap-1.5 rounded-full border border-foreground/[0.06] px-[15px] text-body text-foreground outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring data-popup-open:border-foreground/[0.1] data-popup-open:bg-foreground/[0.06] data-shared:pl-3"
+            ? "relative grid place-items-center rounded-full border border-foreground/[0.06] text-foreground data-popup-open:bg-foreground/[0.06]"
+            : "flex items-center gap-1.5 rounded-full border border-foreground/[0.06] px-[15px] text-body text-foreground data-popup-open:border-foreground/[0.1] data-popup-open:bg-foreground/[0.06] data-shared:pl-3"
         }
       >
         {compact ? (
@@ -221,18 +229,19 @@ export function SharePopover({
 export function ManualCopy({ url }: { url: string }) {
   const { t } = useLingui();
   return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: the shared Input inside is the control.
     <label className="flex flex-col gap-1 text-label text-foreground/70">
       <span role="alert">
         <Trans>Couldn't copy. Select the link and copy it.</Trans>
       </span>
-      <input
+      <Input
+        size="sm"
         readOnly
         value={url}
         aria-label={t`Page link`}
-        // biome-ignore lint/a11y/noAutofocus: shown only once copying failed, to copy by hand
         autoFocus
         onFocus={(event) => event.currentTarget.select()}
-        className="h-8 w-full min-w-0 rounded-sm bg-foreground/[0.04] px-2.5 text-body-sm text-foreground ring-[0.5px] ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="w-full min-w-0 rounded-sm bg-foreground/[0.04] text-body-sm text-foreground ring-[0.5px] ring-border"
       />
     </label>
   );

@@ -25,7 +25,8 @@ vi.mock("@lingui/react/macro", () => ({
   }),
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@ella/ui-web", () => {
+vi.mock("@ella/ui-web", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ella/ui-web")>();
   const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
   const PlainButton = ({
     variant: _variant,
@@ -35,6 +36,7 @@ vi.mock("@ella/ui-web", () => {
     <button type="button" {...props} />
   );
   return {
+    ...actual,
     AlertDialog: Plain,
     AlertDialogAction: PlainButton,
     AlertDialogCancel: PlainButton,

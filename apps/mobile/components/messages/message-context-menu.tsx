@@ -51,6 +51,8 @@ export function MessageContextMenu({
     if (detector.end(tapPoint(event))) onDoubleTap?.();
   };
   if (Platform.OS !== "ios") {
+    // Android long-press/double-tap responder boundary. It is deliberately not an accessible
+    // press target, so a BEUI button or card would change message selection semantics.
     return (
       <Pressable
         accessible={false}

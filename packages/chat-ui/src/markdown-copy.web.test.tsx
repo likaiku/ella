@@ -36,6 +36,7 @@ it.each(examples)("%s falls back without the Clipboard API", async (label, markd
   await act(async () => root.render(<ChatMarkdown>{markdown}</ChatMarkdown>));
   const button = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
   expect(button).not.toBeNull();
+  expect(button?.dataset.slot).toBe("button");
   await act(async () => button?.click());
   expect(execCommand).toHaveBeenCalledWith("copy");
   expect(button?.getAttribute("aria-label")).toBe("Copied");

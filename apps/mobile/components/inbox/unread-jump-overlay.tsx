@@ -10,7 +10,6 @@ import type {
   NativeSyntheticEvent,
 } from "react-native";
 import { StyleSheet, View } from "react-native";
-import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 import type {
   InboxSignal,
   JumpDirection,
@@ -25,14 +24,13 @@ import {
   PILL_GAP,
   visibleRange,
 } from "../../lib/inbox/offscreen-unreads";
+import { MotionView } from "../ui/beui/ella-motion";
 import { UNREAD_JUMP_PILL_HEIGHT, UnreadJumpPill } from "./unread-jump-pill";
 
 type CellRendererProps<Item> = ComponentProps<
   NonNullable<FlatListProps<Item>["CellRendererComponent"]>
 >;
 
-const entering = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
-const exiting = FadeOut.duration(160).reduceMotion(ReduceMotion.System);
 /** How long a jump waits for the rows and content size around its target to settle again. */
 const JUMP_SETTLE_MS = 600;
 const JUMP_SETTLE_CAP_MS = 2000;
@@ -274,12 +272,11 @@ export function UnreadJumpOverlay({
           ? t`Needs attention`
           : t`${ph({ count: pill.count })} need attention`;
     return (
-      <Animated.View
+      <MotionView
         key={direction}
         testID={`home-unread-pill-${direction}`}
         pointerEvents="box-none"
-        entering={animateEntering ? entering : undefined}
-        exiting={exiting}
+        enter={animateEntering ? "fade" : undefined}
         style={[
           styles.edge,
           direction === "above" ? { top: topInset + PILL_GAP } : { bottom: bottomInset + PILL_GAP },
@@ -291,7 +288,7 @@ export function UnreadJumpOverlay({
           accessibilityLabel={direction === "above" ? t`${label}, above` : t`${label}, below`}
           onPress={() => onJump(direction, pill)}
         />
-      </Animated.View>
+      </MotionView>
     );
   };
 

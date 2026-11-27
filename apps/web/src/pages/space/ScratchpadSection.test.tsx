@@ -105,8 +105,12 @@ it("renders open and parked work without status chrome and removes a wrapped ite
     expect(container.querySelector('[aria-label="Park"]')).toBeNull();
     expect(container.querySelector('[aria-label="Reopen"]')).toBeNull();
     expect(container.querySelector('[aria-label="Complete"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="bot-scratchpad"] [data-slot="card"]'),
+    ).not.toBeNull();
     const remove = container.querySelector<HTMLButtonElement>('[aria-label="Remove"]')!;
     expect(remove).not.toBeNull();
+    expect(remove.closest('[data-beui="visibility-fade"]')).not.toBeNull();
     await act(async () => remove.click());
     expect(rpc.scratchpad.remove).toHaveBeenCalledWith({ itemId: item.id });
     await act(flush);

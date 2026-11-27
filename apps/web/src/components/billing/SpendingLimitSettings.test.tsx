@@ -27,7 +27,8 @@ vi.mock("@lingui/react/macro", () => {
     Trans: ({ children }: { children: ReactNode }) => children,
   };
 });
-vi.mock("@ella/ui-web", async () => {
+vi.mock("@ella/ui-web", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ella/ui-web")>();
   const { createContext, useContext } = await import("react");
   type Choice = {
     value: string;
@@ -36,6 +37,7 @@ vi.mock("@ella/ui-web", async () => {
   };
   const Choices = createContext<Choice | null>(null);
   return {
+    ...actual,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     Button: ({
       variant: _variant,

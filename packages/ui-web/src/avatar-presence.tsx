@@ -1,6 +1,9 @@
 import type { AvatarPresence } from "@ella/core";
 import { avatarPresenceDotCount } from "@ella/core";
-import { useSyncExternalStore } from "react";
+import { motion, useInView, useReducedMotion } from "motion/react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { EASE_IN_OUT, EASE_OUT } from "./beui/ease.js";
+import { BeuiPulse } from "./beui/feedback.js";
 import { cn } from "./lib/utils.js";
 
 const listeners = new Set<() => void>();
@@ -27,6 +30,10 @@ function subscribe(listener: () => void) {
 }
 
 const noSubscription = () => () => {};
+const subscribeVisibility = (listener: () => void) => {
+  document.addEventListener("visibilitychange", listener);
+  return () => document.removeEventListener("visibilitychange", listener);
+};
 
 /** The shared, slowly ticking clock a sleeping avatar reads. */
 export function useAvatarPresenceNow(enabled: boolean): number {
@@ -37,11 +44,21 @@ export function useAvatarPresenceNow(enabled: boolean): number {
   );
 }
 
-/**
- * The cues a bot avatar shows beside its face: pulsing felt dots while it works, one held
- * dot while it waits on the user, and drifting “z”s while it sleeps. Positions are
- * percentages of the avatar so the same overlay serves every size.
- */
+/** Presence cues use Motion's viewport observer and stop with a hidden document. */
+export function useAvatarCueMotion<ElementType extends Element = HTMLSpanElement>() {
+  const ref = useRef<ElementType>(null);
+  const inView = useInView(ref);
+  const hidden = useSyncExternalStore(
+    subscribeVisibility,
+    () => document.hidden,
+    () => false,
+  );
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return { ref, running: mounted && inView && !hidden };
+}
+
+/** The cues a bot avatar shows beside its face, driven by canonical BEUI motion. */
 export function AvatarPresenceOverlay({
   presence,
   color,
@@ -53,28 +70,51 @@ export function AvatarPresenceOverlay({
   size: number;
   className?: string;
 }) {
+  const { ref, running } = useAvatarCueMotion();
+  const reduce = useReducedMotion();
   if (presence === "asleep") {
     return (
       <span
+        ref={ref}
         aria-hidden="true"
         className={cn("ella-avatar-presence-z", className)}
         data-presence="asleep"
+        data-paused={!running}
         style={{ fontSize: Math.max(9, Math.round(size * 0.34)) }}
       >
-        <span>z</span>
-        <span>z</span>
+        {[0, 1].map((index) => (
+          <motion.span
+            key={index}
+            style={{ left: index * 0.42, opacity: reduce ? 0.65 : 0 }}
+            animate={
+              running && !reduce
+                ? { opacity: [0, 0.85, 0], x: [0, 0.5, 0.5], y: [0, 0, -1.35] }
+                : { opacity: reduce ? 0.65 : 0 }
+            }
+            transition={
+              running && !reduce
+                ? { duration: 3.2, ease: EASE_OUT, repeat: Infinity, delay: index * 1.6 }
+                : { duration: 0 }
+            }
+          >
+            z
+          </motion.span>
+        ))}
       </span>
     );
   }
   const count = avatarPresenceDotCount(presence);
   if (count === 0) return null;
   const dot = Math.max(3, Math.round(size * 0.11));
+  const working = presence === "working";
   return (
     <span
+      ref={ref}
       aria-hidden="true"
       className={cn("ella-avatar-presence", className)}
       data-presence={presence}
       data-count={count}
+      data-paused={!running}
       style={{
         right: -dot - 1,
         top: Math.round(size * 0.04),
@@ -83,13 +123,34 @@ export function AvatarPresenceOverlay({
         ["--ella-presence-ink" as string]: color,
       }}
     >
-      {Array.from({ length: count }, (_, index) => (
-        <span
-          key={index}
-          className="ella-avatar-presence-dot"
-          style={{ animationDelay: `${index * -0.18}s` }}
-        />
-      ))}
+      {Array.from({ length: count }, (_, index) =>
+        working ? (
+          <BeuiPulse
+            key={index}
+            className="ella-avatar-presence-dot"
+            style={{
+              width: dot,
+              height: dot,
+              backgroundColor: color,
+            }}
+            animate={
+              running
+                ? reduce
+                  ? { opacity: [1, 0.55, 1] }
+                  : { opacity: [1, 0.3, 1] }
+                : { opacity: 1 }
+            }
+            transition={{
+              duration: reduce ? 1.4 : 1.15,
+              ease: EASE_IN_OUT,
+              repeat: running ? Infinity : 0,
+              delay: running ? index * -0.18 : 0,
+            }}
+          />
+        ) : (
+          <span key={index} className="ella-avatar-presence-dot" />
+        ),
+      )}
     </span>
   );
 }

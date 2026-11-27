@@ -178,13 +178,15 @@ describe("page kit", () => {
         ]}
       />,
     );
-    expect(checklist).toMatch(/<input type="checkbox" disabled="" checked=""\/>.*<path/);
+    expect(checklist).toContain('data-slot="checkbox"');
+    expect(checklist).toContain('aria-checked="true"');
+    expect(checklist).toContain('aria-readonly="true"');
+    expect(checklist.match(/type="checkbox"/g)).toHaveLength(2);
     expect(checklist).toContain('<div class="rk-check-meta">shipped</div>');
     // Only a real true counts as done: the second item is unticked and has no tick drawn.
     const second = checklist.slice(checklist.indexOf("shipped"));
-    expect(second).toMatch(
-      /<input type="checkbox" disabled=""\/><svg[^>]*><circle[^>]*><\/circle><\/svg>/,
-    );
+    expect(second).toContain('aria-checked="false"');
+    expect(second).not.toContain("<svg");
   });
 
   it("shows each figure above its label, at most four to a row, with tone on the detail", () => {
@@ -279,7 +281,7 @@ describe("page kit", () => {
     const rows = [["One", 8, 4, "Other", "Hidden", 10, "Blank", "Padded"]];
     const markup = html(<Table columns={columns} rows={rows} sortable />);
     const heads = markup.match(/<th\b[^>]*>.*?<\/th>/g) ?? [];
-    expect(heads.map((head) => head.includes('class="rk-sort"'))).toEqual([
+    expect(heads.map((head) => head.includes("rk-sort"))).toEqual([
       false,
       true,
       true,

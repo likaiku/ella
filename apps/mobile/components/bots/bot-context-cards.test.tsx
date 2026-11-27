@@ -44,15 +44,64 @@ vi.mock("expo-router", () => ({
 vi.mock("../../lib/native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
 vi.mock("../../lib/api/user-error", () => ({ errorText: (error: Error) => error.message }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
-vi.mock("../native/native-action-button", () => ({
-  NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) =>
-    createElement("button", { type: "button", onClick: onPress }, label),
+vi.mock("../ui/beui/ella-input", () => ({
+  EllaInput: ({
+    value,
+    onChangeText,
+    accessibilityLabel,
+  }: {
+    value: string;
+    onChangeText: (value: string) => void;
+    accessibilityLabel: string;
+  }) =>
+    createElement("input", {
+      value,
+      "aria-label": accessibilityLabel,
+      onChange: (event: { target: { value: string } }) => onChangeText(event.target.value),
+    }),
+}));
+vi.mock("../ui/beui/components/button/button", () => ({
+  ButtonRoot: ({ children }: { children?: ReactNode }) =>
+    createElement("button", { type: "button" }, children),
 }));
 vi.mock("../settings/settings-group", () => ({
   SettingsGroup: ({ label, children }: { label: string; children?: ReactNode }) =>
     createElement("section", null, label, children),
   SettingsRow: ({ title, onPress }: { title: string; onPress?: () => void }) =>
     createElement("button", { type: "button", "aria-label": title, onClick: onPress }, title),
+}));
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaIconButton: ({
+    accessibilityLabel,
+    onPress,
+  }: {
+    accessibilityLabel: string;
+    onPress: () => void;
+  }) =>
+    createElement("button", { type: "button", "aria-label": accessibilityLabel, onClick: onPress }),
+  EllaButton: ({ label, onPress }: { label: string; onPress: () => void }) =>
+    createElement("button", { type: "button", onClick: onPress }, label),
+}));
+vi.mock("../ui/beui/ella-card", () => ({
+  EllaCard: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
+}));
+vi.mock("../ui/beui/components/checkbox", () => ({
+  Checkbox: ({
+    accessibilityLabel,
+    disabled,
+    onCheckedChange,
+  }: {
+    accessibilityLabel: string;
+    disabled?: boolean;
+    onCheckedChange: (checked: boolean) => void;
+  }) =>
+    createElement("button", {
+      type: "button",
+      role: "checkbox",
+      "aria-label": accessibilityLabel,
+      disabled,
+      onClick: () => onCheckedChange(true),
+    }),
 }));
 vi.mock("react-native", () => {
   const view = ({ children }: { children?: ReactNode }) => createElement("div", null, children);

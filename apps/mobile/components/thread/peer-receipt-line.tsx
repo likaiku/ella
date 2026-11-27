@@ -1,12 +1,13 @@
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@ella/contracts";
 import { splitPeerLabel } from "@ella/core";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { PressableProps } from "react-native";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useThemedStyles } from "../../lib/native/native";
 import { BotAvatar } from "../bots/bot-avatar";
+import { Card } from "../ui/beui/components/card/card";
 
 export function PeerReceiptLine({
   peerBotId,
@@ -41,7 +42,7 @@ export function PeerReceiptLine({
         : t`Message from ${peer}`;
   const parts = splitPeerLabel(label, peerBotName);
   return (
-    <Pressable
+    <Card
       {...actionProps}
       testID="peer-receipt-line"
       accessible
@@ -50,7 +51,9 @@ export function PeerReceiptLine({
       accessibilityLabel={label}
       onPress={onPress}
       hitSlop={{ top: 6, bottom: 6 }}
-      style={({ pressed }) => [styles.line, { opacity: pressed ? 0.6 : 1 }]}
+      variant="muted"
+      className="border-0 bg-transparent p-0"
+      style={styles.line}
     >
       {parts.before ? <Text style={styles.label}>{parts.before}</Text> : null}
       <BotAvatar avatarSet={avatarSet} color={color} identity={peerBotId} size={16} />
@@ -60,7 +63,7 @@ export function PeerReceiptLine({
         </Text>
       ) : null}
       {parts.after ? <Text style={styles.label}>{parts.after}</Text> : null}
-    </Pressable>
+    </Card>
   );
 }
 

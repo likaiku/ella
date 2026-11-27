@@ -31,7 +31,8 @@ describe("web user message links", () => {
   it("draws a sent page link as the page chip, or its plain title without an opener", () => {
     const text = "[Plan](page:pg_1)\nnice";
     const chip = renderToStaticMarkup(<LinkifiedText onOpenPage={() => {}}>{text}</LinkifiedText>);
-    expect(chip).toContain('class="rk-chat-page-chip"');
+    expect(chip).toContain('data-slot="button"');
+    expect(chip).toContain("rk-chat-page-chip");
     expect(chip).toContain('<span class="rk-chat-page-chip-title">Plan</span>');
     expect(chip).not.toContain("page:pg_1");
 

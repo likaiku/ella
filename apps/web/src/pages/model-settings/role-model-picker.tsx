@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { modelCatalogSearchText, newestModelsFirst } from "@ella/core";
 import {
   Command,
@@ -13,6 +12,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { ReactElement } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
@@ -129,7 +129,7 @@ export function RoleModelPicker({
         align="start"
         sideOffset={6}
         initialFocus={showSearch ? searchRef : undefined}
-        className="w-[min(360px,var(--available-width))] gap-0 overflow-hidden p-0 motion-reduce:animate-none"
+        className="w-[min(360px,var(--available-width))] gap-0 overflow-hidden p-0"
       >
         <Command
           tabIndex={showSearch ? undefined : 0}

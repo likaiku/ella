@@ -1,3 +1,9 @@
+import { BeuiCollapsibleIndicator } from "@ella/ui-web/beui/feedback";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@ella/ui-web/components/ui/collapsible";
 import type { CSSProperties, ReactNode } from "react";
 import {
   Children,
@@ -144,27 +150,31 @@ export function Section({
   const anchor =
     typeof id === "string" && id ? id : typeof heading === "string" ? slugify(heading) : "";
   const title = folds ? (
-    <button
+    <CollapsibleTrigger
       type="button"
       className="rk-section-toggle"
-      aria-expanded={open}
-      onClick={(event) => {
-        // Preserve pointer text selection without blocking keyboard activation.
-        if (event.detail === 0 || !window.getSelection()?.toString()) setOpen(!open);
+      onClickCapture={(event) => {
+        // Preserve pointer text selection before Base UI handles the click; keyboard detail is zero.
+        if (event.detail !== 0 && window.getSelection()?.toString()) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
       }}
     >
-      <svg width="16" height="16" viewBox="-2 -2 16 16" aria-hidden="true">
-        <path
-          d="M3 4.5l3 3 3-3"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-      <span>{heading}</span>
-    </button>
+      <BeuiCollapsibleIndicator open={open} className="rk-section-indicator">
+        <svg width="16" height="16" viewBox="-2 -2 16 16" aria-hidden="true">
+          <path
+            d="M3 4.5l3 3 3-3"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </BeuiCollapsibleIndicator>
+      <span className="rk-section-toggle-label">{heading}</span>
+    </CollapsibleTrigger>
   ) : (
     heading
   );
@@ -197,20 +207,34 @@ export function Section({
       data-headed={heading ? true : undefined}
       data-collapsible={folds || undefined}
     >
-      {head}
-      <Depth.Provider value={depth + 1}>
-        <InGrid.Provider value={false}>
-          {folds ? (
-            <div className="rk-section-fold" data-open={open || undefined} inert={!open}>
-              <div className="rk-section-body">
-                <ErrorBoundary>{blocks}</ErrorBoundary>
-              </div>
-            </div>
-          ) : (
-            <ErrorBoundary>{blocks}</ErrorBoundary>
-          )}
-        </InGrid.Provider>
-      </Depth.Provider>
+      {folds ? (
+        <Collapsible open={open} onOpenChange={setOpen}>
+          {head}
+          <Depth.Provider value={depth + 1}>
+            <InGrid.Provider value={false}>
+              <CollapsibleContent
+                className="rk-section-fold"
+                data-open={open || undefined}
+                inert={!open}
+                hiddenUntilFound
+              >
+                <div className="rk-section-body">
+                  <ErrorBoundary>{blocks}</ErrorBoundary>
+                </div>
+              </CollapsibleContent>
+            </InGrid.Provider>
+          </Depth.Provider>
+        </Collapsible>
+      ) : (
+        <>
+          {head}
+          <Depth.Provider value={depth + 1}>
+            <InGrid.Provider value={false}>
+              <ErrorBoundary>{blocks}</ErrorBoundary>
+            </InGrid.Provider>
+          </Depth.Provider>
+        </>
+      )}
     </section>
   );
 }

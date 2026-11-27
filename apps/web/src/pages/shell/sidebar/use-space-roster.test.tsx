@@ -460,6 +460,22 @@ describe("a first load that sends an empty space to onboarding", () => {
     );
   });
 
+  it("keeps an empty Mac account in chat on first load and after a roster refresh", async () => {
+    window.ellaDesktop = { platform: "darwin" } as NonNullable<Window["ellaDesktop"]>;
+    try {
+      await openApp("/app");
+      await act(async () => {
+        answerFirstLoad();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(window.location.pathname).toBe("/app");
+      await windowFocus();
+      expect(window.location.pathname).toBe("/app");
+    } finally {
+      delete window.ellaDesktop;
+    }
+  });
+
   it("goes to onboarding when the window was focused during the first load", async () => {
     await openApp("/app");
     await windowFocus();

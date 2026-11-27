@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock, ToolQuestionDraft, ToolQuestionField } from "@ella/contracts";
 import {
   toolQuestionInitialDraft,
@@ -6,16 +5,25 @@ import {
   toolQuestionShownStatus,
 } from "@ella/contracts";
 import { fontWeight, typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import { native, useMobileTokens } from "../../lib/native/native";
+import { useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
-import { NativeActionButton } from "../native/native-action-button";
-import { NativeSwitch } from "../native/native-switch";
-import { MenuPicker } from "../ui/menu-picker";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/beui/components/select/select";
+import { Switch as BeUISwitch } from "../ui/beui/components/switch/switch";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaInput } from "../ui/beui/ella-input";
 
 type ToolQuestionBlock = Extract<MessageBlock, { kind: "tool_question" }>;
 
@@ -64,11 +72,11 @@ function QuestionField({
       <View style={styles.field}>
         <View style={styles.row}>
           <View style={{ flex: 1 }}>{label}</View>
-          <NativeSwitch
+          <BeUISwitch
             accessibilityLabel={field.label}
-            value={value === true}
+            checked={value === true}
             disabled={disabled}
-            onValueChange={onChange}
+            onCheckedChange={onChange}
           />
         </View>
         {description}
@@ -77,29 +85,35 @@ function QuestionField({
   if (field.type === "choice")
     return (
       <View style={styles.field}>
-        <MenuPicker
-          label={field.label}
-          plain
-          // The native menu shows its first entry when nothing is chosen, so an optional choice
-          // offers "None" first rather than looking picked.
-          choices={[
-            ...(field.required ? [] : [{ key: "", label: t`None` }]),
-            ...field.options.map((option) => ({ key: option.value, label: option.label })),
-          ]}
-          value={typeof value === "string" ? value : ""}
+        <Select
+          value={typeof value === "string" ? value : undefined}
           disabled={disabled}
-          onChange={onChange}
-        />
+          onValueChange={onChange}
+        >
+          <SelectTrigger accessibilityLabel={field.label}>
+            <SelectValue
+              placeholder={field.required ? field.label : t`None`}
+              className="text-muted-foreground"
+            />
+          </SelectTrigger>
+          <SelectContent>
+            {field.options.map((option) => (
+              <SelectItem key={option.value} value={option.value} label={option.label}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {description}
       </View>
     );
   return (
     <View style={styles.field}>
       {label}
-      <TextInput
+      <EllaInput
         accessibilityLabel={field.label}
         value={value === undefined ? "" : String(value)}
-        editable={!disabled}
+        disabled={disabled}
         autoCapitalize={field.type === "text" && !field.format ? "sentences" : "none"}
         keyboardType={
           field.type === "number"
@@ -115,7 +129,7 @@ function QuestionField({
         }
         maxLength={field.type === "text" ? field.maxLength : undefined}
         onChangeText={onChange}
-        style={[styles.input, { borderColor: tokens.border, color: tokens.foreground }]}
+        containerStyle={styles.input}
       />
       {description}
     </View>
@@ -157,7 +171,7 @@ export function ToolQuestionCard({
   const status = toolQuestionShownStatus(block.status, sent);
   const open = status === "pending" && canAnswer && !readOnly;
   return (
-    <View testID="tool-question-card" style={[styles.card, { backgroundColor: native.fill }]}>
+    <EllaCard testID="tool-question-card" padded style={styles.card}>
       <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>{question.source}</Text>
       <Text style={[typeScale.body, { color: tokens.foreground }]}>{question.message}</Text>
       {open ? (
@@ -172,15 +186,15 @@ export function ToolQuestionCard({
             />
           ))}
           <View style={styles.actions}>
-            <NativeActionButton
+            <EllaButton
               label={t`Accept`}
-              busy={answer.pending && answer.input?.action === "accept"}
+              loading={answer.pending && answer.input?.action === "accept"}
               disabled={answer.pending}
               onPress={() => answer.run({ action: "accept", values })}
             />
-            <NativeActionButton
+            <EllaButton
               label={t`Decline`}
-              prominence="secondary"
+              variant="secondary"
               disabled={answer.pending}
               onPress={() => answer.run({ action: "decline" })}
             />
@@ -207,6 +221,6 @@ export function ToolQuestionCard({
           {status === "accepted" ? t`Sent` : status === "declined" ? t`Declined` : t`Expired`}
         </Text>
       )}
-    </View>
+    </EllaCard>
   );
 }

@@ -71,6 +71,15 @@ afterEach(() => {
   Reflect.deleteProperty(document, "execCommand");
 });
 
+it("renders ordinary message actions with the shared button", () => {
+  expect(document.querySelector('button[aria-label="Reply"]')?.getAttribute("data-beui")).toBe(
+    "button",
+  );
+  expect(document.querySelector('button[aria-label="More"]')?.getAttribute("data-beui")).toBe(
+    "button",
+  );
+});
+
 it("reports a copied message separately and keeps the same More button usable", async () => {
   let copiedText = "";
   stubExecCommand((active) => {

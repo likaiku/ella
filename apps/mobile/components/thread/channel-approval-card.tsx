@@ -3,15 +3,16 @@ import { approvalDetailLabel, approvalDetailRows } from "@ella/core";
 import { fontWeight, typeScale } from "@ella/ui-tokens";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { plainAskTitle } from "../../lib/ask-title";
-import { useMobileTokens } from "../../lib/native";
-import { AskActions } from "../AskActions";
-import { AskReceiptView } from "../ask-receipt";
+import { plainAskTitle } from "../../lib/cards/ask-title";
+import { useMobileTokens } from "../../lib/native/native";
 import { BotAvatar } from "../bots/bot-avatar";
-import { NativeActionButton } from "../native-action-button";
-import { NativeSymbol } from "../native-symbol";
+import { AskActions } from "../cards/AskActions";
+import { AskReceiptView } from "../cards/ask-receipt";
+import { NativeActionButton } from "../native/native-action-button";
+import { NativeSymbol } from "../native/native-symbol";
+import { EllaCard } from "../ui/beui/ella-card";
 import type { MessageActionProps } from "./message-bubble";
 
 export function ChannelApprovalCard({
@@ -42,10 +43,9 @@ export function ChannelApprovalCard({
   const close = () => setOpen(false);
   return (
     <>
-      <Pressable
+      <EllaCard
         {...actionProps}
-        accessibilityRole="button"
-        accessibilityLabel={`${t`Details`} · ${title} · ${statusLabel}`}
+        accessibilityLabel={`${t`Details`}, ${title}, ${statusLabel}`}
         onPress={() => setOpen(true)}
         style={[styles.card, { backgroundColor: tokens.accent, borderColor: tokens.border }]}
         testID="channel-approval-open"
@@ -66,7 +66,7 @@ export function ChannelApprovalCard({
           color={tokens.accentForeground}
           size={14}
         />
-      </Pressable>
+      </EllaCard>
       {open ? (
         <Modal visible onRequestClose={close} animationType="slide" presentationStyle="fullScreen">
           <View
@@ -181,7 +181,6 @@ export function ChannelApprovalCard({
                   actions={block.actions}
                   site={block.site}
                   approval
-                  review
                   onAnswer={onAnswer}
                 />
               ) : (

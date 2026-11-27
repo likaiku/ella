@@ -133,7 +133,15 @@ vi.mock("../native/native-controls", async (importOriginal) => ({
 vi.mock("react-native", () => {
   const view = ({ children }: { children?: ReactNode }) => createElement("div", null, children);
   return {
-    Platform: { OS: "ios" },
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      announceForAccessibility: () => undefined,
+    },
+    Platform: {
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+      OS: "ios",
+    },
     StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
     useWindowDimensions: () => ({ fontScale: 1, width: 390 }),
     ActivityIndicator: () => createElement("progress"),

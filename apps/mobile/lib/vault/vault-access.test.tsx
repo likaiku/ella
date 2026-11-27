@@ -23,13 +23,33 @@ const { element } = vi.hoisted(() => ({
 
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
+  useMobileTokens: () => ({
+    primary: "#111",
+    primaryForeground: "#fff",
+    mutedForeground: "#666",
+    border: "#ddd",
+    destructive: "#c00",
+    destructiveFill: "#c00",
+    destructiveForeground: "#fff",
+    link: "#06c",
+  }),
+
   native: {},
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../inbox/activity", () => ({ formatActivityRelativeTime: () => "2h ago" }));
 vi.mock("react-native", () => ({
+  AccessibilityInfo: {
+    isReduceMotionEnabled: async () => false,
+    addEventListener: () => ({ remove: () => undefined }),
+    removeEventListener: () => undefined,
+    announceForAccessibility: () => undefined,
+  },
   Modal: element("div"),
-  Platform: { OS: "ios" },
+  Platform: {
+    OS: "ios",
+    select: (values: Record<string, unknown>) => values.ios ?? values.default,
+  },
   ScrollView: element("div"),
   StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
   Text: element("span"),

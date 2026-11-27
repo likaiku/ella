@@ -10,6 +10,7 @@ vi.mock("react-native", () => ({
   Pressable: () => null,
   View: () => null,
 }));
+vi.mock("../../ui/beui/ella-button", () => ({ EllaIconButton: () => null }));
 vi.mock("../../../lib/appearance/appearance", () => ({
   mobileTokens: () => ({ foreground: "#000" }),
 }));

@@ -5,6 +5,10 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useLogoAvatarClock } from "./logo-avatar-clock";
 
+vi.mock("../../components/ui/beui/hooks/use-reduced-motion", () => ({
+  useReducedMotionPreference: () => false,
+}));
+
 vi.mock("react-native-reanimated", () => {
   type Timing = { to: number; duration: number; repeat?: boolean };
   class Shared {
@@ -35,11 +39,20 @@ vi.mock("react-native-reanimated", () => {
     }
   }
   return {
+    default: {},
     cancelAnimation: (value: Shared) => value.freeze(),
-    Easing: { linear: 0 },
-    ReduceMotion: { Never: "never" },
+    Easing: { linear: 0, out: (value: unknown) => value, cubic: 0 },
+    FadeIn: { duration: () => ({ reduceMotion: () => ({}) }) },
+    FadeOut: { duration: () => ({ reduceMotion: () => ({}) }) },
+    ReduceMotion: { Never: "never", System: "system" },
+    useAnimatedProps: (sample: () => unknown) => sample(),
+    useAnimatedReaction: () => undefined,
+    useAnimatedStyle: (sample: () => unknown) => sample(),
+    useDerivedValue: (sample: () => unknown) => ({ value: sample() }),
+    useReducedMotion: () => false,
     useSharedValue: (value: number) => useState(() => new Shared(value))[0],
     withRepeat: (value: Timing) => ({ ...value, repeat: true }),
+    withSpring: (value: number) => value,
     withTiming: (to: number, options: { duration: number }) => ({ to, duration: options.duration }),
   };
 });

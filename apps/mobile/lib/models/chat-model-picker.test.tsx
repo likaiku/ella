@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { i18n } from "@lingui/core";
 import { deferred } from "@ella/core/test-async";
+import { i18n } from "@lingui/core";
 import { notifyManager } from "@tanstack/react-query";
 import type { CSSProperties, ReactNode, Ref } from "react";
 import { act, createElement, useEffect, useImperativeHandle } from "react";
@@ -309,6 +309,24 @@ vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => (() => void) | undefined) =>
     useEffect(() => (mocks.focused ? effect() : undefined), [effect, mocks.focused]),
 }));
+vi.mock("react-native-gesture-handler", () => {
+  const chain = new Proxy({} as Record<string, unknown>, { get: () => () => chain });
+  return {
+    GestureHandlerRootView: ({ children }: { children?: ReactNode }) =>
+      createElement("div", null, children),
+    GestureDetector: ({ children }: { children?: ReactNode }) =>
+      createElement("div", null, children),
+    Gesture: {
+      Tap: () => chain,
+      Pan: () => chain,
+      Exclusive: (...gestures: unknown[]) => gestures[0],
+    },
+  };
+});
+vi.mock("react-native-screens", () => ({
+  FullWindowOverlay: ({ children }: { children?: ReactNode }) =>
+    createElement("div", null, children),
+}));
 vi.mock("react-native", () => {
   const view = ({
     children,
@@ -336,13 +354,21 @@ vi.mock("react-native", () => {
     );
   };
   return {
-    AccessibilityInfo: { announceForAccessibility: mocks.announce },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
+    AccessibilityInfo: {
+      announceForAccessibility: mocks.announce,
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+    },
     ActivityIndicator: () => createElement("i", { "data-loading": true }),
     Platform: {
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
       get OS() {
         return mocks.platform;
       },
     },
+    findNodeHandle: () => null,
+    TurboModuleRegistry: { getEnforcing: () => ({}), get: () => null },
     Keyboard: { dismiss: mocks.dismissKeyboard },
     Alert: { alert: mocks.alert, prompt: mocks.prompt },
     Linking: { openURL: vi.fn() },
@@ -1071,10 +1097,12 @@ describe("provider connection settings saves", () => {
       }),
     );
     expect(buttonWithText("Save")?.disabled).toBe(true);
-    expect(
-      container.querySelector('input[aria-label="API key"]')?.parentElement?.nextElementSibling
-        ?.textContent,
-    ).toBe("Saved.");
+    // The notice sits in the connection's own footer, next to its Save button.
+    const notice = [...container.querySelectorAll("span")].find(
+      (node) => node.textContent === "Saved.",
+    )!;
+    expect(notice).toBeDefined();
+    expect(notice.parentElement?.textContent).toContain("Save");
     editField("Gateway ID", "gateway-updated");
     expect(container.textContent).not.toContain("Saved.");
     editField("Gateway ID", "gateway-fixture");

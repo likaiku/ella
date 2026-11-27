@@ -29,6 +29,10 @@ const host = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  Platform: {
+    OS: "ios",
+    select: (values: Record<string, unknown>) => values.ios ?? values.default,
+  },
   ActivityIndicator: () => null,
   Alert: {
     alert: (_title: string, _message: string, buttons: Button[]) => {
@@ -39,7 +43,6 @@ vi.mock("react-native", () => ({
     },
   },
   Modal: () => null,
-  Platform: { OS: "ios" },
   Pressable: () => null,
   ScrollView: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
   StyleSheet: { create: (styles: unknown) => styles },

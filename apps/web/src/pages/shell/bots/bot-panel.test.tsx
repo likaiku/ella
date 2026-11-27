@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
-import { i18n } from "@lingui/core";
-import { ORPCError } from "@orpc/client";
 import type { Bot, BotAvatarSet } from "@ella/contracts";
 import { flush } from "@ella/core/test-async";
 import type * as UiWeb from "@ella/ui-web";
+import { i18n } from "@lingui/core";
+import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -45,10 +45,20 @@ vi.mock("@lingui/react/macro", () => {
   return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 vi.mock("@ella/ui-web", async (importOriginal) => {
-  const { OptionSelect } = await importOriginal<typeof UiWeb>();
+  const {
+    BeuiCollapsibleIndicator,
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger,
+    OptionSelect,
+  } = await importOriginal<typeof UiWeb>();
   const { createContext, useContext } = await import("react");
   const PopoverOpen = createContext<(open: boolean) => void>(() => undefined);
   return {
+    BeuiCollapsibleIndicator,
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger,
     useCopyText: () => [false, () => {}],
     SectionHeading: ({
       variant: _variant,
@@ -150,6 +160,7 @@ vi.mock("../../space/KnowledgeSection", () => ({
 
 import { spaceQueries } from "../../../lib/query/query";
 import { rpc } from "../../../lib/query/rpc";
+import { stubIntersectionObserver } from "../test-intersection-observer";
 import { BotSettings } from "./bot-panel";
 import { InstructionSettings } from "./instruction-settings";
 
@@ -277,6 +288,7 @@ async function selectThinking(label: string) {
 }
 
 beforeEach(() => {
+  stubIntersectionObserver();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   onSave.mockReset().mockResolvedValue(undefined);
   onExport.mockReset().mockResolvedValue(undefined);
@@ -305,15 +317,18 @@ it("shows the profile and folds the settings away", async () => {
   expect(
     [...container.querySelectorAll("button")].some((button) => button.textContent === "Save"),
   ).toBe(false);
-  const settings = document.getElementById(settingsButton().getAttribute("aria-controls")!)!;
+  const settings = container.querySelector<HTMLElement>(
+    '[data-testid="bot-settings-advanced"] [data-slot="collapsible-content"]',
+  )!;
   expect(settingsButton().getAttribute("aria-expanded")).toBe("false");
   expect(settings.hidden).toBe(true);
   await openSettings();
   expect(settingsButton().getAttribute("aria-expanded")).toBe("true");
+  expect(settingsButton().getAttribute("aria-controls")).toBe(settings.id);
   expect(settings.hidden).toBe(false);
   expect(settings.querySelector('textarea[id$="-instructions"]')).not.toBeNull();
   expect(settings.querySelector('[data-testid="bot-settings-tools"]')).toBeNull();
-  const card = settings.firstElementChild!;
+  const card = settings.firstElementChild!.firstElementChild!;
   expect(
     [...card.querySelectorAll('label, button[id$="-model"]')].map(
       (node) => node.firstChild?.textContent,

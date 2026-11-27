@@ -1,4 +1,3 @@
-import { Trans } from "@lingui/react/macro";
 import type { Bot, Ticket, TicketPriority, TicketStatus } from "@ella/contracts";
 import { TICKET_STATUSES } from "@ella/contracts";
 import { Badge, Button } from "@ella/ui-web";
@@ -10,6 +9,8 @@ import {
   TableHeader,
   TableRow,
 } from "@ella/ui-web/components/ui/table";
+import { cn } from "@ella/ui-web/lib/utils";
+import { Trans } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { useTicketPriorityLabels } from "./ticket-priority";
@@ -106,11 +107,17 @@ export function BoardColumns({
             {tickets
               .filter((ticket) => ticket.status === status)
               .map((ticket) => (
-                <button
+                <Button
                   key={ticket.id}
-                  type="button"
+                  render={<div />}
+                  nativeButton={false}
+                  variant="ghost"
+                  size={null}
                   data-testid={`board-card-${ticket.id}`}
-                  className="flex w-full flex-col items-start gap-1 rounded-lg border bg-background p-3 text-left text-body hover:bg-muted enabled:cursor-grab focus-visible:outline-2 focus-visible:outline-ring"
+                  className={cn(
+                    "flex w-full flex-col items-start gap-1 rounded-lg border bg-background p-3 text-left text-body font-normal whitespace-normal hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring",
+                    !moving && "cursor-grab",
+                  )}
                   draggable={!moving}
                   onDragStart={(event) => {
                     event.dataTransfer.effectAllowed = "move";
@@ -134,7 +141,7 @@ export function BoardColumns({
                       {bots.find((bot) => bot.id === ticket.assigneeBotId)?.name}
                     </span>
                   ) : null}
-                </button>
+                </Button>
               ))}
           </section>
         );

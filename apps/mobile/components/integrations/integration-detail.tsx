@@ -1,12 +1,16 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { Connection, ConnectionCatalogItem, RpcOutput } from "@ella/contracts";
 import { CONNECTION_LABEL_MAX_LENGTH } from "@ella/contracts";
 import { appToolLabel, catalogItemKey } from "@ella/core";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { Dispatch, SetStateAction } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { Text, View } from "react-native";
+import { useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaInput } from "../ui/beui/ella-input";
+import { EllaLoader } from "../ui/beui/ella-loader";
 import { Chevron } from "../ui/row-accessories";
 import { ConnectorIcon } from "./connector-icon";
 import { createIntegrationsStyles, LOGO_SIZE } from "./integrations-styles";
@@ -58,14 +62,13 @@ export function IntegrationDetail({
     <View style={styles.detail}>
       <View style={styles.detailHeader}>
         <View style={styles.detailTitleRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t`Back`}
+          <EllaButton
+            label={t`Back`}
+            variant="ghost"
+            size="sm"
             onPress={onBack}
             style={styles.backButton}
-          >
-            <Text style={styles.link}>{t`Back`}</Text>
-          </Pressable>
+          />
           <ConnectorIcon logo={item.logo} name={item.name} size={LOGO_SIZE} />
           <Text numberOfLines={1} style={styles.detailTitle}>
             {item.name}
@@ -85,7 +88,7 @@ export function IntegrationDetail({
         <Text style={styles.section}>{t`Accounts`}</Text>
         {accounts.map((row) => (
           <View key={row.id} style={styles.accountRow}>
-            <TextInput
+            <EllaInput
               value={labelDrafts[row.id] ?? row.displayName}
               maxLength={CONNECTION_LABEL_MAX_LENGTH}
               onChangeText={(value) =>
@@ -93,6 +96,8 @@ export function IntegrationDetail({
               }
               onEndEditing={() => onRename(row)}
               accessibilityLabel={t`Account label`}
+              classNames={{ field: "rounded-lg" }}
+              containerStyle={{ flex: 1, minWidth: 0 }}
               style={styles.accountLabel}
             />
             <NativeActionButton
@@ -115,8 +120,16 @@ export function IntegrationDetail({
       </View>
 
       <View style={styles.card}>
-        <Pressable
+        <EllaCard
+          tone="plain"
           accessibilityRole="button"
+          accessibilityLabel={
+            toolsLoading
+              ? t`Tools`
+              : toolCount === 1
+                ? t`1 tool`
+                : t`${ph({ count: toolCount })} tools`
+          }
           accessibilityState={{ expanded: toolsOpen }}
           onPress={() => setToolsOpen((open) => !open)}
           style={styles.toolsToggle}
@@ -129,14 +142,11 @@ export function IntegrationDetail({
                 : t`${ph({ count: toolCount })} tools`}
           </Text>
           <Chevron expanded={toolsOpen} />
-        </Pressable>
+        </EllaCard>
         {toolsOpen ? (
           <View style={styles.toolsBody}>
             {toolsLoading ? (
-              <ActivityIndicator
-                color={native.secondaryLabel}
-                accessibilityLabel={t`Loading tools…`}
-              />
+              <EllaLoader label={t`Loading tools…`} />
             ) : tools.length === 0 ? (
               <Text style={styles.secondary}>{t`No tools available.`}</Text>
             ) : (
@@ -150,9 +160,13 @@ export function IntegrationDetail({
         ) : null}
       </View>
       {item.chatApp ? (
-        <Text accessibilityRole="link" onPress={onOpenChatApp} style={styles.inlineLink}>
-          {t`Chat from ${ph({ name: item.name })}`}
-        </Text>
+        <EllaButton
+          label={t`Chat from ${ph({ name: item.name })}`}
+          variant="ghost"
+          size="sm"
+          onPress={onOpenChatApp}
+          style={{ alignSelf: "flex-start" }}
+        />
       ) : null}
     </View>
   );

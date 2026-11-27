@@ -1,5 +1,3 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { signInProviders } from "@ella/contracts";
 import {
   credentialIssue,
@@ -8,18 +6,17 @@ import {
   suggestEmailCorrection,
 } from "@ella/core";
 import { fetchFresh } from "@ella/core/query";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useState } from "react";
 import {
   AccessibilityInfo,
-  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   Text,
-  TextInput,
   TouchableWithoutFeedback,
   View,
 } from "react-native";
@@ -27,6 +24,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SocialSignInButtons } from "../components/settings/social-sign-in-buttons";
+import { EllaButton } from "../components/ui/beui/ella-button";
+import { EllaCard } from "../components/ui/beui/ella-card";
+import { EllaInput } from "../components/ui/beui/ella-input";
+import { EllaLoader } from "../components/ui/beui/ella-loader";
 import { currentApiBase } from "../lib/api/api";
 import { displayApiHost, usesCustomApiBase } from "../lib/api/endpoint";
 import { loadSessionToken } from "../lib/api/session";
@@ -146,7 +147,7 @@ export default function SignIn() {
           padding: 24,
         }}
       >
-        <ActivityIndicator color={tokens.mutedForeground} accessibilityLabel={t`Loading…`} />
+        <EllaLoader color={tokens.mutedForeground} accessibilityLabel={t`Loading…`} />
       </View>
     );
   }
@@ -274,6 +275,7 @@ export default function SignIn() {
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
+        {/* Keyboard-dismissal boundary: this non-accessible wrapper must not become a focus stop. */}
         <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
           <View style={{ flex: 1 }}>
             <ScrollView
@@ -289,14 +291,12 @@ export default function SignIn() {
               keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
               keyboardShouldPersistTaps="handled"
             >
-              <View
+              <EllaCard
+                tone={presented ? "card" : "plain"}
                 style={
                   presented
                     ? {
                         marginTop: 8,
-                        borderWidth: 1,
-                        borderColor: tokens.border,
-                        backgroundColor: tokens.card,
                         borderRadius: 20,
                         paddingHorizontal: 20,
                         paddingVertical: 24,
@@ -305,37 +305,30 @@ export default function SignIn() {
                 }
               >
                 {presented && emailStep ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    hitSlop={8}
+                  <EllaButton
+                    label={t`Back`}
+                    variant="ghost"
+                    size="sm"
+                    leading={
+                      <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
+                        <Path
+                          d="M15 6 9 12l6 6"
+                          stroke={tokens.mutedForeground}
+                          strokeWidth={1.8}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </Svg>
+                    }
                     onPress={() => {
                       setError(null);
                       setEmailStep(false);
                     }}
                     style={{
                       alignSelf: "flex-start",
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 2,
-                      minHeight: 32,
                       marginBottom: 8,
                     }}
-                  >
-                    <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
-                      <Path
-                        d="M15 6 9 12l6 6"
-                        stroke={tokens.mutedForeground}
-                        strokeWidth={1.8}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </Svg>
-                    <Text
-                      style={{ color: tokens.mutedForeground, fontSize: 15, fontWeight: "500" }}
-                    >
-                      {t`Back`}
-                    </Text>
-                  </Pressable>
+                  />
                 ) : null}
                 <Text
                   accessibilityRole="header"
@@ -374,18 +367,16 @@ export default function SignIn() {
                 ) : null}
                 {resetSent ? (
                   <View style={{ alignItems: "center", marginTop: 28 }}>
-                    <Pressable
-                      accessibilityRole="button"
+                    <EllaButton
+                      label={t`Back to sign in`}
+                      variant="ghost"
                       onPress={() => {
                         setMode("in");
                         setResetSent(false);
                         setCodeSent(false);
                       }}
-                    >
-                      <Text style={{ color: tokens.foreground, fontSize: 15, fontWeight: "600" }}>
-                        {t`Back to sign in`}
-                      </Text>
-                    </Pressable>
+                      style={{ alignSelf: "center" }}
+                    />
                   </View>
                 ) : (
                   <>
@@ -400,7 +391,7 @@ export default function SignIn() {
                         />
                       </View>
                     ) : !reset ? (
-                      <ActivityIndicator
+                      <EllaLoader
                         color={tokens.mutedForeground}
                         accessibilityLabel={t`Loading…`}
                         style={{ marginTop: 16 }}
@@ -426,14 +417,13 @@ export default function SignIn() {
                     ) : null}
                     {reset?.passwordAuth && codeStep ? (
                       <>
-                        <TextInput
+                        <EllaInput
                           accessibilityLabel={t`Code`}
                           autoComplete="one-time-code"
                           autoFocus
                           keyboardType="number-pad"
                           maxLength={CODE_LENGTH}
                           placeholder={t`Code`}
-                          placeholderTextColor={tokens.mutedForeground}
                           textContentType="oneTimeCode"
                           value={code}
                           onChangeText={(value) => {
@@ -443,13 +433,8 @@ export default function SignIn() {
                             if (digits.length === CODE_LENGTH) void submit(digits);
                           }}
                           onSubmitEditing={() => void submit()}
-                          style={{
-                            marginTop: 28,
-                            backgroundColor: fieldBackground,
-                            borderRadius: 13,
-                            padding: 16,
-                            color: tokens.foreground,
-                          }}
+                          containerStyle={{ marginTop: 28 }}
+                          style={{ backgroundColor: fieldBackground }}
                         />
                         {error ? (
                           <Text style={{ color: tokens.destructive, marginTop: 12 }}>{error}</Text>
@@ -501,52 +486,37 @@ export default function SignIn() {
                     ) : reset?.passwordAuth ? (
                       <>
                         {mode === "up" ? (
-                          <TextInput
+                          <EllaInput
                             autoComplete="name"
                             placeholder={t`Name`}
-                            placeholderTextColor={tokens.mutedForeground}
                             value={name}
                             onChangeText={setName}
-                            style={{
-                              marginTop: presented ? 20 : 28,
-                              backgroundColor: fieldBackground,
-                              borderRadius: 13,
-                              padding: 16,
-                              color: tokens.foreground,
-                            }}
+                            containerStyle={{ marginTop: presented ? 20 : 28 }}
+                            style={{ backgroundColor: fieldBackground }}
                           />
                         ) : null}
-                        <TextInput
+                        <EllaInput
                           autoCapitalize="none"
                           autoComplete="email"
                           keyboardType="email-address"
                           placeholder={t`Email`}
-                          placeholderTextColor={tokens.mutedForeground}
                           value={email}
                           onChangeText={(value) => {
                             setEmail(value);
                             setEmailBlurred(false);
                           }}
                           onBlur={() => setEmailBlurred(true)}
-                          style={{
-                            marginTop: mode === "up" ? 12 : presented ? 20 : 28,
-                            backgroundColor: fieldBackground,
-                            borderRadius: 13,
-                            padding: 16,
-                            color: tokens.foreground,
-                          }}
+                          containerStyle={{ marginTop: mode === "up" ? 12 : presented ? 20 : 28 }}
+                          style={{ backgroundColor: fieldBackground }}
                         />
                         {emailSuggestion && emailBlurred ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            hitSlop={8}
+                          <EllaButton
+                            label={t`Did you mean ${ph({ email: emailSuggestion })}?`}
+                            variant="ghost"
+                            size="sm"
                             onPress={() => setEmail(emailSuggestion)}
-                            style={{ marginTop: 8, paddingHorizontal: 4 }}
-                          >
-                            <Text style={{ color: tokens.warning, fontSize: 14 }}>
-                              {t`Did you mean ${ph({ email: emailSuggestion })}?`}
-                            </Text>
-                          </Pressable>
+                            style={{ marginTop: 8, alignSelf: "flex-start" }}
+                          />
                         ) : null}
                         {mode !== "forgot" ? (
                           <View
@@ -558,13 +528,12 @@ export default function SignIn() {
                               borderRadius: 13,
                             }}
                           >
-                            <TextInput
+                            <EllaInput
                               autoComplete={mode === "in" ? "current-password" : "new-password"}
                               textContentType={mode === "in" ? "password" : "newPassword"}
                               passwordRules={mode === "in" ? undefined : PASSWORD_RULES}
                               maxLength={MAX_PASSWORD_LENGTH}
                               placeholder={t`Password`}
-                              placeholderTextColor={tokens.mutedForeground}
                               returnKeyType="go"
                               autoCapitalize="none"
                               autoCorrect={false}
@@ -572,12 +541,8 @@ export default function SignIn() {
                               value={password}
                               onChangeText={setPassword}
                               onSubmitEditing={() => void submit()}
-                              style={{
-                                flex: 1,
-                                minWidth: 0,
-                                padding: 16,
-                                color: tokens.foreground,
-                              }}
+                              containerStyle={{ flex: 1, minWidth: 0 }}
+                              style={{ backgroundColor: fieldBackground }}
                             />
                             <NativeActionButton
                               accessibilityLabel={
@@ -629,21 +594,16 @@ export default function SignIn() {
                           />
                         ) : null}
                         {mode === "in" && reset?.passwordReset && reset.resetUrl ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            hitSlop={8}
+                          <EllaButton
+                            label={t`Forgot password?`}
+                            variant="ghost"
+                            size="sm"
                             onPress={() => {
                               setMode("forgot");
                               setError(null);
                             }}
                             style={{ alignSelf: "center", marginTop: 16 }}
-                          >
-                            <Text
-                              style={{ color: tokens.foreground, fontSize: 14, fontWeight: "600" }}
-                            >
-                              {t`Forgot password?`}
-                            </Text>
-                          </Pressable>
+                          />
                         ) : null}
                         <View
                           style={{
@@ -660,40 +620,38 @@ export default function SignIn() {
                                 ? t`Already have an account?`
                                 : ""}
                           </Text>
-                          <Pressable
-                            accessibilityRole="button"
-                            hitSlop={8}
+                          <EllaButton
+                            label={
+                              mode === "in"
+                                ? t`Sign up`
+                                : mode === "up"
+                                  ? t`Sign in`
+                                  : t`Back to sign in`
+                            }
+                            variant="ghost"
+                            size="sm"
                             onPress={() => {
                               setMode((current) => (current === "in" ? "up" : "in"));
                               setError(null);
                             }}
                             style={{ marginLeft: 5 }}
-                          >
-                            <Text
-                              style={{ color: tokens.foreground, fontSize: 15, fontWeight: "600" }}
-                            >
-                              {mode === "in"
-                                ? t`Sign up`
-                                : mode === "up"
-                                  ? t`Sign in`
-                                  : t`Back to sign in`}
-                            </Text>
-                          </Pressable>
+                          />
                         </View>
                       </>
                     ) : null}
                   </>
                 )}
-              </View>
+              </EllaCard>
             </ScrollView>
-            <Pressable
+            <EllaCard
+              tone="plain"
               accessibilityRole="button"
+              hitSlop={12}
               accessibilityLabel={
                 custom
                   ? t`Custom server ${ph({ host: displayApiHost(apiBase) })}`
                   : t`Use a custom server`
               }
-              hitSlop={12}
               onPress={() => router.push("/server")}
               style={{
                 alignItems: "center",
@@ -716,7 +674,7 @@ export default function SignIn() {
                   {t`Use a custom server`}
                 </Text>
               )}
-            </Pressable>
+            </EllaCard>
           </View>
         </TouchableWithoutFeedback>
       </KeyboardAvoidingView>

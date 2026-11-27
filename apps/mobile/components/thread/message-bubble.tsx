@@ -1,5 +1,3 @@
-import { ph, t } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@ella/chat-ui/native";
 import type { LoginFieldInput, MessageBlock } from "@ella/contracts";
 import { artifactPreviewKind, isAttachmentAudioMimeType } from "@ella/contracts";
@@ -13,6 +11,8 @@ import {
   selectedAskActionLabel,
 } from "@ella/core";
 import { fontWeight, typeScale } from "@ella/ui-tokens";
+import { ph, t } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { ComponentProps } from "react";
 import { memo, useContext, useMemo, useState } from "react";
 import type { TextProps } from "react-native";
@@ -60,9 +60,11 @@ import { InlineImageAttachment } from "../media/inline-image-attachment";
 import { MessageMentions } from "../messages/bot-mention";
 import { MessageCaption } from "../messages/message-caption";
 import { NativeSymbol } from "../native/native-symbol";
+import { ButtonRoot } from "../ui/beui/components/button/button";
 import { AskBlock } from "./ask-block";
 import { McpAppCard } from "./mcp-app-card";
 import type { MessageRowActions } from "./message-row";
+import { AgentEventLabel, MessageTextCard } from "./message-text-card";
 import { PeerReceiptLine } from "./peer-receipt-line";
 import { isSpecialMessageBlock, SpecialMessageCard } from "./special-message-card";
 
@@ -387,6 +389,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       />
     );
   }
+  // Channel and routine labels are long-press/accessibility hosts with no tap action. Keeping a
+  // plain Pressable avoids inventing a button or selected-card state for message actions.
   const channelMessage = message.blocks.find(
     (block): block is Extract<MessageBlock, { kind: "channel_message" }> =>
       block.kind === "channel_message",
@@ -679,7 +683,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   }
                 />
               ) : (
-                <Pressable
+                <ButtonRoot
                   {...actionProps}
                   onPress={() =>
                     attachment.artifactId
@@ -693,6 +697,9 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                         )
                       : undefined
                   }
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-0 self-stretch justify-start rounded-none border-0 p-0"
                 >
                   <Text
                     style={{
@@ -702,7 +709,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   >
                     🖼 {attachment.name ?? t`Image`}
                   </Text>
-                </Pressable>
+                </ButtonRoot>
               )
             ) : attachment.artifactId && isAttachmentAudioMimeType(attachment.mimeType ?? "") ? (
               <AudioAttachment
@@ -714,7 +721,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                 labelColor={outgoing ? tokens.chatUserForeground : undefined}
               />
             ) : (
-              <Pressable
+              <ButtonRoot
                 {...actionProps}
                 onPress={() =>
                   attachment.artifactId
@@ -730,27 +737,32 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                         )
                     : undefined
                 }
+                variant="ghost"
+                size="sm"
+                className="min-h-0 self-stretch justify-start rounded-none border-0 p-0"
               >
-                <Text
-                  style={{
-                    color: outgoing ? tokens.chatUserForeground : tokens.foreground,
-                    fontSize: 15,
-                  }}
-                >
-                  📎 {attachment.name ?? t`File`}
-                </Text>
-                {formatFileSize(attachment.size) ? (
+                <View>
                   <Text
                     style={{
-                      color: outgoing ? tokens.chatUserForeground : tokens.mutedForeground,
-                      marginTop: 4,
-                      fontSize: 13,
+                      color: outgoing ? tokens.chatUserForeground : tokens.foreground,
+                      fontSize: 15,
                     }}
                   >
-                    {formatFileSize(attachment.size)}
+                    📎 {attachment.name ?? t`File`}
                   </Text>
-                ) : null}
-              </Pressable>
+                  {formatFileSize(attachment.size) ? (
+                    <Text
+                      style={{
+                        color: outgoing ? tokens.chatUserForeground : tokens.mutedForeground,
+                        marginTop: 4,
+                        fontSize: 13,
+                      }}
+                    >
+                      {formatFileSize(attachment.size)}
+                    </Text>
+                  ) : null}
+                </View>
+              </ButtonRoot>
             )}
           </View>
         ))}
@@ -855,145 +867,3 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     </View>
   );
 });
-
-const OPEN_BOT_ACTION = "open-bot:";
-
-function MessageTextCard({
-  message,
-  outgoing,
-  speaker,
-  speakerColor,
-  actionProps,
-  doubleTapSurface = false,
-  userBubble,
-}: {
-  message: MobileMessage;
-  outgoing: boolean;
-  speaker?: string;
-  speakerColor?: string;
-  actionProps: MessageActionProps;
-  doubleTapSurface?: boolean;
-  userBubble?: UserBubble;
-}) {
-  const colorScheme = useResolvedAppearance();
-  const tokens = withUserBubble(mobileTokens(), userBubble);
-  const contentText = blockText(message);
-  const { t } = useLingui();
-  const userMentions = useContext(UserMentionsContext);
-  if (!contentText) return null;
-  // The surface is one accessibility element, so the bots a message names are offered as its
-  // actions too; a tap on the name still opens the chat for everyone else.
-  const bots =
-    message.role === "user" && userMentions
-      ? mentionedBots(textWithMentions(contentText, userMentions.targets))
-      : [];
-  const accessibilityActions = bots.length
-    ? [
-        ...(actionProps.accessibilityActions ?? []),
-        ...bots.map((bot) => ({
-          name: `${OPEN_BOT_ACTION}${bot.id}`,
-          label: t`Open ${ph({ name: bot.name })}`,
-        })),
-      ]
-    : actionProps.accessibilityActions;
-  // The menu wrapper owns surface gestures; links and code controls remain responders.
-  const Surface = doubleTapSurface ? View : Pressable;
-  return (
-    <Surface
-      {...actionProps}
-      accessible
-      accessibilityActions={accessibilityActions}
-      onAccessibilityAction={(event) => {
-        const actionName = event.nativeEvent.actionName;
-        const bot = bots.find((candidate) => `${OPEN_BOT_ACTION}${candidate.id}` === actionName);
-        if (bot) userMentions?.onOpenBot(bot.id, bot.name);
-        else actionProps.onAccessibilityAction?.(event);
-      }}
-      onLongPress={doubleTapSurface ? undefined : actionProps.onLongPress}
-      style={{
-        flexShrink: 1,
-        minWidth: 0,
-        maxWidth: "100%",
-        backgroundColor: outgoing ? tokens.chatUser : tokens.muted,
-        paddingHorizontal: 14,
-        paddingVertical: 9,
-        borderRadius: 20,
-      }}
-    >
-      {speaker ? (
-        <Text
-          style={{
-            color: speakerColor ?? tokens.mutedForeground,
-            ...typeScale.footnote,
-            marginBottom: 4,
-          }}
-        >
-          {speaker}
-        </Text>
-      ) : null}
-      <MessageCaption
-        role={message.role}
-        received={!outgoing}
-        text={contentText}
-        tokens={tokens}
-        colorScheme={colorScheme}
-        streaming={message.id.startsWith("progress:")}
-      />
-    </Surface>
-  );
-}
-
-function AgentEventLabel({
-  label,
-  detail,
-  expanded,
-  onToggle,
-  actionProps,
-}: {
-  label: string;
-  detail?: string;
-  expanded: boolean;
-  onToggle: () => void;
-  actionProps: MessageActionProps;
-}) {
-  const colorScheme = useResolvedAppearance();
-  const tokens = mobileTokens();
-  const { t } = useLingui();
-  return (
-    <Pressable
-      {...actionProps}
-      onPress={onToggle}
-      accessibilityRole="button"
-      accessibilityLabel={expanded ? t`Hide ${label}` : t`Show ${label}`}
-      style={{ width: "100%", paddingVertical: 4, alignItems: "center" }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <NativeSymbol
-          ios="arrow.left.arrow.right"
-          android="swap-horizontal"
-          size={12}
-          color={tokens.mutedForeground}
-        />
-        <Text style={{ color: tokens.mutedForeground, fontSize: 13.5, textAlign: "center" }}>
-          {label}
-        </Text>
-      </View>
-      {expanded && detail ? (
-        <View
-          style={{
-            width: "100%",
-            marginTop: 6,
-            borderRadius: 14,
-            backgroundColor: tokens.card,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-          }}
-        >
-          <ChatMarkdown palette={tokens} colorScheme={colorScheme}>
-            {detail}
-          </ChatMarkdown>
-        </View>
-      ) : null}
-    </Pressable>
-  );
-}

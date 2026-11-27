@@ -1,25 +1,20 @@
-import { useLingui } from "@lingui/react/macro";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@ella/contracts";
 import { resolveAskChoice } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import type { ViewProps } from "react-native";
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { AskAction } from "../../lib/cards/ask-action-label";
 import { askActionLabel } from "../../lib/cards/ask-action-label";
 import { native } from "../../lib/native/native";
-import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaInput } from "../ui/beui/ella-input";
+import { EllaLoader } from "../ui/beui/ella-loader";
 
 const styles = StyleSheet.create({
   option: {
@@ -85,12 +80,13 @@ export function AskActions({
   return (
     <View style={{ marginTop: 12, gap: 6 }}>
       {editing ? (
-        <TextInput
+        <EllaInput
           accessibilityLabel={t`Instructions`}
           multiline
           maxLength={BOT_INSTRUCTIONS_MAX_LENGTH}
           value={draft}
           onChangeText={setDraft}
+          classNames={{ field: "rounded-xl" }}
           style={{ color: tokens.foreground, backgroundColor: native.fill, padding: 12 }}
         />
       ) : null}
@@ -107,7 +103,7 @@ export function AskActions({
           const emphasized = action.id === "allow" || action.id === "always";
           if (instructions !== undefined)
             return (
-              <NativeActionButton
+              <EllaButton
                 key={action.id}
                 accessibilityActions={accessibilityActions}
                 onAccessibilityAction={onAccessibilityAction}
@@ -118,10 +114,9 @@ export function AskActions({
                       ? t`Apply`
                       : t`Dismiss`
                 }
-                prominence={emphasized ? "primary" : "secondary"}
-                fill={false}
+                variant={emphasized ? "primary" : "secondary"}
                 disabled={disabled || submitting}
-                busy={pendingAction === action.id || (action.id === "allow" && submitting)}
+                loading={pendingAction === action.id || (action.id === "allow" && submitting)}
                 onPress={() =>
                   action.id === "edit"
                     ? setEditing((value) => !value)
@@ -136,15 +131,14 @@ export function AskActions({
           const label = askActionLabel(action, { approval, site });
           if (approval)
             return (
-              <NativeActionButton
+              <EllaButton
                 key={action.id}
                 accessibilityActions={accessibilityActions}
                 onAccessibilityAction={onAccessibilityAction}
                 label={label}
-                prominence={emphasized ? "primary" : "secondary"}
-                fill={false}
+                variant={emphasized ? "primary" : "secondary"}
                 disabled={disabled || submitting}
-                busy={pendingAction === action.id}
+                loading={pendingAction === action.id}
                 onPress={() => void submit(action.id)}
               />
             );
@@ -154,23 +148,19 @@ export function AskActions({
             resolveAskChoice(selectedAnswer, actions)?.id === action.id;
           const inactive = disabled || submitting;
           return (
-            <Pressable
+            <EllaCard
               key={action.id}
-              accessibilityRole="button"
+              tone="plain"
               accessibilityLabel={label}
-              accessibilityState={{
-                disabled: inactive,
-                // Options carry a selection state only once the question has an answer.
-                ...(selectedAnswer === undefined ? {} : { selected: chosen }),
-              }}
               accessibilityActions={accessibilityActions}
               onAccessibilityAction={onAccessibilityAction}
+              selected={chosen}
               disabled={inactive}
               onPress={() => void submit(action.id)}
-              style={({ pressed }) => [
+              style={[
                 styles.option,
                 {
-                  backgroundColor: pressed || chosen ? native.fillPressed : native.page,
+                  backgroundColor: chosen ? native.fillPressed : native.page,
                   opacity: inactive && !chosen && pendingAction !== action.id ? 0.6 : 1,
                 },
               ]}
@@ -184,7 +174,7 @@ export function AskActions({
                 {label}
               </Text>
               {pendingAction === action.id ? (
-                <ActivityIndicator size="small" color={tokens.mutedForeground} />
+                <EllaLoader size="small" color={tokens.mutedForeground} />
               ) : chosen ? (
                 <NativeSymbol
                   ios="checkmark"
@@ -193,7 +183,7 @@ export function AskActions({
                   color={tokens.mutedForeground}
                 />
               ) : null}
-            </Pressable>
+            </EllaCard>
           );
         })}
       </View>

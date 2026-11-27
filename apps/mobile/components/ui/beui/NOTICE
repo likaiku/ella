@@ -1,0 +1,7 @@
+beUI Native
+Copyright (c) 2026 beUI and Saurabh
+https://github.com/starc007/beui-native
+Source revision: ab3e58aa751bffccb725208db2c3740eb2bf643b
+
+The source in this directory is vendored from beUI Native under the MIT license.
+See LICENSE. Ella's adapters and token overrides are adaptations, not upstream source.

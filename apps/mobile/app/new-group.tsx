@@ -1,28 +1,29 @@
-import { useLingui } from "@lingui/react/macro";
 import {
   defaultGroupName,
   GROUP_MEMBER_MAX,
   GROUP_MEMBER_MIN,
   GROUP_NAME_MAX_LENGTH,
 } from "@ella/contracts";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useContext, useEffect, useMemo, useState } from "react";
-import { BackHandler, Platform, ScrollView, Text, TextInput, View } from "react-native";
+import { BackHandler, Platform, ScrollView, Text, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { GroupAvatar } from "../components/bots/group-avatar";
 import { BotChipPicker } from "../components/composer/bot-chip-picker";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SheetCloseButton } from "../components/native/sheet-close-button";
+import { EllaInput } from "../components/ui/beui/ella-input";
 import type { MobileBot } from "../lib/api/mobile-types";
 import { errorText } from "../lib/api/user-error";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { announceToScreenReader } from "../lib/native/announce";
 import { hapticSuccess } from "../lib/native/haptics";
-import { native, useMobileTokens } from "../lib/native/native";
+import { useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { formRead, queryClient, rpcQuery, useSave } from "../lib/query/query";
 import {
@@ -188,7 +189,7 @@ export default function NewGroup() {
                     .map((bot) => ({ botId: bot.id, color: bot.color, avatarSet: bot.avatarSet }))}
                 />
               </View>
-              <TextInput
+              <EllaInput
                 autoFocus
                 value={name}
                 onChangeText={setName}
@@ -202,10 +203,9 @@ export default function NewGroup() {
                 placeholderTextColor={tokens.mutedForeground}
                 returnKeyType="done"
                 onSubmitEditing={create}
+                classNames={{ field: "rounded-xl" }}
                 style={{
                   height: 56,
-                  borderRadius: 11,
-                  backgroundColor: native.fill,
                   color: tokens.foreground,
                   fontSize: 22,
                   fontWeight: "600",

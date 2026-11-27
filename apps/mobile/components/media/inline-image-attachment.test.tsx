@@ -9,6 +9,7 @@ import { imageArtifactPreview } from "../../lib/artifacts/artifact-open";
 import { InlineImageAttachment } from "./inline-image-attachment";
 
 const recordPressable = vi.hoisted(() => vi.fn<(props: PressableProps) => void>());
+const recordBEUIButton = vi.hoisted(() => vi.fn<(props: PressableProps) => void>());
 
 vi.mock("react-native", () => ({
   Pressable: (props: { children?: ReactNode }) => {
@@ -17,8 +18,9 @@ vi.mock("react-native", () => ({
   },
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
-  ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel: string }) =>
-    createElement("span", { "aria-label": accessibilityLabel }),
+  ActivityIndicator: () => {
+    throw new Error("Inline images must use the BEUI loader");
+  },
   Image: () => createElement("span", { "data-preview": "" }),
   StyleSheet: { create: <T,>(styles: T) => styles },
   useWindowDimensions: () => ({ width: 390 }),
@@ -27,10 +29,21 @@ vi.mock("../../lib/appearance/appearance", () => ({
   mobileTokens: () => ({ muted: "token-muted", mutedForeground: "token-muted-foreground" }),
 }));
 vi.mock("../../lib/artifacts/artifact-open", () => ({ imageArtifactPreview: vi.fn() }));
+vi.mock("../ui/beui/components/button/button", () => ({
+  ButtonRoot: (props: PressableProps) => {
+    recordBEUIButton(props);
+    return createElement("div", null, props.children as ReactNode);
+  },
+}));
+vi.mock("../ui/beui/ella-loader", () => ({
+  EllaLoader: ({ accessibilityLabel }: { accessibilityLabel?: string }) =>
+    createElement("span", { role: "status", "aria-label": accessibilityLabel }),
+}));
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   recordPressable.mockClear();
+  recordBEUIButton.mockClear();
   vi.mocked(imageArtifactPreview).mockReset();
 });
 afterEach(() => {
@@ -78,7 +91,7 @@ it.each(["failed", "ready"] as const)(
         else preview.resolve({ uri: "file:///mock-preview.png", size: { width: 50, height: 40 } });
       });
 
-      const open = recordPressable.mock.lastCall?.[0];
+      const open = recordBEUIButton.mock.lastCall?.[0];
       expect(open).toMatchObject({
         ...actions,
         accessibilityRole: outcome === "failed" ? "button" : "imagebutton",

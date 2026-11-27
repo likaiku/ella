@@ -82,13 +82,23 @@ vi.mock("expo-secure-store", () => ({
 }));
 vi.mock("../api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("react-native", () => ({
+  AccessibilityInfo: {
+    isReduceMotionEnabled: async () => false,
+    addEventListener: () => ({ remove: () => undefined }),
+    removeEventListener: () => undefined,
+    announceForAccessibility: () => undefined,
+  },
   ActivityIndicator: () => null,
   Alert: { alert: vi.fn() },
   AppState: { addEventListener: () => ({ remove: () => undefined }) },
   KeyboardAvoidingView: element("div"),
   Modal: ({ children, visible = true }: { children?: ReactNode; visible?: boolean }) =>
     visible ? createElement("section", null, children) : null,
-  Platform: { OS: "ios", Version: 27 },
+  Platform: {
+    OS: "ios",
+    Version: 27,
+    select: (values: Record<string, unknown>) => values.ios ?? values.default,
+  },
   Pressable: element("button"),
   ScrollView: element("div"),
   StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },

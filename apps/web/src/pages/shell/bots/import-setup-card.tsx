@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { AgentImportSetupState, MessageBlock } from "@ella/contracts";
 import {
   importSetupStateInput,
@@ -7,10 +6,10 @@ import {
   isImportSetupVerifiable,
   isRetiredImportSetup,
 } from "@ella/core";
-import { Button } from "@ella/ui-web";
+import { BeuiFadeUp, BeuiSuccessMark, Button, Card } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
-import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
 import { rpc } from "../../../lib/query/rpc";
 import { useImportStatusText } from "./import-status";
 
@@ -54,18 +53,24 @@ export function ImportSetupCard({
   // Rows that cannot be checked keep the full list.
   if (isImportSetupComplete(block, state)) {
     return (
-      <BuiCard
+      <Card
         data-testid="import-setup-card"
         data-complete="true"
-        className="w-[420px] max-w-full px-[18px] py-[14px] text-body text-foreground"
+        className="w-[420px] max-w-full gap-0 rounded-2xl border-0 bg-card px-[18px] py-[14px] text-body text-foreground ring-0"
       >
-        <SuccessPop label={t`Setup complete`} />
-      </BuiCard>
+        <span role="status" className="flex items-center gap-2">
+          <BeuiSuccessMark />
+          <BeuiFadeUp className="text-body-sm font-medium text-foreground">{t`Setup complete`}</BeuiFadeUp>
+        </span>
+      </Card>
     );
   }
 
   return (
-    <BuiCard data-testid="import-setup-card" className="w-[420px] max-w-full px-[18px] py-[14px]">
+    <Card
+      data-testid="import-setup-card"
+      className="w-[420px] max-w-full gap-0 rounded-2xl border-0 bg-card px-[18px] py-[14px] ring-0"
+    >
       <p className="text-body-lg text-foreground/90">
         <Trans>Finish setting up</Trans>
       </p>
@@ -124,6 +129,6 @@ export function ImportSetupCard({
           );
         })}
       </ul>
-    </BuiCard>
+    </Card>
   );
 }

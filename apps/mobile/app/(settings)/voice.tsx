@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type {
   VoiceCatalogEntry,
   VoiceCredential,
@@ -13,13 +12,16 @@ import {
   voiceConnectionForm,
 } from "@ella/contracts";
 import { fetchFresh, writeSaved } from "@ella/core/query";
+import { useLingui } from "@lingui/react/macro";
 import { isCancelledError } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSwitch } from "../../components/native/native-switch";
+import { EllaInput } from "../../components/ui/beui/ella-input";
+import { EllaLoader } from "../../components/ui/beui/ella-loader";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
@@ -602,7 +604,7 @@ export default function VoiceSettings() {
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
       >
-        {loading || !deviceVoiceReady ? <ActivityIndicator color={native.secondaryLabel} /> : null}
+        {loading || !deviceVoiceReady ? <EllaLoader label={t`Loading…`} /> : null}
         {failure && !status ? (
           <LoadFailure
             message={failure}
@@ -641,7 +643,7 @@ export default function VoiceSettings() {
         {selected && deviceVoiceReady && !deviceVoice ? (
           <>
             {selfHosted ? (
-              <TextInput
+              <EllaInput
                 accessibilityLabel={t`Server URL`}
                 autoCapitalize="none"
                 autoComplete="off"
@@ -651,13 +653,13 @@ export default function VoiceSettings() {
                 value={baseUrl}
                 onChangeText={edit("baseUrl", setBaseUrl)}
                 placeholder="http://192.168.1.10:8880/v1"
-                placeholderTextColor={native.tertiaryLabel}
+                containerStyle={styles.inputContainer}
                 style={styles.input}
                 textContentType="URL"
               />
             ) : null}
             {keyless || linked ? null : (
-              <TextInput
+              <EllaInput
                 accessibilityLabel={t`API key`}
                 autoCapitalize="none"
                 autoComplete="off"
@@ -673,8 +675,8 @@ export default function VoiceSettings() {
                       ? t`Paste a replacement key`
                       : t`Paste your API key`
                 }
-                placeholderTextColor={native.tertiaryLabel}
                 secureTextEntry
+                containerStyle={styles.inputContainer}
                 style={styles.input}
                 textContentType="none"
               />
@@ -682,29 +684,29 @@ export default function VoiceSettings() {
             {selfHosted ? (
               <>
                 <Text style={styles.fieldLabel}>{t`Speech model`}</Text>
-                <TextInput
+                <EllaInput
                   accessibilityLabel={t`Speech model`}
                   autoCapitalize="none"
                   autoCorrect={false}
                   value={ttsModel}
                   onChangeText={edit("ttsModel", setTtsModel)}
                   placeholder={DEFAULT_COMPATIBLE_TTS_MODEL}
-                  placeholderTextColor={native.tertiaryLabel}
+                  containerStyle={styles.inputContainer}
                   style={styles.input}
                 />
                 <Text style={styles.fieldLabel}>{t`Transcription model`}</Text>
-                <TextInput
+                <EllaInput
                   accessibilityLabel={t`Transcription model`}
                   autoCapitalize="none"
                   autoCorrect={false}
                   value={sttModel}
                   onChangeText={edit("sttModel", setSttModel)}
                   placeholder={DEFAULT_COMPATIBLE_STT_MODEL}
-                  placeholderTextColor={native.tertiaryLabel}
+                  containerStyle={styles.inputContainer}
                   style={styles.input}
                 />
                 <Text style={styles.fieldLabel}>{t`Transcription server URL`}</Text>
-                <TextInput
+                <EllaInput
                   accessibilityLabel={t`Transcription server URL`}
                   autoCapitalize="none"
                   autoComplete="off"
@@ -714,12 +716,12 @@ export default function VoiceSettings() {
                   value={sttBaseUrl}
                   onChangeText={edit("sttBaseUrl", setSttBaseUrl)}
                   placeholder={baseUrl.trim() || "http://192.168.1.10:8880/v1"}
-                  placeholderTextColor={native.tertiaryLabel}
+                  containerStyle={styles.inputContainer}
                   style={styles.input}
                   textContentType="URL"
                 />
                 {sttBaseUrl.trim() ? (
-                  <TextInput
+                  <EllaInput
                     accessibilityLabel={t`Transcription API key`}
                     autoCapitalize="none"
                     autoComplete="off"
@@ -729,8 +731,8 @@ export default function VoiceSettings() {
                     // The key belongs to this address, so a refresh must not swap it.
                     onChangeText={edit("sttBaseUrl", setSttApiKey)}
                     placeholder={t`Optional`}
-                    placeholderTextColor={native.tertiaryLabel}
                     secureTextEntry
+                    containerStyle={styles.inputContainer}
                     style={styles.input}
                     textContentType="none"
                   />
@@ -781,17 +783,17 @@ export default function VoiceSettings() {
                     />
                   </View>
                 ) : (
-                  <TextInput
+                  <EllaInput
                     accessibilityLabel={t`Speech model`}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    editable={pending === null}
+                    disabled={pending !== null}
                     value={speechModel}
                     onChangeText={edit("speechModel", setSpeechModel)}
                     onBlur={() => void saveSpeechModel()}
                     onSubmitEditing={() => void saveSpeechModel()}
                     placeholder={t`Optional`}
-                    placeholderTextColor={native.tertiaryLabel}
+                    containerStyle={styles.inputContainer}
                     style={styles.input}
                   />
                 )}
@@ -810,11 +812,11 @@ export default function VoiceSettings() {
             ) : credential && selected.freeformVoice ? (
               <>
                 <Text style={styles.fieldLabel}>{t`Voice`}</Text>
-                <TextInput
+                <EllaInput
                   accessibilityLabel={t`Voice`}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  editable={pending === null}
+                  disabled={pending !== null}
                   value={voiceId}
                   onChangeText={edit("voiceId", setVoiceId)}
                   onBlur={() => {
@@ -825,7 +827,7 @@ export default function VoiceSettings() {
                       setVoiceId(credential.voiceId);
                     }
                   }}
-                  placeholderTextColor={native.tertiaryLabel}
+                  containerStyle={styles.inputContainer}
                   style={styles.input}
                 />
               </>
@@ -903,13 +905,11 @@ function createVoiceStyles() {
     rowCopy: { flex: 1 },
     cardTitle: { color: native.label, fontSize: 16 },
     fieldLabel: { color: native.label, marginTop: 16 },
+    inputContainer: { marginTop: 8 },
     input: {
-      marginTop: 8,
-      borderRadius: 12,
       backgroundColor: native.fill,
       color: native.label,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
+      fontSize: 17,
     },
     disabled: { opacity: 0.4 },
     pressed: { opacity: 0.7 },

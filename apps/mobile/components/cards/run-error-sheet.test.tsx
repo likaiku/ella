@@ -45,6 +45,30 @@ vi.mock("react-native", () => ({
   Text: ({ children }: { children: ReactNode }) => createElement("p", null, children),
   Platform: { OS: "ios" },
 }));
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaButton: ({
+    label,
+    onPress,
+    accessibilityLabel,
+  }: {
+    label: string;
+    onPress: () => void;
+    accessibilityLabel?: string;
+  }) =>
+    createElement(
+      "button",
+      { type: "button", "aria-label": accessibilityLabel ?? label, onClick: onPress },
+      label,
+    ),
+  EllaIconButton: ({
+    accessibilityLabel,
+    onPress,
+  }: {
+    accessibilityLabel: string;
+    onPress: () => void;
+  }) =>
+    createElement("button", { type: "button", "aria-label": accessibilityLabel, onClick: onPress }),
+}));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),

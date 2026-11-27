@@ -1,12 +1,13 @@
+import type { McpSourcePreset } from "@ella/contracts";
 import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { McpSourcePreset } from "@ella/contracts";
-import { Text, TextInput, View } from "react-native";
+import { Text, View } from "react-native";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaInput } from "../ui/beui/ella-input";
 import { MenuPicker } from "../ui/menu-picker";
 import { createIntegrationsStyles } from "./integrations-styles";
 
@@ -105,7 +106,7 @@ export function AddCustomForm({
       <NativeActionButton fill={false} label={t`Back`} onPress={onClose} prominence="secondary" />
       {adding === "github" ? (
         <View testID="plugin-git-import" style={styles.card}>
-          <TextInput
+          <EllaInput
             value={gitUrl}
             onChangeText={setGitUrl}
             accessibilityLabel={t`Plugin GitHub URL`}
@@ -115,6 +116,7 @@ export function AddCustomForm({
             autoCorrect={false}
             keyboardType="url"
             maxLength={2048}
+            classNames={{ field: "rounded-xl" }}
             style={styles.input}
           />
           <NativeActionButton
@@ -137,15 +139,16 @@ export function AddCustomForm({
                   ? t`GraphQL endpoint`
                   : t`OpenAPI JSON`}
           </Text>
-          <TextInput
+          <EllaInput
             value={name}
             onChangeText={setName}
             placeholder={t`Display name`}
             placeholderTextColor={native.tertiaryLabel}
+            classNames={{ field: "rounded-xl" }}
             style={styles.input}
           />
           {!sourcePreset?.url ? (
-            <TextInput
+            <EllaInput
               value={url}
               onChangeText={setUrl}
               autoCapitalize="none"
@@ -177,7 +180,7 @@ export function AddCustomForm({
             />
           ) : null}
           {sourceAuth === "header" ? (
-            <TextInput
+            <EllaInput
               value={authHeader}
               onChangeText={setAuthHeader}
               autoCapitalize="none"
@@ -189,7 +192,7 @@ export function AddCustomForm({
             />
           ) : null}
           {sourceAuth === "bearer" || sourceAuth === "header" ? (
-            <TextInput
+            <EllaInput
               value={credential}
               onChangeText={setCredential}
               secureTextEntry

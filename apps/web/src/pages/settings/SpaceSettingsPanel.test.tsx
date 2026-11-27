@@ -17,9 +17,11 @@ vi.mock("@lingui/react/macro", () => {
       (value === 1 ? one : other).replace("#", String(value)),
   };
 });
-vi.mock("@ella/ui-web", () => {
+vi.mock("@ella/ui-web", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ella/ui-web")>();
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    ...actual,
     Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     Field: Box,

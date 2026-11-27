@@ -2,11 +2,12 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import type { ViewStyle } from "react-native";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import type { ComposerModel } from "../../lib/composer/composer-model";
 import { useMobileTokens } from "../../lib/native/native";
 import { ModelMarkIcon } from "../models/model-mark";
 import { NativeSymbol } from "../native/native-symbol";
+import { ButtonRoot } from "../ui/beui/components/button/button";
 
 /** The model, dictation and send: inline beside the text, or a row under it once stacked. */
 export function TrailingControls({ stacked, children }: { stacked: boolean; children: ReactNode }) {
@@ -40,8 +41,9 @@ export function ModelChip({
   const tokens = useMobileTokens();
   const name = model.label;
   return (
-    <Pressable
-      accessibilityRole="button"
+    <ButtonRoot
+      size={full ? "sm" : "icon"}
+      variant="ghost"
       accessibilityLabel={t`Model: ${ph({ model: name })}`}
       accessibilityValue={model.thinking ? { text: model.thinking } : undefined}
       hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
@@ -52,7 +54,12 @@ export function ModelChip({
           alignItems: "center",
           gap: 3,
           height: 28,
+          width: full ? undefined : 28,
+          minWidth: 0,
+          paddingHorizontal: 0,
           flexShrink: 1,
+          backgroundColor: "transparent",
+          borderColor: "transparent",
         },
         style,
       ]}
@@ -74,6 +81,6 @@ export function ModelChip({
         size={11}
         color={tokens.mutedForeground}
       />
-    </Pressable>
+    </ButtonRoot>
   );
 }

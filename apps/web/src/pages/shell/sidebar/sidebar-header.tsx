@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import type { Bot } from "@ella/contracts";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Bell, PanelLeftClose, PanelLeftOpen, Plus, Search } from "lucide-react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
@@ -135,10 +135,7 @@ export function SidebarHeader({
           </IconTooltip>
           {/* Unmount with the state change so the panel it opens never coexists with the menu. */}
           {createMenuOpen ? (
-            <PopoverContent
-              align="end"
-              className="app-no-drag w-auto gap-0 overflow-hidden p-0 data-closed:animate-none"
-            >
+            <PopoverContent align="end" className="app-no-drag w-auto gap-0 overflow-hidden p-0">
               <BotCreatePicker
                 bots={bots}
                 onCreateBot={() => {

@@ -12,6 +12,7 @@ vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
 
+import { stubIntersectionObserver } from "../test-intersection-observer";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 
 let container: HTMLDivElement;
@@ -42,6 +43,7 @@ function Harness({
 }
 
 beforeEach(() => {
+  stubIntersectionObserver();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   window.matchMedia ??= ((query: string) => ({
     matches: false,
@@ -57,6 +59,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 function button(name: string) {
   const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find(

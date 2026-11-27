@@ -1,14 +1,15 @@
 import type { ThreadItem } from "@ella/core";
 import { threadWindowMessages } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import type { ReactElement, ReactNode } from "react";
 import { useMemo } from "react";
 import type { ListRenderItem } from "react-native";
-import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { FlatList, Platform, ScrollView, StyleSheet, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import type { ThreadColumnPadding } from "../../lib/thread/scroll/thread-edges";
 import type { ThreadListScroll } from "../../lib/thread/scroll/thread-list-scroll";
 import type { useThreadPaging } from "../../lib/thread/thread-paging";
+import { EllaLoader } from "../ui/beui/ella-loader";
 import { JumpToLatestButton } from "./thread-list-controls";
 import { ThreadScrollSurface } from "./thread-scroll-surface";
 
@@ -67,7 +68,7 @@ export function ThreadMessageList({
   loadingNewer: boolean;
   showLatest: () => void;
 }) {
-  const tokens = mobileTokens();
+  const { t } = useLingui();
   const { showPinnedPage, pinnedTarget, pinnedNewerCursor, behavior, state } = scroll;
   const { jumpTarget } = scroll;
   const listContentStyle = useMemo(
@@ -116,7 +117,11 @@ export function ThreadMessageList({
             {pinnedNewerCursor === null ? (
               workingFooter
             ) : loadingNewer ? (
-              <ActivityIndicator color={tokens.mutedForeground} style={{ marginVertical: 12 }} />
+              <EllaLoader
+                size="small"
+                accessibilityLabel={t`Loading…`}
+                style={{ marginVertical: 12 }}
+              />
             ) : null}
           </ScrollView>
         </ThreadScrollSurface>

@@ -36,6 +36,13 @@ import {
 } from "./thread-feedback";
 
 vi.mock("react-native", () => ({
+  AccessibilityInfo: {
+    isReduceMotionEnabled: async () => false,
+    addEventListener: () => ({ remove: () => undefined }),
+    removeEventListener: () => undefined,
+    announceForAccessibility: () => undefined,
+  },
+  StyleSheet: { create: (styles: unknown) => styles, flatten: (styles: unknown) => styles },
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   Image: () => null,

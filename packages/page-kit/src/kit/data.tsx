@@ -1,5 +1,8 @@
+import { Button as UiButton } from "@ella/ui-web/components/ui/button";
+import { Checkbox as UiCheckbox } from "@ella/ui-web/components/ui/checkbox";
+import { Input as UiInput } from "@ella/ui-web/components/ui/input";
 import type { CSSProperties, ReactNode } from "react";
-import { isValidElement, useCallback, useContext, useState } from "react";
+import { isValidElement, useCallback, useContext, useId, useState } from "react";
 import { finite } from "./dataviz.js";
 import { Inline } from "./inline.js";
 import { objectItems } from "./items.js";
@@ -240,22 +243,32 @@ export function Steps({ steps = [] }: { steps?: Step[] }) {
 
 type ChecklistItem = { text: ReactNode; done?: boolean; meta?: ReactNode };
 
+function ChecklistEntry({ item }: { item: ChecklistItem }) {
+  const labelId = useId();
+  return (
+    <div className="rk-check" data-done={item.done === true}>
+      {/* Read-only: it shows recorded progress, the reader cannot tick it. */}
+      <UiCheckbox
+        className="rk-check-box"
+        checked={item.done === true}
+        disabled
+        readOnly
+        aria-disabled
+        aria-labelledby={labelId}
+      />
+      <span className="rk-check-text" id={labelId}>
+        <Inline>{item.text}</Inline>
+      </span>
+    </div>
+  );
+}
+
 export function Checklist({ items = [] }: { items?: ChecklistItem[] }) {
   return (
     <ul className="rk-checklist">
       {objectItems(items).map((item, index) => (
         <li key={index}>
-          {/* Read-only: it shows recorded progress, the reader cannot tick it. */}
-          <label className="rk-check" data-done={item.done === true}>
-            <input type="checkbox" disabled checked={item.done === true} />
-            <svg className="rk-check-mark" viewBox="0 0 20 20" aria-hidden="true">
-              <circle cx="10" cy="10" r="9" />
-              {item.done === true ? <path d="M6 10.4l2.6 2.6L14 7.6" /> : null}
-            </svg>
-            <span className="rk-check-text">
-              <Inline>{item.text}</Inline>
-            </span>
-          </label>
+          <ChecklistEntry item={item} />
           {item.meta != null && item.meta !== "" ? (
             <div className="rk-check-meta">{item.meta}</div>
           ) : null}
@@ -457,7 +470,7 @@ export function Table({
   return (
     <div className="rk-table-wrap">
       {long || query ? (
-        <input
+        <UiInput
           className="rk-table-filter"
           type="search"
           value={query}
@@ -496,7 +509,13 @@ export function Table({
                       }
                     >
                       {canSort ? (
-                        <button type="button" className="rk-sort" onClick={() => press(index)}>
+                        <UiButton
+                          type="button"
+                          className="rk-sort"
+                          variant="text"
+                          size="sm"
+                          onClick={() => press(index)}
+                        >
                           {column}
                           <span
                             className="rk-sort-mark"
@@ -505,7 +524,7 @@ export function Table({
                           >
                             {sorted && activeSort.descending ? "\u2193" : "\u2191"}
                           </span>
-                        </button>
+                        </UiButton>
                       ) : (
                         column
                       )}
@@ -538,9 +557,14 @@ export function Table({
       {total > visible.length ? (
         <div className="rk-table-more">
           <span>{words.t("showing", { shown: visible.length, total })}</span>
-          <button type="button" onClick={() => setLimit((old) => old + PAGE_ROWS)}>
+          <UiButton
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => setLimit((old) => old + PAGE_ROWS)}
+          >
             {words.t("showMore")}
-          </button>
+          </UiButton>
         </div>
       ) : null}
     </div>
@@ -579,9 +603,10 @@ export function Segmented({
   return (
     <fieldset className="rk-segmented">
       {shown.map((item) => (
-        <button
+        <UiButton
           key={item.value}
           type="button"
+          variant={item.value === current ? "default" : "ghost"}
           aria-pressed={item.value === current}
           onClick={() => onChange?.(item.value)}
         >
@@ -591,7 +616,7 @@ export function Segmented({
               <span className="rk-segment-count">{item.count}</span>
             ) : null}
           </span>
-        </button>
+        </UiButton>
       ))}
     </fieldset>
   );

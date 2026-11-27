@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { i18n } from "@lingui/core";
 import { deferred } from "@ella/core/test-async";
+import { i18n } from "@lingui/core";
 import type { ReactNode } from "react";
 import { act, createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -48,13 +48,22 @@ vi.mock("react-native", () => {
     onPress?: () => void;
   }) => createElement("div", { "aria-label": accessibilityLabel, onClick: onPress }, children);
   return {
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      announceForAccessibility: () => undefined,
+    },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     View: component,
     Text: component,
     ScrollView: component,
     Pressable: component,
     Image: component,
     ActivityIndicator: () => null,
-    Platform: { OS: "android" },
+    Platform: {
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+      OS: "android",
+    },
     StyleSheet: { create: (value: unknown) => value },
     Alert: { alert: state.alert },
   };
@@ -85,6 +94,17 @@ vi.mock("../layout/floating-header", () => ({ useFloatingHeaderInset: () => 0 })
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../native/native", () => ({
+  useMobileTokens: () => ({
+    primary: "#111",
+    primaryForeground: "#fff",
+    mutedForeground: "#666",
+    border: "#ddd",
+    destructive: "#c00",
+    destructiveFill: "#c00",
+    destructiveForeground: "#fff",
+    link: "#06c",
+  }),
+
   native: {},
   useResolvedAppearance: () => "light",
   useThemedStyles: () => ({}),

@@ -236,7 +236,7 @@ export type PlainTextPart =
   | { type: "page"; value: string; pageId: string };
 
 // The link pageReply puts before a sent reply: `[title](page:<pageId>)`, title brackets escaped.
-// The bound fits any escaped title and keeps unclosed brackets from rescanning the message.
+// The bound fits any escaped title; the fast path avoids rescanning unclosed brackets.
 const PLAIN_PAGE_LINK = /\[((?:\\[\\[\]]|[^\\[\]\n]){0,400})\]\(page:([A-Za-z0-9_-]{1,64})\)/g;
 
 function appendPlainText(parts: PlainTextPart[], value: string) {
@@ -255,6 +255,7 @@ function appendPlainText(parts: PlainTextPart[], value: string) {
  * parenthesis stays inside the URL and one wrapping the prose does not.
  */
 export function plainTextLinkParts(text: string): PlainTextPart[] {
+  if (!text.includes("](page:")) return urlLinkParts(text);
   const parts: PlainTextPart[] = [];
   let cursor = 0;
   for (const match of text.matchAll(PLAIN_PAGE_LINK)) {

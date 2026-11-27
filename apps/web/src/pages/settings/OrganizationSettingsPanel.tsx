@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { canDeleteOrganization, canManageOrganizationMembers } from "@ella/core";
 import {
   Button,
@@ -10,6 +9,7 @@ import {
   FieldLabel,
   Input,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ChevronRight, MoreHorizontal } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { AuditLog } from "../../components/audit/AuditLog";
@@ -194,9 +194,10 @@ function OrganizationSettings({
             </p>
           ) : null}
         </SettingsRow>
-        <button
-          type="button"
-          className="flex min-h-15 w-full items-center justify-between gap-4 rounded-b-xl px-4 py-3 text-start hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+        <Button
+          variant="ghost"
+          size="lg"
+          className="w-full justify-between gap-4 rounded-b-xl px-4 text-start"
           onClick={() => onPageChange("members")}
         >
           <span className="text-body text-foreground">
@@ -206,7 +207,7 @@ function OrganizationSettings({
             {inviteFirst ? <Trans>Invite people</Trans> : organization.memberCount}
             <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
           </span>
-        </button>
+        </Button>
       </SettingsGroup>
     </div>
   );

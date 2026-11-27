@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
@@ -45,9 +45,31 @@ const finished = {
   result: "A long report",
 };
 
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: vi.fn((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
 describe("SubagentCard", () => {
   it.each(["running", "completed", "failed"] as const)(
-    "labels %s helpers and respects reduced motion",
+    "labels %s helpers with the shared status treatment",
     (status) => {
       const card = mountCard({ ...finished, agentId: `label-${status}`, status });
       const label =
@@ -57,7 +79,13 @@ describe("SubagentCard", () => {
         (span) => span.textContent === label,
       );
       expect(pill?.getAttribute("style")).toBeNull();
-      if (status === "running") expect(pill?.className).toContain("motion-safe:animate-");
+      if (status === "running") {
+        expect(pill?.getAttribute("data-beui")).toBe("pulse");
+        expect(pill?.className).not.toContain("motion-safe:animate-");
+      } else {
+        expect(pill?.hasAttribute("data-beui")).toBe(false);
+      }
+      expect(card.get("subagent-chevron")?.closest('[data-beui="indicator"]')).not.toBeNull();
       card.unmount();
     },
   );
@@ -68,13 +96,22 @@ describe("SubagentCard", () => {
     expect(card.get("subagent-task")?.className).toContain("truncate");
     expect(card.get("subagent-body")).toBeNull();
     expect(card.get("subagent-chevron")?.getAttribute("class")).not.toContain("rotate-180");
+    expect(
+      card.get("subagent-chevron")?.closest<HTMLElement>('[data-beui="indicator"]')?.style
+        .transform,
+    ).not.toContain("rotate");
     card.unmount();
   });
 
   it("opens to the full task and result, and folds again", async () => {
     const card = mountCard({ ...finished, agentId: "agent-toggle" });
     flushSync(() => (card.get("subagent-task") as HTMLElement).click());
-    expect(card.get("subagent-chevron")?.getAttribute("class")).toContain("rotate-180");
+    await vi.waitFor(() =>
+      expect(
+        card.get("subagent-chevron")?.closest<HTMLElement>('[data-beui="indicator"]')?.style
+          .transform,
+      ).toContain("rotate"),
+    );
     expect(card.toggle()?.getAttribute("aria-expanded")).toBe("true");
     expect(card.get("subagent-task")?.className).not.toContain("truncate");
     expect(card.get("subagent-task")?.className).toContain("wrap-anywhere");

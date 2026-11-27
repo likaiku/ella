@@ -58,6 +58,8 @@ vi.mock("@ella/ui-web", () => {
       <button type="button" {...props} />
     ),
     buttonVariants: () => "",
+    Card: (props: ComponentProps<"div">) => <div {...props} />,
+    CardContent: Pass,
     Field: Pass,
     FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor}>{children}</label>

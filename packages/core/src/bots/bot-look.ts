@@ -1,53 +1,12 @@
-import type { BotAvatarSet } from "@ella/contracts";
-import { BOT_COLORS, parseBotAvatarValue } from "@ella/contracts";
-import {
-  ORGANIC_AVATAR_HEART_FAMILY,
-  ORGANIC_AVATAR_LOOKS,
-  organicAvatarFamily,
-  organicAvatarSampleIdentity,
-} from "../avatars/avatar-shape.js";
-import { DEFAULT_BOT_AVATAR_COLOR, resolvePersonaColorDef } from "../avatars/bot-avatar-colors.js";
+import { BOT_AVATAR_SHAPE_COUNT, BOT_COLORS, parseBotAvatarValue } from "@ella/contracts";
+import { DEFAULT_BOT_AVATAR_COLOR, resolvePersonaColorDef, shippedHash } from "../avatars/bot-avatar-colors.js";
 import { newClientId } from "../primitives/client-id.js";
 
-/** One preview identity per organic look, so a new bot can show a body before it has an id. */
-export const ORGANIC_PREVIEW_IDENTITIES = ORGANIC_AVATAR_LOOKS.map(organicAvatarSampleIdentity);
-
-function pick<T>(options: readonly T[]): T {
-  return options[Math.floor(Math.random() * options.length)]!;
-}
-
-/** The look a bot being created starts with, before anyone picks. */
-export interface NewBotLook {
-  /** Reserved bot id; logo avatars draw from it, so creation keeps it. Never a heart body. */
-  id: string;
-  color: string;
-  /** The organic body the preview draws. */
-  identity: string;
-}
-
-export function newBotLook(): NewBotLook {
-  let id: string;
-  do {
-    id = `c${newClientId().replaceAll("-", "").slice(0, 24)}`;
-  } while (organicAvatarFamily(id) === ORGANIC_AVATAR_HEART_FAMILY);
-  return { id, color: pick(BOT_COLORS), identity: pick(ORGANIC_PREVIEW_IDENTITIES) };
-}
-
-/** The identity the creation preview draws for the account's avatar set. */
-export function newBotPreviewIdentity(avatarSet: BotAvatarSet, look: NewBotLook): string {
-  return avatarSet === "ella" ? look.id : look.identity;
-}
-
-/** What `bots/create` needs so the new bot looks like its preview. */
-export function newBotLookInput(
-  avatarSet: BotAvatarSet,
-  look: NewBotLook,
-): { color: string; id?: string; avatarFamily?: number } {
-  // The logo has no studio shapes, so a shape picked before the set was known is dropped.
-  if (avatarSet === "ella") return { color: botLookState(look.color).color, id: look.id };
-  // A studio shape replaces the organic body, so the family would mean nothing.
-  if (botLookState(look.color).shapeIndex !== null) return { color: look.color };
-  return { color: look.color, avatarFamily: organicAvatarFamily(look.identity) };
+/** Reserve the Bot ID so a retry uses the same identity and avatar. */
+export function newBotLook(): { id: string; color: string } {
+  const id = `c${newClientId().replaceAll("-", "").slice(0, 24)}`;
+  const color = BOT_COLORS[Math.floor(Math.random() * BOT_COLORS.length)]!;
+  return { id, color: fixedBotAvatarValue(color, id) };
 }
 
 /** What a look picker shows as chosen for a stored avatar value. */
@@ -76,6 +35,22 @@ export function botLookState(value: string): BotLookState {
 
 export function botLookWithShape(color: string, shapeIndex: number): string {
   return `${color}::shape_${shapeIndex}`;
+}
+
+/** Resolve both a saved silhouette and an older avatar to the current set. */
+export function fixedBotLook(value: string, identity = ""): { color: string; shapeIndex: number } {
+  const parsed = parseBotAvatarValue(value);
+  const storedColor = parsed.kind === "other" ? parsed.raw : "color" in parsed ? parsed.color : undefined;
+  const key = identity || storedColor || "bot";
+  return {
+    color: resolvePersonaColorDef(key, storedColor).hex,
+    shapeIndex: parsed.kind === "shape" ? parsed.shapeIndex : shippedHash(key) % BOT_AVATAR_SHAPE_COUNT,
+  };
+}
+
+export function fixedBotAvatarValue(value: string, identity: string): string {
+  const { color, shapeIndex } = fixedBotLook(value, identity);
+  return botLookWithShape(color, shapeIndex);
 }
 
 /** Keeps a chosen shape when the color changes; a photo is replaced by the color. */

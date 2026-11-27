@@ -2,19 +2,13 @@ import { useLingui } from "@lingui/react/macro";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import type { ComponentProps } from "react";
 import { useState, useSyncExternalStore } from "react";
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { messageMenuPlacement } from "../../lib/messages/message-menu-placement";
 import { hapticImpact } from "../../lib/native/haptics";
 import { useMobileTokens } from "../../lib/native/native";
+import { EllaButton, EllaIconButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
 
 export type MessageMenuItem = {
   name: string;
@@ -80,7 +74,8 @@ export function MessageMenuHost() {
   });
   return (
     <Modal transparent visible animationType="fade" statusBarTranslucent onRequestClose={close}>
-      <Pressable
+      <EllaCard
+        tone="plain"
         accessibilityRole="button"
         accessibilityLabel={t`Cancel`}
         style={[StyleSheet.absoluteFill, { backgroundColor: tokens.overlay }]}
@@ -111,22 +106,13 @@ export function MessageMenuHost() {
               }}
             >
               {menu.reactions.map((reaction) => (
-                <Pressable
+                <EllaIconButton
                   key={reaction.emoji}
-                  accessibilityRole="button"
                   accessibilityLabel={reaction.emoji}
                   onPress={() => run(reaction.onPress)}
-                  style={({ pressed }) => ({
-                    width: 44,
-                    height: 44,
-                    borderRadius: 22,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    backgroundColor: pressed ? tokens.accent : tokens.muted,
-                  })}
-                >
-                  <Text style={{ fontSize: 24 }}>{reaction.emoji}</Text>
-                </Pressable>
+                  icon={<Text style={{ fontSize: 24 }}>{reaction.emoji}</Text>}
+                  style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: tokens.muted }}
+                />
               ))}
             </View>
           ) : null}
@@ -138,24 +124,23 @@ export function MessageMenuHost() {
                 style={{ borderRadius: 18, overflow: "hidden", backgroundColor: tokens.card }}
               >
                 {group.map((item, index) => (
-                  <Pressable
+                  <EllaButton
                     key={item.name}
+                    variant="ghost"
                     accessibilityRole="menuitem"
+                    label={item.text}
+                    leading={<Ionicons name={item.icon} size={20} color={tokens.foreground} />}
                     onPress={() => run(item.onPress)}
-                    style={({ pressed }) => ({
+                    style={{
                       flexDirection: "row",
-                      alignItems: "center",
+                      justifyContent: "flex-start",
                       gap: 14,
                       paddingHorizontal: 18,
                       paddingVertical: 14,
-                      backgroundColor: pressed ? tokens.muted : undefined,
                       borderTopWidth: index > 0 ? StyleSheet.hairlineWidth : 0,
                       borderTopColor: tokens.border,
-                    })}
-                  >
-                    <Ionicons name={item.icon} size={20} color={tokens.foreground} />
-                    <Text style={{ color: tokens.foreground, fontSize: 16 }}>{item.text}</Text>
-                  </Pressable>
+                    }}
+                  />
                 ))}
               </View>
             ))}

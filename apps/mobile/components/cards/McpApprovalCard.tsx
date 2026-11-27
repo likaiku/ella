@@ -1,7 +1,7 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@ella/contracts";
 import { typeScale } from "@ella/ui-tokens";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 import type { ViewProps } from "react-native";
 import { Alert, StyleSheet, Text, View } from "react-native";
@@ -9,7 +9,8 @@ import { errorText } from "../../lib/api/user-error";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
-import { NativeActionButton } from "../native/native-action-button";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
 
 const styles = StyleSheet.create({
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
@@ -73,9 +74,10 @@ export function McpApprovalCard({
   }
 
   return (
-    <View
+    <EllaCard
       accessibilityLabel={t`Connect MCP server ${ph({ name: block.name })}`}
-      style={[styles.card, { backgroundColor: native.fill }]}
+      padded
+      style={[styles.card, { borderWidth: 0 }]}
     >
       <View style={styles.header}>
         <View style={[styles.badge, { backgroundColor: native.fillPressed }]}>
@@ -114,22 +116,22 @@ export function McpApprovalCard({
           </Text>
           <View style={styles.actions}>
             {!block.needsOAuth ? (
-              <NativeActionButton
+              <EllaButton
                 label={t`Approve`}
-                fill={false}
+                loading={answer.pending}
                 disabled={answer.pending}
                 onPress={() => submit("approve")}
               />
             ) : null}
-            <NativeActionButton
+            <EllaButton
               label={t`Not now`}
-              prominence="secondary"
+              variant="secondary"
               disabled={answer.pending}
               onPress={() => submit("dismiss")}
             />
           </View>
         </>
       ) : null}
-    </View>
+    </EllaCard>
   );
 }

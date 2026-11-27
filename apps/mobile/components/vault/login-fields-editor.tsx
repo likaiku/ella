@@ -1,14 +1,15 @@
-import { useLingui } from "@lingui/react/macro";
 import type { LoginFieldInput } from "@ella/contracts";
 import { LOGIN_FIELD_LIMIT } from "@ella/contracts";
+import { useLingui } from "@lingui/react/macro";
 import type { RefObject } from "react";
 import type { TextInputInstance } from "react-native";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useThemedStyles } from "../../lib/native/native";
 import { loginFieldTraits } from "../../lib/vault/secret-field-traits";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSwitch } from "../native/native-switch";
+import { EllaInput } from "../ui/beui/ella-input";
 
 export type LoginFieldRow = LoginFieldInput & { id: number };
 
@@ -59,7 +60,7 @@ export function LoginFieldsEditor({
           <View key={field.id} style={styles.group}>
             {labels ? null : (
               <View style={[styles.row, styles.separated]}>
-                <TextInput
+                <EllaInput
                   accessibilityLabel={t`Label`}
                   value={field.label}
                   onChangeText={(label) => change(field.id, { label })}
@@ -68,7 +69,9 @@ export function LoginFieldsEditor({
                   textContentType="none"
                   autoComplete="off"
                   autoCorrect={false}
-                  editable={editable}
+                  disabled={!editable}
+                  classNames={{ field: "rounded-none border-0 bg-transparent" }}
+                  containerStyle={styles.inputContainer}
                   style={styles.input}
                 />
                 {fields.length > 1 ? (
@@ -86,7 +89,7 @@ export function LoginFieldsEditor({
               </View>
             )}
             <View style={[styles.row, styles.separated]}>
-              <TextInput
+              <EllaInput
                 ref={(node) => {
                   inputs.current[index] = node;
                 }}
@@ -102,8 +105,10 @@ export function LoginFieldsEditor({
                 returnKeyType={last ? "done" : "next"}
                 submitBehavior={last ? undefined : "submit"}
                 onSubmitEditing={() => (last ? onSubmit() : inputs.current[index + 1]?.focus())}
-                editable={editable}
+                disabled={!editable}
                 onEndEditing={(event) => onEndEditing(event.nativeEvent.text)}
+                classNames={{ field: "rounded-none border-0 bg-transparent" }}
+                containerStyle={styles.inputContainer}
                 style={styles.input}
               />
             </View>
@@ -140,6 +145,7 @@ function createStyles() {
     group: { backgroundColor: tokens.muted, borderRadius: 13, overflow: "hidden" },
     row: { flexDirection: "row", alignItems: "center", minHeight: 52, paddingHorizontal: 16 },
     separated: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: tokens.border },
+    inputContainer: { flex: 1, minWidth: 0 },
     input: { flex: 1, minWidth: 0, paddingVertical: 16, color: tokens.foreground },
     remove: { minWidth: 44, minHeight: 44, marginRight: -8 },
     switchLabel: { flex: 1, color: tokens.foreground, fontSize: 17 },

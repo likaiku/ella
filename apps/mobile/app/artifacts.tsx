@@ -1,6 +1,6 @@
+import { artifactTypeLabel } from "@ella/core";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { artifactTypeLabel } from "@ella/core";
 import {
   useFocusEffect,
   useIsFocused,
@@ -15,7 +15,6 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -25,6 +24,7 @@ import {
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { NativeSegmentedControl } from "../components/native/native-segmented-control";
 import { NativeSymbol } from "../components/native/native-symbol";
+import { EllaCard } from "../components/ui/beui/ella-card";
 import { rpc } from "../lib/api/api";
 import type { MobileBot } from "../lib/api/mobile-types";
 import { useSpaceChanges } from "../lib/api/roster-signals";
@@ -377,7 +377,8 @@ export default function ArtifactsScreen() {
               )}
             </View>
           ) : queryActive && filtered?.length === 0 && nextCursor && searchPageFailed ? (
-            <Pressable
+            <EllaCard
+              tone="plain"
               accessibilityRole="button"
               onPress={() => {
                 autoFetchedCursorRef.current = null;
@@ -387,7 +388,7 @@ export default function ArtifactsScreen() {
             >
               <Text style={styles.empty}>{t`Could not load artifacts.`}</Text>
               <Text style={styles.empty}>{t`Try again.`}</Text>
-            </Pressable>
+            </EllaCard>
           ) : queryActive &&
             filtered?.length === 0 &&
             nextCursor &&
@@ -436,7 +437,8 @@ function Chip({
 }) {
   const styles = useThemedStyles(createStyles);
   return (
-    <Pressable
+    <EllaCard
+      tone="plain"
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       onPress={onPress}
@@ -447,7 +449,7 @@ function Chip({
       <Text style={[styles.chipLabel, active && styles.chipLabelActive]} numberOfLines={1}>
         {label}
       </Text>
-    </Pressable>
+    </EllaCard>
   );
 }
 
@@ -466,13 +468,14 @@ function ArtifactRow({
   const { t } = useLingui();
   const isCode = item.mimeType === "text/html";
   return (
-    <Pressable
+    <EllaCard
+      tone="plain"
       accessibilityRole="button"
       accessibilityLabel={bot ? `${item.name}, ${bot.name}` : item.name}
       accessibilityHint={t`Long press to delete`}
       onPress={onPress}
       onLongPress={onLongPress}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+      style={styles.row}
     >
       <View style={styles.rowIcon}>
         <NativeSymbol
@@ -506,7 +509,7 @@ function ArtifactRow({
           <Text style={styles.rowMeta}>{formatActivityRelativeTime(item.createdAt)}</Text>
         </View>
       </View>
-    </Pressable>
+    </EllaCard>
   );
 }
 

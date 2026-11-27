@@ -131,7 +131,73 @@ vi.mock("../native/native-symbol", () => {
   return { NativeSymbol: () => createElement("i", null, "chevron") };
 });
 
-import { SettingsGroup, SettingsRow, SettingsSwitch } from "./settings-group";
+vi.mock("../ui/beui/ella-input", () => ({
+  EllaInput: (props: {
+    accessibilityLabel?: string;
+    accessibilityHint?: string;
+    value?: string;
+    disabled?: boolean;
+    onChangeText?: (value: string) => void;
+  }) =>
+    createElement("input", {
+      "aria-label": props.accessibilityLabel,
+      "aria-description": props.accessibilityHint,
+      value: props.value,
+      disabled: props.disabled,
+      readOnly: !props.onChangeText,
+      onChange: (event: { target: HTMLInputElement }) => props.onChangeText?.(event.target.value),
+    }),
+}));
+
+vi.mock("../ui/beui/ella-card", () => ({
+  EllaCard: ({
+    children,
+    onPress,
+    accessibilityRole,
+    accessibilityState,
+    accessibilityLabel,
+    disabled,
+    role,
+    style,
+    accessibilityHint,
+    accessibilityValue,
+  }: {
+    children?: ReactNode;
+    onPress?: () => void;
+    accessibilityRole?: string;
+    accessibilityState?: { expanded?: boolean; disabled?: boolean };
+    accessibilityLabel?: string;
+    accessibilityHint?: string;
+    accessibilityValue?: { text?: string };
+    accessibilityActions?: { name: string }[];
+    disabled?: boolean;
+    role?: string;
+    style?: unknown;
+    onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
+  }) =>
+    createElement(
+      "button",
+      {
+        type: "button",
+        role: accessibilityRole,
+        "aria-label": accessibilityLabel,
+        "aria-description": accessibilityHint,
+        "aria-valuetext": accessibilityValue?.text,
+        "aria-expanded": accessibilityState?.expanded,
+        "aria-disabled": accessibilityState?.disabled,
+        "data-beui-card": "true",
+        "data-native-role": role,
+        "data-style": JSON.stringify(style ?? null),
+        disabled,
+        onClick: () => {
+          if (!disabled) onPress?.();
+        },
+      },
+      children,
+    ),
+}));
+
+import { SettingsGroup, SettingsInputRow, SettingsRow, SettingsSwitch } from "./settings-group";
 
 function separators(container: HTMLElement) {
   return [...container.querySelectorAll<HTMLElement>("div[data-style]")].filter((element) =>
@@ -188,6 +254,33 @@ describe("settings group", () => {
     });
     return container;
   }
+
+  it("keeps settings inputs editable and disables read-only BEUI fields", () => {
+    const onChange = vi.fn();
+    const view = render(
+      <>
+        <SettingsInputRow
+          accessibilityLabel="Name"
+          accessibilityHint="Your name"
+          value="Ada"
+          onChangeText={onChange}
+        />
+        <SettingsInputRow editable={false} value="Read only" />
+      </>,
+    );
+    const [editable, readOnly] = view.querySelectorAll("input");
+    expect(editable?.getAttribute("aria-label")).toBe("Name");
+    expect(editable?.getAttribute("aria-description")).toBe("Your name");
+    expect(readOnly?.disabled).toBe(true);
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        editable,
+        "Grace",
+      );
+      editable?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith("Grace");
+  });
 
   it("draws separators only between the rows that render", () => {
     const view = render(
@@ -300,6 +393,18 @@ describe("settings group", () => {
     expect(both?.getAttribute("data-native-role")).toBe("menuitem");
   });
 
+  it("keeps disclosure semantics on the BEUI card action", () => {
+    const onPress = vi.fn();
+    const view = render(
+      <SettingsRow title="Advanced" accessibilityState={{ expanded: true }} onPress={onPress} />,
+    );
+    const row = view.querySelector("button");
+    expect(row?.dataset.beuiCard).toBe("true");
+    expect(row?.getAttribute("aria-expanded")).toBe("true");
+    act(() => row?.click());
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
   it("does not run a disabled row's handler", () => {
     const onPress = vi.fn();
     const view = render(<SettingsRow disabled onPress={onPress} title="Models" />);
@@ -311,21 +416,9 @@ describe("settings group", () => {
     expect(onPress).not.toHaveBeenCalled();
   });
 
-  it.each(["android", "ios"] as const)("uses platform press feedback on %s", (platform) => {
-    Platform.OS = platform;
+  it("uses BEUI press feedback for ordinary settings actions", () => {
     const view = render(<SettingsRow onPress={() => undefined} title="Models" />);
-    const row = view.querySelector("button")!;
-    const pressedStyle = Object.assign({}, ...JSON.parse(row.dataset.pressedStyle ?? "[]"));
-
-    if (platform === "android") {
-      expect(JSON.parse(row.dataset.ripple ?? "null")).toEqual({
-        foreground: true,
-        color: expect.any(String),
-      });
-      expect(pressedStyle.backgroundColor).not.toBe("fill-pressed");
-    } else {
-      expect(pressedStyle.backgroundColor).toBe("fill-pressed");
-    }
+    expect(view.querySelector("button")?.dataset.beuiCard).toBe("true");
   });
 
   it("keeps rows at least 44 pt tall", () => {

@@ -1,8 +1,7 @@
-import { t } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Group, RunActivityRow, RunStatus } from "@ella/contracts";
 import { activitySections } from "@ella/core";
 import {
+  BeuiCollapsibleIndicator,
   BotAvatar,
   Button,
   Collapsible,
@@ -15,6 +14,8 @@ import {
   SectionHeading,
   Spinner,
 } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
@@ -375,15 +376,16 @@ function ActivityFilters({
 function FilterChip({ label, onClear }: { label: string; onClear: () => void }) {
   const { t } = useLingui();
   return (
-    <button
-      type="button"
-      className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-label text-foreground hover:bg-accent"
+    <Button
+      variant="outline"
+      size="xs"
+      className="max-w-full gap-1 rounded-full bg-muted/40 px-2 text-label font-normal"
       onClick={onClear}
       aria-label={t`Clear filter ${label}`}
     >
       <span className="truncate">{label}</span>
       <span aria-hidden>×</span>
-    </button>
+    </Button>
   );
 }
 
@@ -404,15 +406,12 @@ function ActivitySection({
     <section aria-label={title}>
       <Collapsible open={open} onOpenChange={onToggle}>
         <SectionHeading variant="label">
-          <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-lg px-2.5 pb-1 pt-1.5 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
+          <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-lg px-2.5 pb-1 pt-1.5 text-label hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
             <span className="min-w-0 flex-1 truncate text-start">{title}</span>
             <span className="tabular-nums">{count}</span>
-            <ChevronDown
-              size={14}
-              strokeWidth={1.8}
-              className={open ? "transition-transform" : "-rotate-90 transition-transform"}
-              aria-hidden="true"
-            />
+            <BeuiCollapsibleIndicator open={open}>
+              <ChevronDown className="size-4" aria-hidden="true" />
+            </BeuiCollapsibleIndicator>
           </CollapsibleTrigger>
         </SectionHeading>
         <CollapsibleContent>{children}</CollapsibleContent>
@@ -439,11 +438,12 @@ function ActivityRow({
   const activityLabel = t`${title}, ${label}`;
   const preview = activityPreview(run);
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="xl"
       aria-label={activityLabel}
       onClick={onOpen}
-      className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start hover:bg-accent"
+      className="w-full justify-start gap-3 rounded-xl px-2.5 text-start font-normal"
     >
       <BotAvatar
         identity={run.botId}
@@ -477,7 +477,7 @@ function ActivityRow({
           ) : null}
         </div>
       </div>
-    </button>
+    </Button>
   );
 }
 
@@ -495,10 +495,11 @@ function ChatRow({
   onOpen: () => void;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="xl"
       onClick={onOpen}
-      className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-start hover:bg-accent"
+      className="w-full justify-start gap-3 rounded-xl px-2.5 text-start font-normal"
     >
       {avatar}
       <div className="min-w-0 flex-1">
@@ -512,7 +513,7 @@ function ChatRow({
           <div className="truncate text-body-sm text-muted-foreground">{preview}</div>
         ) : null}
       </div>
-    </button>
+    </Button>
   );
 }
 

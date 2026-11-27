@@ -168,6 +168,8 @@ function RoutineShot() {
     schedules: [preset],
     webhookEnabled: false,
     githubEnabled: false,
+    developerBotId: null,
+    checkCommand: "",
     messageProvider: null,
     emailSenders: null,
     active: true,

@@ -97,9 +97,9 @@ body{font-size:1rem}
 .rk-checklist li:first-child{border-top:0;padding-top:0}
 .rk-check input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
 .rk-check{position:relative;display:flex;align-items:flex-start;gap:.65rem;font-size:1rem;line-height:1.45}
-.rk-check-mark{flex:none;width:1.1rem;height:1.1rem;margin-top:.13rem;fill:none;stroke:var(--rk-tertiary);stroke-width:1.5}
-.rk-check[data-done="true"] .rk-check-mark circle{fill:var(--rk-success);stroke:var(--rk-success)}
-.rk-check[data-done="true"] .rk-check-mark path{stroke:var(--background);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.rk-check-box{flex:none;width:1.1rem;height:1.1rem;margin-top:.13rem;border:1.5px solid var(--rk-tertiary);border-radius:9999px;color:var(--background)}
+.rk-check-box[data-checked]{border-color:var(--rk-success);background:var(--rk-success)}
+.rk-check-box svg{width:.75rem;height:.75rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .rk-check[data-done="true"] .rk-check-text{color:var(--rk-secondary)}
 .rk-check-meta{margin:.1rem 0 0 1.75rem;font-size:.8125rem;line-height:1.4;color:var(--rk-secondary)}
 .rk-table-wrap{display:flex;flex-direction:column;gap:.5rem;min-width:0}
@@ -126,7 +126,7 @@ body{font-size:1rem}
 .rk-table-none{color:var(--rk-axis);text-align:center!important}
 .rk-sort{all:unset;display:inline-flex;align-items:center;gap:.25rem;cursor:pointer;border-radius:4px}
 .rk-sort:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-.rk-sort-mark{opacity:0;color:var(--rk-tertiary);transition:opacity .14s,transform .14s}
+.rk-sort-mark{opacity:0;color:var(--rk-tertiary)}
 .rk-sort:hover .rk-sort-mark,.rk-sort-mark[data-on]{opacity:1}
 .rk-table-more{display:flex;align-items:center;justify-content:space-between;gap:1rem;font-size:.8125rem;color:var(--rk-secondary)}
 .rk-table-more button{height:1.75rem;padding:0 .75rem;border:0;border-radius:8px;background:var(--rk-fill-strong);color:var(--foreground);font:inherit;cursor:pointer}
@@ -134,8 +134,8 @@ body{font-size:1rem}
 .rk-table-more button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .rk-segmented{display:flex;flex-wrap:wrap;align-self:flex-start;max-width:100%;gap:.3rem .85rem}
 .rk-segmented{min-width:0;margin:0;padding:0;border:0;display:flex;flex-wrap:wrap;align-self:flex-start;max-width:100%;gap:16px}
-.rk-segmented button{appearance:none;display:block;border:0;margin:0;padding:0;background:transparent;color:var(--rk-secondary);font:inherit;font-size:13px;line-height:18px;letter-spacing:.195px;white-space:nowrap;cursor:pointer;transition:color .14s}
-.rk-segment{display:inline-block;padding:2px 0;border-bottom:1px solid transparent;transition:border-color .14s}
+.rk-segmented button{appearance:none;display:block;border:0;margin:0;padding:0;background:transparent;color:var(--rk-secondary);font:inherit;font-size:13px;line-height:18px;letter-spacing:.195px;white-space:nowrap;cursor:pointer}
+.rk-segment{display:inline-block;padding:2px 0;border-bottom:1px solid transparent}
 .rk-segment-count{margin-left:5px;font-size:12px;line-height:16px;letter-spacing:.12px;color:var(--rk-secondary);font-variant-numeric:tabular-nums}
 .rk-segmented button:hover{color:color-mix(in srgb,var(--foreground) 80%,transparent)}
 .rk-segmented button[aria-pressed="true"]{color:var(--foreground);font-weight:500}
@@ -222,7 +222,7 @@ const RHYTHM_CSS = `
 :is(.rk-section,.rk-section-body)>:is(.rk-segmented,.rk-section-head)+*{margin-top:var(--rk-lead)}
 :is(.rk-section,.rk-section-body)>.rk-caption[data-figure]{margin-top:.5rem}
 :is(.rk-section,.rk-section-body)>*+.rk-section{margin-top:var(--rk-sub)}
-.rk-section>.rk-section-head+.rk-section-fold:not([data-open]){margin-top:0}
+.rk-section>.rk-section-head+[data-slot="collapsible"]>.rk-section-fold:not([data-open]){margin-top:0}
 `;
 
 export const PAGE_STYLES = `${renderTokensCss()}\n${KIT_CSS}\n${TEXT_KIT_CSS}\n${DATAVIZ_CSS}\n${CONTROLS_CSS}\n${MEDIA_CSS}\n${CALENDAR_CSS}\n${RHYTHM_CSS}`;

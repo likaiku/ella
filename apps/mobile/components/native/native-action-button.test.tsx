@@ -10,7 +10,7 @@ import { NativeActionButton as FallbackButton } from "./native-action-button";
 import { NativeActionButton as IosButton } from "./native-action-button.ios";
 
 const platform = vi.hoisted(() => ({ OS: "ios", Version: 26 }));
-const pressable = vi.hoisted(() => vi.fn());
+const beuiButton = vi.hoisted(() => vi.fn());
 const swiftButton = vi.hoisted(() => vi.fn());
 const swiftLabel = vi.hoisted(() => vi.fn());
 const appearance = vi.hoisted(() => ({ value: "light" as "light" | "dark" }));
@@ -26,7 +26,16 @@ vi.mock("react-native", () => ({
   StyleSheet: { flatten: (style: unknown) => style },
   Platform: platform,
   ActivityIndicator: () => null,
-  Pressable: ({
+  Text: ({ children, style }: { children: ReactNode; style: CSSProperties }) => (
+    <span style={style}>{children}</span>
+  ),
+  View: (props: { children: ReactNode }) => {
+    nativeView(props);
+    return <div>{props.children}</div>;
+  },
+}));
+vi.mock("../ui/beui/components/button/button", () => ({
+  ButtonRoot: ({
     children,
     style,
     accessibilityState,
@@ -39,9 +48,9 @@ vi.mock("react-native", () => ({
     accessibilityState?: { selected?: boolean; disabled?: boolean };
     accessibilityLabel?: string;
     onPress?: () => void;
-    style: (state: { pressed: boolean }) => CSSProperties[];
+    style: CSSProperties[];
   }) => {
-    pressable({ android_ripple, onPress });
+    beuiButton({ android_ripple, onPress });
     return (
       <button
         type="button"
@@ -49,20 +58,14 @@ vi.mock("react-native", () => ({
         aria-pressed={accessibilityState?.selected}
         disabled={accessibilityState?.disabled}
         onClick={onPress}
-        style={Object.assign({}, ...style({ pressed: false }))}
+        style={Object.assign({}, ...style)}
       >
         {children}
       </button>
     );
   },
-  Text: ({ children, style }: { children: ReactNode; style: CSSProperties }) => (
-    <span style={style}>{children}</span>
-  ),
-  View: (props: { children: ReactNode }) => {
-    nativeView(props);
-    return <div>{props.children}</div>;
-  },
 }));
+vi.mock("../ui/beui/ella-loader", () => ({ EllaLoader: () => null }));
 vi.mock("./native-symbol", () => ({ NativeSymbol: () => <i /> }));
 vi.mock("../../lib/native/native", () => ({
   useMobileTokens: () => tokensForAppearance(appearance.value),
@@ -130,13 +133,13 @@ beforeEach(() => {
   swiftHost.mockClear();
   swiftText.mockClear();
   nativeView.mockClear();
-  pressable.mockClear();
+  beuiButton.mockClear();
   hapticImpact.mockClear();
 });
 
 describe("action haptics", () => {
   it.each([
-    ["fallback", FallbackButton, pressable],
+    ["fallback", FallbackButton, beuiButton],
     ["iOS", IosButton, swiftButton],
   ] as const)("emits one impact when an enabled %s action is pressed", (_name, Button, capture) => {
     const onPress = vi.fn();
@@ -148,7 +151,7 @@ describe("action haptics", () => {
   });
 
   it.each([
-    ["fallback", FallbackButton, pressable],
+    ["fallback", FallbackButton, beuiButton],
     ["iOS", IosButton, swiftButton],
   ] as const)("keeps disabled and busy %s actions silent", (_name, Button, capture) => {
     const onPress = vi.fn();
@@ -487,7 +490,7 @@ describe("Android action feedback", () => {
         expect(host.querySelector("button")!.style.overflow).toBe("hidden");
         const label = host.querySelector("span")!;
         const channels = label.style.color.match(/\d+/g)!.slice(0, 3).join(", ");
-        expect(pressable.mock.lastCall?.[0].android_ripple).toEqual({
+        expect(beuiButton.mock.lastCall?.[0].android_ripple).toEqual({
           color: `rgba(${channels}, 0.2)`,
           foreground: true,
         });

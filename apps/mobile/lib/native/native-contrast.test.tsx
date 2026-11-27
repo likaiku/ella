@@ -105,7 +105,7 @@ it.each([
         const channels = (color: string) => {
           const match = color.match(/rgba?\(([^)]+)\)/);
           if (match) {
-            const parts = match[1].split(",").map((part) => Number(part.trim()));
+            const parts = match[1]!.split(",").map((part) => Number(part.trim()));
             return { rgb: parts.slice(0, 3), alpha: parts[3] ?? 1 };
           }
           const hex = color.replace("#", "");

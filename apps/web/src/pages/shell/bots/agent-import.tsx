@@ -1,9 +1,17 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot } from "@ella/contracts";
 import { BOT_COLOR_LIST, BOT_DESCRIPTION_MAX_LENGTH } from "@ella/contracts";
 import type { AgentImportAssistant } from "@ella/core";
 import { AGENT_IMPORT_ASSISTANTS, AGENT_IMPORT_PROMPT, GROK_BOT_EXPORT_PROMPT } from "@ella/core";
-import { Button, CopyTextFallback, Spinner, Textarea, useCopyText } from "@ella/ui-web";
+import {
+  Button,
+  Card,
+  CopyTextFallback,
+  Input,
+  Spinner,
+  Textarea,
+  useCopyText,
+} from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ArrowLeft, Check, Copy, MessagesSquare, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useId, useState } from "react";
@@ -32,22 +40,24 @@ function OriginCard({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex min-w-0 items-center gap-3 rounded-xl border border-border/70 p-3 text-start outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
-    >
-      <span
-        aria-hidden
-        style={{
-          backgroundImage: `linear-gradient(135deg, color-mix(in oklab, ${color} 65%, white), ${color})`,
-        }}
-        className="grid size-9 shrink-0 place-items-center rounded-lg text-body font-semibold text-white"
+    <Card interactive className="min-w-0 gap-0 rounded-xl border-border/70 p-0 ring-0">
+      <Button
+        variant="text"
+        onClick={onClick}
+        className="w-full items-center gap-3 rounded-xl p-3 text-start"
       >
-        {icon ?? name.charAt(0)}
-      </span>
-      <span className="truncate text-body text-foreground">{name}</span>
-    </button>
+        <span
+          aria-hidden
+          style={{
+            backgroundImage: `linear-gradient(135deg, color-mix(in oklab, ${color} 65%, white), ${color})`,
+          }}
+          className="grid size-9 shrink-0 place-items-center rounded-lg text-body font-semibold text-white"
+        >
+          {icon ?? name.charAt(0)}
+        </span>
+        <span className="truncate text-body text-foreground">{name}</span>
+      </Button>
+    </Card>
   );
 }
 
@@ -147,7 +157,7 @@ function PromptReplySteps({
             rows={6}
             className="mt-2 max-h-64"
           />
-          <input
+          <Input
             ref={setFileInput}
             type="file"
             multiple={multiple}
@@ -319,7 +329,7 @@ export function AgentImportForm({
           <p className="text-body text-foreground">
             <Trans>Choose your {home} folder, or a backup of it.</Trans>
           </p>
-          <input
+          <Input
             ref={folderRef}
             type="file"
             data-testid="agent-import-folder"
@@ -329,7 +339,7 @@ export function AgentImportForm({
               event.target.value = "";
             }}
           />
-          <input
+          <Input
             ref={setArchiveInput}
             type="file"
             accept=".zip,.tar.gz,.tgz,application/zip,application/gzip"

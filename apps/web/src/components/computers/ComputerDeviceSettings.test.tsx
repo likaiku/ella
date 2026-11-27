@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { i18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
+
 import type { EllaDesktop } from "@ella/contracts";
 import { flush } from "@ella/core/test-async";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
 import { QueryClient } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -19,7 +20,8 @@ vi.mock("@lingui/react/macro", () => ({
   }),
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@ella/ui-web", () => ({
+vi.mock("@ella/ui-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ella/ui-web")>()),
   Button: ({
     variant: _variant,
     size: _size,

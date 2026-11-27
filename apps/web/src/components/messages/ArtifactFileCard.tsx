@@ -1,10 +1,8 @@
-import { i18n } from "@lingui/core";
-import { t as translate } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import { artifactPreviewKind, isAttachmentAudioMimeType } from "@ella/contracts";
 import { fileSizeParts } from "@ella/core";
 import {
+  BeuiButton,
   Button,
   CopyTextFallback,
   Dialog,
@@ -13,6 +11,9 @@ import {
   DialogTitle,
   Spinner,
 } from "@ella/ui-web";
+import { i18n } from "@lingui/core";
+import { t as translate } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { Check, Code2, Copy, Download, FileText, Play, X } from "lucide-react";
 import type { RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -84,7 +85,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
   if (!previewable) {
     return (
       <div>
-        <button
+        <BeuiButton
           type="button"
           onClick={() => void startDownload()}
           className="rounded-2xl bg-card px-4 py-3 text-left text-body text-foreground hover:bg-accent"
@@ -94,7 +95,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
             <span>{props.mimeType}</span>
             <span>{formatSize(props.size)}</span>
           </div>
-        </button>
+        </BeuiButton>
         {downloadError ? <DownloadError message={downloadError} /> : null}
       </div>
     );
@@ -104,7 +105,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
     <>
       <div>
         <BuiCard className="flex min-w-[280px] overflow-hidden text-left text-foreground">
-          <button
+          <BeuiButton
             ref={previewButton}
             type="button"
             aria-label={t`Preview ${props.name}`}
@@ -124,16 +125,17 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
                 {formatSize(props.size)}
               </span>
             </span>
-          </button>
+          </BeuiButton>
           <IconTooltip label={t`Download ${props.name}`}>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon"
               aria-label={t`Download ${props.name}`}
               onClick={() => void startDownload()}
-              className="grid w-14 shrink-0 place-items-center border-l border-border text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="w-14 shrink-0 rounded-none border-l border-border text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <Download size={19} strokeWidth={1.8} />
-            </button>
+            </Button>
           </IconTooltip>
         </BuiCard>
         {downloadError ? <DownloadError message={downloadError} /> : null}

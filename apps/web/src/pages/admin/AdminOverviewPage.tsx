@@ -1,4 +1,4 @@
-import type { AdminPluginSettings, DeploymentPlugin } from "@ella/contracts";
+import type { AdminPluginSettings, DeploymentPlugin, DeploymentPluginInput } from "@ella/contracts";
 import { PLUGIN_CATEGORIES } from "@ella/core";
 import {
   Button,
@@ -28,14 +28,13 @@ import {
   toast,
 } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Clock3, Package, Plus, Trash2 } from "lucide-react";
 import type { FormEvent, ReactNode } from "react";
 import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
-import { useSpaceQueries } from "../../lib/query/query";
-import { rpc } from "../../lib/query/rpc";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -57,34 +56,17 @@ export function AdminOverviewPage() {
   const overview = useQuery(queries.admin.overview.queryOptions());
   const settings = useQuery(queries.admin.settings.get.queryOptions());
   const plugins = useQuery(queries.admin.plugins.list.queryOptions());
-  const queryClient = useQueryClient();
-  const [savingSettings, setSavingSettings] = useState(false);
   const [adding, setAdding] = useState(false);
-
-  async function saveSettings(patch: Partial<AdminPluginSettings>) {
-    setSavingSettings(true);
-    try {
-      await rpc.admin.settings.update(patch);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queries.admin.settings.get.key() }),
-        queryClient.invalidateQueries({ queryKey: queries.admin.overview.key() }),
-        queryClient.invalidateQueries({ queryKey: queries.me.key() }),
-        queryClient.invalidateQueries({ queryKey: queries.marketplace.catalog.key() }),
-      ]);
-    } catch (error) {
-      toast.error(errorText(error, t`Could not save plugin settings`));
-    } finally {
-      setSavingSettings(false);
-    }
-  }
-
-  async function refreshPlugins() {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queries.admin.plugins.list.key() }),
-      queryClient.invalidateQueries({ queryKey: queries.admin.overview.key() }),
-      queryClient.invalidateQueries({ queryKey: queries.marketplace.catalog.key() }),
-    ]);
-  }
+  const settingsSave = useSave({
+    save: (patch: Partial<AdminPluginSettings>, rpc) => rpc.admin.settings.update(patch),
+    stale: [
+      queries.admin.settings.get.key(),
+      queries.admin.overview.key(),
+      queries.me.key(),
+      queries.marketplace.catalog.key(),
+    ],
+    onFailed: (error) => toast.error(errorText(error, t`Could not save plugin settings`)),
+  });
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8 px-4 py-8 sm:px-8">
@@ -134,8 +116,8 @@ export function AdminOverviewPage() {
             <Switch
               aria-label={t`Show public plugin catalog`}
               checked={settings.data?.marketplaceEnabled ?? true}
-              disabled={savingSettings || !settings.data}
-              onCheckedChange={(checked) => void saveSettings({ marketplaceEnabled: checked })}
+              disabled={settingsSave.pending || !settings.data}
+              onCheckedChange={(checked) => settingsSave.run({ marketplaceEnabled: checked })}
             />
           }
         />
@@ -157,8 +139,8 @@ export function AdminOverviewPage() {
             <Switch
               aria-label={t`Allow plugins from GitHub`}
               checked={settings.data?.githubInstallEnabled ?? true}
-              disabled={savingSettings || !settings.data}
-              onCheckedChange={(checked) => void saveSettings({ githubInstallEnabled: checked })}
+              disabled={settingsSave.pending || !settings.data}
+              onCheckedChange={(checked) => settingsSave.run({ githubInstallEnabled: checked })}
             />
           }
         />
@@ -202,17 +184,13 @@ export function AdminOverviewPage() {
         ) : (
           <ul className="divide-y divide-border rounded-xl border border-border">
             {(plugins.data ?? []).map((plugin) => (
-              <PluginRow key={plugin.id} plugin={plugin} onChanged={() => void refreshPlugins()} />
+              <PluginRow key={plugin.id} plugin={plugin} />
             ))}
           </ul>
         )}
       </section>
 
-      <AddPluginDialog
-        open={adding}
-        onOpenChange={setAdding}
-        onAdded={() => void refreshPlugins()}
-      />
+      <AddPluginDialog open={adding} onOpenChange={setAdding} />
     </div>
   );
 }
@@ -229,7 +207,7 @@ function StatCard({
   to?: string;
 }) {
   const card = (
-    <Card size="sm" className={to ? "h-full transition-colors hover:bg-accent/40" : "h-full"}>
+    <Card size="sm" className={to ? "h-full hover:bg-accent/40" : "h-full"}>
       <CardContent className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <div className="truncate text-body-sm text-muted-foreground">{label}</div>
@@ -252,20 +230,31 @@ function StatCard({
 function AddPluginDialog({
   open,
   onOpenChange,
-  onAdded,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAdded: () => void;
 }) {
   const { t } = useLingui();
+  const queries = useSpaceQueries();
   const [displayName, setDisplayName] = useState("");
   const [source, setSource] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("");
   const [logo, setLogo] = useState("");
   const [homepage, setHomepage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const add = useSave({
+    save: (input: DeploymentPluginInput, rpc) => rpc.admin.plugins.create(input),
+    stale: [
+      queries.admin.plugins.list.key(),
+      queries.admin.overview.key(),
+      queries.marketplace.catalog.key(),
+    ],
+    onSaved: () => {
+      reset();
+      onOpenChange(false);
+    },
+    onFailed: (error) => toast.error(errorText(error, t`Could not add plugin`)),
+  });
 
   function reset() {
     setDisplayName("");
@@ -277,33 +266,23 @@ function AddPluginDialog({
   }
 
   function close() {
-    if (busy) return;
+    if (add.pending) return;
     reset();
     onOpenChange(false);
   }
 
-  async function add(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     if (!displayName.trim() || !source.trim()) return;
-    setBusy(true);
-    try {
-      await rpc.admin.plugins.create({
-        displayName: displayName.trim(),
-        source: source.trim(),
-        description: description.trim(),
-        category: category || null,
-        logo: logo.trim() || null,
-        homepage: homepage.trim() || null,
-        enabled: true,
-      });
-      onAdded();
-      reset();
-      onOpenChange(false);
-    } catch (error) {
-      toast.error(errorText(error, t`Could not add plugin`));
-    } finally {
-      setBusy(false);
-    }
+    add.run({
+      displayName: displayName.trim(),
+      source: source.trim(),
+      description: description.trim(),
+      category: category || null,
+      logo: logo.trim() || null,
+      homepage: homepage.trim() || null,
+      enabled: true,
+    });
   }
 
   return (
@@ -315,7 +294,7 @@ function AddPluginDialog({
       }}
     >
       <DialogContent className="sm:max-w-lg">
-        <form onSubmit={(event) => void add(event)} className="space-y-4">
+        <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>
               <Trans>Add plugin</Trans>
@@ -415,11 +394,11 @@ function AddPluginDialog({
           </Disclosure>
 
           <DialogFooter>
-            <Button type="button" variant="ghost" disabled={busy} onClick={close}>
+            <Button type="button" variant="ghost" disabled={add.pending} onClick={close}>
               <Trans>Cancel</Trans>
             </Button>
-            <Button type="submit" disabled={busy || !displayName.trim() || !source.trim()}>
-              {busy ? <Trans>Adding…</Trans> : <Trans>Add plugin</Trans>}
+            <Button type="submit" disabled={add.pending || !displayName.trim() || !source.trim()}>
+              {add.pending ? <Trans>Adding…</Trans> : <Trans>Add plugin</Trans>}
             </Button>
           </DialogFooter>
         </form>
@@ -428,15 +407,14 @@ function AddPluginDialog({
   );
 }
 
-function PluginRow({ plugin, onChanged }: { plugin: DeploymentPlugin; onChanged: () => void }) {
+function PluginRow({ plugin }: { plugin: DeploymentPlugin }) {
   const { t } = useLingui();
+  const queries = useSpaceQueries();
   const id = useId();
-  const [busy, setBusy] = useState(false);
-
-  async function update(enabled: boolean) {
-    setBusy(true);
-    try {
-      await rpc.admin.plugins.update({
+  const save = useSave<{ enabled: boolean } | { remove: true }, DeploymentPlugin | { ok: true }>({
+    save: (input, rpc) => {
+      if ("remove" in input) return rpc.admin.plugins.remove({ id: plugin.id });
+      return rpc.admin.plugins.update({
         id: plugin.id,
         plugin: {
           displayName: plugin.displayName,
@@ -445,28 +423,23 @@ function PluginRow({ plugin, onChanged }: { plugin: DeploymentPlugin; onChanged:
           logo: plugin.logo,
           homepage: plugin.homepage,
           category: plugin.category,
-          enabled,
+          enabled: input.enabled,
         },
       });
-      onChanged();
-    } catch (error) {
-      toast.error(errorText(error, t`Could not update plugin`));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove() {
-    setBusy(true);
-    try {
-      await rpc.admin.plugins.remove({ id: plugin.id });
-      onChanged();
-    } catch (error) {
-      toast.error(errorText(error, t`Could not remove plugin`));
-    } finally {
-      setBusy(false);
-    }
-  }
+    },
+    stale: [
+      queries.admin.plugins.list.key(),
+      queries.admin.overview.key(),
+      queries.marketplace.catalog.key(),
+    ],
+    onFailed: (error, input) =>
+      toast.error(
+        errorText(
+          error,
+          "remove" in input ? t`Could not remove plugin` : t`Could not update plugin`,
+        ),
+      ),
+  });
 
   return (
     <li className="flex items-center gap-3 px-4 py-3">
@@ -481,16 +454,16 @@ function PluginRow({ plugin, onChanged }: { plugin: DeploymentPlugin; onChanged:
         id={`${id}-enabled`}
         aria-label={t`Enabled`}
         checked={plugin.enabled}
-        disabled={busy}
-        onCheckedChange={(checked) => void update(checked)}
+        disabled={save.pending}
+        onCheckedChange={(checked) => save.run({ enabled: checked })}
       />
       <Button
         variant="ghost"
         size="icon-sm"
         aria-label={t`Remove ${plugin.displayName}`}
-        disabled={busy}
+        disabled={save.pending}
         className="text-muted-foreground hover:text-destructive"
-        onClick={() => void remove()}
+        onClick={() => save.run({ remove: true })}
       >
         <Trash2 className="size-4" />
       </Button>

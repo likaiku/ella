@@ -26,7 +26,17 @@ vi.mock("expo-router", () => ({
   useRouter: () => ({ replace: state.replace }),
 }));
 vi.mock("react-native", () => ({
+  StyleSheet: { create: (styles: unknown) => styles, flatten: (styles: unknown) => styles },
+  Platform: {
+    OS: "ios",
+    select: (values: Record<string, unknown>) => values.ios ?? values.default,
+  },
   ActivityIndicator: () => createElement("progress"),
+  AccessibilityInfo: {
+    isReduceMotionEnabled: async () => false,
+    addEventListener: () => ({ remove: () => undefined }),
+    announceForAccessibility: vi.fn(),
+  },
   Alert: { alert: vi.fn() },
   Pressable: element("button"),
   Text: element("span"),

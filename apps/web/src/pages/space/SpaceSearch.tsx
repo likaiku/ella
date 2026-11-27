@@ -1,8 +1,8 @@
-import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
 import type { SearchHit } from "@ella/contracts";
 import { searchHitListKey } from "@ella/core";
 import { Button, ContextMenuTrigger } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { Fragment } from "react";
 import type { ChatMenuState, ChatMenuTarget } from "../shell/chat/chat-context-menu";
 import { ChatMenu } from "../shell/chat/chat-context-menu";
@@ -55,10 +55,11 @@ export function SpaceSearchResults({
       {hits.map((hit) => {
         const key = searchHitListKey(hit);
         const row = (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="xl"
             onClick={() => onSelect(hit)}
-            className="rounded-xl px-2.5 py-[11px] text-start hover:bg-sidebar-accent"
+            className="w-full justify-start rounded-xl px-2.5 text-start font-normal hover:bg-sidebar-accent"
           >
             <div className="flex items-baseline justify-between gap-2">
               <span className="truncate text-body-lg font-medium text-foreground" dir="auto">
@@ -77,7 +78,7 @@ export function SpaceSearchResults({
               </span>
               <span className="truncate">{hit.snippet}</span>
             </div>
-          </button>
+          </Button>
         );
         const chat = searchHitChat(hit);
         if (!chatMenu || !chat || !chatMenu.has(chat)) return <Fragment key={key}>{row}</Fragment>;

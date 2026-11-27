@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import type { AgentSkillCatalogEntry, ThreadMessage } from "@ella/contracts";
 import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@ella/core";
@@ -14,7 +13,8 @@ import {
   serializeComposerPrompt,
   updateComposerMentionBindings,
 } from "@ella/core";
-import { Button } from "@ella/ui-web";
+import { Button, Input, Textarea } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Box, Plus } from "lucide-react";
 import type { ClipboardEvent, ComponentProps, ReactNode, RefObject } from "react";
 import {
@@ -722,7 +722,7 @@ const ComposerBody = memo(function Composer({
         ref={composerBarRef}
         data-testid="composer-bar"
         data-expanded={expanded}
-        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors focus-within:border-input ${
+        className={`grid grid-cols-[auto_minmax(0,1fr)_auto] content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 focus-within:border-input ${
           docked ? "bg-card" : "bg-background dark:bg-card"
         } ${
           expanded
@@ -732,7 +732,7 @@ const ComposerBody = memo(function Composer({
               : "gap-x-3.5 py-[9px]"
         }`}
       >
-        <input
+        <Input
           ref={fileInputRef}
           type="file"
           multiple
@@ -747,7 +747,7 @@ const ComposerBody = memo(function Composer({
           aria-label={t`Attach file`}
           disabled={disabled}
           onClick={() => fileInputRef.current?.click()}
-          className={`col-start-1 shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground ${
+          className={`col-start-1 shrink-0 rounded-full border border-border bg-muted text-muted-foreground hover:bg-accent hover:text-foreground ${
             expanded ? "row-start-2" : ""
           }`}
         >
@@ -773,7 +773,7 @@ const ComposerBody = memo(function Composer({
           ) : null}
           <HoldToTalkStrip talk={talk} />
           <div className="relative min-w-[8rem] flex-1" hidden={talk.recording !== null}>
-            <textarea
+            <Textarea
               ref={textareaRef}
               onScroll={onTextareaScroll}
               value={draft}
@@ -906,7 +906,7 @@ const ComposerBody = memo(function Composer({
               autoComplete="off"
               dir="auto"
               rows={1}
-              className={`${COMPOSER_TEXT} block max-h-25 min-h-[24px] w-full resize-none overflow-y-auto bg-transparent text-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 selection:text-transparent disabled:opacity-40 forced-colors:text-[CanvasText]`}
+              className={`${COMPOSER_TEXT} block max-h-25 min-h-[24px] resize-none overflow-y-auto rounded-none border-0 p-0 shadow-none focus-visible:ring-0 bg-transparent text-transparent caret-foreground outline-none placeholder:text-muted-foreground selection:bg-ring/30 selection:text-transparent disabled:opacity-40 forced-colors:text-[CanvasText]`}
             />
             <ComposerMentionHighlights
               ref={mirrorRef}

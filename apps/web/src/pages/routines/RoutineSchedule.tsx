@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { CronFreq, CronPreset, CronUnit } from "@ella/core";
 import {
   CRON_FREQS,
@@ -8,7 +7,8 @@ import {
   localizedClock,
   russianIntervalUnit,
 } from "@ella/core";
-import { Button, Input, OptionSelect } from "@ella/ui-web";
+import { Button, Card, Input, OptionSelect } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Clock, X } from "lucide-react";
 import { cronFreqLabel, cronUnitLabel } from "../../lib/routines/cron";
 
@@ -86,7 +86,7 @@ export function RoutineSchedule({
   );
 
   return (
-    <div className="rounded-xl border border-border p-3">
+    <Card size="sm" className="gap-0 p-3">
       <div className="flex items-center gap-2.5 px-0.5">
         <Clock size={16} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
         <span className="flex-1 text-body-lg text-foreground">
@@ -140,6 +140,6 @@ export function RoutineSchedule({
           />
         ) : null}
       </div>
-    </div>
+    </Card>
   );
 }

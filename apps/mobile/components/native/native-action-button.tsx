@@ -1,4 +1,4 @@
-import { ActivityIndicator, Platform, Pressable, Text } from "react-native";
+import { Platform, Text } from "react-native";
 import type { mobileTokens } from "../../lib/appearance/appearance";
 import { androidRipple, withAlpha } from "../../lib/appearance/ripple";
 import { native, useMobileTokens } from "../../lib/native/native";
@@ -9,6 +9,8 @@ import {
   actionFills,
   actionProminence,
 } from "../../lib/native/native-controls";
+import { ButtonRoot } from "../ui/beui/components/button/button";
+import { EllaLoader } from "../ui/beui/ella-loader";
 import { NativeSymbol } from "./native-symbol";
 
 /** Android (and non-iOS) form buttons. iOS uses the SwiftUI button in the platform file. */
@@ -44,17 +46,19 @@ export function NativeActionButton({
         }
       : buttonColors(effectiveProminence, stretches, tokens);
   return (
-    <Pressable
+    <ButtonRoot
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={onAccessibilityAction}
-      accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={actionAccessibilityState(inactive, selected)}
       disabled={inactive}
       hitSlop={compact ? 8 : undefined}
       android_ripple={androidRipple(withAlpha(colors.label, 0.2))}
       onPress={press}
-      style={({ pressed }) => [
+      variant="ghost"
+      size={small ? "sm" : "md"}
+      className={`min-h-0 border-0 bg-transparent p-0 ${stretches ? "self-stretch" : "self-start"}`}
+      style={[
         {
           flexDirection: "row",
           gap: icon && label ? 6 : undefined,
@@ -73,14 +77,13 @@ export function NativeActionButton({
           backgroundColor: colors.background,
           borderWidth: colors.border ? 1 : 0,
           borderColor: colors.border,
-          opacity: inactive ? 0.45 : pressed && Platform.OS !== "android" ? 0.7 : 1,
         },
         style,
         Platform.OS === "android" && { overflow: "hidden" },
       ]}
     >
       {busy ? (
-        <ActivityIndicator color={colors.label} />
+        <EllaLoader size="small" color={colors.label} />
       ) : (
         <>
           {icon ? (
@@ -110,7 +113,7 @@ export function NativeActionButton({
           ) : null}
         </>
       )}
-    </Pressable>
+    </ButtonRoot>
   );
 }
 

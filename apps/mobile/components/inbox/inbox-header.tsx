@@ -2,7 +2,7 @@ import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { mobileTokens, resolveMobileAppearance } from "../../lib/appearance/appearance";
 import type { CreateAction } from "../../lib/inbox/create-chooser";
@@ -11,6 +11,7 @@ import { setInboxHidden, useSplitView } from "../../lib/layout/split-view";
 import { useThemedStyles } from "../../lib/native/native";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaIconButton } from "../ui/beui/ella-button";
 import { CREATE_MENU_GAP, createInboxStyles } from "./inbox-styles";
 
 const STATUS_BAR_HEIGHT = 24;
@@ -146,21 +147,16 @@ function HeaderButton({
 }) {
   const styles = useThemedStyles(createInboxStyles);
   return (
-    <Pressable
+    <EllaIconButton
       testID={testID}
-      accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected: active }}
       onPress={onPress}
-      hitSlop={4}
-      style={({ pressed }) => [
+      icon={children}
+      style={[
         styles.headerButton,
-        accent && active
-          ? styles.headerButtonAccent
-          : (active || pressed) && styles.headerButtonActive,
+        accent && active ? styles.headerButtonAccent : active && styles.headerButtonActive,
       ]}
-    >
-      {children}
-    </Pressable>
+    />
   );
 }

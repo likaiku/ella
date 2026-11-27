@@ -1,15 +1,14 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { accountDisplay } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { AudioModule } from "expo-audio";
 import { useKeepAwake } from "expo-keep-awake";
 import { useRouter } from "expo-router";
 import type { ComponentProps } from "react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Animated, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { useReducedMotion } from "react-native-reanimated";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { startCallBackground, stopCallBackground } from "../../lib/calls/call-background";
@@ -22,6 +21,13 @@ import { BotAvatar } from "../bots/bot-avatar";
 import { GlassIconButton } from "../native/glass-icon-button";
 import { GlassSurface } from "../native/glass-surface";
 import type { NativeSymbol } from "../native/native-symbol";
+import { EllaButton } from "../ui/beui/ella-button";
+import {
+  BEUIAnimated,
+  useBEUIReducedMotion,
+  useMotionClock,
+  useMotionStyle,
+} from "../ui/beui/ella-motion";
 
 const BARS = [9, 15, 21, 15, 9];
 const TRANSCRIPT_LINES = 4;
@@ -129,17 +135,16 @@ export function CallCard() {
           size={28}
           motion="live"
         />
-        <Pressable
-          accessibilityRole="button"
+        <EllaButton
+          variant="ghost"
+          size="sm"
+          label={call.botName}
           accessibilityLabel={t`On a call with ${ph({ name: call.botName })}`}
+          style={styles.nameButton}
           onPress={() =>
             router.push({ pathname: "/thread", params: { botId: call.botId, name: call.botName } })
           }
-        >
-          <Text numberOfLines={1} style={[styles.name, { color: tokens.foreground }]}>
-            {call.botName}
-          </Text>
-        </Pressable>
+        />
         <Waveform phase={call.phase} />
         <View style={[styles.initial, { backgroundColor: tokens.muted }]}>
           <Text style={[styles.initialText, { color: tokens.mutedForeground }]}>{initial}</Text>
@@ -237,56 +242,58 @@ function RoundButton({
       tint={background}
       selected={selected}
       onPress={onPress}
-      fallbackStyle={[
-        styles.buttonFallback,
-        { borderColor: border, backgroundColor: background ?? "transparent" },
-      ]}
+      fallbackStyle={[styles.buttonFallback, { borderColor: border }]}
     />
   );
 }
 
 function Waveform({ phase }: { phase: CallPhase }) {
   const tokens = useMobileTokens();
-  const reduceMotion = useReducedMotion();
-  const values = useRef(BARS.map(() => new Animated.Value(0.35))).current;
+  const reduceMotion = useBEUIReducedMotion();
   const still = phase === "thinking" || reduceMotion;
-
-  useEffect(() => {
-    if (still) {
-      for (const value of values) value.setValue(0.35);
-      return;
-    }
-    const duration = phase === "speaking" ? 300 : 600;
-    const loops = values.map((value, index) =>
-      Animated.loop(
-        Animated.sequence([
-          Animated.delay(index * 90),
-          Animated.timing(value, { toValue: 1, duration, useNativeDriver: true }),
-          Animated.timing(value, { toValue: 0.35, duration, useNativeDriver: true }),
-        ]),
-      ),
-    );
-    for (const loop of loops) loop.start();
-    return () => {
-      for (const loop of loops) loop.stop();
-    };
-  }, [phase, still, values]);
-
+  const clock = useMotionClock(!still, phase === "speaking" ? 600 : 1200);
   return (
     <View accessible={false} style={styles.waveform}>
       {BARS.map((height, index) => (
-        <Animated.View
+        <WaveBar
           key={`bar-${index + 1}`}
-          style={{
-            width: 3,
-            height,
-            borderRadius: 2,
-            backgroundColor: still ? tokens.mutedForeground : tokens.foreground,
-            transform: [{ scaleY: values[index] ?? 1 }],
-          }}
+          height={height}
+          index={index}
+          clock={clock}
+          still={still}
+          color={still ? tokens.mutedForeground : tokens.foreground}
         />
       ))}
     </View>
+  );
+}
+
+function WaveBar({
+  height,
+  index,
+  clock,
+  still,
+  color,
+}: {
+  height: number;
+  index: number;
+  clock: ReturnType<typeof useMotionClock>;
+  still: boolean;
+  color: string;
+}) {
+  const style = useMotionStyle(() => ({
+    transform: [
+      {
+        scaleY: still
+          ? 0.35
+          : 0.55 + Math.abs(Math.sin(clock.value / (Math.PI * 2) + index * 0.8)) * 0.45,
+      },
+    ],
+  }));
+  return (
+    <BEUIAnimated.View
+      style={[{ width: 3, height, borderRadius: 2, backgroundColor: color }, style]}
+    />
   );
 }
 
@@ -308,6 +315,7 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   name: { ...typeScale.cardTitle, maxWidth: 110, writingDirection: "auto" },
+  nameButton: { maxWidth: 110, paddingHorizontal: 0, backgroundColor: "transparent" },
   waveform: {
     flex: 1,
     flexDirection: "row",

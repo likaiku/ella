@@ -30,7 +30,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  Button,
+  Checkbox,
   CopyTextFallback,
+  Spinner,
   useCopyText,
 } from "@ella/ui-web";
 import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
@@ -86,14 +89,16 @@ function CopyButton({ read, label }: { read: () => string; label: string }) {
 
   return (
     <>
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon-compact-touch"
         className="rk-chat-markdown-copy"
         onClick={() => copyText(read())}
         aria-label={copied ? copy.copied : label}
       >
         {copied ? <CheckIcon /> : <CopyIcon />}
-      </button>
+      </Button>
       <CopyTextFallback
         open={copyFailed}
         onOpenChange={resetCopy}
@@ -416,9 +421,11 @@ function RemoteImageButton({
   onLoad: () => void;
 }) {
   return (
-    <button
+    <Button
       type="button"
-      className="rk-chat-markdown-image"
+      variant="outline"
+      size="inline"
+      className="rk-chat-markdown-image whitespace-normal px-[0.6em] py-[0.25em]"
       title={title}
       onClick={() => {
         markRemoteImageLoaded(image.href);
@@ -428,7 +435,7 @@ function RemoteImageButton({
       <ImageIcon />
       {alt ? <span>{alt}</span> : null}
       <span className="rk-chat-markdown-image-host">{image.host}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -617,10 +624,16 @@ function PageChip({
   children: ReactNode;
 }) {
   return openPage ? (
-    <button type="button" className="rk-chat-page-chip" onClick={() => openPage(pageId)}>
+    <Button
+      type="button"
+      variant="text"
+      size="inline"
+      className="rk-chat-page-chip"
+      onClick={() => openPage(pageId)}
+    >
       <PageIcon className="rk-chat-page-chip-icon" />
       <span className="rk-chat-page-chip-title">{children}</span>
-    </button>
+    </Button>
   ) : (
     <span>{children}</span>
   );
@@ -678,6 +691,9 @@ const components: Components = {
     return (
       <MarkdownImage src={typeof src === "string" ? src : undefined} alt={alt} title={title} />
     );
+  },
+  input({ node: _node, checked }) {
+    return <Checkbox checked={checked} disabled readOnly />;
   },
   pre: MarkdownPre,
   table({ node, children, ...props }) {
@@ -899,7 +915,11 @@ export const ChatMarkdown = memo(function ChatMarkdown({
               )}
             </PlainTextOnFailure>
           </LinkFaviconsPausedContext.Provider>
-          {streaming ? <span aria-hidden="true" className="rk-chat-markdown-cursor" /> : null}
+          {streaming ? (
+            <span aria-hidden="true" className="rk-chat-markdown-cursor">
+              <Spinner aria-hidden="true" />
+            </span>
+          ) : null}
         </div>
       </InlineChipsContext.Provider>
       {dialog}

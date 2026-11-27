@@ -1,5 +1,5 @@
-import { useLingui } from "@lingui/react/macro";
 import { SNOOZE_PRESETS, snoozePresetTime } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import type { ComponentRef, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ViewStyle } from "react-native";
@@ -8,11 +8,9 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import {
@@ -29,6 +27,9 @@ import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSheet, useNativeSheet } from "../native/native-sheet";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaInput } from "../ui/beui/ella-input";
 
 export type BotOrganizationUpdate = {
   pinned?: boolean;
@@ -118,11 +119,13 @@ export function BotOrganizeModal({
       <Text style={styles.title} numberOfLines={1}>
         {bot.name}
       </Text>
-      <Pressable
+      <EllaCard
+        tone="plain"
         accessibilityRole="button"
+        accessibilityLabel={bot.pinned ? t`Unpin` : t`Pin`}
         disabled={saving}
         onPress={() => void save(() => onUpdate({ pinned: !bot.pinned }))}
-        style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+        style={styles.action}
       >
         <NativeSymbol
           ios={bot.pinned ? "pin.slash" : "pin"}
@@ -130,13 +133,17 @@ export function BotOrganizeModal({
           size={18}
         />
         <Text style={styles.actionLabel}>{bot.pinned ? t`Unpin` : t`Pin`}</Text>
-      </Pressable>
+      </EllaCard>
       {typeof bot.notifyOnFinish === "boolean" ? (
-        <Pressable
+        <EllaCard
+          tone="plain"
           accessibilityRole="button"
+          accessibilityLabel={
+            bot.notifyOnFinish ? t`Silence notifications` : t`Resume notifications`
+          }
           disabled={saving}
           onPress={() => void save(() => onUpdate({ notifyOnFinish: !bot.notifyOnFinish }))}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+          style={styles.action}
         >
           <NativeSymbol
             ios={bot.notifyOnFinish ? "bell.slash" : "bell"}
@@ -146,34 +153,38 @@ export function BotOrganizeModal({
           <Text style={styles.actionLabel}>
             {bot.notifyOnFinish ? t`Silence notifications` : t`Resume notifications`}
           </Text>
-        </Pressable>
+        </EllaCard>
       ) : null}
       {onSnooze && snoozed ? (
-        <Pressable
+        <EllaCard
+          tone="plain"
           accessibilityRole="button"
+          accessibilityLabel={t`Unsnooze`}
           disabled={saving}
           onPress={() => void save(() => onSnooze(null))}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+          style={styles.action}
         >
           <NativeSymbol ios="moon.zzz" android="moon-outline" size={18} />
           <Text style={styles.actionLabel}>{t`Unsnooze`}</Text>
-        </Pressable>
+        </EllaCard>
       ) : null}
       {onSnooze && !snoozed ? (
         <>
           <Text style={styles.sectionLabel}>{t`Snooze`}</Text>
           {SNOOZE_PRESETS.map((preset) => (
-            <Pressable
+            <EllaCard
               key={preset}
+              tone="plain"
               accessibilityRole="button"
+              accessibilityLabel={i18n._(SNOOZE_LABELS[preset])}
               disabled={saving}
               onPress={() =>
                 void save(() => onSnooze(snoozePresetTime(preset, new Date()).toISOString()))
               }
-              style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+              style={styles.action}
             >
               <Text style={styles.actionLabel}>{i18n._(SNOOZE_LABELS[preset])}</Text>
-            </Pressable>
+            </EllaCard>
           ))}
         </>
       ) : null}
@@ -201,13 +212,13 @@ export function BotOrganizeModal({
       </ScrollView>
       {mode === "create" || mode === "rename" ? (
         <View style={styles.newSectionRow}>
-          <TextInput
+          <EllaInput
             autoFocus
             value={name}
             onChangeText={setName}
             maxLength={60}
             placeholder={t`Section name`}
-            placeholderTextColor={native.secondaryLabel}
+            containerStyle={{ flex: 1 }}
             style={[styles.newSectionInput, Sheet ? styles.nativeSheetInput : null]}
           />
           <NativeActionButton
@@ -230,30 +241,38 @@ export function BotOrganizeModal({
         </View>
       ) : (
         <>
-          <Pressable
+          <EllaCard
+            tone="plain"
+            accessibilityRole="button"
+            accessibilityLabel={t`New section`}
             disabled={saving}
             onPress={startCreate}
-            style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+            style={styles.action}
           >
             <NativeSymbol ios="folder.badge.plus" android="folder-outline" size={18} />
             <Text style={styles.actionLabel}>{t`New section`}</Text>
-          </Pressable>
+          </EllaCard>
           {currentSection ? (
-            <Pressable
+            <EllaCard
+              tone="plain"
+              accessibilityRole="button"
+              accessibilityLabel={t`Rename section`}
               disabled={saving}
               onPress={startRename}
-              style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+              style={styles.action}
             >
               <NativeSymbol ios="pencil" android="pencil-outline" size={18} />
               <Text style={styles.actionLabel}>{t`Rename section`}</Text>
-            </Pressable>
+            </EllaCard>
           ) : null}
           {currentSection ? (
-            <Pressable
+            <EllaCard
+              tone="plain"
               accessibilityRole="button"
+              accessibilityLabel={t`Delete section`}
               disabled={saving}
               onPress={confirmDelete}
-              style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+              style={styles.action}
             >
               <NativeSymbol
                 ios="trash"
@@ -262,7 +281,7 @@ export function BotOrganizeModal({
                 color={mobileTokens().destructive}
               />
               <Text style={[styles.actionLabel, styles.destructive]}>{t`Delete section`}</Text>
-            </Pressable>
+            </EllaCard>
           ) : null}
         </>
       )}
@@ -300,8 +319,11 @@ export function BotOrganizeModal({
   return (
     <Modal transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.overlay}>
-        <Pressable
+        <EllaButton
+          label=""
           accessibilityLabel={t`Close chat organization`}
+          variant="ghost"
+          disableAnimation
           style={StyleSheet.absoluteFill}
           onPress={onClose}
         />
@@ -363,19 +385,22 @@ function SectionOption({
 }) {
   const styles = useThemedStyles(createBotOrganizeStyles);
   return (
-    <Pressable
+    <EllaCard
+      tone="plain"
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ selected, disabled }}
+      selected={selected}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.sectionOption, pressed && styles.pressed]}
+      style={styles.sectionOption}
     >
       <NativeSymbol ios="folder" android="folder-outline" size={18} />
       <Text style={styles.actionLabel} numberOfLines={1}>
         {label}
       </Text>
       {selected ? <NativeSymbol ios="checkmark" android="checkmark" size={17} /> : null}
-    </Pressable>
+    </EllaCard>
   );
 }
 
@@ -419,9 +444,6 @@ function createBotOrganizeStyles() {
       borderRadius: 11,
       paddingHorizontal: 10,
     },
-    pressed: {
-      backgroundColor: native.fill,
-    },
     actionLabel: {
       flex: 1,
       color: native.label,
@@ -455,19 +477,11 @@ function createBotOrganizeStyles() {
       paddingVertical: 6,
     },
     // The sheet surface is the card fill, so the field sits on the screen background.
-    nativeSheetInput: {
-      backgroundColor: tokens.background,
-      borderWidth: 1,
-      borderColor: tokens.border,
-    },
+    nativeSheetInput: { backgroundColor: tokens.background },
     newSectionInput: {
-      flex: 1,
-      height: 40,
-      borderRadius: 10,
       backgroundColor: native.fill,
       color: native.label,
-      paddingHorizontal: 12,
-      fontSize: 16,
+      fontSize: 17,
     },
     destructive: { color: tokens.destructive },
     error: {

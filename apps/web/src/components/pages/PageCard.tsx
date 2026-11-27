@@ -1,6 +1,7 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { PageVisibility } from "@ella/contracts";
 import { pageSharingLabel } from "@ella/i18n/page-review";
+import { BeuiButton, BeuiSkeletonPulse } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { PageFrame } from "./PageFrame";
@@ -109,19 +110,29 @@ function PagePreview({
       ) : null}
       {drawn ? null : (
         // The page's shape until it draws, so the card never sits empty; still once it can't load.
-        <div
-          className={`absolute inset-0 flex flex-col gap-3 bg-card px-6 pt-6 ${failed ? "" : "motion-safe:animate-pulse"}`}
-        >
-          <div className="h-5 w-2/5 rounded-[6px] bg-foreground/[0.06]" />
-          <div className="h-3 w-3/5 rounded-[5px] bg-foreground/[0.05]" />
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            <div className="h-12 rounded-sm bg-foreground/[0.05]" />
-            <div className="h-12 rounded-sm bg-foreground/[0.05]" />
-            <div className="h-12 rounded-sm bg-foreground/[0.05]" />
-          </div>
+        <div className="absolute inset-0 bg-card px-6 pt-6">
           {failed ? (
-            <p className="text-center text-muted-foreground text-body">{t`This page couldn't load`}</p>
-          ) : null}
+            <div className="flex flex-col gap-3">
+              <div className="h-5 w-2/5 rounded-[6px] bg-foreground/[0.06]" />
+              <div className="h-3 w-3/5 rounded-[5px] bg-foreground/[0.05]" />
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                <div className="h-12 rounded-sm bg-foreground/[0.05]" />
+                <div className="h-12 rounded-sm bg-foreground/[0.05]" />
+                <div className="h-12 rounded-sm bg-foreground/[0.05]" />
+              </div>
+              <p className="text-center text-muted-foreground text-body">{t`This page couldn't load`}</p>
+            </div>
+          ) : (
+            <BeuiSkeletonPulse className="flex flex-col gap-3">
+              <div className="h-5 w-2/5 rounded-[6px] bg-foreground/[0.06]" />
+              <div className="h-3 w-3/5 rounded-[5px] bg-foreground/[0.05]" />
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                <div className="h-12 rounded-sm bg-foreground/[0.05]" />
+                <div className="h-12 rounded-sm bg-foreground/[0.05]" />
+                <div className="h-12 rounded-sm bg-foreground/[0.05]" />
+              </div>
+            </BeuiSkeletonPulse>
+          )}
         </div>
       )}
       <div className="absolute inset-x-0 bottom-0 h-[100px] bg-linear-to-b from-transparent to-card" />
@@ -187,7 +198,7 @@ export function PageCard({
         </div>
       </div>
       {onOpen ? (
-        <button
+        <BeuiButton
           type="button"
           aria-label={t`Open ${title}`}
           onClick={onOpen}

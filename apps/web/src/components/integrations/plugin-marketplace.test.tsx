@@ -48,6 +48,11 @@ vi.mock("@ella/ui-web", () => {
     </div>
   );
   return {
+    BeuiButton: ({ children, ...props }: ComponentProps<"button">) => (
+      <button type="button" data-beui="button" {...props}>
+        {children}
+      </button>
+    ),
     Disclosure: Container,
     Spinner: () => <span role="status" />,
     Button: ({

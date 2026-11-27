@@ -1,29 +1,22 @@
-import type { BotAvatarSet } from "@ella/contracts";
-import { BOT_NAME_MAX_LENGTH, resolveBotAvatarSet } from "@ella/contracts";
-import {
-  botLookState,
-  newBotLook,
-  newBotLookInput,
-  newBotPreviewIdentity,
-  ORGANIC_PREVIEW_IDENTITIES,
-} from "@ella/core";
+import { BOT_NAME_MAX_LENGTH } from "@ella/contracts";
+import { newBotLook } from "@ella/core";
 import { useLingui } from "@lingui/react/macro";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, BackHandler, ScrollView, Text, TextInput, View } from "react-native";
+import { AccessibilityInfo, BackHandler, ScrollView, Text, View } from "react-native";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
+import { EllaInput } from "../components/ui/beui/ella-input";
 import { selectedSpaceId } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import type { InboxBotOutcome } from "../lib/inbox/create-inbox-bot";
 import { askForModelBeforeFirstBot, createInboxBot } from "../lib/inbox/create-inbox-bot";
 import { openChatFromInbox } from "../lib/inbox/inbox-changes";
 import { useSideInsets } from "../lib/layout/side-insets";
-import { native, useMobileTokens } from "../lib/native/native";
-import { accountRpcQuery, useSave } from "../lib/query/query";
-import { useScreenQuery } from "../lib/query/screen-query";
+import { useMobileTokens } from "../lib/native/native";
+import { useSave } from "../lib/query/query";
 
 type NewBotInput = Parameters<typeof createInboxBot>[0]["input"];
 
@@ -33,12 +26,7 @@ export default function NewBot() {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const router = useRouter();
-  const params = useLocalSearchParams<{ spaceId?: string; avatarSet?: BotAvatarSet }>();
-  // The account's set: the server gives it to the new bot, so the preview draws it too. Home's
-  // copy can predate a change in Account settings, so the current one replaces it.
-  const meRead = useScreenQuery(accountRpcQuery("me"));
-  const currentSet = meRead.data ? resolveBotAvatarSet(meRead.data.botAvatarSet) : undefined;
-  const avatarSet = currentSet ?? resolveBotAvatarSet(params.avatarSet);
+  const params = useLocalSearchParams<{ spaceId?: string }>();
   const [name, setName] = useState("");
   const [look, setLook] = useState(newBotLook);
   // Once the screen is gone, a creation still in flight must not open the chat.
@@ -48,7 +36,6 @@ export default function NewBot() {
   // Create waits for the check made as the screen opened, so the model prompt shows once.
   const modelCheck = useRef<Promise<boolean>>(Promise.resolve(false));
   const trimmed = name.trim();
-  const identity = newBotPreviewIdentity(avatarSet, look);
   // The Space the bot is created in, kept from the Create tap so a later switch leaves it shown.
   const tappedIn = useRef<string | undefined>(undefined);
   const createdIn = tappedIn.current ?? params.spaceId ?? selectedSpaceId() ?? undefined;
@@ -95,12 +82,6 @@ export default function NewBot() {
     if (error) AccessibilityInfo.announceForAccessibility(error);
   }, [failure, error]);
 
-  // The logo has no studio shapes; drop one picked while the Original set was shown.
-  useEffect(() => {
-    if (currentSet === "ella")
-      setLook((current) => ({ ...current, color: botLookState(current.color).color }));
-  }, [currentSet]);
-
   useEffect(() => {
     gone.current = false;
     // A first bot needs a model; ask before the form is filled in rather than after.
@@ -128,7 +109,7 @@ export default function NewBot() {
     if (!trimmed) return;
     started.current = true;
     tappedIn.current = createdIn;
-    creation.run({ name: trimmed, ...newBotLookInput(avatarSet, look) });
+    creation.run({ name: trimmed, ...look });
   }
 
   return (
@@ -148,9 +129,9 @@ export default function NewBot() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
-          <BotAvatar color={look.color} identity={identity} avatarSet={avatarSet} size={96} />
+          <BotAvatar color={look.color} identity={look.id} size={96} />
         </View>
-        <TextInput
+        <EllaInput
           autoFocus
           accessibilityLabel={t`Name`}
           value={name}
@@ -163,10 +144,9 @@ export default function NewBot() {
           placeholderTextColor={tokens.mutedForeground}
           returnKeyType="done"
           onSubmitEditing={create}
+          classNames={{ field: "rounded-xl" }}
           style={{
             height: 56,
-            borderRadius: 11,
-            backgroundColor: native.fill,
             color: tokens.foreground,
             fontSize: 22,
             fontWeight: "600",
@@ -177,13 +157,10 @@ export default function NewBot() {
         <View style={{ marginTop: 24 }}>
           <BotLookPicker
             value={look.color}
-            identity={identity}
-            organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
-            avatarSet={avatarSet}
+            identity={look.id}
+           
             disabled={pending}
-            onChange={(color, picked) => {
-              setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
-            }}
+            onChange={(color) => setLook((current) => ({ ...current, color }))}
           />
         </View>
         {error ? (

@@ -3,8 +3,9 @@ import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Text, View } from "react-native";
 import { Thread } from "../components/thread/thread-screen";
+import { EllaButton } from "../components/ui/beui/ella-button";
 import { currentApiBase, selectedSpaceId } from "../lib/api/api";
 import {
   currentReadySessionGeneration,
@@ -152,9 +153,12 @@ export default function ThreadRoute() {
           <Text style={{ color: tokens.foreground, fontSize: 16 }}>
             {t`Could not switch spaces`}
           </Text>
-          <Pressable accessibilityRole="button" onPress={() => router.replace("/")}>
-            <Text style={{ color: tokens.foreground, fontSize: 16 }}>{t`Return to inbox`}</Text>
-          </Pressable>
+          <EllaButton
+            label={t`Return to inbox`}
+            variant="ghost"
+            size="sm"
+            onPress={() => router.replace("/")}
+          />
         </View>
       )}
     </View>

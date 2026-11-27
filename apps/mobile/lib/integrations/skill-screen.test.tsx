@@ -25,6 +25,16 @@ vi.mock("../appearance/appearance", () => ({
 vi.mock("../native/native", () => ({
   native: {},
   useThemedStyles: (create: () => unknown) => create(),
+  useMobileTokens: () => ({
+    primary: "#111",
+    primaryForeground: "#fff",
+    mutedForeground: "#666",
+    border: "#ddd",
+    destructive: "#c00",
+    destructiveFill: "#c00",
+    destructiveForeground: "#fff",
+    link: "#06c",
+  }),
 }));
 vi.mock("../api/api", () => ({
   rpc: mocks.rpc,
@@ -65,6 +75,12 @@ vi.mock("../../components/native/native-action-button", () => ({
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      announceForAccessibility: () => undefined,
+    },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     View,
     ScrollView: View,
     Text: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
@@ -86,7 +102,10 @@ vi.mock("react-native", () => {
       />
     ),
     Alert: { alert: mocks.alert },
-    Platform: { OS: "ios" },
+    Platform: {
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+      OS: "ios",
+    },
     StyleSheet: { create: (styles: unknown) => styles },
   };
 });

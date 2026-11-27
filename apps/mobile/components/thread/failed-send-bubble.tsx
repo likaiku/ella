@@ -1,7 +1,7 @@
-import { useLingui } from "@lingui/react/macro";
 import { isModelRequiredSendError } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
-import { Alert, Image, Platform, Pressable, Text, View } from "react-native";
+import { useLingui } from "@lingui/react/macro";
+import { Alert, Image, Platform, Text, View } from "react-native";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { withUserBubble } from "../../lib/messages/user-bubble";
 import { openModelSettings } from "../../lib/models/model-settings";
@@ -9,6 +9,7 @@ import { showIOSActionSheet } from "../../lib/native/ios-action-sheet";
 import { useMobileTokens } from "../../lib/native/native";
 import type { SendAttempt } from "../../lib/thread/send/thread-feedback";
 import { NativeSymbol } from "../native/native-symbol";
+import { ButtonRoot } from "../ui/beui/components/button/button";
 
 export function FailedSendBubble({
   attempt,
@@ -97,8 +98,7 @@ export function FailedSendBubble({
   }
 
   return (
-    <Pressable
-      accessibilityRole="button"
+    <ButtonRoot
       accessibilityLabel={messageLabel ? `${messageLabel}. ${caption}` : caption}
       accessibilityHint={sending ? undefined : t`Long press to delete`}
       accessibilityState={{ disabled: sending }}
@@ -107,6 +107,9 @@ export function FailedSendBubble({
         attempt.imageConfirmation ? () => showActions(false) : retryable ? onRetry : undefined
       }
       onLongPress={() => showActions()}
+      variant="ghost"
+      size="sm"
+      className="border-0 p-0"
       style={{ alignSelf: "flex-end", maxWidth: "90%", marginTop: 12, gap: 4 }}
     >
       <View
@@ -165,6 +168,6 @@ export function FailedSendBubble({
         ) : null}
         <Text style={{ color, fontSize: 13 }}>{caption}</Text>
       </View>
-    </Pressable>
+    </ButtonRoot>
   );
 }

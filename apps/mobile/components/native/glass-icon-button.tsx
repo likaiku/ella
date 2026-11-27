@@ -1,9 +1,9 @@
 import type { ComponentProps } from "react";
 import type { ColorValue, StyleProp, ViewStyle } from "react-native";
-import { Platform, Pressable } from "react-native";
 import { androidRipple, withAlpha } from "../../lib/appearance/ripple";
 import { useMobileTokens } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
+import { EllaIconButton } from "../ui/beui/ella-button";
 import { GlassSurface } from "./glass-surface";
 import { NativeSymbol } from "./native-symbol";
 
@@ -54,28 +54,28 @@ export function GlassIconButton({
         selected && { backgroundColor: tokens.primary },
       ]}
     >
-      <Pressable
+      <EllaIconButton
         testID={testID}
-        accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         accessibilityState={
           selected === undefined && disabled === undefined ? undefined : { selected, disabled }
         }
         disabled={disabled}
-        // A small button still gets the 44-point tap target platforms recommend.
         hitSlop={Math.max(4, (44 - size) / 2)}
         android_ripple={androidRipple(withAlpha(iconColor, 0.14))}
         onPress={onPress}
-        style={({ pressed }) => ({
+        style={{
           flex: 1,
           alignItems: "center",
           justifyContent: "center",
-          ...(Platform.OS === "android" ? { borderRadius: size / 2, overflow: "hidden" } : null),
-          opacity: disabled ? 0.45 : pressed && Platform.OS !== "android" ? 0.6 : 1,
-        })}
-      >
-        <NativeSymbol ios={ios} android={android} size={iconSize} color={iconColor} />
-      </Pressable>
+          minWidth: size,
+          minHeight: size,
+          paddingHorizontal: 0,
+          backgroundColor: "transparent",
+          opacity: disabled ? 0.45 : 1,
+        }}
+        icon={<NativeSymbol ios={ios} android={android} size={iconSize} color={iconColor} />}
+      />
     </GlassSurface>
   );
 }

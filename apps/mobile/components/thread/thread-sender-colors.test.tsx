@@ -30,6 +30,18 @@ vi.mock("react-native-reanimated", () => ({
   withTiming: (value: number) => value,
 }));
 
+vi.mock("../ui/beui/components/button/button", () => ({
+  ButtonRoot: ({ children }: { children?: unknown }) => children,
+}));
+vi.mock("../ui/beui/components/card/card", () => ({
+  Card: ({ children }: { children?: unknown }) => children,
+}));
+vi.mock("../ui/beui/ella-card", () => ({ EllaCard: () => null }));
+vi.mock("../ui/beui/hooks/use-reduced-motion", () => ({
+  useReducedMotionPreference: () => true,
+}));
+vi.mock("../ui/beui/primitives/rise-in", () => ({ RiseIn: () => null }));
+
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
 vi.mock("../../lib/api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
@@ -54,6 +66,8 @@ vi.mock("../cards/ComputerCard", () => ({
   },
 }));
 // Cards this file doesn't exercise; each has its own tests.
+vi.mock("../cards/ToolQuestionCard", () => ({ ToolQuestionCard: () => null }));
+vi.mock("../cards/OutgoingDraftCard", () => ({ OutgoingDraftCard: () => null }));
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AskActions", () => ({ AskActions: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
@@ -69,6 +83,10 @@ vi.mock("../cards/change-undo", () => ({
 vi.mock("../cards/McpApprovalCard", () => ({ McpApprovalCard: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../native/native-action-button", () => ({ NativeActionButton: () => null }));
+vi.mock("./special-message-card", () => ({
+  isSpecialMessageBlock: () => false,
+  SpecialMessageCard: () => null,
+}));
 
 import { hasSenderLabelContent, MessageBubble } from "./message-bubble";
 

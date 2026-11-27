@@ -33,6 +33,35 @@ vi.mock("react-native", () => ({
     ),
   StyleSheet: { create: (styles: unknown) => styles },
 }));
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaIconButton: ({
+    accessibilityLabel,
+    onPress,
+    icon,
+    style,
+  }: {
+    accessibilityLabel: string;
+    onPress: () => void;
+    icon: ReactNode;
+    style: unknown;
+  }) =>
+    createElement(
+      "rn-pressable",
+      {
+        role: "button",
+        "aria-label": accessibilityLabel,
+        onClick: onPress,
+        "data-component": "EllaIconButton",
+        "data-style": JSON.stringify(
+          Object.assign(
+            { minWidth: 44, minHeight: 44, paddingHorizontal: 0 },
+            ...(Array.isArray(style) ? style : [style]),
+          ),
+        ),
+      },
+      icon,
+    ),
+}));
 vi.mock("../../lib/native/native", () => ({
   useMobileTokens: () => ({ mutedForeground: "muted" }),
 }));
@@ -66,6 +95,7 @@ async function renderButton(code: string) {
 
 it("is a button named Copy code with the copy symbol", async () => {
   const view = await renderButton("npm test");
+  expect(view.button()?.getAttribute("data-component")).toBe("EllaIconButton");
   expect(view.button()?.getAttribute("role")).toBe("button");
   expect(view.button()?.getAttribute("aria-label")).toBe("Copy code");
   expect(view.symbol()?.getAttribute("data-ios")).toBe("doc.on.doc");
@@ -108,11 +138,13 @@ it("stays a copy button when the clipboard refuses", async () => {
   await view.unmount();
 });
 
-it("aligns the icon with the code padding inside a 40pt hit target", async () => {
+it("aligns the icon with the code padding inside an accessible hit target", async () => {
   const view = await renderButton("npm test");
   expect(JSON.parse(view.button()?.getAttribute("data-style") ?? "{}")).toMatchObject({
     width: 40,
     height: 40,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: "flex-end",
     paddingRight: 10,
     justifyContent: "center",

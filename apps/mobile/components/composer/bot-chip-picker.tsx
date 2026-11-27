@@ -1,12 +1,15 @@
+import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "@ella/contracts";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN } from "@ella/contracts";
 import { useState } from "react";
-import { AccessibilityInfo, Pressable, Text, TextInput, View } from "react-native";
+import { AccessibilityInfo, Text, View } from "react-native";
 import type { MobileBot } from "../../lib/api/mobile-types";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { BotAvatar } from "../bots/bot-avatar";
 import { NativeSymbol } from "../native/native-symbol";
+import { ButtonRoot } from "../ui/beui/components/button/button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaInput } from "../ui/beui/ella-input";
 
 export function BotChipPicker({
   bots,
@@ -45,34 +48,36 @@ export function BotChipPicker({
         {selected.map((id) => {
           const bot = bots.find((item) => item.id === id);
           return bot ? (
-            <Pressable
+            <ButtonRoot
               key={id}
-              accessibilityRole="button"
+              size="sm"
+              variant="ghost"
               accessibilityLabel={t`Remove ${ph({ name: bot.name })}`}
               onPress={() => remove(id)}
-              style={({ pressed }) => ({
+              style={{
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 6,
                 padding: 5,
                 borderRadius: 16,
                 backgroundColor: native.fillPressed,
-                opacity: pressed ? 0.6 : 1,
+                borderColor: "transparent",
                 maxWidth: "100%",
-              })}
+              }}
             >
               <BotAvatar color={bot.color} avatarSet={bot.avatarSet} identity={id} size={20} />
               <Text numberOfLines={1} style={{ color: tokens.foreground, flexShrink: 1 }}>
                 {bot.name}
               </Text>
               <NativeSymbol ios="xmark" android="close" size={12} color={tokens.mutedForeground} />
-            </Pressable>
+            </ButtonRoot>
           ) : null;
         })}
-        <TextInput
+        <EllaInput
           autoFocus
           value={query}
           onChangeText={setQuery}
+          accessibilityLabel={selected.length ? t`Add another` : t`Search bots`}
           placeholder={selected.length ? t`Add another` : t`Search bots`}
           placeholderTextColor={tokens.mutedForeground}
           returnKeyType="search"
@@ -84,11 +89,10 @@ export function BotChipPicker({
           onKeyPress={({ nativeEvent }) => {
             if (nativeEvent.key === "Backspace" && !query) onChange(selected.slice(0, -1));
           }}
+          disableAnimation
+          containerStyle={{ flexGrow: 1, flexShrink: 1, minWidth: 100 }}
           style={{
-            flexGrow: 1,
-            minWidth: 100,
-            minHeight: 32,
-            color: tokens.foreground,
+            minHeight: 44,
             fontSize: 16,
             padding: 0,
           }}
@@ -96,9 +100,9 @@ export function BotChipPicker({
       </View>
       <View style={{ marginTop: 12 }}>
         {available.map((bot) => (
-          <Pressable
+          <EllaCard
             key={bot.id}
-            accessibilityRole="button"
+            tone="plain"
             accessibilityLabel={bot.name}
             onPress={() => {
               if (selected.length >= GROUP_MEMBER_MAX) {
@@ -110,13 +114,12 @@ export function BotChipPicker({
               onChange([...selected, bot.id]);
               setQuery("");
             }}
-            style={({ pressed }) => ({
+            style={{
               flexDirection: "row",
               alignItems: "center",
               gap: 12,
               paddingVertical: 12,
-              opacity: pressed ? 0.6 : 1,
-            })}
+            }}
           >
             <BotAvatar
               color={bot.color}
@@ -126,7 +129,7 @@ export function BotChipPicker({
               status={bot.status}
             />
             <Text style={{ color: tokens.foreground, fontSize: 16, flex: 1 }}>{bot.name}</Text>
-          </Pressable>
+          </EllaCard>
         ))}
       </View>
     </View>

@@ -1,5 +1,6 @@
-import type { Bot, BotAvatarSet, BotSection, Group, Space } from "@ella/contracts";
+import type { Bot, BotSection, Group, Space } from "@ella/contracts";
 import {
+  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -101,7 +102,6 @@ export function ShellDialogs({
   openSpaceSettings,
   closeMobileSidebar,
   createBot,
-  botAvatarSet,
   clearOpenThread,
   discardChatAttachments,
   deleteRoutineDialogProps,
@@ -122,7 +122,6 @@ export function ShellDialogs({
   closeMobileSidebar: () => void;
   createBot: (input: CreateBotDialogInput, client: RpcClient) => Promise<void>;
   /** The account's set, which a new bot takes. */
-  botAvatarSet: BotAvatarSet;
   clearOpenThread: () => void;
   /** Drops a deleted chat's pending attachments with their previews. */
   discardChatAttachments: (threadKey: string) => void;
@@ -178,12 +177,17 @@ export function ShellDialogs({
           {/* Invisible anchor at the pointer position, mirroring the bot menu. */}
           <DropdownMenuTrigger
             render={
-              <button
-                type="button"
+              <Button
+                variant="text"
                 tabIndex={-1}
                 aria-hidden
-                className="fixed size-0 p-0 opacity-0"
-                style={{ left: spaceMenu.position.x, top: spaceMenu.position.y }}
+                className="fixed p-0 opacity-0"
+                style={{
+                  left: spaceMenu.position.x,
+                  top: spaceMenu.position.y,
+                  width: 0,
+                  height: 0,
+                }}
               />
             }
           />
@@ -337,7 +341,6 @@ export function ShellDialogs({
 
       {createBotOpen ? (
         <CreateBotDialog
-          avatarSet={botAvatarSet}
           onCancel={() => setCreateBotOpen(false)}
           onCreate={createBot}
         />

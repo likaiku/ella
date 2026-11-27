@@ -1,10 +1,10 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import type { LinkFavicons } from "@ella/chat-ui/web";
 import { LinkFaviconsContext, RemoteImagesContext } from "@ella/chat-ui/web";
 import { mobileMcpOAuthReturnUrl } from "@ella/contracts";
 import { analyticsScreen } from "@ella/core";
 import { Button } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Suspense,
   useEffect,
@@ -41,7 +41,7 @@ import { completeSsoCallback, SSO_CALLBACK_PATH } from "./lib/auth/sso-flow";
 import { getLabs, subscribeLabs } from "./lib/bootstrap";
 import { syncWebLogoAvatarIdentity } from "./lib/bots/logo-avatar-activity";
 import { syncCallIdentity } from "./lib/calls/call-session";
-import { analyticsSurface } from "./lib/platform/desktop";
+import { analyticsSurface, isMacDesktop } from "./lib/platform/desktop";
 import { identifyMonitoringUser } from "./lib/platform/monitoring";
 import { markAfterPaint, markOnce } from "./lib/platform/performance";
 import { lazyComponent } from "./lib/platform/preload-recovery";
@@ -49,15 +49,25 @@ import { remoteImagesPreference } from "./lib/preferences/remote-images-preferen
 import { QueryUserProvider, setQueryUser } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
-import { IntegrationSetupPage } from "./pages/integrations/IntegrationSetup";
-import { McpOAuthCallbackPage } from "./pages/integrations/McpOAuthCallback";
-import { SlackInstallCallbackPage } from "./pages/integrations/SlackInstallCallback";
-import { SharedPagePage } from "./pages/SharedPage";
 import { ShellPage } from "./pages/Shell";
 import { AppRailLayout } from "./pages/shell/app-rail";
 
 const PageReviewHost = lazyComponent(() =>
   import("./components/pages/PageReviewHost").then((module) => module.default),
+);
+const SharedPagePage = lazyComponent(() =>
+  import("./pages/SharedPage").then((module) => module.SharedPagePage),
+);
+const IntegrationSetupPage = lazyComponent(() =>
+  import("./pages/integrations/IntegrationSetup").then((module) => module.IntegrationSetupPage),
+);
+const McpOAuthCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/McpOAuthCallback").then((module) => module.McpOAuthCallbackPage),
+);
+const SlackInstallCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/SlackInstallCallback").then(
+    (module) => module.SlackInstallCallbackPage,
+  ),
 );
 const AuthPage = lazyComponent(() => import("./pages/auth/Auth").then((module) => module.AuthPage));
 const PasswordResetPage = lazyComponent(() =>
@@ -202,7 +212,13 @@ function SessionApp() {
                 path="/"
                 element={
                   <Navigate
-                    to={user ? "/app" : hasSignedInBefore() ? "/sign-in" : "/sign-up"}
+                    to={
+                      user
+                        ? "/app"
+                        : isMacDesktop() || hasSignedInBefore()
+                          ? "/sign-in"
+                          : "/sign-up"
+                    }
                     replace
                   />
                 }

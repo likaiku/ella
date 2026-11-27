@@ -17,23 +17,53 @@ vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray) => parts.join("");
   return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
-vi.mock("@ella/ui-web", () => {
+vi.mock("@ella/ui-web", async () => {
+  const { Children, cloneElement, isValidElement } = await import("react");
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    BeuiCollapsibleIndicator: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
     BotAvatar: ({ identity }: { identity: string }) => <i data-avatar={identity} />,
-    Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
-    Collapsible: ({ open, children }: { open?: boolean; children?: ReactNode }) => (
-      <div data-open={open === undefined ? undefined : String(open)}>{children}</div>
+    Collapsible: ({
+      open,
+      onOpenChange,
+      children,
+    }: {
+      open?: boolean;
+      onOpenChange?: (open: boolean) => void;
+      children?: ReactNode;
+    }) => (
+      <div data-open={open === undefined ? undefined : String(open)}>
+        {Children.map(children, (child) =>
+          isValidElement<{ onToggle: () => void }>(child)
+            ? cloneElement(child, { onToggle: () => onOpenChange?.(!open) })
+            : child,
+        )}
+      </div>
     ),
     CollapsibleContent: Container,
-    CollapsibleTrigger: ({ children }: { children?: ReactNode }) => (
-      <button type="button">{children}</button>
+    CollapsibleTrigger: ({
+      children,
+      onToggle,
+    }: {
+      children?: ReactNode;
+      onToggle?: () => void;
+    }) => (
+      <button type="button" onClick={onToggle}>
+        {children}
+      </button>
     ),
+    Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
     GroupAvatar: () => <i data-avatar="group" />,
     Input: () => null,
     Label: Container,
     OptionSelect: () => null,
-    SectionHeading: ({ children }: { children: ReactNode }) => <h3>{children}</h3>,
+    SectionHeading: ({ children, onToggle }: { children?: ReactNode; onToggle?: () => void }) => (
+      <h3>
+        {isValidElement<{ onToggle?: () => void }>(children)
+          ? cloneElement(children, { onToggle })
+          : children}
+      </h3>
+    ),
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
   };
 });
@@ -128,6 +158,7 @@ it("groups attention, work and unread chats under folding headers", async () => 
   const container = document.createElement("div");
   const root = createRoot(container);
   const openBot = vi.fn();
+  const toggleSection = vi.fn();
   const writer = {
     id: "writer",
     name: "Writer",
@@ -145,6 +176,7 @@ it("groups attention, work and unread chats under folding headers", async () => 
             {...listProps}
             bots={[writer as never]}
             toggledSections={new Set(["activity:unread"])}
+            onToggleSection={toggleSection}
             onOpenBot={openBot}
           />
         </QueryClientProvider>,
@@ -163,8 +195,15 @@ it("groups attention, work and unread chats under folding headers", async () => 
       "false",
     );
     expect(section("Unread").querySelector("[data-open]")!.getAttribute("data-open")).toBe("true");
+    expect(section("Unread").querySelector("h3 button")).not.toBeNull();
     expect(container.textContent).not.toContain("Needs input");
-    await act(async () => section("Unread").querySelectorAll("button")[1]!.click());
+    await act(async () =>
+      section("Working").querySelector<HTMLButtonElement>("h3 button")!.click(),
+    );
+    expect(toggleSection).toHaveBeenCalledWith("activity:working");
+    await act(async () =>
+      section("Unread").querySelectorAll<HTMLButtonElement>("button")[1]!.click(),
+    );
     expect(openBot).toHaveBeenCalledWith(expect.objectContaining({ id: "writer" }));
   } finally {
     await act(async () => root.unmount());

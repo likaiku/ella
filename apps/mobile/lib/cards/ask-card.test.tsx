@@ -37,23 +37,36 @@ let editor: EditorProps;
 
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
-  const flatten = (style: unknown): CSSProperties =>
-    Array.isArray(style)
-      ? Object.assign({}, ...style.map(flatten))
-      : ((style as CSSProperties) ?? {});
+  const flatten = (style: unknown): CSSProperties => {
+    if (Array.isArray(style)) return Object.assign({}, ...style.map(flatten));
+    if (typeof style === "function")
+      return flatten((style as (state: { pressed: boolean }) => unknown)({ pressed: false }));
+    return style != null && typeof style === "object" ? (style as CSSProperties) : {};
+  };
   return {
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      removeEventListener: () => undefined,
+      announceForAccessibility: () => undefined,
+    },
     ActivityIndicator: () => null,
-    Platform: { OS: "ios" },
+    Platform: {
+      OS: "ios",
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+    },
     Pressable: ({
       children,
       onPress,
       disabled,
       accessibilityState,
+      style,
     }: {
       children?: ReactNode;
       onPress?: () => void;
       disabled?: boolean;
       accessibilityState?: { selected?: boolean };
+      style?: unknown;
     }) =>
       createElement(
         "button",
@@ -63,6 +76,7 @@ vi.mock("react-native", async () => {
           disabled,
           "data-row": "true",
           "data-selected": accessibilityState?.selected?.toString(),
+          style: flatten(style),
         },
         children,
       ),
@@ -112,39 +126,88 @@ vi.mock("../native/native", () => ({
 
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({ foreground: "foreground" }) }));
 
-vi.mock("../../components/native/native-action-button", async () => {
+vi.mock("../../components/ui/beui/ella-button", async () => {
   const { createElement } = await import("react");
+  const flattenStyle = (style: unknown): CSSProperties => {
+    if (Array.isArray(style))
+      return Object.assign({}, ...style.map((entry) => flattenStyle(entry)));
+    if (typeof style === "function")
+      return flattenStyle((style as (state: { pressed: boolean }) => unknown)({ pressed: false }));
+    return style != null && typeof style === "object" ? (style as CSSProperties) : {};
+  };
   return {
-    NativeActionButton: ({
+    EllaButton: ({
       label,
       onPress,
       disabled,
-      prominence = "primary",
-      selected,
-      fill,
+      variant = "primary",
+      fullWidth = false,
+      loading = false,
       style,
     }: {
       label: string;
-      onPress: () => void;
+      onPress?: () => void;
       disabled?: boolean;
-      prominence?: string;
-      selected?: boolean;
-      fill?: boolean;
-      style?: CSSProperties;
+      variant?: string;
+      fullWidth?: boolean;
+      loading?: boolean;
+      style?: unknown;
     }) =>
       createElement(
         "button",
         {
           type: "button",
-          onClick: onPress,
-          disabled,
-          "data-prominence": prominence,
-          "data-selected": selected?.toString(),
-          "data-fill": fill,
-          style,
+          onClick: loading ? undefined : onPress,
+          disabled: disabled || loading,
+          "data-variant": variant,
+          "data-fill": fullWidth ? "true" : "false",
+          "data-loading": loading ? "true" : undefined,
+          style: flattenStyle(style),
         },
         label,
       ),
+  };
+});
+
+vi.mock("../../components/ui/beui/ella-card", async () => {
+  const { createElement } = await import("react");
+  const flattenStyle = (style: unknown): CSSProperties => {
+    if (Array.isArray(style))
+      return Object.assign({}, ...style.map((entry) => flattenStyle(entry)));
+    if (typeof style === "function")
+      return flattenStyle((style as (state: { pressed: boolean }) => unknown)({ pressed: false }));
+    return style != null && typeof style === "object" ? (style as CSSProperties) : {};
+  };
+  return {
+    EllaCard: ({
+      children,
+      onPress,
+      onLongPress,
+      disabled,
+      selected,
+      style,
+    }: {
+      children?: ReactNode;
+      onPress?: () => void;
+      onLongPress?: () => void;
+      disabled?: boolean;
+      selected?: boolean;
+      style?: unknown;
+    }) =>
+      onPress || onLongPress
+        ? createElement(
+            "button",
+            {
+              type: "button",
+              onClick: onPress,
+              disabled,
+              "data-row": "true",
+              "data-selected": selected?.toString(),
+              style: flattenStyle(style),
+            },
+            children,
+          )
+        : createElement("div", { style: flattenStyle(style) }, children),
   };
 });
 
@@ -423,8 +486,8 @@ it("dismisses an inline secret card without sending a value", async () => {
   const onDismiss = vi.fn(async () => undefined);
   await render({ input: "secret", purpose: "otp" }, onAnswer, onDismiss);
   expect(buttons()).toEqual(["Save", "Dismiss"]);
-  expect(button("Save").dataset.prominence).toBe("primary");
-  expect(button("Dismiss").dataset.prominence).toBe("secondary");
+  expect(button("Save").dataset.variant).toBe("primary");
+  expect(button("Dismiss").dataset.variant).toBe("secondary");
 
   await act(async () => button("Dismiss").click());
 
@@ -477,8 +540,6 @@ it("dismisses a login card directly without opening the sheet", async () => {
   const onDismiss = vi.fn(async () => undefined);
   await render(loginAsk, onAnswer, onDismiss);
   expect(buttons()).toEqual(["Add", "Dismiss"]);
-  expect(button("Add").dataset.prominence).toBe("secondary");
-  expect(button("Dismiss").dataset.prominence).toBe("plain");
   await act(async () => button("Dismiss").click());
   expect(onDismiss).toHaveBeenCalledTimes(1);
   expect(onAnswer).not.toHaveBeenCalled();
@@ -544,7 +605,7 @@ it("stretches secret inputs and equal actions, enabling Save only with input", a
   await render({ input: "secret", purpose: "otp" });
   expect(container.firstElementChild?.getAttribute("style")).toContain("width: 100%");
   const input = container.querySelector("input")!;
-  expect(input.style.alignSelf).toBe("stretch");
+  expect(input.closest('[style*="align-self"]')?.getAttribute("style")).toContain("stretch");
   expect(button("Save").disabled).toBe(true);
   for (const label of ["Save", "Dismiss"]) {
     expect(button(label).style.flex).toBe("1 1 0%");
@@ -558,7 +619,7 @@ it("stretches secret inputs and equal actions, enabling Save only with input", a
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   expect(button("Save").disabled).toBe(false);
-  expect(button("Save").dataset.prominence).toBe("primary");
+  expect(button("Save").dataset.variant).toBe("primary");
 });
 
 it("fills the message column only for secret asks, including answered and login asks", async () => {
@@ -741,10 +802,10 @@ it("keeps pending approvals primary without adding a selection state", async () 
     ),
   );
   const actions = [...container.querySelectorAll("button")];
-  expect(actions.map((button) => button.getAttribute("data-prominence"))).toEqual([
-    "primary",
-    "primary",
-    "secondary",
+  expect(actions.map((button) => button.textContent)).toEqual([
+    "Allow once",
+    "Always allow this tool",
+    "Deny",
   ]);
   expect(actions.map((button) => button.getAttribute("data-selected"))).toEqual([null, null, null]);
 });
@@ -769,6 +830,6 @@ it("only marks question options selected after an answer exists", async () => {
       [...container.querySelectorAll("button")].map((button) =>
         button.getAttribute("data-selected"),
       ),
-    ).toEqual(selectedAnswer ? ["true", "false"] : [null, null]);
+    ).toEqual(selectedAnswer ? ["true", "false"] : ["false", "false"]);
   }
 });

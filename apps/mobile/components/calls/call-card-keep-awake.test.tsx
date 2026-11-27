@@ -84,6 +84,34 @@ vi.mock("react-native", () => {
     StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
   };
 });
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaButton: ({
+    label,
+    onPress,
+    disabled,
+  }: {
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+  }) => createElement("button", { type: "button", onClick: onPress, disabled }, label),
+  EllaIconButton: ({
+    accessibilityLabel,
+    onPress,
+  }: {
+    accessibilityLabel: string;
+    onPress: () => void;
+  }) =>
+    createElement("button", { type: "button", "aria-label": accessibilityLabel, onClick: onPress }),
+}));
+vi.mock("../ui/beui/ella-card", () => ({
+  EllaCard: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("../ui/beui/ella-motion", () => ({
+  BEUIAnimated: { View: ({ children }: { children?: ReactNode }) => <div>{children}</div> },
+  useBEUIReducedMotion: () => true,
+  useMotionClock: () => ({ value: 0 }),
+  useMotionStyle: (sample: () => unknown) => sample(),
+}));
 vi.mock("../native/glass-icon-button", () => ({
   GlassIconButton: ({
     accessibilityLabel,

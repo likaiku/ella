@@ -90,6 +90,47 @@ vi.mock("react-native", () => {
       ),
   };
 });
+vi.mock("../ui/beui/ella-card", () => ({
+  EllaCard: ({
+    children,
+    onPress,
+    accessibilityLabel,
+    disabled,
+    style,
+  }: {
+    children?: ReactNode;
+    onPress?: () => void;
+    accessibilityLabel?: string;
+    disabled?: boolean;
+    style?: Record<string, unknown>;
+  }) =>
+    createElement(
+      "button",
+      { type: "button", "aria-label": accessibilityLabel, onClick: onPress, disabled, style },
+      children,
+    ),
+}));
+vi.mock("../ui/beui/ella-input", () => ({
+  EllaInput: ({
+    value,
+    onChangeText,
+    editable,
+    disabled,
+    accessibilityLabel,
+  }: {
+    value?: string;
+    onChangeText?: (value: string) => void;
+    editable?: boolean;
+    disabled?: boolean;
+    accessibilityLabel?: string;
+  }) =>
+    createElement("input", {
+      value,
+      disabled: disabled || editable === false,
+      "aria-label": accessibilityLabel,
+      onInput: (event) => onChangeText?.(event.currentTarget.value),
+    }),
+}));
 vi.mock("../native/native-action-button", () => ({
   NativeActionButton: ({
     label,

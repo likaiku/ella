@@ -17,7 +17,7 @@ const dimensions = vi.hoisted(() => ({ fontScale: 1 }));
 const input = vi.hoisted(() => ({
   clear: vi.fn(),
   change: (_value: string) => {},
-  key: (_event: { nativeEvent: { key: string } }) => {},
+  key: (_event: { nativeEvent: { key: string; shiftKey?: boolean } }) => {},
   select: (_event: { nativeEvent: { selection: { start: number; end: number } } }) => {},
 }));
 const mentionApi = vi.hoisted(() => ({ rpc: vi.fn(), capture: vi.fn(), generation: 1 }));
@@ -88,6 +88,33 @@ function nativeText(node: ReactNode): string {
     .map(nativeText)
     .join("");
 }
+vi.mock("react-native-reanimated", () => {
+  const Surface = ({ children }: { children?: ReactNode }) => createElement("div", null, children);
+  return {
+    default: { View: Surface, createAnimatedComponent: (component: unknown) => component },
+    ReduceMotion: { System: "system", Never: "never" },
+    Easing: {
+      linear: (value: unknown) => value,
+      quad: "quad",
+      bezier: () => "bezier",
+    },
+    useAnimatedStyle: (sample: () => unknown) => sample(),
+    useReducedMotion: () => false,
+    useSharedValue: <T,>(value: T) => ({ value }),
+    withSpring: (value: unknown) => value,
+    withTiming: (value: unknown) => value,
+    withDelay: (value: unknown) => value,
+    withRepeat: (value: unknown) => value,
+    withSequence: (value: unknown) => value,
+    cancelAnimation: () => undefined,
+  };
+});
+vi.mock("uniwind", () => ({
+  useResolveClassNames: (className: string) => ({
+    color: className.includes("on-primary") ? "#fff" : "#141414",
+    backgroundColor: className.includes("primary") ? "#141414" : "#f2f2f2",
+  }),
+}));
 vi.mock("react-native", () => {
   const Surface = ({
     children,
@@ -108,13 +135,21 @@ vi.mock("react-native", () => {
     },
     useWindowDimensions: () => dimensions,
     View: Surface,
-    ActivityIndicator: () => null,
     ScrollView: Surface,
     Text: Surface,
+    Platform: { OS: "ios", select: (values: Record<string, unknown>) => values.ios },
+    StyleSheet: { create: (styles: object) => styles },
+    AccessibilityInfo: {
+      addEventListener: () => ({ remove: () => {} }),
+      isReduceMotionEnabled: () => Promise.resolve(false),
+      announceForAccessibility: () => {},
+    },
     Pressable: ({
       children,
       onPress,
       accessibilityLabel,
+      accessibilityRole,
+      accessibilityValue,
       accessible,
       disabled,
       style,
@@ -122,6 +157,8 @@ vi.mock("react-native", () => {
       children?: ReactNode;
       onPress: () => void;
       accessibilityLabel?: string;
+      accessibilityRole?: string;
+      accessibilityValue?: { text?: string };
       accessible?: boolean;
       disabled?: boolean;
       style?: object;
@@ -130,8 +167,10 @@ vi.mock("react-native", () => {
         "button",
         {
           type: "button",
-          onClick: onPress,
+          onClick: disabled ? undefined : onPress,
+          role: accessibilityRole,
           "aria-label": accessibilityLabel,
+          "aria-valuetext": accessibilityValue?.text,
           "data-accessible": accessible,
           disabled,
           "data-style": JSON.stringify(style),
@@ -453,14 +492,8 @@ describe("thread composer isolation", () => {
   function pickerRows() {
     return [...container.querySelectorAll<HTMLButtonElement>('button[aria-label^="@"]')];
   }
-  /** The accessibilityRole the composer passed to a rendered button's Pressable. */
   function roleOf(button: HTMLElement) {
-    // The mocked Pressable does not forward its role to the DOM, so read its React props.
-    const fiberKey = Object.keys(button).find((key) => key.startsWith("__reactFiber$"));
-    const fiber = (button as unknown as Record<string, { return: { memoizedProps: object } }>)[
-      fiberKey!
-    ]!;
-    return (fiber.return.memoizedProps as { accessibilityRole?: string }).accessibilityRole;
+    return button.getAttribute("role");
   }
 
   it("lists one row per bot with its avatar and name, at most five", () => {
@@ -1312,6 +1345,28 @@ describe("thread composer isolation", () => {
     expect(props.startVoiceCall).toHaveBeenCalledOnce();
   });
 
+  it("opens the model picker with its selected model and thinking level available to accessibility", () => {
+    const onPress = vi.fn();
+    render({ model: { label: "Swift", thinking: "Extended", onPress } });
+    press("Model: Swift");
+    expect(onPress).toHaveBeenCalledOnce();
+    expect(
+      container.querySelector('button[aria-label="Model: Swift"]')!.getAttribute("aria-valuetext"),
+    ).toBe("Extended");
+  });
+
+  it("keeps Enter and shift-enter as text entry instead of sending the draft", () => {
+    type("Hello");
+    act(() => input.key({ nativeEvent: { key: "Enter", shiftKey: false } }));
+    act(() => input.key({ nativeEvent: { key: "Enter", shiftKey: true } }));
+    expect(props.send).not.toHaveBeenCalled();
+    expect(composer.current!.snapshot().promptText).toBe("Hello");
+    type("Hello\nWorld");
+    press("Send");
+    expect(props.send).toHaveBeenCalledOnce();
+    expect(composer.current!.snapshot().promptText).toBe("Hello\nWorld");
+  });
+
   it("adds dictated words after the draft, and drops them once the draft is edited", () => {
     type("Remind me");
     press("Dictate");
@@ -1423,7 +1478,12 @@ describe("thread composer isolation", () => {
   );
 
   it("insets the call and send pills equally from the capsule's bottom and trailing edges", () => {
-    const style = (element: Element) => JSON.parse((element as HTMLElement).dataset.style!);
+    const style = (element: Element) => {
+      const value = JSON.parse((element as HTMLElement).dataset.style!);
+      return Array.isArray(value)
+        ? Object.assign({}, ...value.flat(Infinity).filter(Boolean))
+        : value;
+    };
     for (const label of ["Call", "Send"]) {
       if (label === "Send") type("Hello");
       const button = container.querySelector(`button[aria-label="${label}"]`)!;

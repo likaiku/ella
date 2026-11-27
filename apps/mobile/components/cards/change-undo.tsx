@@ -1,11 +1,11 @@
-import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@ella/contracts";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { Alert, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
-import { NativeActionButton } from "../native/native-action-button";
+import { EllaButton } from "../ui/beui/ella-button";
 
 type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
 
@@ -45,10 +45,10 @@ export function ChangeUndo({ block }: { block: AskBlock }) {
       <Text style={{ color: tokens.foreground }}>
         {instructionUpdate ? t`Instructions updated` : t`Settings updated`}
       </Text>
-      <NativeActionButton
+      <EllaButton
         label={restored ? t`Restored` : t`Undo`}
-        prominence="plain"
-        size="compact"
+        variant="ghost"
+        size="sm"
         disabled={undo.pending || restored}
         onPress={() => undo.run()}
       />

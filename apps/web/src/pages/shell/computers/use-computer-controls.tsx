@@ -1,13 +1,9 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import type { Bot, ComputerReleaseReason, Me, Run, ThreadSnapshot } from "@ella/contracts";
 import { isComputerAllowanceUsed } from "@ella/contracts";
-import {
-  COMPUTER_CONTROL_HEARTBEAT_MS,
-  COMPUTER_HEARTBEAT_MS,
-  isRetryableError,
-} from "@ella/core";
+import { COMPUTER_CONTROL_HEARTBEAT_MS, COMPUTER_HEARTBEAT_MS, isRetryableError } from "@ella/core";
 import { Button, Spinner } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ComputerMaintenanceActions } from "../../../components/computers/ComputerMaintenanceActions";
@@ -495,7 +491,7 @@ export function useComputerControls({
   const computerBooting =
     booting || computer?.state === "booting" ? (
       <span className="flex flex-col items-center gap-3">
-        <Spinner aria-hidden className="size-5 motion-reduce:animate-none" />
+        <Spinner aria-hidden className="size-5" />
         {t`Booting live desktop…`}
       </span>
     ) : null;

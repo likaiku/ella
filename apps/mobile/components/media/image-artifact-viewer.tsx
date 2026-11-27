@@ -1,16 +1,8 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import type { SharedValue } from "react-native-reanimated";
-import Animated, {
-  interpolateColor,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { errorText } from "../../lib/api/user-error";
@@ -25,7 +17,16 @@ import { imageDismissBackdropOpacity, shouldDismissImage } from "../../lib/messa
 import type { ImageSize } from "../../lib/messages/inline-image";
 import { fitImageSize } from "../../lib/messages/inline-image";
 import { iosAtLeast } from "../../lib/native/native-controls";
-import { GlassIconButton } from "../native/glass-icon-button";
+import { NativeSymbol } from "../native/native-symbol";
+import { EllaIconButton } from "../ui/beui/ella-button";
+import { EllaLoader } from "../ui/beui/ella-loader";
+import type { MotionValue } from "../ui/beui/ella-motion";
+import {
+  animateMotion,
+  BEUIAnimated,
+  useMotionStyle,
+  useMotionValue,
+} from "../ui/beui/ella-motion";
 
 export type ImageArtifactPreviewTarget = {
   artifactId: string;
@@ -55,30 +56,30 @@ function ZoomableImage({
   box: ImageSize;
   onClose: () => void;
   onError: () => void;
-  dismissY: SharedValue<number>;
+  dismissY: MotionValue<number>;
 }) {
-  const scale = useSharedValue(1);
-  const savedScale = useSharedValue(1);
-  const translateX = useSharedValue(0);
-  const translateY = useSharedValue(0);
-  const savedX = useSharedValue(0);
-  const savedY = useSharedValue(0);
+  const scale = useMotionValue<number>(1);
+  const savedScale = useMotionValue<number>(1);
+  const translateX = useMotionValue<number>(0);
+  const translateY = useMotionValue<number>(0);
+  const savedX = useMotionValue<number>(0);
+  const savedY = useMotionValue<number>(0);
 
-  const dismissible = useSharedValue(false);
-  const closing = useSharedValue(false);
-  const startX = useSharedValue(0);
-  const startY = useSharedValue(0);
+  const dismissible = useMotionValue<boolean>(false);
+  const closing = useMotionValue<boolean>(false);
+  const startX = useMotionValue<number>(0);
+  const startY = useMotionValue<number>(0);
 
   const restoreBackdrop = () => {
     "worklet";
-    dismissY.value = withSpring(0, { damping: 20, stiffness: 200 });
+    dismissY.value = animateMotion(dismissY, 0, "spring");
   };
   const resetToRest = () => {
     "worklet";
-    scale.value = withTiming(1);
+    scale.value = animateMotion(scale, 1);
     savedScale.value = 1;
-    translateX.value = withTiming(0);
-    translateY.value = withTiming(0);
+    translateX.value = animateMotion(translateX, 0);
+    translateY.value = animateMotion(translateY, 0);
     savedX.value = 0;
     savedY.value = 0;
     restoreBackdrop();
@@ -184,7 +185,7 @@ function ZoomableImage({
       if (!success) return;
       const next = savedScale.value > 1 ? 1 : DOUBLE_TAP_SCALE;
       resetToRest();
-      scale.value = withTiming(next);
+      scale.value = animateMotion(scale, next);
       savedScale.value = next;
     });
   const singleTap = Gesture.Tap()
@@ -196,7 +197,7 @@ function ZoomableImage({
     Gesture.Exclusive(doubleTap, singleTap),
     Gesture.Simultaneous(pinch, pan),
   );
-  const animatedStyle = useAnimatedStyle(() => ({
+  const animatedStyle = useMotionStyle(() => ({
     transform: [
       { translateX: translateX.value },
       { translateY: translateY.value + dismissY.value },
@@ -206,7 +207,7 @@ function ZoomableImage({
 
   return (
     <GestureDetector gesture={gesture}>
-      <Animated.Image
+      <BEUIAnimated.Image
         source={{ uri }}
         resizeMode="contain"
         style={[{ width: displayed.width, height: displayed.height }, animatedStyle]}
@@ -234,13 +235,10 @@ export function ImageArtifactViewer({
   const { t } = useLingui();
   const tokens = mobileTokens();
   const insets = useSafeAreaInsets();
-  const dismissY = useSharedValue(0);
-  const backdropStyle = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(
-      imageDismissBackdropOpacity(dismissY.value),
-      [0, 1],
-      ["transparent", tokens.background],
-    ),
+  const dismissY = useMotionValue(0);
+  const backdropStyle = useMotionStyle(() => ({
+    backgroundColor: tokens.background,
+    opacity: imageDismissBackdropOpacity(dismissY.value),
   }));
   const closed = useRef(false);
   const close = () => {
@@ -288,7 +286,7 @@ export function ImageArtifactViewer({
   return (
     // Insets come from the SafeAreaProvider mounted by app/image.tsx, seeded with the window
     // metrics so they are right on the first frame.
-    <Animated.View
+    <BEUIAnimated.View
       style={[
         styles.screen,
         backdropStyle,
@@ -307,18 +305,20 @@ export function ImageArtifactViewer({
           },
         ]}
       >
-        <GlassIconButton
+        <EllaIconButton
           accessibilityLabel={t`Close image`}
-          ios="xmark"
-          android="close"
-          iconSize={18}
+          icon={<NativeSymbol ios="xmark" android="close" color={tokens.foreground} />}
           onPress={close}
         />
-        <GlassIconButton
+        <EllaIconButton
           accessibilityLabel={t`Share ${ph({ name: target.name })}`}
-          ios="square.and.arrow.up"
-          android="share-social-outline"
-          iconSize={18}
+          icon={
+            <NativeSymbol
+              ios="square.and.arrow.up"
+              android="share-social-outline"
+              color={tokens.foreground}
+            />
+          }
           onPress={share}
         />
       </View>
@@ -344,13 +344,14 @@ export function ImageArtifactViewer({
         ) : state.status === "error" ? (
           <Text style={[styles.message, { color: tokens.mutedForeground }]}>{state.message}</Text>
         ) : (
-          <ActivityIndicator
+          <EllaLoader
+            size="large"
             color={tokens.mutedForeground}
             accessibilityLabel={t`Loading image…`}
           />
         )}
       </View>
-    </Animated.View>
+    </BEUIAnimated.View>
   );
 }
 

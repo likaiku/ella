@@ -20,7 +20,8 @@ vi.mock("@lingui/react/macro", () => {
     String.raw({ raw: parts }, ...values);
   return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
-vi.mock("@ella/ui-web", () => ({
+vi.mock("@ella/ui-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ella/ui-web")>()),
   Button: ({
     variant: _variant,
     size: _size,

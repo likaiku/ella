@@ -1,8 +1,8 @@
-import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import type { Bot } from "@ella/contracts";
 import { nextIncomingCall, respondToIncomingCall } from "@ella/core";
-import { BotAvatar, Button, defaultBotAvatarValue } from "@ella/ui-web";
+import { BeuiPulse, BotAvatar, Button, defaultBotAvatarValue } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Phone, PhoneOff } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -203,9 +203,9 @@ export function IncomingCall({
     >
       <div className="flex flex-1 flex-col items-center justify-center gap-5 md:flex-none md:flex-row md:justify-start md:gap-3.5">
         <span className="relative grid size-32 shrink-0 place-items-center md:size-14">
-          <span
+          <BeuiPulse
             aria-hidden="true"
-            className="absolute inset-0 animate-ping rounded-full border-2"
+            className="absolute inset-0 rounded-full border-2"
             style={{ borderColor: defaultBotAvatarValue(bot.color) }}
           />
           <span className="md:hidden">
@@ -235,7 +235,8 @@ export function IncomingCall({
       <div className="grid w-full max-w-80 grid-cols-2 gap-3 md:max-w-none">
         <Button
           variant="destructive"
-          className="h-14 text-body md:h-11"
+          size="touch"
+          className="text-body"
           disabled={busy}
           onClick={() => void settle()}
         >
@@ -244,7 +245,8 @@ export function IncomingCall({
         </Button>
         <Button
           disabled={busy}
-          className="h-14 bg-success text-body text-background hover:bg-success/90 md:h-11"
+          size="touch"
+          className="bg-success text-body text-background hover:bg-success/90 hover:text-background"
           onClick={() => void answer()}
         >
           <Phone className="size-5" aria-hidden="true" />

@@ -7,6 +7,10 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("react-native", () => ({
+  Platform: {
+    OS: "ios",
+    select: (values: Record<string, unknown>) => values.ios ?? values.default,
+  },
   ActivityIndicator: () => null,
   Alert: { alert: vi.fn() },
   Pressable: ({
@@ -38,6 +42,26 @@ vi.mock("react-native", () => ({
 vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../../lib/native/native", () => ({ native: {} }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaButton: ({
+    label,
+    onPress,
+    disabled,
+  }: {
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+  }) => createElement("button", { type: "button", disabled, onClick: onPress }, label),
+}));
+vi.mock("../ui/beui/ella-card", async () => {
+  const { createElement } = await import("react");
+  const { Pressable } = await import("react-native");
+  return {
+    EllaCard: ({ selected, ...props }: { selected?: boolean } & Record<string, unknown>) =>
+      createElement(Pressable, { ...props, accessibilityState: { selected } }),
+  };
+});
+vi.mock("../ui/beui/ella-loader", () => ({ EllaLoader: () => null }));
 vi.mock("../native/native-action-button", () => ({
   NativeActionButton: ({ label }: { label: string }) =>
     createElement("button", { type: "button" }, label),

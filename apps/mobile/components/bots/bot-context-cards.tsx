@@ -1,15 +1,18 @@
-import { useLingui } from "@lingui/react/macro";
 import { isEmptyBotMemory } from "@ella/contracts";
 import { writeSaved } from "@ella/core/query";
+import { useLingui } from "@lingui/react/macro";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
-import { native, useMobileTokens } from "../../lib/native/native";
+import { useMobileTokens } from "../../lib/native/native";
 import { queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
+import { Checkbox } from "../ui/beui/components/checkbox";
+import { EllaButton, EllaIconButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
 import { useTextEditDialog } from "./profile-edit-dialog";
 
 /** A bot's open work, or its memory notes; each shows only once it has something. */
@@ -63,7 +66,6 @@ export function BotContextCards({ botId, section }: { botId: string; section: "w
     if (title && !busy) change.run({ kind: "create", title });
   }
   const heading = { color: tokens.mutedForeground, fontSize: 12, fontWeight: "500" as const };
-  const card = { backgroundColor: native.fill, borderRadius: 12, padding: 16, gap: 12 };
   return (
     <>
       {work.length ? (
@@ -80,47 +82,26 @@ export function BotContextCards({ botId, section }: { botId: string; section: "w
             <Text accessibilityRole="header" style={heading}>
               {t`Open work`}
             </Text>
-            <Pressable
-              accessibilityRole="button"
+            <EllaIconButton
               accessibilityLabel={t`Add open work`}
-              style={{
-                minHeight: 44,
-                minWidth: 44,
-                justifyContent: "center",
-                alignItems: "flex-end",
-              }}
+              icon={
+                <NativeSymbol ios="plus" android="add" size={18} color={tokens.mutedForeground} />
+              }
               onPress={() => addWork.ask("", createWork)}
-            >
-              <NativeSymbol ios="plus" android="add" size={18} color={tokens.mutedForeground} />
-            </Pressable>
+            />
           </View>
-          <View style={card}>
+          <EllaCard tone="muted" style={{ padding: 16, gap: 12 }}>
             {(allWork ? work : work.slice(0, 5)).map((item) => (
               <View
                 key={item.id}
                 style={{ minHeight: 44, flexDirection: "row", gap: 12, alignItems: "center" }}
               >
-                <Pressable
+                <Checkbox
                   accessibilityLabel={`${t`Complete`} ${item.title}`}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: false }}
-                  hitSlop={11}
-                  style={{
-                    width: 22,
-                    minHeight: 22,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
+                  checked={false}
                   disabled={busy}
-                  onPress={() => change.run({ kind: "complete", itemId: item.id })}
-                >
-                  <NativeSymbol
-                    ios="circle"
-                    android="ellipse-outline"
-                    size={22}
-                    color={tokens.mutedForeground}
-                  />
-                </Pressable>
+                  onCheckedChange={() => change.run({ kind: "complete", itemId: item.id })}
+                />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: tokens.foreground, fontSize: 14 }}>{item.title}</Text>
                   {item.notes ? (
@@ -132,15 +113,14 @@ export function BotContextCards({ botId, section }: { botId: string; section: "w
               </View>
             ))}
             {!allWork && work.length > 5 ? (
-              <Pressable
-                accessibilityRole="button"
+              <EllaButton
+                variant="ghost"
+                label={t`Show more`}
                 onPress={() => setAllWork(true)}
-                style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}
-              >
-                <Text style={{ color: tokens.mutedForeground }}>{t`Show more`}</Text>
-              </Pressable>
+                style={{ minHeight: 44, alignSelf: "center" }}
+              />
             ) : null}
-          </View>
+          </EllaCard>
         </View>
       ) : null}
       {addWork.dialog}

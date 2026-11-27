@@ -13,14 +13,14 @@ vi.mock("react-native", () => ({
   Platform: platform,
   Alert: { prompt },
   Modal: () => null,
-  Pressable: () => null,
   Text: () => null,
-  TextInput: () => null,
   View: () => null,
 }));
 vi.mock("../../lib/native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
-vi.mock("../native/native-action-button", () => ({ NativeActionButton: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../ui/beui/ella-button", () => ({ EllaButton: () => null }));
+vi.mock("../ui/beui/ella-input", () => ({ EllaInput: () => null }));
+vi.mock("../ui/beui/components/button/button", () => ({ ButtonRoot: () => null }));
 
 type Buttons = { text: string; onPress?: (value?: string) => void }[];
 
@@ -82,7 +82,7 @@ describe("text edit dialog", () => {
 
   it("does not open the iOS prompt on Android", () => {
     platform.OS = "android";
-    ask("Old", vi.fn());
+    act(() => ask("Old", vi.fn()));
     expect(prompt).not.toHaveBeenCalled();
   });
 });

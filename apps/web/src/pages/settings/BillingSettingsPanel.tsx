@@ -1,5 +1,5 @@
+import { Button, Card, SectionHeading, Skeleton } from "@ella/ui-web";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import { Button, SectionHeading, Skeleton } from "@ella/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ModelCreditsSettings } from "../../components/billing/ModelCredits";
 import { billingDateLabel, formatBillingPrice } from "../../lib/billing/billing";
@@ -56,7 +56,7 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
     );
 
   return (
-    <div data-testid="billing-settings" className="rounded-xl border border-border px-4 py-4">
+    <Card data-testid="billing-settings" className="px-4 py-4">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           {status ? (
@@ -94,6 +94,6 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
           {portal.error ? t`Could not open billing` : t`Could not load billing`}
         </p>
       ) : null}
-    </div>
+    </Card>
   );
 }

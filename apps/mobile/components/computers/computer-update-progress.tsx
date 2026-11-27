@@ -1,26 +1,20 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { ComputerUpdate } from "@ella/contracts";
 import { COMPUTER_UPDATE_STAGES } from "@ella/contracts";
 import { computerUpdateNeedsAttention, computerUpdateStages } from "@ella/core";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { usePathname } from "expo-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import {
-  AccessibilityInfo,
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { AccessibilityInfo, Modal, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { computerUpdates } from "../../lib/computers/computer-updates";
 import { useMobileTokens } from "../../lib/native/native";
 import { GlassSurface } from "../native/glass-surface";
-import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaLoader } from "../ui/beui/ella-loader";
 
 export function ComputerUpdateProgress() {
   const { t } = useLingui();
@@ -67,9 +61,10 @@ export function ComputerUpdateProgress() {
     <>
       <View pointerEvents="box-none" style={[styles.pills, { top: insets.top + 8 }]}>
         {updates.map((update) => (
-          <Pressable
+          <EllaCard
             key={update.id}
-            accessibilityRole="button"
+            tone="plain"
+            accessibilityLabel={title(update)}
             onPress={() => {
               setError(false);
               computerUpdates.open(update.id);
@@ -83,7 +78,7 @@ export function ComputerUpdateProgress() {
               ]}
             >
               {!computerUpdateNeedsAttention(update) ? (
-                <ActivityIndicator color={tokens.foreground} />
+                <EllaLoader size="small" color={tokens.foreground} />
               ) : null}
               <View>
                 <Text style={{ color: tokens.foreground }}>{title(update)}</Text>
@@ -92,7 +87,7 @@ export function ComputerUpdateProgress() {
                 </Text>
               </View>
             </GlassSurface>
-          </Pressable>
+          </EllaCard>
         ))}
       </View>
       <Modal
@@ -118,7 +113,7 @@ export function ComputerUpdateProgress() {
                 return (
                   <View key={stage} style={styles.step}>
                     {index === current ? (
-                      <ActivityIndicator color={tokens.foreground} />
+                      <EllaLoader size="small" color={tokens.foreground} />
                     ) : (
                       <NativeSymbol
                         ios={index < current ? "checkmark.circle.fill" : "circle"}
@@ -145,9 +140,9 @@ export function ComputerUpdateProgress() {
               </Text>
             ) : null}
             {selected.status === "failed" ? (
-              <NativeActionButton
+              <EllaButton
                 label={t`Recover computer`}
-                busy={busy}
+                loading={busy}
                 onPress={() => {
                   setBusy(true);
                   setError(false);
@@ -158,10 +153,10 @@ export function ComputerUpdateProgress() {
                 }}
               />
             ) : null}
-            <NativeActionButton
+            <EllaButton
               label={selected.status === "failed" ? t`Dismiss` : t`Continue in Background`}
-              prominence="secondary"
-              fill
+              variant="secondary"
+              fullWidth
               onPress={() => {
                 if (selected.status === "failed")
                   void computerUpdates.dismiss(selected.id).catch(fail);

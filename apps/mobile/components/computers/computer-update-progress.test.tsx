@@ -43,6 +43,31 @@ vi.mock("../native/glass-surface", () => ({
   GlassSurface: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaButton: ({
+    label,
+    onPress,
+    disabled,
+    loading,
+  }: {
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+    loading?: boolean;
+  }) => (
+    <button type="button" disabled={disabled || loading} onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
+vi.mock("../ui/beui/ella-card", () => ({
+  EllaCard: ({ children, onPress }: { children?: ReactNode; onPress?: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {children}
+    </button>
+  ),
+}));
+vi.mock("../ui/beui/ella-loader", () => ({ EllaLoader: () => <span>Loading</span> }));
 vi.mock("../native/native-action-button", () => ({
   NativeActionButton: ({
     label,

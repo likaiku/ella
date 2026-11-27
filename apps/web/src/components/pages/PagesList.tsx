@@ -4,11 +4,13 @@ import { PAGE_TITLE_MAX_LENGTH } from "@ella/contracts";
 import { uniquePages } from "@ella/core";
 import { pageSharingLabel } from "@ella/i18n/page-review";
 import {
+  BeuiButton,
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Input,
   SectionHeading,
   Spinner,
 } from "@ella/ui-web";
@@ -158,8 +160,8 @@ function OwnerPages({
           <span className="grid size-8 shrink-0 place-items-center rounded-sm bg-muted">
             <PageIcon className="h-5 w-4" />
           </span>
-          <input
-            // biome-ignore lint/a11y/noAutofocus: the field appears because Rename was chosen.
+          <Input
+            size="sm"
             autoFocus
             aria-label={t`Page title`}
             value={renaming.draft}
@@ -178,11 +180,11 @@ function OwnerPages({
                 setRenaming(null);
               }
             }}
-            className="h-8 min-w-0 flex-1 rounded-sm bg-background px-2 text-body text-foreground ring-1 ring-ring outline-none"
+            className="min-w-0 flex-1 rounded-sm bg-background text-body text-foreground ring-1 ring-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           />
         </div>
       ) : (
-        <button
+        <BeuiButton
           type="button"
           onClick={() => openPage(page.id)}
           className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -199,12 +201,18 @@ function OwnerPages({
               <span>{formatRelativeTime(page.updatedAt)}</span>
             </span>
           </span>
-        </button>
+        </BeuiButton>
       )}
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label={t`Actions for ${page.title}`}
-          className="me-1 grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="me-1 rounded-full text-muted-foreground"
+            />
+          }
         >
           <MoreHorizontal className="size-4" />
         </DropdownMenuTrigger>
@@ -279,14 +287,15 @@ function OwnerPages({
       <section data-testid="bot-pages">
         <SectionHeading variant="label" className="mb-2 flex min-h-6 items-center">
           {more ? (
-            <button
-              type="button"
+            <Button
+              variant="text"
+              size="sm"
               onClick={preview.onOpenAll}
               className="flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Trans>Pages</Trans>
               <ChevronRight aria-hidden="true" className="size-3.5 rtl:rotate-180" />
-            </button>
+            </Button>
           ) : (
             <Trans>Pages</Trans>
           )}
@@ -301,15 +310,17 @@ function OwnerPages({
   return (
     <div data-testid="bot-pages" className="flex flex-col gap-3">
       {searchable ? (
+        // biome-ignore lint/a11y/noLabelWithoutControl: the shared Input inside is the control.
         <label className="flex h-9 items-center gap-2 rounded-md bg-muted px-2.5 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
           <Search aria-hidden="true" className="size-4 shrink-0" />
-          <input
+          <Input
             type="search"
+            size="lg"
             aria-label={t`Find a page`}
             placeholder={t`Find a page`}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            className="min-w-0 flex-1 bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground"
+            className="min-w-0 flex-1 border-0 bg-transparent text-body text-foreground shadow-none outline-none placeholder:text-muted-foreground focus-visible:ring-0"
           />
         </label>
       ) : null}

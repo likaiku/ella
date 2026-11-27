@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { NavLink } from "@ella/contracts";
 import { ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@ella/contracts";
 import {
@@ -9,6 +8,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   BookOpen,
   Building2,
@@ -108,12 +108,15 @@ export function SidebarFooter({
     if (!pill || !label || typeof ResizeObserver === "undefined") return;
     const measure = () => {
       const style = getComputedStyle(pill);
+      const gap = Number.parseFloat(style.columnGap);
+      // No layout yet (a just-mounted or hidden sidebar) is not a narrow one.
+      if (!pill.clientWidth || !Number.isFinite(gap)) return;
       const available =
         pill.clientWidth -
         Number.parseFloat(style.paddingLeft) -
         Number.parseFloat(style.paddingRight) -
         label.scrollWidth -
-        Number.parseFloat(style.columnGap);
+        gap;
       setMarkCount(sidebarMarkCount(available));
     };
     const observer = new ResizeObserver(measure);
@@ -151,7 +154,7 @@ export function SidebarFooter({
             side="top"
             sideOffset={8}
             align="start"
-            className="max-h-(--available-height) w-[295px] max-w-[calc(100vw-69px)] gap-0 overflow-y-auto p-1 *:shrink-0 data-closed:animate-none"
+            className="max-h-(--available-height) w-[295px] max-w-[calc(100vw-69px)] gap-0 overflow-y-auto p-1 *:shrink-0"
           >
             <div
               data-testid="account-menu-header"

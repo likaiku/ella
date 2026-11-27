@@ -8,7 +8,6 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { Linking } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as Api from "../../lib/api/api";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 
 vi.mock("react-native", async () => {
@@ -30,6 +29,7 @@ vi.mock("react-native", async () => {
       accessibilityRole,
       accessibilityLabel,
       ref,
+      testID,
     }: {
       children?: ReactNode;
       style?: unknown;
@@ -41,6 +41,7 @@ vi.mock("react-native", async () => {
       accessibilityRole?: string;
       accessibilityLabel?: string;
       ref?: Ref<unknown>;
+      testID?: string;
     }) => {
       useImperativeHandle(ref, () => ({
         measureInWindow: (done: (...values: number[]) => void) => done(0, 100, 300, 200),
@@ -55,6 +56,7 @@ vi.mock("react-native", async () => {
           disabled,
           role: accessibilityRole,
           "aria-label": accessibilityLabel,
+          "data-component": testID,
           onClick: onPress,
           onContextMenu: onLongPress,
         },
@@ -76,15 +78,77 @@ vi.mock("react-native", async () => {
 });
 
 vi.mock("react-native-reanimated", async () => {
-  const { View } = await import("react-native");
+  const shared = await import("../../test-support/reanimated-mock");
   return {
-    default: { View },
-    useAnimatedStyle: (style: () => unknown) => style(),
+    ...shared,
     useReducedMotion: () => true,
     useSharedValue: (value: number) => ({ value }),
     withTiming: (value: number) => value,
   };
 });
+
+vi.mock("../ui/beui/components/button/button", async () => {
+  const { createElement } = await import("react");
+  const { Pressable } = await import("react-native");
+  return {
+    ButtonRoot: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
+      createElement(Pressable, { ...props, testID: "ButtonRoot" }, children),
+  };
+});
+vi.mock("../ui/beui/ella-button", async () => {
+  const { createElement } = await import("react");
+  const { ButtonRoot } = await import("../ui/beui/components/button/button");
+  return {
+    EllaButton: ({ label, children, ...props }: { label: string } & Record<string, unknown>) =>
+      createElement(ButtonRoot, props, label),
+    EllaIconButton: (props: Record<string, unknown>) => createElement(ButtonRoot, props),
+  };
+});
+vi.mock("../ui/beui/components/card/card", async () => {
+  const { createElement } = await import("react");
+  const { Pressable, View } = await import("react-native");
+  return {
+    Card: ({
+      onPress,
+      selected,
+      disabled,
+      children,
+      ...props
+    }: {
+      onPress?: () => void;
+      selected?: boolean;
+      disabled?: boolean;
+      children?: ReactNode;
+    } & Record<string, unknown>) =>
+      onPress
+        ? createElement(
+            Pressable,
+            {
+              ...props,
+              testID: "Card",
+              onPress,
+              disabled,
+              accessibilityState: { selected, disabled },
+            },
+            children,
+          )
+        : createElement(View, { ...props, testID: "Card" }, children),
+  };
+});
+vi.mock("../ui/beui/ella-card", async () => ({
+  EllaCard: (await import("../ui/beui/components/card/card")).Card,
+}));
+vi.mock("../ui/beui/ella-loader", () => ({ EllaLoader: () => null }));
+vi.mock("../ui/beui/ella-motion", () => ({
+  BEUIAnimated: { View: "div", Text: "span" },
+  useMotionStyle: (sample: () => unknown) => sample(),
+}));
+vi.mock("../ui/beui/hooks/use-reduced-motion", () => ({
+  useReducedMotionPreference: () => true,
+}));
+vi.mock("../ui/beui/primitives/rise-in", async () => ({
+  RiseIn: (await import("react-native")).View,
+}));
 
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
@@ -106,6 +170,8 @@ vi.mock("@ella/chat-ui/native", () => ({
   useNativeLinkConfirm: () => linkConfirm,
 }));
 
+vi.mock("./peer-receipt-line", () => ({ PeerReceiptLine: () => null }));
+vi.mock("../cards/ask-receipt", () => ({ AskReceiptView: () => null }));
 vi.mock("../messages/message-caption", () => ({
   MessageCaption: ({ text }: { text: string }) => <span>{text}</span>,
 }));
@@ -136,6 +202,8 @@ vi.mock("../native/native-action-button", () => ({
   ),
 }));
 // Cards this file doesn't exercise; each has its own tests.
+vi.mock("../cards/ToolQuestionCard", () => ({ ToolQuestionCard: () => null }));
+vi.mock("../cards/OutgoingDraftCard", () => ({ OutgoingDraftCard: () => null }));
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
 vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
@@ -154,10 +222,20 @@ vi.mock("../cards/change-undo", () => ({
   isUndoableChange: () => false,
 }));
 
-vi.mock("../../lib/api/api", async (original) => ({
-  ...(await original<typeof Api>()),
-  rpc: vi.fn(async () => ({ ok: true })),
-}));
+vi.mock("../../lib/api/api", async () => {
+  const { currentSessionGeneration } = await import("../../lib/api/session");
+  return {
+    rpc: vi.fn(async () => ({ ok: true })),
+    currentApiBase: () => "http://api.test",
+    selectedSpaceId: () => "space-1",
+    // What a save pins is the session it was sent in, so a stub generation would be refused.
+    captureApiRequestContext: async () => ({
+      apiBase: "http://api.test",
+      sessionGeneration: currentSessionGeneration(),
+      headers: { "x-ella-space-id": "space-1" },
+    }),
+  };
+});
 
 import { rpc } from "../../lib/api/api";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
@@ -231,6 +309,23 @@ describe("thread cards", () => {
     status: "finished",
   };
   const text = (value: string): MessageBlock => ({ kind: "text", text: value });
+
+  it("uses a canonical button for an attachment and keeps its long press", () => {
+    const onLongPress = vi.fn();
+    renderBlocks(
+      [{ kind: "image", artifactId: "image-1", name: "Photo", mimeType: "image/svg+xml" }],
+      {
+        actionProps: { onLongPress },
+      },
+    );
+    const button = container.querySelector('[data-component="ButtonRoot"]');
+    expect(button).not.toBeNull();
+    expect(button?.textContent).toContain("Photo");
+    act(() => {
+      button?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    });
+    expect(onLongPress).toHaveBeenCalledOnce();
+  });
 
   function renderBlocks(blocks: MessageBlock[], overrides = {}, role: "bot" | "user" = "bot") {
     act(() =>

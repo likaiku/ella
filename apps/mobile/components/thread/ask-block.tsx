@@ -6,7 +6,7 @@ import { fontWeight, typeScale } from "@ella/ui-tokens";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useRef, useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { plainAskTitle } from "../../lib/cards/ask-title";
@@ -15,8 +15,10 @@ import { secretDestinationLabel, siteHost } from "../../lib/vault/secret-destina
 import { secretFieldTraits } from "../../lib/vault/secret-field-traits";
 import { vaultKindSymbol } from "../../lib/vault/vault";
 import { SecretAskSheet } from "../cards/secret-ask-sheet";
-import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaInput } from "../ui/beui/ella-input";
 import { VaultItemEditor } from "../vault/vault-item-editor";
 import { VaultTile } from "../vault/vault-tile";
 import type { MessageActionProps } from "./message-bubble";
@@ -177,24 +179,22 @@ export function AskBlock({
               </Text>
             </View>
           ) : canAnswer && !ownerOnly ? (
-            <NativeActionButton
+            <EllaButton
               label={t`Add`}
+              variant="secondary"
+              size="sm"
               disabled={submitting}
-              fill={false}
-              prominence="secondary"
-              size="compact"
               onPress={openSheet}
             />
           ) : null}
         </View>
         {!answered && canAnswer && !ownerOnly && canDismiss ? (
           <View style={askInputStyles.buttons}>
-            <NativeActionButton
+            <EllaButton
               label={t`Dismiss`}
+              variant="ghost"
+              size="sm"
               disabled={submitting}
-              fill={false}
-              prominence="plain"
-              size="compact"
               onPress={() => void dismiss()}
             />
           </View>
@@ -244,13 +244,12 @@ export function AskBlock({
   }
 
   return (
-    <View
+    <EllaCard
+      padded
       style={{
         width: secretInput ? "100%" : "90%",
         borderRadius: 18,
-        backgroundColor: tokens.card,
-        paddingHorizontal: 16,
-        paddingVertical: 14,
+        borderWidth: 0,
         gap: 10,
       }}
     >
@@ -297,41 +296,39 @@ export function AskBlock({
         </Text>
       ) : !secretInput ? null : canAnswer && ownerOnly ? null : canAnswer ? (
         <>
-          <TextInput
+          <EllaInput
             accessibilityLabel={secretInput ? secretLabel : t`Type your answer`}
             value={answer}
             onChangeText={setAnswer}
             placeholder={secretInput ? secretLabel : t`Type your answer`}
-            placeholderTextColor={tokens.faintForeground}
             secureTextEntry={secretInput}
             autoComplete="off"
             {...(secretInput ? secretFieldTraits(ask.purpose, ask.credential) : {})}
             autoCorrect={secretInput ? false : undefined}
             autoCapitalize={secretInput ? "none" : "sentences"}
-            editable={!submitting}
+            disabled={submitting}
             onSubmitEditing={() => void submit()}
-            style={[
+            containerStyle={[
               askInputStyles.field,
               secretInput ? { alignSelf: "stretch" } : undefined,
-              { borderColor: tokens.border, color: tokens.foreground },
             ]}
           />
           <View style={askInputStyles.buttons}>
-            <NativeActionButton
+            <EllaButton
               label={submitLabel}
               disabled={incomplete}
-              busy={submitting}
-              fill={secretInput}
+              loading={submitting}
+              fullWidth={secretInput}
               style={secretInput ? askInputStyles.button : undefined}
               onPress={() => void submit()}
             />
             {secretInput && canDismiss ? (
-              <NativeActionButton
+              <EllaButton
                 label={t`Dismiss`}
+                variant="secondary"
                 disabled={submitting}
-                fill={secretInput}
+                fullWidth={secretInput}
                 style={secretInput ? askInputStyles.button : undefined}
-                prominence="secondary"
                 onPress={() => void dismiss()}
               />
             ) : null}
@@ -345,7 +342,7 @@ export function AskBlock({
       {error ? (
         <Text style={{ color: tokens.destructive, ...typeScale.caption }}>{error}</Text>
       ) : null}
-    </View>
+    </EllaCard>
   );
 }
 

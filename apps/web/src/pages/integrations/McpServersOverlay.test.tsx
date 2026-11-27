@@ -50,121 +50,125 @@ vi.mock("@lingui/react/macro", () => ({
       parts.reduce((text, part, i) => text + (i ? String(values[i - 1]) : "") + part, ""),
   }),
 }));
-vi.mock("@ella/ui-web", async () => {
+vi.mock("@ella/ui-web", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ella/ui-web")>();
   const { cloneElement, createElement } = await import("react");
   const container = ({ children }: { children: ReactNode }) => createElement("div", null, children);
-  return Object.fromEntries([
-    ["BotAvatar", () => null],
-    ...[
-      "AlertDialog",
-      "AlertDialogContent",
-      "AlertDialogDescription",
-      "AlertDialogFooter",
-      "AlertDialogHeader",
-      "AlertDialogTitle",
-      "AlertDialogCancel",
-      "Dialog",
-      "DialogClose",
-      "DialogContent",
-      "DialogHeader",
-      "DialogTitle",
-      "DropdownMenu",
-      "DropdownMenuContent",
-      "DropdownMenuSeparator",
-      "Field",
-      "FieldError",
-      "FieldGroup",
-      "FieldLabel",
-      "FieldTitle",
-      "SectionHeading",
-      "Tabs",
-      "TabsList",
-      "TabsTrigger",
-      "Toggle",
-    ].map((name) => [name, container]),
-    [
-      "Button",
-      ({
-        children,
-        onClick,
-        disabled,
-        "aria-label": label,
-      }: {
-        children: ReactNode;
-        onClick: () => void;
-        disabled: boolean;
-        "aria-label"?: string;
-      }) => createElement("button", { onClick, disabled, "aria-label": label }, children),
-    ],
-    [
-      "DropdownMenuTrigger",
-      ({ children, render }: { children: ReactNode; render: ReactElement }) =>
-        cloneElement(render, {}, children),
-    ],
-    ...["AlertDialogAction", "DropdownMenuItem"].map((name) => [
-      name,
-      ({
-        children,
-        onClick,
-        disabled,
-      }: {
-        children: ReactNode;
-        onClick: () => void;
-        disabled?: boolean;
-      }) => createElement("button", { onClick, disabled }, children),
-    ]),
-    [
-      "DropdownMenuCheckboxItem",
-      ({
-        children,
-        checked,
-        onCheckedChange,
-      }: {
-        children: ReactNode;
-        checked: boolean;
-        onCheckedChange: (checked: boolean) => void;
-      }) =>
-        createElement(
-          "button",
-          { "aria-checked": checked, onClick: () => onCheckedChange(!checked) },
+  return {
+    ...actual,
+    ...Object.fromEntries([
+      ["BotAvatar", () => null],
+      ...[
+        "AlertDialog",
+        "AlertDialogContent",
+        "AlertDialogDescription",
+        "AlertDialogFooter",
+        "AlertDialogHeader",
+        "AlertDialogTitle",
+        "AlertDialogCancel",
+        "Dialog",
+        "DialogClose",
+        "DialogContent",
+        "DialogHeader",
+        "DialogTitle",
+        "DropdownMenu",
+        "DropdownMenuContent",
+        "DropdownMenuSeparator",
+        "Field",
+        "FieldError",
+        "FieldGroup",
+        "FieldLabel",
+        "FieldTitle",
+        "SectionHeading",
+        "Tabs",
+        "TabsList",
+        "TabsTrigger",
+        "Toggle",
+      ].map((name) => [name, container]),
+      [
+        "Button",
+        ({
           children,
-        ),
-    ],
-    [
-      "Input",
-      ({
-        id,
-        value,
-        placeholder,
-        onChange,
-      }: {
-        id?: string;
-        value?: string;
-        placeholder?: string;
-        onChange?: () => void;
-      }) => createElement("input", { id, value, placeholder, onChange, readOnly: !onChange }),
-    ],
-    ["Textarea", () => null],
-    [
-      "Checkbox",
-      ({
-        id,
-        checked,
-        onCheckedChange,
-      }: {
-        id?: string;
-        checked?: boolean;
-        onCheckedChange?: (checked: boolean) => void;
-      }) =>
-        createElement("button", {
+          onClick,
+          disabled,
+          "aria-label": label,
+        }: {
+          children: ReactNode;
+          onClick: () => void;
+          disabled: boolean;
+          "aria-label"?: string;
+        }) => createElement("button", { onClick, disabled, "aria-label": label }, children),
+      ],
+      [
+        "DropdownMenuTrigger",
+        ({ children, render }: { children: ReactNode; render: ReactElement }) =>
+          cloneElement(render, {}, children),
+      ],
+      ...["AlertDialogAction", "DropdownMenuItem"].map((name) => [
+        name,
+        ({
+          children,
+          onClick,
+          disabled,
+        }: {
+          children: ReactNode;
+          onClick: () => void;
+          disabled?: boolean;
+        }) => createElement("button", { onClick, disabled }, children),
+      ]),
+      [
+        "DropdownMenuCheckboxItem",
+        ({
+          children,
+          checked,
+          onCheckedChange,
+        }: {
+          children: ReactNode;
+          checked: boolean;
+          onCheckedChange: (checked: boolean) => void;
+        }) =>
+          createElement(
+            "button",
+            { "aria-checked": checked, onClick: () => onCheckedChange(!checked) },
+            children,
+          ),
+      ],
+      [
+        "Input",
+        ({
           id,
-          type: "button",
-          "aria-pressed": String(checked === true),
-          onClick: () => onCheckedChange?.(!checked),
-        }),
-    ],
-    ["toast", { success: vi.fn(), error: vi.fn() }],
-  ]);
+          value,
+          placeholder,
+          onChange,
+        }: {
+          id?: string;
+          value?: string;
+          placeholder?: string;
+          onChange?: () => void;
+        }) => createElement("input", { id, value, placeholder, onChange, readOnly: !onChange }),
+      ],
+      ["Textarea", () => null],
+      [
+        "Checkbox",
+        ({
+          id,
+          checked,
+          onCheckedChange,
+        }: {
+          id?: string;
+          checked?: boolean;
+          onCheckedChange?: (checked: boolean) => void;
+        }) =>
+          createElement("button", {
+            id,
+            type: "button",
+            "aria-pressed": String(checked === true),
+            onClick: () => onCheckedChange?.(!checked),
+          }),
+      ],
+      ["toast", { success: vi.fn(), error: vi.fn() }],
+    ]),
+  };
 });
 
 let client: QueryClient;

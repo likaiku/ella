@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
 import type { PressableProps } from "react-native";
-import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
+import { Alert, Pressable, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
@@ -10,7 +10,9 @@ import {
   createAttachmentAudioPlayer,
   INITIAL_ATTACHMENT_AUDIO_STATE,
 } from "../../lib/messages/attachment-audio";
-import { GlassIconButton } from "../native/glass-icon-button";
+import { NativeSymbol } from "../native/native-symbol";
+import { EllaIconButton } from "../ui/beui/ella-button";
+import { EllaLoader } from "../ui/beui/ella-loader";
 
 export function AudioAttachment({
   target,
@@ -80,24 +82,36 @@ export function AudioAttachment({
       </Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         {state.loading ? (
-          <ActivityIndicator color={labelColor ?? tokens.mutedForeground} />
+          <EllaLoader
+            size="small"
+            color={labelColor ?? tokens.mutedForeground}
+            accessibilityLabel={t`Loading audio…`}
+          />
         ) : (
-          <GlassIconButton
+          <EllaIconButton
             accessibilityLabel={playbackLabel}
-            ios={state.playing ? "pause.fill" : "play.fill"}
-            android={state.playing ? "pause" : "play"}
-            color={labelColor}
+            icon={
+              <NativeSymbol
+                ios={state.playing ? "pause.fill" : "play.fill"}
+                android={state.playing ? "pause" : "play"}
+                color={labelColor ?? tokens.foreground}
+              />
+            }
             onPress={() => void player.current?.toggle()}
           />
         )}
         <Text style={{ flex: 1, color: labelColor ?? tokens.mutedForeground, fontSize: 13 }}>
           {playbackTime(state.currentTime)} / {playbackTime(state.duration)}
         </Text>
-        <GlassIconButton
+        <EllaIconButton
           accessibilityLabel={t`Share ${name}`}
-          ios="square.and.arrow.up"
-          android="share-social-outline"
-          color={labelColor}
+          icon={
+            <NativeSymbol
+              ios="square.and.arrow.up"
+              android="share-social-outline"
+              color={labelColor ?? tokens.foreground}
+            />
+          }
           onPress={() =>
             void openMobileArtifact(target, artifactId, name, mimeType).catch((error) =>
               Alert.alert(t`Could not share file`, errorText(error, t`Try again.`)),

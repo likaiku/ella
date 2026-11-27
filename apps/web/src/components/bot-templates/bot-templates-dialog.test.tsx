@@ -32,6 +32,12 @@ vi.mock("@ella/chat-ui/web", () => ({
 vi.mock("@ella/ui-web", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    BeuiButton: ({ children, ...props }: ComponentProps<"button">) => (
+      <button type="button" data-beui="button" {...props}>
+        {children}
+      </button>
+    ),
+    BeuiCollapsibleIndicator: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
     Button: ({
       variant: _variant,
       size: _size,

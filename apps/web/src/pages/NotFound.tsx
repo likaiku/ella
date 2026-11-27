@@ -1,3 +1,4 @@
+import { Button } from "@ella/ui-web";
 import { Trans } from "@lingui/react/macro";
 import { Link } from "react-router-dom";
 import { WindowChrome } from "../components/WindowChrome";
@@ -20,12 +21,15 @@ export function NotFoundPage() {
             <Trans>Page not found</Trans>
           </h1>
         </div>
-        <Link
-          to="/"
-          className="app-no-drag rounded-full bg-accent px-[30px] py-[13px] text-heading3 text-foreground transition hover:scale-[1.04]"
+        <Button
+          render={<Link to="/" />}
+          nativeButton={false}
+          variant="ghost"
+          size="xl"
+          className="app-no-drag rounded-full bg-accent px-[30px] text-heading3 font-normal hover:bg-accent"
         >
           <Trans>Go home</Trans>
-        </Link>
+        </Button>
       </main>
     </div>
   );

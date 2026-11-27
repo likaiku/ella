@@ -13,7 +13,8 @@ import {
   computerKeyboardChanges,
 } from "../../lib/computers/computer-keyboard";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
-import { NativeActionButton } from "../native/native-action-button";
+import { NativeSymbol } from "../native/native-symbol";
+import { EllaButton, EllaIconButton } from "../ui/beui/ella-button";
 
 // Some Android keyboards report a Backspace key press just after the change that deleted with it.
 const DELETE_KEY_PRESS_MS = 50;
@@ -147,6 +148,8 @@ export function ComputerKeyboardBar({
         },
       ]}
     >
+      {/* Native IME boundary: this hidden field captures hardware-keyboard and selection events
+          that a styled form input cannot forward. */}
       <TextInput
         ref={inputRef}
         onChangeText={onChangeText}
@@ -168,46 +171,44 @@ export function ComputerKeyboardBar({
         accessibilityLabel={t`Computer keyboard`}
         style={styles.input}
       />
-      <NativeActionButton
+      <EllaIconButton
         accessibilityLabel={open ? t`Hide keyboard` : t`Show keyboard`}
-        icon={{ ios: "keyboard", android: "keypad-outline" }}
-        size="compact"
-        prominence="secondary"
-        fill
-        selected={open}
+        icon={<NativeSymbol ios="keyboard" android="keypad-outline" color={tokens.foreground} />}
+        variant="secondary"
+        accessibilityState={{ selected: open }}
         onPress={toggle}
         style={styles.toggle}
       />
       {keys.slice(0, 2).map((key) => (
-        <NativeActionButton
+        <EllaButton
           key={key.name}
           label={key.label}
           accessibilityLabel={key.accessibilityLabel}
-          size="compact"
-          prominence="secondary"
-          fill
+          size="sm"
+          variant="secondary"
+          fullWidth
           onPress={() => press(key.name)}
           style={styles.key}
         />
       ))}
-      <NativeActionButton
+      <EllaButton
         label="Ctrl"
         accessibilityLabel={t`Control`}
-        size="compact"
-        prominence="secondary"
-        fill
-        selected={controlLatched}
+        size="sm"
+        variant="secondary"
+        fullWidth
+        accessibilityState={{ selected: controlLatched }}
         onPress={() => latch(!control.current)}
         style={styles.key}
       />
       {keys.slice(2).map((key) => (
-        <NativeActionButton
+        <EllaButton
           key={key.name}
           label={key.label}
           accessibilityLabel={key.accessibilityLabel}
-          size="compact"
-          prominence="secondary"
-          fill
+          size="sm"
+          variant="secondary"
+          fullWidth
           onPress={() => press(key.name)}
           style={styles.key}
         />

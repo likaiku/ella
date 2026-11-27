@@ -33,22 +33,32 @@ vi.mock("react-native", () => ({
   View: ({
     children,
     accessibilityLabel,
+    accessibilityElementsHidden,
+    importantForAccessibility,
     style,
   }: {
     children?: ReactNode;
     accessibilityLabel?: string;
+    accessibilityElementsHidden?: boolean;
+    importantForAccessibility?: string;
     style?: { borderColor?: string; backgroundColor?: string };
   }) =>
     createElement(
       "div",
       {
         "aria-label": accessibilityLabel,
+        "data-accessibility-hidden": String(accessibilityElementsHidden),
+        "data-important-for-accessibility": importantForAccessibility,
         "data-border": style?.borderColor,
         "data-background": style?.backgroundColor,
       },
       children,
     ),
   AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
+  AccessibilityInfo: {
+    addEventListener: () => ({ remove: () => undefined }),
+    isReduceMotionEnabled: () => new Promise<boolean>(() => {}),
+  },
   Pressable: ({
     children,
     onPress,
@@ -64,19 +74,29 @@ vi.mock("react-native", () => ({
       children,
     ),
   Image: ({ source }: { source: { uri: string } }) => createElement("img", { src: source.uri }),
+  StyleSheet: { create: <T,>(styles: T) => styles },
 }));
 
 vi.mock("react-native-reanimated", () => {
   const passthrough = ({ children }: { children?: ReactNode }) =>
     createElement("div", null, children);
+  const fade = { duration: () => ({ reduceMotion: () => ({}) }) };
   return {
     default: {
       View: passthrough,
       createAnimatedComponent: (component: unknown) => component,
     },
     cancelAnimation: () => undefined,
-    Easing: { linear: (value: number) => value, inOut: (value: unknown) => value, cubic: 0 },
-    ReduceMotion: { Never: "never" },
+    Easing: {
+      out: (value: unknown) => value,
+      linear: (value: number) => value,
+      inOut: (value: unknown) => value,
+      cubic: 0,
+      bezier: () => "bezier",
+    },
+    FadeIn: fade,
+    FadeOut: fade,
+    ReduceMotion: { System: "system", Never: "never" },
     withSpring: (value: unknown) => value,
     useAnimatedProps: (sample: () => Record<string, unknown>) => {
       nativeProps.push(sample);
@@ -97,6 +117,10 @@ vi.mock("react-native-reanimated", () => {
     },
   };
 });
+
+vi.mock("uniwind", () => ({
+  useResolveClassNames: () => ({ backgroundColor: "#141414" }),
+}));
 
 vi.mock("react-native-svg", () => {
   const element =
@@ -229,20 +253,24 @@ describe("BotAvatar", () => {
 
   const bodies = (view: HTMLElement) =>
     Array.from(view.querySelectorAll("path"), (path) => path.dataset.d);
+  const pokeTransform = () =>
+    nativeMotion.styles
+      .toReversed()
+      .map((sample) => sample().transform as Array<Record<string, unknown>> | undefined)
+      .find((transform) => transform?.some((step) => "rotate" in step))!;
 
   it("preserves the shared native tap reactions on the Ella set", () => {
     nativeMotion.reduced = false;
     const view = render("#3EC5A8", "ella", { pokeable: true, motion: "running" });
     const button = view.querySelector("button");
     expect(button).not.toBeNull();
-    expect(button!.dataset.accessible).toBe("false");
+    expect(button!.closest('[data-accessibility-hidden="true"]')).not.toBeNull();
+    expect(
+      button!.closest('[data-important-for-accessibility="no-hide-descendants"]'),
+    ).not.toBeNull();
     act(() => button!.click());
     expect(nativeMotion.timings.filter((ms) => ms < 1000)).toEqual([800]);
-    expect(nativeMotion.styles.at(-1)!().transform).not.toEqual([
-      { translateY: 0 },
-      { rotate: "0deg" },
-      { scaleY: 1 },
-    ]);
+    expect(pokeTransform()).not.toEqual([{ translateY: 0 }, { rotate: "0deg" }, { scaleY: 1 }]);
     act(() => button!.click());
     expect(nativeMotion.timings.filter((ms) => ms < 1000)).toEqual([800, 700]);
     expect(nativeMotion.timings.filter((ms) => ms >= 1000)).toEqual([24_000]);
@@ -266,11 +294,7 @@ describe("BotAvatar", () => {
         />,
       ),
     );
-    expect(nativeMotion.styles.at(-1)!().transform).toEqual([
-      { translateY: 0 },
-      { rotate: "0deg" },
-      { scaleY: 1 },
-    ]);
+    expect(pokeTransform()).toEqual([{ translateY: 0 }, { rotate: "0deg" }, { scaleY: 1 }]);
   });
 
   it.each(["reduced", "offscreen", "static"])("keeps tap motion still when %s", (condition) => {

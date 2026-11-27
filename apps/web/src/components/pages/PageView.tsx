@@ -1,9 +1,18 @@
-import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import { PageIcon } from "@ella/chat-ui/web";
 import type { PageSectionAnchor } from "@ella/contracts";
 import { PAGE_TITLE_MAX_LENGTH } from "@ella/contracts";
-import { cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@ella/ui-web";
+import {
+  BeuiFade,
+  Button,
+  cn,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  Input,
+} from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Pencil, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useRef, useState } from "react";
@@ -84,7 +93,7 @@ export function PageView({
   const closeLeadingInsetPx = 11;
   const closeButtonClass = cn(
     "app-no-drag absolute z-10 grid place-items-center rounded-full border border-foreground/[0.06] text-foreground/90 outline-none print:hidden hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring",
-    compact ? "top-[6px] left-[6px] size-11" : "size-9",
+    compact ? "top-[6px] left-[6px]" : "",
     !compact && (macChrome ? "top-[42px]" : "top-[6px]"),
   );
   const closeButtonStyle = compact
@@ -148,7 +157,13 @@ export function PageView({
           <DialogClose
             ref={closeButton}
             aria-label={t`Close page`}
-            className={closeButtonClass}
+            render={
+              <Button
+                variant="ghost"
+                size={compact ? "icon-compact" : "icon-lg"}
+                className={closeButtonClass}
+              />
+            }
             style={closeButtonStyle}
           >
             <X className={compact ? "size-6" : "size-[18px]"} strokeWidth={compact ? 2.2 : 1.7} />
@@ -190,10 +205,7 @@ export function PageView({
             {notice ?? (
               <>
                 {document !== null && !stalled ? (
-                  <div
-                    key={attempt}
-                    className={`h-full transition-opacity duration-200 motion-reduce:transition-none ${drawn ? "opacity-100" : "opacity-0"}`}
-                  >
+                  <BeuiFade key={attempt} active={drawn} className="h-full">
                     <PageFrame
                       document={document}
                       title={title}
@@ -202,7 +214,7 @@ export function PageView({
                       onSections={onSections}
                       onHeight={onDrawn}
                     />
-                  </div>
+                  </BeuiFade>
                 ) : null}
                 {stalled ? (
                   <PageNotice
@@ -236,7 +248,7 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const pill =
-    "app-no-drag pointer-events-auto flex h-11 max-w-full min-w-0 items-center gap-3 rounded-full ring-[0.5px] ring-foreground/[0.06] pr-[15px] pl-[11px] text-body font-medium text-foreground";
+    "app-no-drag pointer-events-auto flex max-w-full min-w-0 items-center gap-3 rounded-full ring-[0.5px] ring-foreground/[0.06] pr-[15px] pl-[11px] text-body font-medium text-foreground";
 
   function commit() {
     const next = draft?.trim() ?? "";
@@ -246,11 +258,10 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
 
   if (draft !== null) {
     return (
-      <div className={`${pill} bg-card ring-1 ring-ring`}>
+      <div className={`${pill} h-11 bg-card ring-1 ring-ring`}>
         <PageIcon className="h-5 w-4 shrink-0" />
-        <input
+        <Input
           ref={input}
-          // biome-ignore lint/a11y/noAutofocus: the field appears because the title was clicked.
           autoFocus
           aria-label={t`Page title`}
           value={draft}
@@ -268,7 +279,7 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
               setDraft(null);
             }
           }}
-          className="w-[min(60vw,420px)] min-w-0 bg-transparent outline-none"
+          className="w-[min(60vw,420px)] min-w-0 border-0 bg-transparent px-0 shadow-none outline-none focus-visible:ring-0"
         />
       </div>
     );
@@ -276,12 +287,14 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
   return (
     <DialogTitle
       render={
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="compact"
           disabled={!onRename}
           onClick={() => setDraft(title)}
           title={onRename ? t`Rename` : undefined}
-          className={`group/title ${pill} bg-card outline-none hover:bg-foreground/[0.04] focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent`}
+          className={`group/title ${pill} rounded-full bg-card shadow-none outline-none hover:bg-foreground/[0.04] focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent`}
         />
       }
     >
@@ -290,7 +303,7 @@ function TitlePill({ title, onRename }: { title: string; onRename?: (title: stri
       {onRename ? (
         <Pencil
           aria-hidden="true"
-          className="-mr-1 size-3.5 shrink-0 text-foreground/50 opacity-0 transition-opacity group-hover/title:opacity-100 group-focus-visible/title:opacity-100 pointer-coarse:opacity-100"
+          className="-mr-1 size-3.5 shrink-0 text-foreground/50 opacity-0 group-hover/title:opacity-100 group-focus-visible/title:opacity-100 pointer-coarse:opacity-100"
           strokeWidth={1.8}
         />
       ) : null}

@@ -5,8 +5,8 @@ import { deferred, flush } from "@ella/core/test-async";
 import type * as UiWeb from "@ella/ui-web";
 import { toast } from "@ella/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ComponentProps, ReactNode } from "react";
-import { act } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
+import { act, cloneElement } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -45,7 +45,24 @@ vi.mock("@ella/ui-web", async (importOriginal) => {
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     ...actual,
-    Button: (props: ComponentProps<"button">) => <button {...props} />,
+    Button: ({
+      render,
+      nativeButton: _nativeButton,
+      variant: _variant,
+      size: _size,
+      ...props
+    }: Omit<ComponentProps<"button">, "className"> & {
+      className?: string;
+      render?: ReactElement<{ role?: string }>;
+      nativeButton?: boolean;
+      variant?: string;
+      size?: string | null;
+    }) =>
+      render ? (
+        cloneElement(render, { ...props, role: "button" })
+      ) : (
+        <button type="button" {...props} />
+      ),
     Dialog: ({
       children,
       onOpenChange,

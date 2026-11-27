@@ -39,6 +39,16 @@ vi.mock("../i18n/ui-direction", () => ({ applyMobileUiDirection: vi.fn() }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({
+    primary: "#111",
+    primaryForeground: "#fff",
+    mutedForeground: "#666",
+    border: "#ddd",
+    destructive: "#c00",
+    destructiveFill: "#c00",
+    destructiveForeground: "#fff",
+    link: "#06c",
+  }),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../../components/native/native-symbol", () => ({
@@ -47,12 +57,20 @@ vi.mock("../../components/native/native-symbol", () => ({
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      announceForAccessibility: () => undefined,
+    },
     View,
     ScrollView: View,
     Text: View,
     Switch: () => null,
     StyleSheet: { create: (styles: unknown) => styles },
-    Platform: { OS: "ios" },
+    Platform: {
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+      OS: "ios",
+    },
     useWindowDimensions: () => ({ fontScale: 1 }),
     Pressable: (props: {
       children?: ReactNode;

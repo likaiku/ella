@@ -2,7 +2,7 @@ import { MenuView } from "@expo/ui/community/menu";
 import type { ReactElement } from "react";
 import { cloneElement, useState } from "react";
 import type { ViewProps } from "react-native";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import {
   native,
   useMobileTokens,
@@ -10,6 +10,7 @@ import {
   useThemedStyles,
 } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaCard } from "./beui/ella-card";
 import { Chevron } from "./row-accessories";
 
 export type MenuPickerChoice = {
@@ -161,13 +162,14 @@ export function MenuPicker({
   );
   if (onPress) {
     return (
-      <Pressable
+      <EllaCard
         {...row}
+        tone="plain"
         onPress={onPress}
-        style={({ pressed }) => [rowStyle, divider && styles.divider, pressed && styles.pressed]}
+        style={[rowStyle, divider && styles.divider]}
       >
         {content}
-      </Pressable>
+      </EllaCard>
     );
   }
   const menu = (

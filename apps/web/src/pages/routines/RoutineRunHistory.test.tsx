@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { i18n } from "@lingui/core";
 import type { ProductEvent, RoutineHistory, RoutineRun, ThreadSnapshot } from "@ella/contracts";
 import { runThreadSubscription } from "@ella/core";
 import { deferred } from "@ella/core/test-async";
+import { i18n } from "@lingui/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -40,6 +40,14 @@ vi.mock("@ella/ui-web", () => ({
     ...props
   }: ComponentProps<"button"> & { size?: string; variant?: string }) => (
     <button type="button" {...props} />
+  ),
+  Disclosure: ({ summary, children }: { summary: ReactNode; children: ReactNode }) => (
+    <div data-slot="disclosure">
+      <button type="button" data-slot="collapsible-trigger" aria-expanded="false">
+        {summary}
+      </button>
+      <div hidden>{children}</div>
+    </div>
   ),
   SectionHeading: (props: ComponentProps<"h3">) => <h3 {...props} />,
   Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
@@ -268,10 +276,11 @@ it("shows a silent failed run summary with diagnostics behind Details", async ()
     expect(view.container.textContent).toContain(
       "Your model provider took too long to respond. Try again.",
     );
-    const details = view.container.querySelector("details");
-    expect(details?.open).toBe(false);
-    expect(details?.querySelector("summary")?.textContent).toBe("Details");
-    expect(details?.querySelector("pre")?.textContent).toBe(error);
+    const disclosure = view.container.querySelector('[data-slot="disclosure"]');
+    const trigger = disclosure?.querySelector('[data-slot="collapsible-trigger"]');
+    expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger?.textContent).toContain("Details");
+    expect(disclosure?.querySelector("pre")?.textContent).toBe(error);
     expect(view.container.querySelector("a")).toBeNull();
   } finally {
     await view.close();
@@ -283,7 +292,7 @@ it("omits error UI for a completed run carrying a stale error", async () => {
   const view = await mounted();
   try {
     await view.settled(() => expect(view.rows()).toHaveLength(1));
-    expect(view.container.querySelector("details")).toBeNull();
+    expect(view.container.querySelector('[data-slot="disclosure"]')).toBeNull();
     expect(view.container.textContent).not.toContain("Your model provider");
   } finally {
     await view.close();

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import { i18n } from "@lingui/core";
 import type { AgentSkillCatalogEntry, BillingStatus, ThreadMessage } from "@ella/contracts";
 import type { ComposerMention } from "@ella/core";
 import { MODEL_REQUIRED_SEND_ERROR, resolveComposerSendPlan } from "@ella/core";
 import type { Deferred } from "@ella/core/test-async";
 import { deferred } from "@ella/core/test-async";
+import { i18n } from "@lingui/core";
 import type { ComponentProps, ReactNode } from "react";
 import { act, createRef } from "react";
 import type { Root } from "react-dom/client";
@@ -35,9 +35,18 @@ let composerProps: ComponentProps<typeof Composer>;
 beforeEach(() => {
   i18n.load("en", {});
   i18n.activate("en");
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   act(() => root?.unmount());
   container?.remove();
   root = null;
@@ -112,11 +121,13 @@ function rerenderComposer(overrides: Partial<ComponentProps<typeof Composer>>) {
   act(() => root?.render(<Composer {...composerProps} />));
 }
 
-it("colors the send button like the bot's user bubbles", () => {
+it("colors the shared send button like the bot's user bubbles", () => {
   renderComposer(async () => true, {
     sendColors: { background: "#9C47E9", foreground: "#FFFFFF" },
   });
   const send = () => container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+  expect(send()?.dataset.beui).toBe("button");
+  expect(container?.querySelector("textarea")?.dataset.slot).toBe("textarea");
   expect(send()?.style.getPropertyValue("--chat-user")).toBe("#9C47E9");
   expect(send()?.className).toContain("bg-chat-user");
 
@@ -132,16 +143,17 @@ it("shows a readable run error with raw details, while preserving send errors", 
   expect(error?.textContent).toContain(
     "Your OpenRouter is rate limiting requests. Try again shortly.",
   );
-  const details = error?.querySelector("details");
-  expect(details?.open).toBe(false);
-  expect(details?.querySelector("summary")?.textContent).toBe("Details");
-  act(() => details?.querySelector("summary")?.click());
-  expect(details?.open).toBe(true);
+  const details = error?.querySelector('[data-slot="collapsible"]');
+  const trigger = details?.querySelector<HTMLButtonElement>('[data-slot="collapsible-trigger"]');
+  expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+  expect(trigger?.textContent).toBe("Details");
+  act(() => trigger?.click());
+  expect(trigger?.getAttribute("aria-expanded")).toBe("true");
   expect(details?.querySelector("pre")?.textContent).toBe(runError);
 
   rerenderComposer({ sendError: "Could not send the message." });
   expect(error?.textContent).toBe("Could not send the message.");
-  expect(error?.querySelector("details")).toBeNull();
+  expect(error?.querySelector('[data-slot="collapsible"]')).toBeNull();
 });
 
 it.each([
@@ -1501,9 +1513,7 @@ it("keeps a dictation still being transcribed in the chat it was recorded in", a
     act(() => onFinal("and a hotel"));
     await act(async () => {});
     expect(onSend).not.toHaveBeenCalled();
-    expect(localStorage.getItem("ella.composerDraft.bot:bot-1")).toBe(
-      "earlier draft and a hotel",
-    );
+    expect(localStorage.getItem("ella.composerDraft.bot:bot-1")).toBe("earlier draft and a hotel");
     expect(localStorage.getItem("ella.composerDraft.bot:bot-2")).toBeNull();
   } finally {
     state.mockRestore();
@@ -1634,9 +1644,7 @@ it("keeps late dictated words that landed during a send that then fails", async 
     await act(async () => finish.resolve(false));
     expect(returned.value).toBe("not sent new words");
     type(returned, "not sent new words please");
-    expect(localStorage.getItem("ella.composerDraft.bot:bot-1")).toBe(
-      "not sent new words please",
-    );
+    expect(localStorage.getItem("ella.composerDraft.bot:bot-1")).toBe("not sent new words please");
   } finally {
     state.mockRestore();
     listen.mockRestore();

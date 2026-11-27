@@ -39,8 +39,16 @@ vi.mock("react-native", () => {
     Object.assign({}, ...[style].flat(Number.POSITIVE_INFINITY).filter(Boolean));
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      announceForAccessibility: () => undefined,
+    },
     Alert: { alert: mocks.alert },
-    Platform: { OS: "ios" },
+    Platform: {
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+      OS: "ios",
+    },
     PlatformColor: (name: string) => name,
     StyleSheet: { create: <T,>(styles: T) => styles },
     useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
@@ -81,7 +89,10 @@ vi.mock("react-native", () => {
     },
   };
 });
-vi.mock("react-native-reanimated", () => ({ default: {} }));
+vi.mock("react-native-reanimated", async () => {
+  const shared = await import("../../../test-support/reanimated-mock");
+  return { ...shared, useReducedMotion: () => false };
+});
 vi.mock("@expo/ui/community/menu", () => ({ MenuView: () => null }));
 vi.mock("expo-router", () => ({
   // The inbox stays focused here; expo-router reruns the effect when its callback changes.

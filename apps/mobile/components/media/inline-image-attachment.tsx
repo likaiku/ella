@@ -1,20 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 import type { PressableProps } from "react-native";
-import {
-  ActivityIndicator,
-  Image,
-  Pressable,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { imageArtifactPreview } from "../../lib/artifacts/artifact-open";
 import type { ImageSize } from "../../lib/messages/inline-image";
 import { fitImageSize } from "../../lib/messages/inline-image";
+import { ButtonRoot } from "../ui/beui/components/button/button";
+import { EllaLoader } from "../ui/beui/ella-loader";
 
 const MAX_INLINE_HEIGHT = 360;
 
@@ -73,7 +67,7 @@ export function InlineImageAttachment({
   if (state.status === "ready") {
     const size = fitImageSize(state.size, maxWidth, MAX_INLINE_HEIGHT);
     return (
-      <Pressable
+      <ButtonRoot
         {...pressableProps}
         accessibilityRole="imagebutton"
         accessibilityLabel={openLabel}
@@ -84,29 +78,36 @@ export function InlineImageAttachment({
           style={[styles.image, size, { backgroundColor: tokens.muted }]}
           accessibilityIgnoresInvertColors
         />
-      </Pressable>
+      </ButtonRoot>
     );
   }
-  return (
-    <Pressable
-      {...pressableProps}
-      accessibilityRole={canOpen ? "button" : pressableProps?.accessibilityRole}
-      accessibilityLabel={openLabel ?? pressableProps?.accessibilityLabel}
-      onPress={canOpen ? onOpen : undefined}
-    >
-      <View style={[styles.placeholder, { backgroundColor: tokens.muted }]}>
-        <Text style={[styles.label, { color: labelColor }]}>🖼 {name}</Text>
-        {state.status === "loading" ? (
-          <ActivityIndicator
-            color={tokens.mutedForeground}
-            accessibilityLabel={t`Loading image…`}
-          />
-        ) : (
-          <Text style={[styles.hint, { color: tokens.mutedForeground }]}>{t`Tap to open`}</Text>
-        )}
-      </View>
-    </Pressable>
+  // A loading preview stays non-actional rather than becoming a BEUI button that does nothing.
+  const content = (
+    <View style={[styles.placeholder, { backgroundColor: tokens.muted }]}>
+      <Text style={[styles.label, { color: labelColor }]}>🖼 {name}</Text>
+      {state.status === "loading" ? (
+        <EllaLoader
+          size="small"
+          color={tokens.mutedForeground}
+          accessibilityLabel={t`Loading image…`}
+        />
+      ) : (
+        <Text style={[styles.hint, { color: tokens.mutedForeground }]}>{t`Tap to open`}</Text>
+      )}
+    </View>
   );
+  if (state.status === "error")
+    return (
+      <ButtonRoot
+        {...pressableProps}
+        accessibilityRole="button"
+        accessibilityLabel={openLabel}
+        onPress={onOpen}
+      >
+        {content}
+      </ButtonRoot>
+    );
+  return <Pressable {...pressableProps}>{content}</Pressable>;
 }
 
 const styles = StyleSheet.create({

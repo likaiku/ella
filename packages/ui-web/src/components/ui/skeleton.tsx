@@ -1,10 +1,11 @@
 import { cn } from "@ella/ui-web/lib/utils";
+import { BeuiSkeletonPulse } from "../../beui/feedback.js";
 
 function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div
+    <BeuiSkeletonPulse
       data-slot="skeleton"
-      className={cn("animate-pulse rounded-md bg-muted", className)}
+      className={cn("rounded-md bg-muted", className)}
       {...props}
     />
   );

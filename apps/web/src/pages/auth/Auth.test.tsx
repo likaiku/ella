@@ -274,6 +274,18 @@ it("selects a non-redirecting SSO request on desktop", async () => {
   );
 });
 
+it("returns a first-time Mac user from provider sign-in to the app", async () => {
+  vi.spyOn(window, "open").mockReturnValue({ close: vi.fn() } as unknown as Window);
+  window.ellaDesktop = { platform: "darwin" } as NonNullable<Window["ellaDesktop"]>;
+  vi.mocked(fetchAuthCapabilities).mockResolvedValue(capabilities);
+  vi.mocked(authClient.signIn.social).mockResolvedValue({ data: null, error: null });
+  await render();
+  await act(async () => button("Continue with Example")!.click());
+  const request = vi.mocked(authClient.signIn.social).mock.calls[0]?.[0];
+  const destination = new URL(request?.newUserCallbackURL ?? "").searchParams.get("returnTo");
+  expect(destination).toBe(`${window.location.origin}/app`);
+});
+
 it("lets the desktop app change its server from sign in", async () => {
   const change = vi.fn(async () => undefined);
   window.ellaDesktop = { server: { change } } as unknown as NonNullable<Window["ellaDesktop"]>;

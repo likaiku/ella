@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({
   begin: vi.fn(async () => ({ connectionId: "connection", authorizationUrl: null })),
@@ -40,6 +40,7 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 import { connectMcpOauth } from "../../../lib/integrations/mcp-connect";
+import { stubIntersectionObserver } from "../test-intersection-observer";
 import { AppConnectCard, ChoiceCard, McpApprovalCard } from "./message-cards";
 
 function popupFlow({ focused }: { focused: boolean }) {
@@ -58,6 +59,10 @@ function popupFlow({ focused }: { focused: boolean }) {
   vi.spyOn(document, "hasFocus").mockReturnValue(focused);
   return { popup, channels };
 }
+
+beforeEach(() => {
+  stubIntersectionObserver();
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -101,6 +106,8 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
       serverId: "server",
       threadId: "thread",
     });
+    // The connected mark's reveal is the only timer, and it ends by itself.
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(vi.getTimerCount()).toBe(0);
   } finally {
     await act(async () => root.unmount());

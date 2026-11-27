@@ -12,7 +12,7 @@ import type {
 } from "react-native";
 import { Platform } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
-import { useReducedMotion } from "react-native-reanimated";
+import { useBEUIReducedMotion as useReducedMotion } from "../../../components/ui/beui/ella-motion";
 import type { MobileMessage } from "../../api/mobile-types";
 import { helperHeaderOffset, helperOpenTarget } from "../../layout/helper-header-offset";
 import type { ThreadHistory } from "../thread-history";

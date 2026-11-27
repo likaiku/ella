@@ -4,20 +4,16 @@ import { avatarPhotoDot } from "@ella/core";
 import { MAX_FONT_SCALE, typeScale } from "@ella/ui-tokens";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import type { SharedValue } from "react-native-reanimated";
-import Animated, {
-  cancelAnimation,
-  Easing,
-  FadeIn,
-  FadeOut,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from "react-native-reanimated";
 import { useAvatarOnScreen } from "../../lib/bots/avatar-life";
 import { useMobileTokens } from "../../lib/native/native";
+import {
+  animateMotion,
+  MotionView,
+  useBEUIReducedMotion,
+  useMotionClock,
+  useMotionStyle,
+  useMotionValue,
+} from "../ui/beui/ella-motion";
 import { BotAvatar } from "./bot-avatar";
 
 /** A working bot; `composing` while it writes reply text (the mark turns into dots). */
@@ -35,15 +31,13 @@ export const MARK_SIZE = 28;
 export const ROW_HEIGHT = 40;
 export const ROW_MS = 260;
 /** The row opens quickly and slows into place. */
-const ROW_EASING = Easing.out(Easing.cubic);
+const ROW_EASING = (value: number) => 1 - (1 - value) ** 3;
 /** The spring the mark grows in with, once the row is open: a small, friendly overshoot. */
 export const MARK_SPRING = { duration: 480, dampingRatio: 0.6 } as const;
 /** The plain typing dots that stand in for a photo: dot size and gap. */
 const PHOTO_DOT = { size: 6, gap: 4 };
 /** In a group, the mark shows each working member in turn. */
 const CYCLE_MS = 2000;
-const SWAP_MS = 350;
-const CROSSFADE = { entering: FadeIn.duration(SWAP_MS), exiting: FadeOut.duration(SWAP_MS) };
 /** A clock long enough to never wrap while the photo dots pulse. */
 const DOTS_RUN_MS = 24 * 60 * 60 * 1000;
 
@@ -62,40 +56,45 @@ export function ActivityMark({
   label?: string;
 }) {
   const tokens = useMobileTokens();
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useBEUIReducedMotion();
   // A covered screen or a backgrounded app neither cycles members nor pulses dots.
   const onScreen = useAvatarOnScreen();
   const [index, setIndex] = useState(0);
-  const height = useSharedValue(reducedMotion ? ROW_HEIGHT : 0);
-  const scale = useSharedValue(reducedMotion ? 1 : 0);
+  const height = useMotionValue(reducedMotion ? ROW_HEIGHT : 0);
+  const scale = useMotionValue(reducedMotion ? 1 : 0);
   const [arrived, setArrived] = useState(reducedMotion);
 
   useEffect(() => {
-    height.value = withTiming(ROW_HEIGHT, { duration: ROW_MS, easing: ROW_EASING });
+    height.value = animateMotion(height, ROW_HEIGHT, "timing", {
+      duration: ROW_MS,
+      easing: ROW_EASING,
+    }) as never;
   }, [height]);
   useEffect(() => {
     if (arrived || !atBottom) return;
     setArrived(true);
-    scale.value = withSpring(1, MARK_SPRING);
+    scale.value = animateMotion(scale, 1, "spring", { spring: MARK_SPRING }) as never;
   }, [arrived, atBottom, scale]);
   const cycling = bots.length >= 2 && !reducedMotion && onScreen;
   useTimeout(() => setIndex((current) => current + 1), cycling ? CYCLE_MS : null, index);
 
-  const rowStyle = useAnimatedStyle(() => ({ height: height.value }));
-  const markStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const rowStyle = useMotionStyle(() => ({ height: height.value }));
+  const markStyle = useMotionStyle(() => ({ transform: [{ scale: scale.value }] }));
   const bot = bots[index % bots.length];
   if (!bot) return null;
   const photo = bot.color.startsWith("data:image/");
   return (
-    <Animated.View
-      exiting={reducedMotion ? undefined : FadeOut.duration(ROW_MS)}
-      style={[{ flexDirection: "row", alignItems: "center", gap: 8, overflow: "hidden" }, rowStyle]}
+    <MotionView
+      reduce={reducedMotion}
+      exit="fade"
+      sample={rowStyle}
+      style={{ flexDirection: "row", alignItems: "center", gap: 8, overflow: "hidden" }}
     >
-      <Animated.View style={[{ width: MARK_SIZE, height: MARK_SIZE }, markStyle]}>
-        <Animated.View
+      <MotionView sample={markStyle} style={{ width: MARK_SIZE, height: MARK_SIZE }}>
+        <MotionView
           key={bot.id}
-          entering={bots.length > 1 ? CROSSFADE.entering : undefined}
-          exiting={bots.length > 1 ? CROSSFADE.exiting : undefined}
+          enter={bots.length > 1 ? "fade" : undefined}
+          reduce={reducedMotion}
           style={{ position: "absolute" }}
         >
           {photo ? (
@@ -112,8 +111,8 @@ export function ActivityMark({
               pokeable
             />
           )}
-        </Animated.View>
-      </Animated.View>
+        </MotionView>
+      </MotionView>
       {label ? (
         <Text
           numberOfLines={1}
@@ -123,21 +122,15 @@ export function ActivityMark({
           {label}
         </Text>
       ) : null}
-    </Animated.View>
+    </MotionView>
   );
 }
 
 /** A photo can't move or turn into the typing dots, so plain typing dots stand in for it. */
 function PhotoDots({ typing, paused }: { typing: boolean; paused: boolean }) {
   const tokens = useMobileTokens();
-  const reducedMotion = useReducedMotion();
-  const ms = useSharedValue(0);
-  useEffect(() => {
-    if (reducedMotion || paused) return;
-    // Resume from where the pulse stopped.
-    ms.value = withTiming(ms.value + DOTS_RUN_MS, { duration: DOTS_RUN_MS, easing: Easing.linear });
-    return () => cancelAnimation(ms);
-  }, [ms, reducedMotion, paused]);
+  const reducedMotion = useBEUIReducedMotion();
+  const ms = useMotionClock(!reducedMotion && !paused, DOTS_RUN_MS);
   return (
     <View
       accessibilityElementsHidden
@@ -172,25 +165,23 @@ function PhotoDot({
   color,
 }: {
   slot: 0 | 1 | 2;
-  ms: SharedValue<number>;
+  ms: ReturnType<typeof useMotionClock>;
   typing: boolean;
   still: boolean;
   color: string;
 }) {
-  const style = useAnimatedStyle(() => ({
+  const style = useMotionStyle(() => ({
     opacity: still ? 0.6 : avatarPhotoDot(slot, ms.value, typing),
   }));
   return (
-    <Animated.View
-      style={[
-        {
-          width: PHOTO_DOT.size,
-          height: PHOTO_DOT.size,
-          borderRadius: PHOTO_DOT.size / 2,
-          backgroundColor: color,
-        },
-        style,
-      ]}
+    <MotionView
+      sample={style}
+      style={{
+        width: PHOTO_DOT.size,
+        height: PHOTO_DOT.size,
+        borderRadius: PHOTO_DOT.size / 2,
+        backgroundColor: color,
+      }}
     />
   );
 }

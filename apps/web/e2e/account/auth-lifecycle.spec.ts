@@ -173,6 +173,37 @@ test("an unknown page offers a way home", async ({ page }, testInfo) => {
   await expect(page).toHaveURL(/\/sign-up$/);
 });
 
+test("a fresh Mac profile opens sign-in and goes straight to the existing chat", async ({
+  browser,
+  page,
+}, testInfo) => {
+  const email = `mac-first-launch-${testInfo.workerIndex}-${Date.now()}@ella.test`;
+  const password = "password12";
+  await signup(page, email, password, "Mac First Launch");
+  await completeOnboarding(page);
+  const botPath = new URL(page.url()).pathname;
+  await expect(page.getByRole("combobox", { name: "Message Chief" })).toBeVisible();
+
+  const desktop = await browser.newPage({ baseURL: testInfo.project.use.baseURL });
+  try {
+    await desktop.addInitScript(() => {
+      Object.defineProperty(window, "ellaDesktop", { value: { platform: "darwin" } });
+    });
+    await desktop.goto("/");
+    await expect(desktop).toHaveURL(/\/sign-in$/);
+    await openEmailSignIn(desktop);
+    await captureScreenshot(desktop, testInfo, "mac-first-launch-sign-in");
+    await desktop.getByLabel("Email", { exact: true }).fill(email);
+    await desktop.getByLabel("Password", { exact: true }).fill(password);
+    await desktop.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(desktop).toHaveURL((url) => url.pathname === botPath);
+    await expect(desktop.getByRole("combobox", { name: "Message Chief" })).toBeVisible();
+    await captureScreenshot(desktop, testInfo, "mac-first-launch-chat");
+  } finally {
+    await desktop.close();
+  }
+});
+
 test("logout protects bot deep links and sign-in restores the session", async ({
   page,
 }, testInfo) => {

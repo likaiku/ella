@@ -51,6 +51,47 @@ function mount(props: {
   return { render, unmount: () => act(() => root.unmount()) };
 }
 
+it("uses shared controls for the close action and keeps title editing refs and keyboard behavior", async () => {
+  const onRename = vi.fn();
+  const props = { document: "<p>v1</p>", onRename };
+  const view = mount(props);
+  await view.render(props);
+  const close = document.querySelector<HTMLButtonElement>('[aria-label="Close page"]')!;
+  const title = document.querySelector<HTMLButtonElement>('[title="Rename"]')!;
+  expect(close.dataset.beui).toBe("button");
+  expect(title.dataset.beui).toBe("button");
+  await act(async () => title.click());
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Page title"]')!;
+  expect(input.dataset.slot).toBe("input");
+  expect(document.activeElement).toBe(input);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      input,
+      "Renamed",
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () =>
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  expect(onRename).toHaveBeenCalledExactlyOnceWith("Renamed");
+  expect(document.querySelector('[aria-label="Page title"]')).toBeNull();
+  await view.unmount();
+});
+
+it("keeps the compact page close control at its native 44px target", async () => {
+  const props = { document: "<p>v1</p>", compact: true };
+  const view = mount(props);
+  try {
+    await view.render(props);
+    const close = document.querySelector<HTMLButtonElement>('[aria-label="Close page"]')!;
+    expect(close.className).toContain("size-11");
+    expect(close.className).not.toContain("size-14");
+  } finally {
+    await view.unmount();
+  }
+});
+
 it("waits for an updated page to draw, and offers a retry when it never does", async () => {
   vi.useFakeTimers();
   const view = mount({ document: "<p>v1</p>" });

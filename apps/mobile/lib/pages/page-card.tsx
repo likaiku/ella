@@ -1,14 +1,15 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { PageIcon } from "@ella/chat-ui/native";
 import type { MessageBlock, PageDetail } from "@ella/contracts";
 import { pageCardSuperseded } from "@ella/core";
 import { pageSharingLabel } from "@ella/i18n/page-review";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "expo-router";
 import { createContext, useContext, useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { SandboxedHtmlPreview } from "../../components/media/sandboxed-html-preview";
+import { EllaCard } from "../../components/ui/beui/ella-card";
 import { currentApiBase } from "../api/api";
 import { useMobileTokens, useResolvedAppearance } from "../native/native";
 import { usePageCardDetail } from "./page-card-detail";
@@ -111,19 +112,19 @@ export function PageCard({ block, messageId }: { block: PageBlock; messageId: st
   const sharing = state.status === "ready" ? pageSharingLabel(state.detail.visibility) : undefined;
   const deleted = state.status === "deleted";
   return (
-    <Pressable
+    <EllaCard
+      tone="plain"
       accessibilityRole="button"
       accessibilityLabel={t`Open ${ph({ title: state.title })}`}
       testID="page-card"
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       disabled={deleted}
       onPress={() => router.push({ pathname: "/page", params: { pageId: block.pageId } })}
-      style={({ pressed }) => [
+      style={[
         styles.card,
         {
           backgroundColor: tokens.card,
           borderColor: `${tokens.foreground}1F`,
-          opacity: pressed ? 0.85 : 1,
         },
       ]}
     >
@@ -145,7 +146,7 @@ export function PageCard({ block, messageId }: { block: PageBlock; messageId: st
           </Text>
         </View>
       </View>
-    </Pressable>
+    </EllaCard>
   );
 }
 

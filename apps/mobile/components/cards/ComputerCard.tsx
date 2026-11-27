@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/native";
 import type { ComputerReleaseReason, MessageBlock } from "@ella/contracts";
 import {
@@ -8,17 +7,19 @@ import {
   TAKEOVER_COMPUTER_SKIPPED_STATE,
 } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import type { ViewProps } from "react-native";
-import { Alert, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Alert, Image, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { threadCardWidth } from "../../lib/messages/message-presentation";
 import { native, useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
-import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
 
 const styles = StyleSheet.create({
   card: { borderRadius: 18, paddingHorizontal: 16, paddingVertical: 14 },
@@ -121,21 +122,23 @@ export function ComputerCard({
   );
 
   return (
-    <View
+    <EllaCard
       testID="computer-card"
-      style={[styles.card, { width: threadCardWidth(windowWidth), backgroundColor: native.fill }]}
+      style={[styles.card, { width: threadCardWidth(windowWidth), borderWidth: 0 }]}
     >
       {pending ? (
         header
       ) : (
-        <Pressable
+        <EllaCard
           testID="computer-card-toggle"
-          accessibilityRole="button"
+          tone="plain"
+          accessibilityLabel={t`Computer`}
           accessibilityState={{ expanded }}
           onPress={() => setExpanded((value) => !value)}
+          style={styles.header}
         >
           {header}
-        </Pressable>
+        </EllaCard>
       )}
       {open ? (
         <>
@@ -148,48 +151,50 @@ export function ComputerCard({
             </View>
           ) : null}
           {pending && image ? (
-            <Pressable accessible={false} disabled={!canAct} onPress={onOpen}>
+            <EllaCard
+              tone="plain"
+              accessible={false}
+              disabled={!canAct}
+              onPress={onOpen}
+              style={styles.preview}
+            >
               <Image
                 testID="computer-card-preview"
                 source={{ uri: image }}
                 resizeMode="contain"
-                style={[
-                  styles.preview,
-                  {
-                    backgroundColor: tokens.background,
-                    borderColor: tokens.border,
-                    borderWidth: StyleSheet.hairlineWidth,
-                  },
-                ]}
+                style={{
+                  backgroundColor: tokens.background,
+                  borderColor: tokens.border,
+                  borderWidth: StyleSheet.hairlineWidth,
+                }}
               />
-            </Pressable>
+            </EllaCard>
           ) : null}
           {canAct && onOpen ? (
             <View style={styles.actions}>
               {pending && botId && runId ? (
                 <>
-                  <NativeActionButton
+                  <EllaButton
                     label={t`Skip`}
-                    prominence="secondary"
-                    size="compact"
-                    busy={releasing}
+                    variant="secondary"
+                    size="sm"
+                    loading={releasing}
                     onPress={() => release("skipped")}
                   />
-                  <NativeActionButton
+                  <EllaButton
                     label={t`I’m done`}
-                    prominence="secondary"
-                    size="compact"
-                    busy={releasing}
+                    variant="secondary"
+                    size="sm"
+                    loading={releasing}
                     onPress={() => release("done")}
                   />
                 </>
               ) : null}
               <View testID="computer-card-open">
-                <NativeActionButton
+                <EllaButton
                   label={t`Open computer`}
-                  prominence={pending ? "primary" : "secondary"}
-                  fill={false}
-                  size="compact"
+                  variant={pending ? "primary" : "secondary"}
+                  size="sm"
                   disabled={pending && releasing}
                   onPress={onOpen}
                 />
@@ -198,7 +203,7 @@ export function ComputerCard({
           ) : null}
         </>
       ) : null}
-    </View>
+    </EllaCard>
   );
 }
 

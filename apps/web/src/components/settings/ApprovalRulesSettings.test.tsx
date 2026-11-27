@@ -42,7 +42,8 @@ vi.mock("@lingui/react/macro", () => {
   return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
 });
 // Menus and popovers render open and inline, so a test clicks straight through them.
-vi.mock("@ella/ui-web", async () => {
+vi.mock("@ella/ui-web", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ella/ui-web")>();
   const { createContext, useContext } = await import("react");
   const Group = createContext<{ value: string[]; onValueChange: (value: string[]) => void }>({
     value: [],
@@ -59,6 +60,7 @@ vi.mock("@ella/ui-web", async () => {
     </button>
   );
   return {
+    ...actual,
     Button: ({
       variant: _variant,
       size: _size,

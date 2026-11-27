@@ -1,11 +1,12 @@
+import { typeScale } from "@ella/ui-tokens";
 import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
-import { typeScale } from "@ella/ui-tokens";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import type { MobileBot, MobileGroup } from "../../lib/api/mobile-types";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useResolvedAppearance } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaCard } from "../ui/beui/ella-card";
 import { LongPressMenu } from "../ui/long-press-menu";
 import { Chevron } from "../ui/row-accessories";
 
@@ -55,14 +56,16 @@ export function ArchivedBotList({
             }
           >
             {(onLongPress) => (
-              <Pressable
+              <EllaCard
+                tone="plain"
                 disabled={pending}
+                accessibilityLabel={bot.name}
                 onPress={() => onOpen(bot)}
                 onLongPress={onLongPress}
-                accessibilityRole="button"
                 style={{
                   minHeight: 54,
                   paddingHorizontal: 16,
+                  paddingVertical: 0,
                   flexDirection: "row",
                   alignItems: "center",
                   gap: 12,
@@ -72,7 +75,7 @@ export function ArchivedBotList({
                   {bot.name}
                 </Text>
                 <Chevron />
-              </Pressable>
+              </EllaCard>
             )}
           </LongPressMenu>
         ))}

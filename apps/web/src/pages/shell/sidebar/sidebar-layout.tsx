@@ -1,5 +1,5 @@
+import { BeuiSurface, SidebarProvider } from "@ella/ui-web";
 import { useLingui } from "@lingui/react/macro";
-import { SidebarProvider } from "@ella/ui-web";
 import type { ComponentProps, CSSProperties } from "react";
 import { createContext, useContext } from "react";
 import { BOTS_SIDEBAR_DEFAULT_WIDTH } from "../../../lib/preferences/bots-sidebar-pref";
@@ -47,13 +47,17 @@ export function BotsSidebarLayout({
         {children}
         {/* The full-screen computer covers the sidebar, so its edge must not catch clicks there. */}
         {computerOpen ? null : (
-          <hr
-            {...handleProps}
-            data-testid="bots-sidebar-edge"
-            aria-label={t`Resize bots sidebar`}
+          <BeuiSurface
             style={{ insetInlineStart: width - 4 }}
-            className={`absolute inset-y-0 z-50 m-0 hidden h-full w-2 border-0 cursor-col-resize touch-none select-none hover:bg-sidebar-border focus-visible:bg-sidebar-border focus-visible:outline-none md:block ${resizing ? "" : "transition-[inset-inline-start] duration-200 ease-out motion-reduce:transition-none"}`}
-          />
+            className="pointer-events-none absolute inset-y-0 z-50 hidden w-2 md:block"
+          >
+            <hr
+              {...handleProps}
+              data-testid="bots-sidebar-edge"
+              aria-label={t`Resize bots sidebar`}
+              className="pointer-events-auto m-0 h-full w-2 cursor-col-resize touch-none select-none border-0 hover:bg-sidebar-border focus-visible:bg-sidebar-border focus-visible:outline-none"
+            />
+          </BeuiSurface>
         )}
       </SidebarProvider>
     </SidebarWidthContext>

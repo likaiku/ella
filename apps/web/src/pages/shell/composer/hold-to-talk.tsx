@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import { useNow, useTimeout } from "@ella/chat-ui/hooks";
-import { Button, cn } from "@ella/ui-web";
+import { BeuiPulse, BeuiSurface, Button, cn } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { ArrowUp, ChevronUp, Lock, Mic, Trash2 } from "lucide-react";
 import type { PointerEvent } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -197,10 +197,7 @@ export function HoldToTalkStrip({ talk }: { talk: ReturnType<typeof useHoldToTal
       data-testid="hold-to-talk-strip"
       className="flex min-h-6 min-w-0 flex-1 items-center gap-2.5 py-0.5 text-body"
     >
-      <span
-        aria-hidden="true"
-        className="size-2 shrink-0 animate-pulse rounded-full bg-destructive"
-      />
+      <BeuiPulse aria-hidden="true" className="size-2 shrink-0 rounded-full bg-destructive" />
       <span className="shrink-0 tabular-nums text-foreground/80">
         {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
       </span>
@@ -252,40 +249,46 @@ export function HoldToTalkControls({
   return (
     <span className="relative inline-flex">
       {recording ? (
-        <span
+        <BeuiSurface
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-full start-1/2 mb-3 flex flex-col items-center gap-0.5 rounded-full border border-border bg-card px-2 py-2 text-muted-foreground shadow-md transition-transform"
-          style={{ transform: `translate(-50%, ${-talk.lift}px)` }}
+          side="top"
+          distance={talk.lift}
+          className="pointer-events-none absolute bottom-full start-1/2 mb-3 flex -translate-x-1/2 flex-col items-center gap-0.5 rounded-full border border-border bg-card px-2 py-2 text-muted-foreground shadow-md"
         >
           <Lock size={14} strokeWidth={1.8} />
-          <ChevronUp size={14} strokeWidth={1.8} className="animate-bounce" />
-        </span>
+          <BeuiPulse>
+            <ChevronUp size={14} strokeWidth={1.8} />
+          </BeuiPulse>
+        </BeuiSurface>
       ) : null}
       {talk.notice && !recording ? (
-        <span
+        <BeuiSurface
           role="status"
+          side="top"
           className="pointer-events-none absolute bottom-full end-0 mb-2 w-max max-w-64 rounded-lg border border-border bg-card px-2.5 py-1.5 text-label text-foreground shadow-md"
         >
           {talk.notice}
-        </span>
+        </BeuiSurface>
       ) : null}
       <IconTooltip label={t`Hold to talk, release to send`}>
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label={t`Hold to talk`}
-          disabled={disabled}
-          {...talk.buttonProps}
-          className={cn(
-            "shrink-0 touch-none select-none rounded-full text-foreground/75 [-webkit-touch-callout:none]",
-            // The pointer is over the button while holding, so the outline variant's hover
-            // colours (a grey fill in dark, dark text) must not win over the recording red.
-            recording &&
-              "scale-125 border-destructive-fill bg-destructive-fill text-destructive-foreground hover:bg-destructive-fill hover:text-destructive-foreground dark:hover:bg-destructive-fill",
-          )}
-        >
-          <Mic size={16} strokeWidth={1.8} />
-        </Button>
+        <span className={cn("inline-flex shrink-0", recording && "scale-125")}>
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={t`Hold to talk`}
+            disabled={disabled}
+            {...talk.buttonProps}
+            className={cn(
+              "shrink-0 touch-none select-none rounded-full text-foreground/75 [-webkit-touch-callout:none]",
+              // The pointer is over the button while holding, so the outline variant's hover
+              // colours (a grey fill in dark, dark text) must not win over the recording red.
+              recording &&
+                "border-destructive-fill bg-destructive-fill text-destructive-foreground hover:bg-destructive-fill hover:text-destructive-foreground dark:hover:bg-destructive-fill",
+            )}
+          >
+            <Mic size={16} strokeWidth={1.8} />
+          </Button>
+        </span>
       </IconTooltip>
     </span>
   );

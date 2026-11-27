@@ -36,6 +36,17 @@ vi.mock("react-native", async () => {
   };
 });
 
+vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: String.raw }) }));
+vi.mock("../ui/beui/ella-loader", () => ({
+  EllaLoader: ({ accessibilityLabel, style }: { accessibilityLabel: string; style: unknown }) =>
+    createElement("span", {
+      role: "progressbar",
+      "aria-label": accessibilityLabel,
+      "data-component": "EllaLoader",
+      "data-style": JSON.stringify(style),
+    }),
+}));
+
 vi.mock("@ella/core", () => ({
   threadWindowMessages: (messages: unknown[]) => messages,
 }));
@@ -115,6 +126,27 @@ beforeEach(() => {
 
 afterEach(() => {
   container.remove();
+});
+
+it("uses the canonical loader while a pinned page loads newer messages", async () => {
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      createElement(
+        ThreadMessageList,
+        listProps({
+          showPinnedPage: true,
+          loadingNewer: true,
+          scroll: { ...scroll({ showPinnedPage: true }), pinnedNewerCursor: 1 },
+        }),
+      ),
+    ),
+  );
+  const loader = container.querySelector('[role="progressbar"]');
+  expect(loader?.getAttribute("data-component")).toBe("EllaLoader");
+  expect(loader?.getAttribute("aria-label")).toBe("Loading…");
+  expect(JSON.parse(loader?.getAttribute("data-style") ?? "{}")).toEqual({ marginVertical: 12 });
+  await act(async () => root.unmount());
 });
 
 it("pads message content and leaves the live list frame on the screen edge", async () => {

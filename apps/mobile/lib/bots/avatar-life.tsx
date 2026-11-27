@@ -25,13 +25,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  cancelAnimation,
-  Easing,
-  ReduceMotion,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from "react-native-reanimated";
+  animateMotion,
+  useMotionClock,
+  useMotionDerivedValue,
+  useMotionValue,
+} from "../../components/ui/beui/ella-motion";
 import { useAppForeground } from "../platform/app-foreground";
 
 const ScreenFocused = createContext(true);
@@ -145,44 +143,43 @@ export function useLife(
   size: number,
   mode: AvatarMotionMode,
 ) {
-  const seconds = useSharedValue(0);
-  const awake = useSharedValue(0);
+  const moving = clock !== "still";
+  // The shared clock runs in milliseconds; avatar clips and schedules are authored in seconds.
+  const milliseconds = useMotionClock(moving, LIFE_RUN_SECONDS * 1000);
+  const seconds = useMotionDerivedValue(() => milliseconds.value / 1000);
+  const awake = useMotionValue(0);
   // Only the chat's activity mark turns into the typing dots. A still or lazy avatar keeps
   // its face, and a parked one (Reduce Motion) only blinks.
   const dots = state === "thinking" && clock === "running" && mode === "running";
-  const morph = useSharedValue(dots ? 1 : 0);
-  const schedule = useSharedValue<AvatarSegment[]>([]);
-  const poke = useSharedValue<AvatarPoke | null>(null);
-  const pokeProgress = useSharedValue(1);
+  const morph = useMotionValue(dots ? 1 : 0);
+  const schedule = useMotionValue<AvatarSegment[]>([]);
+  const poke = useMotionValue<AvatarPoke | null>(null);
+  const pokeProgress = useMotionValue(1);
   const mirror = useRef<ClockMirror>({ base: 0, since: null });
-  const moving = clock !== "still";
   const pool = avatarClipPool(state, size, mode);
   useEffect(() => {
-    awake.value = withTiming(clock === "running" ? 1 : 0, {
+    awake.value = animateMotion(awake, clock === "running" ? 1 : 0, "timing", {
       duration: AWAKE_MS,
-      easing: Easing.inOut(Easing.cubic),
-    });
+      easing: (value) => value * value * (3 - 2 * value),
+    }) as never;
   }, [clock, awake]);
   useEffect(() => {
-    morph.value = withSpring(dots ? 1 : 0, MORPH_SPRING);
+    morph.value = animateMotion(morph, dots ? 1 : 0, "spring", {
+      spring: MORPH_SPRING,
+    }) as never;
   }, [dots, morph]);
   useEffect(() => {
-    if (!moving) return;
+    if (!moving) {
+      mirror.current = { base: clockNow(mirror.current), since: null };
+      return;
+    }
     // The JS thread sets where the clock starts, so it can tell the time without reading it.
     const start = clockNow(mirror.current);
     mirror.current = { base: start, since: performance.now() };
-    seconds.value = start;
-    seconds.value = withTiming(start + LIFE_RUN_SECONDS, {
-      duration: LIFE_RUN_SECONDS * 1000,
-      easing: Easing.linear,
-      // The clock only ever drives blinks under Reduce Motion; it must keep ticking.
-      reduceMotion: ReduceMotion.Never,
-    });
     return () => {
-      cancelAnimation(seconds);
       mirror.current = { base: clockNow(mirror.current), since: null };
     };
-  }, [moving, seconds]);
+  }, [moving]);
   useEffect(() => {
     if (!moving) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -215,10 +212,10 @@ export function usePoke(life: Pick<AvatarLife, "poke" | "pokeProgress">, enabled
     // could lag behind the frames, and the reaction would look already over.
     life.poke.value = kind;
     life.pokeProgress.value = 0;
-    life.pokeProgress.value = withTiming(1, {
+    life.pokeProgress.value = animateMotion(life.pokeProgress, 1, "timing", {
       duration: AVATAR_POKE_SECONDS[kind] * 1000,
-      easing: Easing.linear,
-    });
+      easing: (value) => value,
+    }) as never;
   };
 }
 

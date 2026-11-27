@@ -1,8 +1,8 @@
-import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@ella/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@ella/core";
 import { mentionChipKey, truncateSlashDescription } from "@ella/core";
-import { Button } from "@ella/ui-web";
+import { BeuiFadeUp, Button } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { ArrowUp, Box, Paperclip, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import type { PendingAttachment } from "../chat/chat-shared";
@@ -39,14 +39,15 @@ export function PendingAttachmentChips({
           <span className="max-w-[180px] truncate" dir="auto">
             {attachment.file.name}
           </span>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon-xs"
             aria-label={t`Remove ${attachment.file.name}`}
             onClick={() => onRemove(attachment)}
-            className="text-muted-foreground hover:text-foreground"
+            className="rounded-full text-muted-foreground hover:text-foreground"
           >
             <X size={13} strokeWidth={2} />
-          </button>
+          </Button>
         </div>
       ))}
     </div>
@@ -69,21 +70,22 @@ export function MentionPicker({
 }) {
   const { t } = useLingui();
   return (
-    <div
+    <BeuiFadeUp
       id={listboxId}
       role="listbox"
       aria-label={t`Mentions`}
       data-testid="mention-picker"
-      className="mb-2 overflow-hidden rounded-[14px] border border-border bg-muted animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
+      className="mb-2 block w-full overflow-hidden rounded-[14px] border border-border bg-muted"
     >
       {options.map((mention, index) => {
         const optionId = `${listboxId}-option-${index}`;
         const highlighted = index === activeIndex;
         return (
-          <button
+          <Button
             id={optionId}
             key={mentionChipKey(mention)}
-            type="button"
+            variant="ghost"
+            size="lg"
             role="option"
             aria-selected={highlighted}
             aria-label={t`@${mention.name}`}
@@ -91,7 +93,7 @@ export function MentionPicker({
             onClick={() => onPick(mention)}
             // Opening the list under a stationary pointer must not steal the keyboard highlight.
             onMouseMove={() => onHighlight(mention)}
-            className={`flex w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-accent ${
+            className={`flex w-full items-center gap-3 rounded-none px-4 text-start font-normal hover:bg-accent ${
               highlighted ? "bg-accent" : ""
             }`}
           >
@@ -106,10 +108,10 @@ export function MentionPicker({
                 </span>
               ) : null}
             </span>
-          </button>
+          </Button>
         );
       })}
-    </div>
+    </BeuiFadeUp>
   );
 }
 
@@ -141,10 +143,11 @@ export function SlashPicker({
       className="mb-2 overflow-hidden rounded-[14px] border border-border bg-muted"
     >
       {skills.map((skill, index) => (
-        <button
+        <Button
           id={`${listboxId}-option-${index}`}
           key={skill.id}
-          type="button"
+          variant="ghost"
+          size="lg"
           role="option"
           aria-selected={index === activeIndex}
           aria-label={t`Skill ${skill.name}`}
@@ -164,16 +167,17 @@ export function SlashPicker({
               {truncateSlashDescription(skill.description)}
             </span>
           </span>
-        </button>
+        </Button>
       ))}
       {actions.map((action, actionIndex) => {
         const label = slashActionLabel(action.id);
         const index = skills.length + actionIndex;
         return (
-          <button
+          <Button
             id={`${listboxId}-option-${index}`}
             key={action.id}
-            type="button"
+            variant="ghost"
+            size="lg"
             role="option"
             aria-selected={index === activeIndex}
             aria-label={label}
@@ -186,7 +190,7 @@ export function SlashPicker({
           >
             <Settings size={16} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />
             <span className="text-body text-foreground">{label}</span>
-          </button>
+          </Button>
         );
       })}
     </div>
@@ -232,7 +236,7 @@ export function ComposerActions({
       } as CSSProperties)
     : undefined;
   // An empty draft keeps the quiet disabled look either way; the bot's color shows once it can go.
-  const sendClassName = `shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100 ${sendColors ? "bg-chat-user text-chat-user-foreground hover:bg-chat-user/90" : ""}`;
+  const sendClassName = `shrink-0 rounded-full disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100 ${sendColors ? "bg-chat-user text-chat-user-foreground hover:bg-chat-user/90" : ""}`;
   return (
     <div
       ref={actionsRef}
@@ -262,7 +266,7 @@ export function ComposerActions({
             aria-label={t`Stop`}
             disabled={stopDisabled}
             onClick={onStop}
-            className="rounded-full border border-border bg-muted text-foreground/80 shadow-sm transition-colors hover:bg-accent hover:text-foreground"
+            className="rounded-full border border-border bg-muted text-foreground/80 shadow-sm hover:bg-accent hover:text-foreground"
           >
             <Square size={11} strokeWidth={0} fill="currentColor" />
           </Button>

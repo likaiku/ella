@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
@@ -13,6 +13,7 @@ import {
 } from "../../lib/voice/voice";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaIconButton } from "../ui/beui/ella-button";
 
 /**
  * Pause / Resume / Stop for a reply that is being spoken. Rendered only while
@@ -78,18 +79,20 @@ function VoiceControlButton({
 }) {
   const styles = useThemedStyles(createStyles);
   return (
-    <Pressable
-      accessibilityRole="button"
+    <EllaIconButton
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
-      style={({ pressed }) => [
+      hitSlop={5}
+      icon={
+        <NativeSymbol ios={ios} android={android} size={14} color={mobileTokens().foreground} />
+      }
+      style={[
         styles.button,
         !iosAtLeast(26) && styles.buttonFallback,
-        pressed && { opacity: 0.6 },
+        // Keep the 34pt visual control; hitSlop supplies the 44pt touch target.
+        { minWidth: undefined, minHeight: undefined },
       ]}
-    >
-      <NativeSymbol ios={ios} android={android} size={14} color={mobileTokens().foreground} />
-    </Pressable>
+    />
   );
 }
 

@@ -1,4 +1,3 @@
-import { ph, t } from "@lingui/core/macro";
 import type { SpaceBot, SpaceGroup } from "@ella/contracts";
 import {
   botAvatarActivity,
@@ -6,6 +5,7 @@ import {
   groupBotsForSidebar,
   logoAvatarNeedsAttention,
 } from "@ella/core";
+import { ph, t } from "@lingui/core/macro";
 import { rpc, selectedSpaceId } from "../api/api";
 import { adoptDeletedSpaceFallback, selectSpace } from "../api/api-server";
 import type { MobileBot, MobileGroup, MobileSpace } from "../api/mobile-types";
@@ -126,6 +126,7 @@ export function spaceInboxItems(
   collapsed: ReadonlySet<string> = new Set(),
   editableSpaceId?: string,
   now = Date.now(),
+  options: { excludePinned?: boolean } = {},
 ): InboxSpaceItem[] {
   return spaces.flatMap((space): InboxSpaceItem[] => {
     const allChats = [
@@ -147,7 +148,10 @@ export function spaceInboxItems(
     const isSnoozed = (item: (typeof allChats)[number]) =>
       chatSnoozed(item.type === "bot" ? item.bot : item.group, now);
     const snoozed = allChats.filter(isSnoozed);
-    const chats = allChats.filter((item) => !isSnoozed(item));
+    const active = options.excludePinned
+      ? allChats.filter((item) => !item.pinned || isSnoozed(item))
+      : allChats;
+    const chats = active.filter((item) => !isSnoozed(item));
     const items: InboxSpaceItem[] = [];
     // A Space with guests keeps its heading, which marks them, even as the only one.
     if (spaces.length > 1 || !space.isDefault || allChats.length === 0 || space.hasGuests) {

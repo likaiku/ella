@@ -1,5 +1,6 @@
 const { getSentryExpoConfig } = require("@sentry/react-native/metro");
 const { resolveTypeScriptSource } = require("./metro-resolver");
+const { withUniwindConfig } = require("uniwind/metro");
 
 const projectRoot = __dirname;
 const config = getSentryExpoConfig(projectRoot);
@@ -29,4 +30,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return resolveTypeScriptSource(context, moduleName, platform, context.resolveRequest);
 };
 
-module.exports = config;
+module.exports = withUniwindConfig(config, {
+  cssEntryFile: "./global.css",
+  dtsFile: "./components/ui/beui/uniwind-types.d.ts",
+});

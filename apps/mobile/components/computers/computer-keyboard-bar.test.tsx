@@ -55,6 +55,55 @@ vi.mock("../../lib/native/native", () => ({
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
 }));
+vi.mock("../native/native-symbol", () => ({
+  NativeSymbol: ({ ios }: { ios: string }) => <span data-icon={ios} />,
+}));
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaButton: ({
+    label,
+    accessibilityLabel,
+    onPress,
+    selected,
+    accessibilityState,
+    size,
+  }: {
+    label?: string;
+    accessibilityLabel?: string;
+    onPress: () => void;
+    selected?: boolean;
+    accessibilityState?: { selected?: boolean };
+    size?: string;
+  }) => (
+    <button
+      type="button"
+      aria-label={accessibilityLabel ?? label}
+      aria-pressed={selected ?? accessibilityState?.selected}
+      data-size={size}
+      onClick={onPress}
+    >
+      {label}
+    </button>
+  ),
+  EllaIconButton: ({
+    accessibilityLabel,
+    onPress,
+    accessibilityState,
+    icon,
+  }: {
+    accessibilityLabel: string;
+    onPress: () => void;
+    accessibilityState?: { selected?: boolean };
+    icon: { props: { ios: string } };
+  }) => (
+    <button
+      type="button"
+      aria-label={accessibilityLabel}
+      aria-pressed={accessibilityState?.selected}
+      data-icon={icon.props.ios}
+      onClick={onPress}
+    />
+  ),
+}));
 vi.mock("../native/native-action-button", () => ({
   NativeActionButton: (props: NativeActionButtonProps) => (
     <button
@@ -125,7 +174,7 @@ describe("computer keyboard accessory", () => {
   it("toggles focus and consumes Ctrl once for keys, typing and Return", async () => {
     const bar = await renderBar();
     try {
-      expect(bar.view.querySelectorAll('[data-size="compact"]')).toHaveLength(8);
+      expect(bar.view.querySelectorAll('[data-size="sm"]')).toHaveLength(7);
       expect(bar.button("Show keyboard")!.dataset.icon).toBe("keyboard");
       await bar.click("Show keyboard");
       expect(bar.button("Hide keyboard")!.getAttribute("aria-pressed")).toBe("true");

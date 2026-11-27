@@ -1,12 +1,13 @@
-import { t } from "@lingui/core/macro";
 import type { ReplyPreview } from "@ella/contracts";
 import { isPageOriginReply, replyLabel } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
-import { Pressable, Text } from "react-native";
+import { t } from "@lingui/core/macro";
+import { Text, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { ReplyThumbnail } from "../composer/reply-thumbnail";
 import { NativeSymbol } from "../native/native-symbol";
+import { ButtonRoot } from "../ui/beui/components/button/button";
 
 export function ReplyLine({
   targetId,
@@ -35,18 +36,8 @@ export function ReplyLine({
     { photo: t`Photo`, attachment: t`Attachment` },
   );
   const tokens = mobileTokens();
-  return (
-    <Pressable
-      accessibilityRole={unavailable ? "text" : "button"}
-      onPress={
-        unavailable
-          ? undefined
-          : () => {
-              if (targetId) onJump?.(targetId);
-            }
-      }
-      style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 6 }}
-    >
+  const content = (
+    <>
       {unavailable ? null : (
         <NativeSymbol
           ios="arrowshape.turn.up.left"
@@ -65,6 +56,29 @@ export function ReplyLine({
       >
         {unavailable ? t`Original message unavailable` : `${author}: ${text}`}
       </Text>
-    </Pressable>
+    </>
+  );
+  const style = {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    gap: 4,
+    marginBottom: 6,
+  };
+  return unavailable ? (
+    <View accessibilityRole="text" style={style}>
+      {content}
+    </View>
+  ) : (
+    <ButtonRoot
+      onPress={() => {
+        if (targetId) onJump?.(targetId);
+      }}
+      variant="ghost"
+      size="sm"
+      className="border-0 p-0"
+      style={style}
+    >
+      {content}
+    </ButtonRoot>
   );
 }

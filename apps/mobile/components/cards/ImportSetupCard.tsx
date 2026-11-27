@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { AgentImportSetupItem, AgentImportSetupState } from "@ella/contracts";
 import {
   importSetupStateInput,
@@ -8,6 +7,7 @@ import {
   isRetiredImportSetup,
 } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import type { Href } from "expo-router";
 import { useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
@@ -20,8 +20,9 @@ import { native, useMobileTokens } from "../../lib/native/native";
 import { rpcQuery } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
-import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
 
 const styles = StyleSheet.create({
   card: { borderRadius: 18, paddingHorizontal: 16, paddingVertical: 14, gap: 4 },
@@ -78,7 +79,7 @@ export function ImportSetupCard({
 
   if (isImportSetupComplete(block, state)) {
     return (
-      <View testID="import-setup-card" style={[cardStyle, styles.complete]}>
+      <EllaCard testID="import-setup-card" style={[cardStyle, styles.complete, { borderWidth: 0 }]}>
         <NativeSymbol
           ios="checkmark.circle.fill"
           android="checkmark-circle"
@@ -92,7 +93,7 @@ export function ImportSetupCard({
         >
           {t`Setup complete`}
         </Text>
-      </View>
+      </EllaCard>
     );
   }
 
@@ -107,7 +108,7 @@ export function ImportSetupCard({
   }
 
   return (
-    <View testID="import-setup-card" style={cardStyle}>
+    <EllaCard testID="import-setup-card" style={[cardStyle, { borderWidth: 0 }]}>
       <Text
         accessibilityRole="header"
         accessibilityActions={accessibilityActions}
@@ -146,18 +147,17 @@ export function ImportSetupCard({
                 />
               </View>
             ) : href ? (
-              <NativeActionButton
+              <EllaButton
                 label={t`Open`}
                 accessibilityLabel={t`Open ${name}`}
-                fill={false}
-                prominence="secondary"
-                size="compact"
+                variant="secondary"
+                size="sm"
                 onPress={() => router.push(href)}
               />
             ) : null}
           </View>
         );
       })}
-    </View>
+    </EllaCard>
   );
 }

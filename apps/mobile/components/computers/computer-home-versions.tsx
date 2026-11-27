@@ -1,8 +1,8 @@
-import { useLingui } from "@lingui/react/macro";
 import { homeVersionChoices } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import type { ReactElement } from "react";
 import { useState } from "react";
-import { Alert, View } from "react-native";
+import { Alert } from "react-native";
 import { selectedSpaceId } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { native } from "../../lib/native/native";
@@ -10,7 +10,12 @@ import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsRow } from "../settings/settings-group";
-import { MenuPickerMenu } from "../ui/menu-picker";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "../ui/beui/components/select/select";
 
 /**
  * Restores an earlier saved copy of the bot computer's files, offered once the computer has one.
@@ -51,15 +56,8 @@ export function useComputerHomeVersionRows(botId: string | undefined): ReactElem
   }
 
   return [
-    <MenuPickerMenu
-      key="restore-version"
-      choices={choices}
-      disabled={restore.pending}
-      label={t`Restore earlier version`}
-      onChange={confirm}
-      value=""
-    >
-      <View>
+    <Select key="restore-version" disabled={restore.pending} onValueChange={confirm}>
+      <SelectTrigger accessibilityLabel={t`Restore earlier version`}>
         <SettingsRow
           accessible
           accessibilityRole="button"
@@ -75,8 +73,15 @@ export function useComputerHomeVersionRows(botId: string | undefined): ReactElem
             />
           }
         />
-      </View>
-    </MenuPickerMenu>,
+      </SelectTrigger>
+      <SelectContent>
+        {choices.map((choice) => (
+          <SelectItem key={choice.key} value={choice.key} label={choice.label}>
+            {choice.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>,
     ...(error
       ? [<SettingsRow key="restore-error" accessibilityRole="alert" destructive title={error} />]
       : []),

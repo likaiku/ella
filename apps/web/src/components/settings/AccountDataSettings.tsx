@@ -1,6 +1,6 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { isIdentityConfirmationRequired } from "@ella/contracts";
-import { Button, Spinner } from "@ella/ui-web";
+import { Button, Input, Spinner } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useRef, useState } from "react";
 import { reportClientError } from "../../lib/platform/monitoring";
 import { useSave } from "../../lib/query/query";
@@ -103,7 +103,7 @@ export function AccountDataSettings({
               {pending === "import" ? <Spinner aria-hidden /> : null}
               <Trans>Import</Trans>
             </Button>
-            <input
+            <Input
               ref={fileInput}
               type="file"
               accept=".zip,application/zip"

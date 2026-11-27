@@ -27,6 +27,23 @@ vi.mock("react-native", () => ({
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
 }));
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaButton: ({
+    label,
+    onPress,
+    disabled,
+    loading,
+  }: {
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+    loading?: boolean;
+  }) => (
+    <button type="button" disabled={disabled || loading} onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
 vi.mock("../native/native-action-button", () => ({
   NativeActionButton: ({
     label,

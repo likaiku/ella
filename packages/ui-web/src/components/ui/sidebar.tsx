@@ -19,11 +19,31 @@ import { cn } from "@ella/ui-web/lib/utils";
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import { PanelLeftIcon } from "lucide-react";
+import { useReducedMotion } from "motion/react";
 import * as React from "react";
+import { EASE_DRAWER, EASE_OUT, SPRING_LAYOUT, SPRING_PRESS } from "../../beui/ease.js";
+import { beuiMotion, createBeuiMotion } from "../../beui/motion.js";
 
 const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_MOBILE = "18rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
+
+const PANEL_TRANSITION = { duration: 0.36, ease: EASE_DRAWER } as const;
+const SIDEBAR_MORPH_TRANSITION = {
+  type: "spring",
+  stiffness: 380,
+  damping: 35,
+  mass: 0.75,
+} as const;
+const LABEL_ENTER_TRANSITION = { duration: 0.2, delay: 0.08, ease: EASE_OUT } as const;
+const LABEL_EXIT_TRANSITION = { duration: 0.12, ease: EASE_OUT } as const;
+
+// The shared motion map covers the common primitives. These semantic tags stay
+// local to the sidebar while using the same adapter and DOM-event boundary.
+const BeuiAside = createBeuiMotion("aside");
+const BeuiAnchor = createBeuiMotion("a");
+
+type SidebarCollapsible = "offcanvas" | "icon" | "none";
 
 type SidebarContextProps = {
   state: "expanded" | "collapsed";
@@ -33,9 +53,25 @@ type SidebarContextProps = {
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
   toggleSidebar: () => void;
+  layoutId: string;
+};
+
+type SidebarPanelContextValue = {
+  collapsed: boolean;
+  collapsible: SidebarCollapsible;
+  side: "left" | "right";
 };
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null);
+const SidebarPanelContext = React.createContext<SidebarPanelContextValue | null>(null);
+
+function useSidebarPanel() {
+  const context = React.useContext(SidebarPanelContext);
+  if (!context) {
+    throw new Error("Sidebar parts must be used within a Sidebar.");
+  }
+  return context;
+}
 
 function useSidebar() {
   const context = React.useContext(SidebarContext);
@@ -61,6 +97,7 @@ function SidebarProvider({
 }) {
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
+  const layoutId = React.useId();
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
@@ -96,8 +133,9 @@ function SidebarProvider({
       openMobile,
       setOpenMobile,
       toggleSidebar,
+      layoutId,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar],
+    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar, layoutId],
   );
 
   return (
@@ -130,25 +168,47 @@ function Sidebar({
   className,
   children,
   dir,
+  style,
   ...props
 }: React.ComponentProps<"aside"> & {
   side?: "left" | "right";
   variant?: "sidebar" | "floating" | "inset";
-  collapsible?: "offcanvas" | "icon" | "none";
+  collapsible?: SidebarCollapsible;
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+  const reduce = useReducedMotion() ?? false;
+  const collapsed = state === "collapsed" && collapsible !== "none";
+  const offcanvas = collapsed && collapsible === "offcanvas";
+  const floating = variant === "floating" || variant === "inset";
+  const panelWidth = offcanvas
+    ? "0px"
+    : collapsed
+      ? "var(--sidebar-width-icon)"
+      : "var(--sidebar-width)";
+  const gapWidth = offcanvas
+    ? "0px"
+    : collapsed && floating
+      ? "calc(var(--sidebar-width-icon) + (--spacing(4)))"
+      : panelWidth;
+  const asideWidth =
+    collapsed && floating ? "calc(var(--sidebar-width-icon) + (--spacing(4)) + 2px)" : panelWidth;
+  const panelContext = { collapsed, collapsible, side };
+  const content = (
+    <SidebarPanelContext.Provider value={panelContext}>{children}</SidebarPanelContext.Provider>
+  );
 
   if (collapsible === "none") {
     return (
       <aside
         data-slot="sidebar"
+        style={style}
         className={cn(
           "flex h-full w-(--sidebar-width) flex-col bg-sidebar text-sidebar-foreground",
           className,
         )}
         {...props}
       >
-        {children}
+        {content}
       </aside>
     );
   }
@@ -164,6 +224,7 @@ function Sidebar({
           className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
           style={
             {
+              ...style,
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
             } as React.CSSProperties
           }
@@ -173,7 +234,11 @@ function Sidebar({
             <SheetTitle>Sidebar</SheetTitle>
             <SheetDescription>Displays the mobile sidebar.</SheetDescription>
           </SheetHeader>
-          <div className="flex h-full w-full flex-col">{children}</div>
+          <div className="flex h-full w-full flex-col">
+            <SidebarPanelContext.Provider value={{ collapsed: false, collapsible: "none", side }}>
+              {children}
+            </SidebarPanelContext.Provider>
+          </div>
         </SheetContent>
       </Sheet>
     );
@@ -188,39 +253,46 @@ function Sidebar({
       data-side={side}
       data-slot="sidebar"
     >
-      {/* This is what handles the sidebar gap on desktop */}
-      <div
+      <beuiMotion.div
         data-slot="sidebar-gap"
-        className={cn(
-          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-out motion-reduce:transition-none",
-          "group-data-[collapsible=offcanvas]:w-0",
-          "group-data-[side=right]:rotate-180",
-          variant === "floating" || variant === "inset"
-            ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)",
-        )}
+        data-beui="sidebar-gap"
+        className={cn("relative bg-transparent group-data-[side=right]:rotate-180")}
+        initial={false}
+        animate={{ width: gapWidth }}
+        transition={reduce ? { duration: 0 } : SIDEBAR_MORPH_TRANSITION}
       />
-      <aside
+      <BeuiAside
+        {...props}
+        dir={dir}
+        style={style}
         data-slot="sidebar-container"
+        data-beui="sidebar-panel"
         data-side={side}
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-out motion-reduce:transition-none data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
-          // Adjust the padding for floating and inset variants.
-          variant === "floating" || variant === "inset"
-            ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+          "fixed inset-y-0 z-10 hidden h-svh data-[side=left]:left-0 data-[side=right]:right-0 md:flex",
+          floating ? "p-2" : "group-data-[side=left]:border-r group-data-[side=right]:border-l",
           className,
         )}
-        {...props}
+        initial={false}
+        animate={{ width: style?.width ?? asideWidth }}
+        transition={reduce ? { duration: 0 } : SIDEBAR_MORPH_TRANSITION}
       >
-        <div
+        <beuiMotion.div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
+          data-beui="sidebar-panel-content"
           className="flex size-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
+          style={{ width: offcanvas ? "var(--sidebar-width)" : "100%" }}
+          initial={false}
+          animate={{
+            opacity: offcanvas ? 0 : 1,
+            x: reduce ? 0 : offcanvas ? (side === "left" ? "-100%" : "100%") : 0,
+          }}
+          transition={reduce ? { duration: 0 } : PANEL_TRANSITION}
         >
-          {children}
-        </div>
-      </aside>
+          {content}
+        </beuiMotion.div>
+      </BeuiAside>
     </div>
   );
 }
@@ -251,15 +323,17 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   const { toggleSidebar } = useSidebar();
 
   return (
-    <button
+    <Button
       data-sidebar="rail"
       data-slot="sidebar-rail"
       aria-label="Toggle Sidebar"
       tabIndex={-1}
       onClick={toggleSidebar}
       title="Toggle Sidebar"
+      variant={null}
+      size={null}
       className={cn(
-        "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
+        "absolute inset-y-0 z-20 hidden w-4 group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
         "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
         "[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
         "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-sidebar",
@@ -359,18 +433,30 @@ function SidebarGroupLabel({
   render,
   ...props
 }: useRender.ComponentProps<"div"> & React.ComponentProps<"div">) {
+  const { collapsed } = useSidebarPanel();
+  const reduce = useReducedMotion() ?? false;
+
   return useRender({
     defaultTagName: "div",
     props: mergeProps<"div">(
       {
         className: cn(
-          "flex h-8 shrink-0 items-center rounded-md px-2 text-label font-medium text-sidebar-foreground/70 ring-sidebar-ring outline-hidden transition-[margin,opacity] duration-200 ease-out motion-reduce:transition-none group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
+          "flex h-8 shrink-0 items-center rounded-md px-2 text-label font-medium text-sidebar-foreground/70 ring-sidebar-ring outline-hidden focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
           className,
         ),
+        "aria-hidden": collapsed,
       },
       props,
     ),
-    render,
+    render: render ?? (
+      <beuiMotion.div
+        initial={false}
+        animate={{ opacity: collapsed ? 0 : 1, marginTop: collapsed ? -32 : 0 }}
+        transition={
+          reduce ? { duration: 0 } : collapsed ? LABEL_EXIT_TRANSITION : LABEL_ENTER_TRANSITION
+        }
+      />
+    ),
     state: {
       slot: "sidebar-group-label",
       sidebar: "group-label",
@@ -383,23 +469,20 @@ function SidebarGroupAction({
   render,
   ...props
 }: useRender.ComponentProps<"button"> & React.ComponentProps<"button">) {
-  return useRender({
-    defaultTagName: "button",
-    props: mergeProps<"button">(
-      {
-        className: cn(
-          "absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
-          className,
-        ),
-      },
-      props,
-    ),
-    render,
-    state: {
-      slot: "sidebar-group-action",
-      sidebar: "group-action",
-    },
-  });
+  return (
+    <Button
+      render={render}
+      data-slot="sidebar-group-action"
+      data-sidebar="group-action"
+      variant={null}
+      size={null}
+      className={cn(
+        "absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden group-data-[collapsible=icon]:hidden after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
 function SidebarGroupContent({ className, ...props }: React.ComponentProps<"div">) {
@@ -436,7 +519,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-body ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
+  "peer/menu-button group/menu-button relative isolation-isolate flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-body ring-sidebar-ring outline-hidden group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
   {
     variants: {
       variant: {
@@ -457,6 +540,19 @@ const sidebarMenuButtonVariants = cva(
   },
 );
 
+function SidebarActiveIndicator({ layoutId }: { layoutId: string }) {
+  const reduce = useReducedMotion() ?? false;
+  return (
+    <beuiMotion.span
+      data-beui="sidebar-active-indicator"
+      aria-hidden="true"
+      layoutId={layoutId}
+      className="pointer-events-none absolute inset-0 -z-10 rounded-md bg-sidebar-accent"
+      transition={reduce ? { duration: 0 } : SPRING_LAYOUT}
+    />
+  );
+}
+
 function SidebarMenuButton({
   render,
   isActive = false,
@@ -470,26 +566,27 @@ function SidebarMenuButton({
     isActive?: boolean;
     tooltip?: string | React.ComponentProps<typeof TooltipContent>;
   } & VariantProps<typeof sidebarMenuButtonVariants>) {
-  const { isMobile, state } = useSidebar();
-  const comp = useRender({
-    defaultTagName: "button",
-    props: mergeProps<"button">(
-      {
-        className: cn(sidebarMenuButtonVariants({ variant, size }), className),
-      },
-      props,
-    ),
-    render: !tooltip ? render : <TooltipTrigger render={render} />,
-    state: {
-      slot: "sidebar-menu-button",
-      sidebar: "menu-button",
-      size,
-      active: isActive,
-    },
-  });
+  const { isMobile, state, layoutId } = useSidebar();
+  const button = (
+    <Button
+      render={render}
+      data-slot="sidebar-menu-button"
+      data-sidebar="menu-button"
+      data-size={size}
+      data-active={isActive ? true : undefined}
+      aria-current={isActive ? "page" : undefined}
+      variant={null}
+      size={null}
+      className={cn(sidebarMenuButtonVariants({ variant, size }), className)}
+      {...props}
+    >
+      {isActive ? <SidebarActiveIndicator layoutId={layoutId} /> : null}
+      {props.children}
+    </Button>
+  );
 
   if (!tooltip) {
-    return comp;
+    return button;
   }
 
   if (typeof tooltip === "string") {
@@ -500,7 +597,7 @@ function SidebarMenuButton({
 
   return (
     <Tooltip>
-      {comp}
+      <TooltipTrigger render={button} />
       <TooltipContent
         side="right"
         align="center"
@@ -520,25 +617,22 @@ function SidebarMenuAction({
   React.ComponentProps<"button"> & {
     showOnHover?: boolean;
   }) {
-  return useRender({
-    defaultTagName: "button",
-    props: mergeProps<"button">(
-      {
-        className: cn(
-          "absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
-          showOnHover &&
-            "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 peer-data-active/menu-button:text-sidebar-accent-foreground aria-expanded:opacity-100 md:opacity-0",
-          className,
-        ),
-      },
-      props,
-    ),
-    render,
-    state: {
-      slot: "sidebar-menu-action",
-      sidebar: "menu-action",
-    },
-  });
+  return (
+    <Button
+      render={render}
+      data-slot="sidebar-menu-action"
+      data-sidebar="menu-action"
+      variant={null}
+      size={null}
+      className={cn(
+        "absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+        showOnHover &&
+          "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 peer-data-active/menu-button:text-sidebar-accent-foreground aria-expanded:opacity-100 md:opacity-0",
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
 function SidebarMenuBadge({ className, ...props }: React.ComponentProps<"div">) {
@@ -624,24 +718,35 @@ function SidebarMenuSubButton({
     size?: "sm" | "md";
     isActive?: boolean;
   }) {
+  const reduce = useReducedMotion() ?? false;
+  const buttonClassName = cn(
+    "flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 text-sidebar-foreground ring-sidebar-ring outline-hidden group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[size=md]:text-body data-[size=sm]:text-label data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-accent-foreground",
+    className,
+  );
+  const state = {
+    slot: "sidebar-menu-sub-button",
+    sidebar: "menu-sub-button",
+    size,
+    active: isActive,
+  };
+
   return useRender({
     defaultTagName: "a",
     props: mergeProps<"a">(
       {
-        className: cn(
-          "flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 text-sidebar-foreground ring-sidebar-ring outline-hidden group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[size=md]:text-body data-[size=sm]:text-label data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-accent-foreground",
-          className,
-        ),
+        className: buttonClassName,
+        "aria-current": isActive ? "page" : undefined,
       },
       props,
     ),
-    render,
-    state: {
-      slot: "sidebar-menu-sub-button",
-      sidebar: "menu-sub-button",
-      size,
-      active: isActive,
-    },
+    render: render ?? (
+      <BeuiAnchor
+        data-beui="sidebar-link"
+        whileTap={{ scale: 0.98 }}
+        transition={reduce ? { duration: 0 } : SPRING_PRESS}
+      />
+    ),
+    state,
   });
 }
 

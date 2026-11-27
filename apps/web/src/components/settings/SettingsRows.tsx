@@ -1,3 +1,4 @@
+import { Card } from "@ella/ui-web";
 import type { ReactNode } from "react";
 
 export const SETTINGS_CONTENT_WIDTH = "max-w-2xl";
@@ -23,7 +24,7 @@ export function SettingsGroup({
           {action}
         </div>
       ) : null}
-      <div className="divide-y divide-border rounded-xl border border-border">{children}</div>
+      <Card className="divide-y divide-border gap-0 p-0">{children}</Card>
     </section>
   );
 }

@@ -56,13 +56,17 @@ describe("VoiceChatCard", () => {
 
   it("stays collapsed until a jump targets a message inside it", () => {
     const collapsed = render();
+    const trigger = collapsed.querySelector<HTMLButtonElement>("button")!;
+    expect(trigger.dataset.beui).toBe("button");
+    expect(trigger.dataset.slot).toBe("collapsible-trigger");
     expect(collapsed.querySelector("[data-message-id]")).toBeNull();
-    expect(collapsed.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
     act(() => root?.unmount());
     container?.remove();
     const opened = render("user-1");
     expect(opened.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+    expect(opened.querySelector("button")?.dataset.slot).toBe("collapsible-trigger");
     expect(opened.querySelector('[data-message-id="user-1"]')?.textContent).toBe("book the flight");
     expect(opened.querySelector('[data-message-id="bot-1"]')?.textContent).toBe("Booked.");
     expect(opened.querySelector('[data-message-id="marker-1"]')).not.toBeNull();
@@ -71,6 +75,7 @@ describe("VoiceChatCard", () => {
       root?.render(<VoiceChatCard group={group} />);
     });
     expect(opened.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+    expect(opened.querySelector("button")?.dataset.slot).toBe("collapsible-trigger");
     expect(opened.querySelector('[data-message-id="user-1"]')).not.toBeNull();
   });
 

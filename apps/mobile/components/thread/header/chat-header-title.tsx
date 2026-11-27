@@ -1,15 +1,15 @@
-import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot } from "@ella/contracts";
 import { displayName as safeDisplayName } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "expo-router";
 import { useSyncExternalStore } from "react";
-import { Pressable } from "react-native";
 import type { MobileBot, MobileGroup } from "../../../lib/api/mobile-types";
 import { useThemedStyles } from "../../../lib/native/native";
 import type { ChatTitleRoute } from "../../../lib/navigation/chat-settings-route";
 import { chatTitleRoute } from "../../../lib/navigation/chat-settings-route";
 import { useInboxBot, useInboxGroup } from "../../../lib/search/search-inbox";
 import { GlassSurface } from "../../native/glass-surface";
+import { ButtonRoot } from "../../ui/beui/components/button/button";
 import { CHAT_TITLE_AVATAR_SIZE, ChatTitleAvatar } from "./chat-title-avatar";
 import { ChatTitleLabel } from "./chat-title-label";
 import { GroupSeats } from "./group-seats";
@@ -96,14 +96,17 @@ export function ChatHeaderTitle({
   const label = safeDisplayName(title.name, inGroup ? t`Group` : t`Bot`) || t`Thread`;
   const opens = title.opens;
   return (
-    <Pressable
-      accessibilityRole="button"
+    <ButtonRoot
       accessibilityLabel={label}
       accessibilityHint={opens ? (inGroup ? t`Group settings` : t`Profile`) : undefined}
       disabled={!opens}
       onPress={() => {
         if (opens) router.push(opens);
       }}
+      variant="ghost"
+      size="sm"
+      pressScale={0.98}
+      className="border-0 p-0"
     >
       <GlassSurface style={styles.titleCapsule} fallbackStyle={styles.titleCapsuleFill}>
         {!inGroup && params.botId ? (
@@ -112,6 +115,6 @@ export function ChatHeaderTitle({
         {inGroup ? <GroupSeats members={members ?? []} size={CHAT_TITLE_AVATAR_SIZE} /> : null}
         <ChatTitleLabel label={label} placeholder={!title.name} style={styles.title} />
       </GlassSurface>
-    </Pressable>
+    </ButtonRoot>
   );
 }

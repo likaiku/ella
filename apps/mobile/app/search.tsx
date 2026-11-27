@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import { botColors, typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import type { NativeStackNavigationProp } from "expo-router";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import {
@@ -18,10 +18,8 @@ import {
   Alert,
   FlatList,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -32,6 +30,9 @@ import { GroupAvatar } from "../components/bots/group-avatar";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { NativeSymbol } from "../components/native/native-symbol";
+import { EllaIconButton } from "../components/ui/beui/ella-button";
+import { EllaCard } from "../components/ui/beui/ella-card";
+import { EllaInput } from "../components/ui/beui/ella-input";
 import { currentApiBase, selectedSpaceId, spaceSelectionSeq } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
 import { currentSessionGeneration } from "../lib/api/session";
@@ -198,13 +199,7 @@ export default function SearchSheet() {
           }}
         />
         <View style={styles.fieldPill}>
-          <NativeSymbol
-            ios="magnifyingglass"
-            android="search"
-            size={17}
-            color={tokens.mutedForeground}
-          />
-          <TextInput
+          <EllaInput
             ref={field}
             testID="search-sheet-field"
             accessibilityLabel={t`Search`}
@@ -218,26 +213,37 @@ export default function SearchSheet() {
             returnKeyType="search"
             keyboardAppearance={appearance}
             clearButtonMode="while-editing"
+            leftIcon={
+              <NativeSymbol
+                ios="magnifyingglass"
+                android="search"
+                size={17}
+                color={tokens.mutedForeground}
+              />
+            }
+            rightIcon={undefined}
+            classNames={{ field: "rounded-full" }}
+            containerStyle={{ flex: 1 }}
             style={styles.field}
           />
           {Platform.OS === "android" && query ? (
-            <Pressable
-              accessibilityRole="button"
+            <EllaIconButton
               accessibilityLabel={t`Clear`}
               hitSlop={8}
+              icon={
+                <NativeSymbol
+                  ios="xmark.circle.fill"
+                  android="close-circle"
+                  size={20}
+                  color={tokens.mutedForeground}
+                />
+              }
               onPress={() => {
                 setQuery("");
                 field.current?.focus();
               }}
-              style={({ pressed }) => [styles.clear, pressed && styles.pressed]}
-            >
-              <NativeSymbol
-                ios="xmark.circle.fill"
-                android="close-circle"
-                size={20}
-                color={tokens.mutedForeground}
-              />
-            </Pressable>
+              style={styles.clear}
+            />
           ) : null}
         </View>
       </View>
@@ -273,11 +279,12 @@ export default function SearchSheet() {
           ) : undefined
         }
         renderItem={({ item }) => (
-          <Pressable
+          <EllaCard
+            tone="plain"
             accessibilityRole="button"
             accessibilityLabel={[item.title, item.label, item.preview].filter(Boolean).join(", ")}
             onPress={() => void open(item)}
-            style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+            style={styles.row}
           >
             {item.group ? (
               <GroupAvatar members={item.group.members} size={54} />
@@ -305,7 +312,7 @@ export default function SearchSheet() {
                 {item.preview}
               </Text>
             </View>
-          </Pressable>
+          </EllaCard>
         )}
       />
     </View>

@@ -80,6 +80,52 @@ vi.mock("../../lib/api/session", () => ({ currentSessionGeneration: () => 1 }));
 /** Sent through the save, pinned to the server, session and Space of the tap. */
 const pinned = { requestContext: expect.objectContaining({ apiBase: "http://api.test" }) };
 
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaButton: ({
+    label,
+    onPress,
+    disabled,
+  }: {
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+  }) => (
+    <button type="button" disabled={disabled} onClick={onPress}>
+      {label}
+    </button>
+  ),
+  EllaIconButton: ({
+    accessibilityLabel,
+    onPress,
+    disabled,
+    testID,
+  }: {
+    accessibilityLabel: string;
+    onPress: () => void;
+    disabled?: boolean;
+    testID?: string;
+  }) => (
+    <button
+      type="button"
+      aria-label={accessibilityLabel}
+      data-testid={testID}
+      disabled={disabled}
+      onClick={onPress}
+    />
+  ),
+}));
+vi.mock("../ui/beui/ella-card", async () => {
+  const { createElement } = await import("react");
+  const { Pressable } = await import("react-native");
+  return {
+    EllaCard: ({ selected, ...props }: { selected?: boolean } & Record<string, unknown>) =>
+      createElement(Pressable, {
+        ...props,
+        accessibilityState: { selected },
+      }),
+  };
+});
+vi.mock("../ui/beui/ella-loader", () => ({ EllaLoader: () => null }));
 vi.mock("../native/glass-icon-button", async () => {
   const { Pressable } = await import("react-native");
   return { GlassIconButton: Pressable };

@@ -9,8 +9,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppErrorBoundary } from "./app-error-boundary";
 
 vi.mock("../../lib/platform/monitoring", () => ({ reportMobileError: vi.fn() }));
+vi.mock("./beui/ella-button", () => ({
+  EllaButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
 vi.mock("expo-splash-screen", () => ({ hideAsync: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("../../lib/appearance/appearance", () => ({
+  getCachedAppearancePreference: () => "light",
+  resolveMobileAppearance: () => ({ preference: "light", scheme: "light" }),
+  subscribeAppearance: () => () => undefined,
   mobileTokens: () => ({
     background: "background",
     foreground: "foreground",
@@ -19,6 +29,10 @@ vi.mock("../../lib/appearance/appearance", () => ({
   }),
 }));
 vi.mock("react-native", () => ({
+  Platform: {
+    OS: "ios",
+    select: (values: Record<string, unknown>) => values.ios ?? values.default,
+  },
   Pressable: (props: { children?: ReactNode; onPress?: () => void }) => (
     <button type="button" onClick={props.onPress}>
       {props.children}

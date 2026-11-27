@@ -46,8 +46,73 @@ vi.mock("../native/native-action-button", () => ({
     </button>
   ),
 }));
-vi.mock("../native/native-switch", () => ({ NativeSwitch: () => null }));
-vi.mock("../ui/menu-picker", () => ({ MenuPicker: () => null }));
+vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../ui/beui/components/switch/switch", () => ({
+  Switch: ({
+    checked,
+    onCheckedChange,
+    disabled,
+    accessibilityLabel,
+  }: {
+    checked: boolean;
+    onCheckedChange: (value: boolean) => void;
+    disabled?: boolean;
+    accessibilityLabel: string;
+  }) => (
+    <input
+      type="checkbox"
+      aria-label={accessibilityLabel}
+      checked={checked}
+      disabled={disabled}
+      onChange={(event) => onCheckedChange(event.currentTarget.checked)}
+    />
+  ),
+}));
+vi.mock("../ui/beui/ella-input", () => ({
+  EllaInput: ({
+    accessibilityLabel,
+    value,
+    disabled,
+    onChangeText,
+  }: {
+    accessibilityLabel: string;
+    value: string;
+    disabled?: boolean;
+    onChangeText: (value: string) => void;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChangeText(event.currentTarget.value)}
+    />
+  ),
+}));
+vi.mock("../ui/beui/ella-card", () => ({
+  EllaCard: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
+}));
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaButton: ({
+    label,
+    onPress,
+    disabled,
+  }: {
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+  }) => (
+    <button type="button" onClick={onPress} disabled={disabled}>
+      {label}
+    </button>
+  ),
+}));
+vi.mock("../ui/beui/components/select/select", () => ({
+  Select: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  SelectTrigger: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  SelectValue: ({ placeholder }: { placeholder?: string }) => <span>{placeholder}</span>,
+  SelectContent: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  SelectItem: ({ label }: { label: string }) => <span>{label}</span>,
+}));
 
 const block = {
   kind: "tool_question",
@@ -80,6 +145,45 @@ const render = (props: Partial<ComponentProps<typeof ToolQuestionCard>> = {}) =>
       <ToolQuestionCard block={block} messageId="message-1" target={target} canAnswer {...props} />,
     ),
   );
+
+it("exposes tool question fields as accessible BEUI controls", async () => {
+  const question = {
+    ...block.question,
+    fields: [
+      { name: "confirmed", type: "boolean", label: "Confirm event" },
+      {
+        name: "calendar",
+        type: "choice",
+        label: "Calendar",
+        required: true,
+        options: [{ value: "work", label: "Work" }],
+      },
+      { name: "title", type: "text", label: "Event title" },
+    ],
+  };
+  await render({ block: { ...block, question } as typeof block });
+  const confirm = container.querySelector<HTMLInputElement>('input[aria-label="Confirm event"]');
+  const title = container.querySelector<HTMLInputElement>('input[aria-label="Event title"]');
+  expect(confirm, container.innerHTML).not.toBeNull();
+  expect(title, container.innerHTML).not.toBeNull();
+  await act(async () => confirm!.click());
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      title,
+      "Planning",
+    );
+    title!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("Accept")!.click());
+  expect(rpc).toHaveBeenCalledWith(
+    "threads/answerToolQuestion",
+    expect.objectContaining({
+      action: "accept",
+      values: { confirmed: true, calendar: "work", title: "Planning" },
+    }),
+    expect.anything(),
+  );
+});
 
 it("announces a failed answer as an alert", async () => {
   await render();

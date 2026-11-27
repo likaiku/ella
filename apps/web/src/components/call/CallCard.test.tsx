@@ -13,6 +13,9 @@ vi.mock("@lingui/react/macro", () => ({
   }),
 }));
 vi.mock("@ella/ui-web", () => ({
+  BeuiPulse: ({ children, ...props }: { children?: ReactNode }) => (
+    <span {...props}>{children}</span>
+  ),
   BotAvatar: () => null,
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
   defaultBotAvatarValue: () => "",

@@ -3,6 +3,8 @@ import type { Bot, BotTemplateListing, ConnectionCatalogItem } from "@ella/contr
 import { isBotTemplateChanged } from "@ella/contracts";
 import { botTemplateApps, formatCron } from "@ella/core";
 import {
+  BeuiButton,
+  BeuiCollapsibleIndicator,
   Button,
   Dialog,
   DialogClose,
@@ -114,7 +116,7 @@ export function BotTemplatesDialog({
           const titleId = `${cardId}-${index}-title`;
           const summaryId = `${cardId}-${index}-summary`;
           return (
-            <button
+            <BeuiButton
               key={template.id}
               type="button"
               data-testid="bot-template-card"
@@ -144,7 +146,7 @@ export function BotTemplatesDialog({
               <span className="block h-40 overflow-hidden rounded-xl border border-border/60 bg-background px-3.5 py-2.5 text-body-sm mask-b-from-60%">
                 <ChatMarkdown>{sample}</ChatMarkdown>
               </span>
-            </button>
+            </BeuiButton>
           );
         })}
       </div>
@@ -310,7 +312,7 @@ function TemplateDetail({
             const isOpen = expanded === row.key;
             return (
               <li key={row.key}>
-                <button
+                <BeuiButton
                   type="button"
                   aria-expanded={isOpen}
                   onClick={() => setExpanded(isOpen ? null : row.key)}
@@ -323,13 +325,13 @@ function TemplateDetail({
                       {row.detail}
                     </span>
                   </span>
-                  <ChevronDown
-                    size={16}
-                    className={`shrink-0 text-muted-foreground transition-transform ${
-                      isOpen ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
+                  <BeuiCollapsibleIndicator
+                    open={isOpen}
+                    className="shrink-0 text-muted-foreground"
+                  >
+                    <ChevronDown size={16} />
+                  </BeuiCollapsibleIndicator>
+                </BeuiButton>
                 {isOpen && row.body ? (
                   <div className="mx-4 mb-3 rounded-lg bg-background px-3.5 py-2.5 text-body-sm">
                     <ChatMarkdown>{row.body}</ChatMarkdown>

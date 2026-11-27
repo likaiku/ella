@@ -50,6 +50,7 @@ vi.mock("@lingui/react/macro", () => {
 vi.mock("@ella/ui-web", () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    Card: Box,
     Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     Dialog: ({ open, children }: { open: boolean; children?: ReactNode }) =>

@@ -3,17 +3,10 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-} from "react-native";
+import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { EllaInput } from "../../components/ui/beui/ella-input";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -108,6 +101,7 @@ function SkillEditor({ id }: { id?: string }) {
         },
   });
 
+  // SKILL.md is a long-form native editor; BEUI owns its focus surface and motion.
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
       <ScrollView
@@ -119,7 +113,7 @@ function SkillEditor({ id }: { id?: string }) {
         {loading ? (
           <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
         ) : unloaded ? null : (
-          <TextInput
+          <EllaInput
             value={draft}
             onChangeText={setDraft}
             accessibilityLabel="SKILL.md"
@@ -129,6 +123,7 @@ function SkillEditor({ id }: { id?: string }) {
             autoCorrect={false}
             spellCheck={false}
             textAlignVertical="top"
+            classNames={{ field: "rounded-xl" }}
             style={styles.editor}
           />
         )}

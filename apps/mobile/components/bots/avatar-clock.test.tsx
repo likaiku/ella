@@ -26,7 +26,7 @@ function onUI<T>(worklet: () => T): T {
 
 // Shared values whose timings run on the (fake) clock, as they would on the UI thread.
 vi.mock("react-native-reanimated", () => {
-  type Timing = { timing: true; to: number; duration: number };
+  type Timing = { timing: true; to: number; duration: number; repeat?: number; reverse?: boolean };
   class Shared {
     private stored: unknown;
     private from = 0;
@@ -38,7 +38,15 @@ vi.mock("react-native-reanimated", () => {
       const stored = this.stored as Timing | undefined;
       if (!stored || typeof stored !== "object" || !("timing" in stored)) return this.stored;
       if (!thread.ui && !thread.jsSeesFrames) return this.from;
-      const t = stored.duration > 0 ? Math.min((Date.now() - this.at) / stored.duration, 1) : 1;
+      const elapsed = Date.now() - this.at;
+      let t: number;
+      if (stored.repeat !== undefined && stored.duration > 0) {
+        const cycles = elapsed / stored.duration;
+        const phase = stored.reverse ? cycles % 2 : cycles % 1;
+        t = stored.reverse ? (phase < 1 ? phase : 2 - phase) : phase;
+      } else {
+        t = stored.duration > 0 ? Math.min(elapsed / stored.duration, 1) : 1;
+      }
       return this.from + (stored.to - this.from) * t;
     }
     set value(next: unknown) {
@@ -55,11 +63,25 @@ vi.mock("react-native-reanimated", () => {
   const passthrough = ({ children }: { children?: ReactNode }) =>
     createElement("div", null, children);
   const easing = (value: unknown) => value;
-  const fade = { duration: () => ({}) };
+  const fade = { duration: () => ({ reduceMotion: () => ({}) }) };
   return {
+    useDerivedValue: (sample: () => unknown) => ({
+      get value() {
+        return sample();
+      },
+    }),
+    useAnimatedReaction: () => undefined,
     default: { View: passthrough, createAnimatedComponent: () => passthrough },
     cancelAnimation: (value: Shared) => onUI(() => value.freeze()),
-    Easing: { in: easing, out: easing, inOut: easing, quad: 0, cubic: 0, linear: 0 },
+    Easing: {
+      bezier: () => (t: number) => t,
+      in: easing,
+      out: easing,
+      inOut: easing,
+      quad: 0,
+      cubic: 0,
+      linear: 0,
+    },
     FadeIn: fade,
     FadeOut: fade,
     ReduceMotion: { Never: "never" },
@@ -71,6 +93,8 @@ vi.mock("react-native-reanimated", () => {
     useReducedMotion: () => false,
     useSharedValue: (value: unknown) => useState(() => new Shared(value))[0],
     withSpring: (value: unknown) => value,
+    withRepeat: (value: unknown, repeat?: number, reverse?: boolean) =>
+      value && typeof value === "object" ? { ...value, repeat, reverse } : value,
     withTiming: (to: number, config?: { duration?: number }) => ({
       timing: true,
       to,
@@ -88,6 +112,10 @@ vi.mock("react-native", () => ({
     createElement("button", { type: "button", onClick: onPress }, children),
   Image: () => null,
   AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
+}));
+vi.mock("../ui/beui/ella-card", () => ({
+  EllaCard: ({ children, onPress }: { children?: ReactNode; onPress?: () => void }) =>
+    createElement("button", { type: "button", onClick: onPress }, children),
 }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../lib/native/native", () => ({
@@ -112,6 +140,8 @@ describe("the activity mark's clock", () => {
   const roots: Root[] = [];
   beforeEach(() => {
     vi.useFakeTimers();
+    // The clip clock reads performance.now while the shared values read Date.now.
+    vi.spyOn(performance, "now").mockImplementation(() => Date.now());
     vi.spyOn(Math, "random").mockReturnValue(0.5);
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     styles.length = 0;

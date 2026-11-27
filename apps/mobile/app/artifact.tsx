@@ -12,7 +12,6 @@ import {
   Alert,
   Image,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -22,6 +21,8 @@ import { PdfPreview } from "../components/media/pdf-preview";
 import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { VideoPreview } from "../components/media/video-preview";
 import { NativeSymbol } from "../components/native/native-symbol";
+import { EllaIconButton } from "../components/ui/beui/ella-button";
+import { EllaCard } from "../components/ui/beui/ella-card";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { shareLocalFile, writeArtifactCacheFile } from "../lib/artifacts/artifact-open";
@@ -225,27 +226,29 @@ export default function ArtifactDetailScreen() {
       headerRight: () =>
         content.status === "ready" ? (
           <View style={styles.headerActions}>
-            <Pressable
+            <EllaIconButton
               accessibilityLabel={t`Share`}
               hitSlop={8}
+              icon={
+                <NativeSymbol ios="square.and.arrow.up" android="share-social-outline" size={19} />
+              }
               onPress={() => void share()}
               style={styles.headerButton}
-            >
-              <NativeSymbol ios="square.and.arrow.up" android="share-social-outline" size={19} />
-            </Pressable>
-            <Pressable
+            />
+            <EllaIconButton
               accessibilityLabel={t`Delete`}
               hitSlop={8}
+              icon={
+                <NativeSymbol
+                  ios="trash"
+                  android="trash-outline"
+                  size={19}
+                  color={mobileTokens().destructive}
+                />
+              }
               onPress={confirmDelete}
               style={styles.headerButton}
-            >
-              <NativeSymbol
-                ios="trash"
-                android="trash-outline"
-                size={19}
-                color={mobileTokens().destructive}
-              />
-            </Pressable>
+            />
           </View>
         ) : null,
       ...(iosAtLeast(26)
@@ -279,7 +282,13 @@ export default function ArtifactDetailScreen() {
   const versionPicker =
     content.status === "ready" && versions && versions.length > 1 ? (
       <View style={styles.pillRow}>
-        <Pressable accessibilityRole="button" onPress={pickVersion} style={styles.pill}>
+        <EllaCard
+          tone="plain"
+          accessibilityRole="button"
+          accessibilityLabel={`v${content.artifact.version} (${formatActivityRelativeTime(content.artifact.createdAt)})`}
+          onPress={pickVersion}
+          style={styles.pill}
+        >
           <Text style={styles.pillText}>
             {`v${content.artifact.version} (${formatActivityRelativeTime(content.artifact.createdAt)})`}
           </Text>
@@ -289,7 +298,7 @@ export default function ArtifactDetailScreen() {
             size={12}
             color={native.secondaryLabel}
           />
-        </Pressable>
+        </EllaCard>
       </View>
     ) : null;
 
@@ -384,7 +393,8 @@ function ArtifactPreview({
   }
   if (preview.kind === "image") {
     return (
-      <Pressable
+      <EllaCard
+        tone="plain"
         accessibilityRole="imagebutton"
         accessibilityLabel={name}
         disabled={!onOpenImage}
@@ -392,7 +402,7 @@ function ArtifactPreview({
         style={styles.imageWrap}
       >
         <Image source={{ uri: preview.uri }} style={styles.image} resizeMode="contain" />
-      </Pressable>
+      </EllaCard>
     );
   }
   return (

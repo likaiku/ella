@@ -1,8 +1,8 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { ThinkingLevel } from "@ella/contracts";
 import { botModelPick, botModelState, modelOptionKey } from "@ella/core";
 import { localizeModelEntry } from "@ella/i18n/model-provider";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Alert, View } from "react-native";
 import { ModelPickerList } from "../components/models/model-picker-list";

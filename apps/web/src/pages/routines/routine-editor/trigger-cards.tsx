@@ -1,8 +1,8 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine, RoutineEmailSenders } from "@ella/contracts";
 import { ROUTINE_WATCH_MIN_MINUTES } from "@ella/contracts";
 import {
   Button,
+  Card,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -12,6 +12,7 @@ import {
   Switch,
   Textarea,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Check,
   Copy,
@@ -55,7 +56,7 @@ export function WatchTriggerCard({
         ? t`Last check ${checkedAt}: changed`
         : t`Last check ${checkedAt}: no changes`;
   return (
-    <div className="rounded-xl border border-border p-3" data-testid="routine-watch-card">
+    <Card size="sm" className="gap-0 p-3" data-testid="routine-watch-card">
       <div className="flex items-center gap-2.5 px-0.5">
         <Eye size={16} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
         <span className="flex-1 text-body-lg text-foreground">
@@ -201,7 +202,7 @@ export function WatchTriggerCard({
           </p>
         ) : null}
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -220,7 +221,7 @@ export function MessageTriggerCard({
         ? t`Teams message`
         : t`Message event`;
   return (
-    <div className="rounded-xl border border-border p-3">
+    <Card size="sm" className="gap-0 p-3">
       <div className="flex items-center gap-2.5 px-0.5">
         <MessageSquare size={16} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
         <span className="flex-1 text-body-lg text-foreground">{label}</span>
@@ -237,7 +238,7 @@ export function MessageTriggerCard({
       <p className="mt-2.5 text-body text-muted-foreground/70">
         <Trans>Runs when this bot receives a verified message from this provider.</Trans>
       </p>
-    </div>
+    </Card>
   );
 }
 
@@ -262,7 +263,7 @@ export function EmailTriggerCard({
   const ownerDomain = ownerEmail.slice(ownerEmail.lastIndexOf("@") + 1);
 
   return (
-    <div className="rounded-xl border border-border p-3">
+    <Card size="sm" className="gap-0 p-3">
       <div className="flex items-center gap-2.5 px-0.5">
         <Mail size={16} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
         <span className="flex-1 text-body-lg text-foreground">
@@ -294,7 +295,7 @@ export function EmailTriggerCard({
           ) : null}
         </div>
       ) : null}
-    </div>
+    </Card>
   );
 }
 
@@ -327,7 +328,7 @@ export function InboundTriggerCard({
       : { label: t`Header`, value: `Authorization: Bearer ${secret ?? hidden}` };
 
   return (
-    <div className="rounded-xl border border-border p-3">
+    <Card size="sm" className="gap-0 p-3">
       <div className="flex items-center gap-2.5 px-0.5">
         {kind === "github" ? (
           <GitBranch size={16} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
@@ -389,7 +390,7 @@ export function InboundTriggerCard({
           <Trans>Available after saving</Trans>
         </p>
       )}
-    </div>
+    </Card>
   );
 }
 

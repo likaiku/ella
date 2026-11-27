@@ -1,10 +1,10 @@
-import { useLingui } from "@lingui/react/macro";
 import { typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import { Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSheetPadding } from "../../lib/layout/side-insets";
 import { useThemedStyles } from "../../lib/native/native";
-import { NativeActionButton } from "../native/native-action-button";
+import { EllaButton } from "../ui/beui/ella-button";
 
 /** A message as one block of plain text, so a selection can span paragraphs. */
 export function SelectTextSheet({ text, onClose }: { text: string | null; onClose: () => void }) {
@@ -20,7 +20,7 @@ export function SelectTextSheet({ text, onClose }: { text: string | null; onClos
     >
       <View accessibilityViewIsModal style={[styles.sheet, sheetPadding]}>
         <View style={styles.header}>
-          <NativeActionButton fill={false} label={t`Done`} onPress={onClose} prominence="primary" />
+          <EllaButton label={t`Done`} onPress={onClose} />
         </View>
         <ScrollView contentContainerStyle={styles.content}>
           {Platform.OS === "ios" ? (

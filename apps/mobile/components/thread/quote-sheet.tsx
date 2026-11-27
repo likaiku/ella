@@ -7,7 +7,7 @@ import type { MobileMessage } from "../../lib/api/mobile-types";
 import { useSheetPadding } from "../../lib/layout/side-insets";
 import { quotableMessageSegments } from "../../lib/messages/message-presentation";
 import { useMobileTokens } from "../../lib/native/native";
-import { NativeActionButton } from "../native/native-action-button";
+import { EllaButton } from "../ui/beui/ella-button";
 
 export function QuoteSheet({
   message,
@@ -52,17 +52,18 @@ export function QuoteSheet({
             paddingBottom: 12,
           }}
         >
-          <NativeActionButton label={t`Cancel`} onPress={onCancel} prominence="plain" />
-          <NativeActionButton
+          <EllaButton label={t`Cancel`} variant="ghost" onPress={onCancel} />
+          <EllaButton
             disabled={!excerpt}
-            fill={false}
             label={t`Quote`}
+            variant={excerpt ? "primary" : "ghost"}
             onPress={() => onQuote(excerpt)}
-            prominence={excerpt ? "primary" : "plain"}
           />
         </View>
         <ScrollView style={{ flex: 1, paddingHorizontal: 20 }}>
           {segments.map((text, index) => (
+            // Native selection boundary: the sheet needs platform selection handles and a
+            // non-scrolling field whose remount rejects edits to the quoted source.
             <TextInput
               key={`${index}:${revision}`}
               multiline

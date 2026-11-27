@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { ReplyPreview, ThreadMessage } from "@ella/contracts";
 import {
   formatTimeSeparator,
@@ -6,7 +5,8 @@ import {
   isPeerReceiptBlocks,
   replyLabel,
 } from "@ella/core";
-import { cn } from "@ella/ui-web";
+import { Button, cn } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
@@ -137,14 +137,15 @@ export function ComposerReplyPreview({
         <span className="font-medium">{author}</span>:{" "}
         {replyLabel(quote, text, attachment, { photo: t`Photo`, attachment: t`Attachment` })}
       </span>
-      <button
-        type="button"
+      <Button
+        variant="text"
+        size="icon-xs"
         aria-label={t`Cancel reply`}
         onClick={onDismiss}
-        className="shrink-0 text-muted-foreground hover:text-foreground"
+        className="shrink-0"
       >
         <X size={13} strokeWidth={2} />
-      </button>
+      </Button>
     </div>
   );
 }
@@ -188,14 +189,15 @@ export function ReplyLine({
   // The wrapper aligns in the frame's direction; the quote keeps its own text direction.
   return (
     <div className={cn("flex", message.role === "user" && "justify-end")}>
-      <button
-        type="button"
+      <Button
+        variant="text"
+        size="inline"
         data-testid="reply-parent-preview"
         aria-label={t`Jump to replied message: ${excerpt}`}
         onClick={() => {
           if (message.replyToMessageId) onJump?.(message.replyToMessageId);
         }}
-        className="mb-1 flex min-w-0 max-w-full items-center gap-1 text-start text-label text-muted-foreground hover:text-foreground"
+        className="mb-1 min-w-0 max-w-full items-center gap-1 text-start text-label"
         dir="auto"
       >
         <span aria-hidden="true">↩ </span>
@@ -205,7 +207,7 @@ export function ReplyLine({
         <span className="min-w-0 truncate">
           {author}: {text}
         </span>
-      </button>
+      </Button>
     </div>
   );
 }

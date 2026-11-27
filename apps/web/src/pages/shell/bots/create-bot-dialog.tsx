@@ -1,12 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { BotAvatarSet } from "@ella/contracts";
 import { BOT_NAME_MAX_LENGTH } from "@ella/contracts";
-import {
-  newBotLook,
-  newBotLookInput,
-  newBotPreviewIdentity,
-  ORGANIC_PREVIEW_IDENTITIES,
-} from "@ella/core";
+import { newBotLook } from "@ella/core";
 import {
   BotAvatar,
   Button,
@@ -26,20 +20,14 @@ import { BotLookPicker } from "./avatar-studio-popover";
 export interface CreateBotDialogInput {
   name: string;
   color: string;
-  /** Reserve the logo preview's persistent seed through creation and retries. */
-  id?: string;
-  /** The organic family the preview drew; omitted when a studio shape is picked. */
-  avatarFamily?: number;
+  id: string;
 }
 
 /** Mounted only while open; the parent unmounts it from `onCancel` or after `onCreate`. */
 export function CreateBotDialog({
-  avatarSet,
   onCancel,
   onCreate,
 }: {
-  /** The account's set: the server gives it to the new bot, so the preview draws it too. */
-  avatarSet: BotAvatarSet;
   onCancel: () => void;
   onCreate: (input: CreateBotDialogInput, client: RpcClient) => Promise<void>;
 }) {
@@ -47,7 +35,6 @@ export function CreateBotDialog({
   const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [look, setLook] = useState(newBotLook);
-  const identity = newBotPreviewIdentity(avatarSet, look);
   // Creating the bot closes this dialog, so a success keeps it held.
   const save = useSave({ save: onCreate, closesScreen: true });
   const submitting = save.pending;
@@ -56,7 +43,7 @@ export function CreateBotDialog({
 
   function create() {
     if (!trimmed || submitting) return;
-    save.run({ name: trimmed, ...newBotLookInput(avatarSet, look) });
+    save.run({ name: trimmed, ...look });
   }
 
   return (
@@ -86,7 +73,7 @@ export function CreateBotDialog({
             </DialogTitle>
           </DialogHeader>
           <div className="flex justify-center py-2">
-            <BotAvatar color={look.color} identity={identity} size={96} avatarSet={avatarSet} />
+            <BotAvatar color={look.color} identity={look.id} size={96} />
           </div>
           <Input
             ref={nameRef}
@@ -108,12 +95,8 @@ export function CreateBotDialog({
           ) : null}
           <BotLookPicker
             value={look.color}
-            identity={identity}
-            organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
-            avatarSet={avatarSet}
-            onChange={(color, picked) => {
-              setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
-            }}
+            identity={look.id}
+            onChange={(color) => setLook((current) => ({ ...current, color }))}
           />
           <DialogFooter>
             <Button type="button" variant="outline" disabled={submitting} onClick={onCancel}>

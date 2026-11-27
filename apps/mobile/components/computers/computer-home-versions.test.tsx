@@ -47,6 +47,32 @@ vi.mock("../../lib/native/native", () => ({ native: {} }));
 vi.mock("../settings/settings-group", () => ({
   SettingsRow: ({ title }: { title: string }) => createElement("p", null, title),
 }));
+vi.mock("../ui/beui/components/select/select", () => ({
+  Select: ({
+    children,
+    onValueChange,
+  }: {
+    children: ReactNode;
+    onValueChange: (value: string) => void;
+  }) => (
+    <div
+      onClickCapture={(event) => {
+        const value = (event.target as HTMLElement).closest("button")?.dataset.value;
+        if (value) onValueChange(value);
+      }}
+    >
+      {children}
+    </div>
+  ),
+  SelectTrigger: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SelectContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SelectValue: () => null,
+  SelectItem: ({ value, children }: { value: string; children: ReactNode }) => (
+    <button type="button" data-value={value}>
+      {children}
+    </button>
+  ),
+}));
 vi.mock("../ui/menu-picker", () => ({
   MenuPickerMenu: ({
     choices,
@@ -89,7 +115,7 @@ describe("computer home version rows", () => {
   const choose = async (versionId: string) => {
     await act(async () =>
       [...container.querySelectorAll("button")]
-        .find((item) => item.textContent === versionId)!
+        .find((item) => item.dataset.value === versionId)!
         .click(),
     );
     const restore = alert.mock.lastCall![2].find(

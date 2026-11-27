@@ -32,7 +32,8 @@ vi.mock("@lingui/react/macro", () => ({
       parts.reduce((text, part, index) => `${text}${index > 0 ? values[index - 1] : ""}${part}`),
   }),
 }));
-vi.mock("@ella/ui-web", () => {
+vi.mock("@ella/ui-web", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ella/ui-web")>();
   const Button = ({
     variant: _variant,
     size: _size,
@@ -44,6 +45,7 @@ vi.mock("@ella/ui-web", () => {
   // Base UI's cancel closes through the dialog's onOpenChange.
   let close = () => {};
   return {
+    ...actual,
     Button,
     AlertDialog: ({
       children,

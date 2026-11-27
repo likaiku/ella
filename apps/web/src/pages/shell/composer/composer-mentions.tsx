@@ -1,7 +1,7 @@
-import { t } from "@lingui/core/macro";
 import type { ComposerMention, ComposerMentionBinding, SlashActionId } from "@ella/core";
 import { composerMentionSegments, mentionChipKey } from "@ella/core";
-import { BotAvatar, resolvePersonaColorDef } from "@ella/ui-web";
+import { BotAvatar, Button, resolvePersonaColorDef } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
 import { Clock, Puzzle, X } from "lucide-react";
 import type { ComponentProps, ReactNode, Ref } from "react";
 import { Fragment } from "react";
@@ -151,14 +151,15 @@ export function ComposerChip({
       <span dir="auto" className="truncate">
         {label}
       </span>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-xs"
         aria-label={removeLabel}
         onClick={onRemove}
-        className="text-muted-foreground hover:text-foreground"
+        className="rounded-full text-muted-foreground hover:text-foreground"
       >
         <X size={12} strokeWidth={2} />
-      </button>
+      </Button>
     </span>
   );
 }

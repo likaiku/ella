@@ -1,10 +1,10 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { ORPCError } from "@orpc/client";
 import type { AgentSkill, AgentSkillCatalogEntry, MemoryDocument } from "@ella/contracts";
 import { isDeletableMemoryDocument, isEmptyBotMemory } from "@ella/contracts";
 import { fetchFresh, writeSaved } from "@ella/core/query";
-import { Badge, Button, SectionHeading, Skeleton, Textarea } from "@ella/ui-web";
+import { Badge, Button, Card, SectionHeading, Skeleton, Textarea } from "@ella/ui-web";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ella/ui-web/components/ui/tooltip";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { ORPCError } from "@orpc/client";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -45,10 +45,7 @@ export function KnowledgeSection({ botId }: { botId: string }) {
 /** The space's shared memory documents, mounted in the Memory settings overlay. */
 export function SpaceMemorySection() {
   return (
-    <section
-      className="rounded-xl border border-border px-4 py-4"
-      data-testid="space-memory-documents"
-    >
+    <Card className="gap-0 px-4 py-4" data-testid="space-memory-documents">
       <SectionHeading variant="heading">
         <Trans>Shared memory</Trans>
       </SectionHeading>
@@ -58,7 +55,7 @@ export function SpaceMemorySection() {
       <div className="mt-3">
         <MemoryDocumentList input={{ scope: "user" }} testId="space-memory-list" />
       </div>
-    </section>
+    </Card>
   );
 }
 

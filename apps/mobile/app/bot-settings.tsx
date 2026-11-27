@@ -1,14 +1,10 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { Bot, BotAvatarSet, ComputerMode, ThinkingLevel } from "@ella/contracts";
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
-  resolveBotAvatarSet,
 } from "@ella/contracts";
 import {
-  botLookState,
   credentialForModel,
   DEFAULT_BOT_AVATAR_COLOR,
   MODEL_SEARCH_THRESHOLD,
@@ -18,11 +14,13 @@ import {
   resolveSelectableModelId,
 } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { Voice } from "expo-speech";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ScrollViewInstance } from "react-native";
-import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { Alert, Modal, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
@@ -30,7 +28,6 @@ import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
 import { useComputerMaintenanceRows } from "../components/computers/computer-maintenance-actions";
 import { glassHeaderOptions } from "../components/native/glass-title";
-import { NativeActionButton } from "../components/native/native-action-button";
 import { NativeSymbol } from "../components/native/native-symbol";
 import {
   SettingsGroup,
@@ -38,6 +35,8 @@ import {
   SettingsRow,
   SettingsSwitch,
 } from "../components/settings/settings-group";
+import { ButtonRoot } from "../components/ui/beui/components/button/button";
+import { EllaButton, EllaIconButton } from "../components/ui/beui/ella-button";
 import { GrowingTextInput } from "../components/ui/growing-text-input";
 import type { MenuPickerChoice } from "../components/ui/menu-picker";
 import { MenuPicker, MenuPickerMenu } from "../components/ui/menu-picker";
@@ -81,7 +80,6 @@ export default function BotSettingsScreen() {
   const [instructions, setInstructions] = useState("");
   const [color, setColor] = useState<string>(DEFAULT_BOT_AVATAR_COLOR);
   const [computerMode, setComputerMode] = useState<ComputerMode>("team");
-  const [avatarSet, setAvatarSet] = useState<BotAvatarSet>("organic");
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(focus === "model" || pickedModel !== undefined);
   const [modelKey, setModelKey] = useState("");
@@ -203,7 +201,6 @@ export default function BotSettingsScreen() {
         setDescription(next.description ?? "");
         setInstructions(next.instructions ?? "");
         setColor(next.color);
-        setAvatarSet(resolveBotAvatarSet(next.avatarSet));
         setComputerMode(next.computerMode);
         setModelKey(
           next.modelProvider && next.modelId
@@ -415,7 +412,6 @@ export default function BotSettingsScreen() {
         instructions?: string;
         expectedInstructions?: string;
         color?: string;
-        avatarSet?: BotAvatarSet;
         modelProvider?: string | null;
         modelId?: string | null;
         thinkingLevel?: ThinkingLevel | null;
@@ -429,7 +425,6 @@ export default function BotSettingsScreen() {
         input.expectedInstructions = bot.instructions;
       }
       if (color !== bot.color) input.color = color;
-      if (avatarSet !== resolveBotAvatarSet(bot.avatarSet)) input.avatarSet = avatarSet;
       const modelChanged =
         (selected?.provider ?? null) !== (bot.modelProvider ?? null) ||
         (selected?.modelId ?? null) !== (bot.modelId ?? null);
@@ -481,7 +476,6 @@ export default function BotSettingsScreen() {
     (description.trim() !== (bot.description ?? "") ||
       instructions !== (bot.instructions ?? "") ||
       color !== bot.color ||
-      avatarSet !== resolveBotAvatarSet(bot.avatarSet) ||
       computerMode !== bot.computerMode ||
       autoSpeak !== bot.autoSpeak ||
       (selectedModel?.provider ?? null) !== (bot.modelProvider ?? null) ||
@@ -544,32 +538,38 @@ export default function BotSettingsScreen() {
       >
         {bot ? (
           <View style={{ alignItems: "center", marginBottom: 24 }}>
-            <Pressable
-              accessibilityRole="button"
+            <EllaIconButton
               accessibilityLabel={t`Edit avatar`}
               onPress={() => setAvatarOpen(true)}
               style={{ padding: 4 }}
-            >
-              <BotAvatar
-                color={color}
-                avatarSet={avatarSet}
-                identity={bot.id}
-                size={64}
-                status={bot.status}
-              />
-              <View
-                style={{
-                  position: "absolute",
-                  right: 0,
-                  bottom: 0,
-                  padding: 4,
-                  borderRadius: 12,
-                  backgroundColor: tokens.card,
-                }}
-              >
-                <NativeSymbol ios="pencil" android="pencil" size={12} color={tokens.foreground} />
-              </View>
-            </Pressable>
+              icon={
+                <>
+                  <BotAvatar
+                    color={color}
+                    identity={bot.id}
+                    size={64}
+                    status={bot.status}
+                  />
+                  <View
+                    style={{
+                      position: "absolute",
+                      right: 0,
+                      bottom: 0,
+                      padding: 4,
+                      borderRadius: 12,
+                      backgroundColor: tokens.card,
+                    }}
+                  >
+                    <NativeSymbol
+                      ios="pencil"
+                      android="pencil"
+                      size={12}
+                      color={tokens.foreground}
+                    />
+                  </View>
+                </>
+              }
+            />
           </View>
         ) : null}
         <View style={{ alignItems: "center", gap: 4, marginTop: -16, marginBottom: -8 }}>
@@ -594,24 +594,17 @@ export default function BotSettingsScreen() {
           </SettingsGroup>
         </View>
         {botId ? <BotContextCards key={`${botId}-work`} botId={botId} section="work" /> : null}
-        <Pressable
-          accessibilityRole="button"
+        <ButtonRoot
+          variant="ghost"
           accessibilityLabel={t`Advanced`}
           accessibilityState={{ expanded: advancedOpen }}
           onPress={() => setAdvancedOpen((open) => !open)}
-          style={{
-            marginTop: 24,
-            minHeight: 44,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
+          className="w-full justify-between"
+          style={{ marginTop: 24, minHeight: 44, paddingHorizontal: 16 }}
         >
-          <Text style={{ color: native.secondaryLabel, ...typeScale.caption, paddingStart: 16 }}>
-            {t`Advanced`}
-          </Text>
+          <Text style={{ color: native.secondaryLabel, ...typeScale.caption }}>{t`Advanced`}</Text>
           <Chevron expanded={advancedOpen} />
-        </Pressable>
+        </ButtonRoot>
         {advancedOpen ? (
           <View
             style={{ gap: 24, marginTop: 24 }}
@@ -848,10 +841,12 @@ export default function BotSettingsScreen() {
         ) : null}
         {error ? <Text style={{ color: tokens.destructive, marginTop: 16 }}>{error}</Text> : null}
         {dirty ? (
-          <NativeActionButton
+          <EllaButton
             disabled={!name.trim() || pending || !bot}
+            loading={pending}
             label={pending ? t`Saving…` : t`Save`}
             onPress={() => void save()}
+            fullWidth
             style={{ marginTop: 24 }}
           />
         ) : null}
@@ -867,36 +862,11 @@ export default function BotSettingsScreen() {
             contentContainerStyle={{ padding: 24, gap: 16 }}
             style={{ backgroundColor: tokens.background }}
           >
-            <NativeActionButton label={t`Done`} onPress={() => setAvatarOpen(false)} />
-            {bot && botLookState(color).photo ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setColor(botLookState(bot.color).color)}
-                style={{ marginTop: 12 }}
-              >
-                <Text style={{ color: tokens.mutedForeground, fontSize: 15 }}>
-                  {t`Remove photo`}
-                </Text>
-              </Pressable>
-            ) : null}
-            <MenuPicker
-              label={t`Icon set`}
-              choices={[
-                { key: "organic", label: t`Original` },
-                { key: "ella", label: t`Ella` },
-              ]}
-              value={avatarSet}
-              onChange={(next) => {
-                setAvatarSet(resolveBotAvatarSet(next));
-                setColor((current) => botLookState(current).color);
-              }}
-              plain
-            />
+            <EllaButton label={t`Done`} onPress={() => setAvatarOpen(false)} fullWidth />
             {bot ? (
               <BotLookPicker
                 value={color}
                 identity={bot.id}
-                avatarSet={avatarSet}
                 onChange={(next) => setColor(next)}
               />
             ) : null}

@@ -3,7 +3,7 @@
 import { deferred, flush } from "@ella/core/test-async";
 import type * as UiWeb from "@ella/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -19,6 +19,11 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 vi.mock("@ella/ui-web", async (importOriginal) => ({
+  Card: ({ children, ...props }: ComponentProps<"div">) => (
+    <div data-slot="card" {...props}>
+      {children}
+    </div>
+  ),
   Field: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   FieldLabel: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,

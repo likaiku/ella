@@ -1,12 +1,15 @@
-import { useLingui } from "@lingui/react/macro";
 import type { ConnectionCatalogItem, PluginMarketplaceEntry } from "@ella/contracts";
 import { OTHER_PLUGINS, pluginSite } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import type { PluginParams } from "../../lib/integrations/plugin-marketplace";
 import { pluginParams } from "../../lib/integrations/plugin-marketplace";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaLoader } from "../ui/beui/ella-loader";
 import { Chevron } from "../ui/row-accessories";
 import { createIntegrationsStyles, LOGO_SIZE } from "./integrations-styles";
 import { PluginIcon } from "./plugin-icon";
@@ -54,9 +57,7 @@ export function PluginSection({
   const styles = useThemedStyles(createIntegrationsStyles);
   const { t } = useLingui();
   if (pluginsState === "loading") {
-    return catalogReady ? (
-      <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-    ) : null;
+    return catalogReady ? <EllaLoader label={t`Loading…`} /> : null;
   }
   const failed =
     pluginsState === "partial" ? (
@@ -117,13 +118,13 @@ export function PluginSection({
               {name === OTHER_PLUGINS ? t`More` : categoryLabel(name)}
             </Text>
             {entries.length > SECTION_SIZE ? (
-              <Pressable
-                accessibilityRole="button"
+              <EllaButton
+                label={t`View all`}
+                variant="ghost"
+                size="sm"
                 hitSlop={8}
                 onPress={() => onViewCategory(name)}
-              >
-                <Text style={styles.link}>{t`View all`}</Text>
-              </Pressable>
+              />
             ) : null}
           </View>
           <View style={columns === 2 ? styles.catalogGrid : styles.catalogStack}>
@@ -157,15 +158,12 @@ function PluginRow({
   const styles = useThemedStyles(createIntegrationsStyles);
   const { t } = useLingui();
   return (
-    <Pressable
+    <EllaCard
+      tone="plain"
       accessibilityRole="button"
       accessibilityLabel={entry.displayName}
       onPress={() => onOpen(pluginParams(entry))}
-      style={({ pressed }) => [
-        styles.row,
-        columns === 2 ? styles.catalogCell : null,
-        pressed && styles.pressed,
-      ]}
+      style={[styles.row, columns === 2 ? styles.catalogCell : null]}
     >
       <PluginIcon
         logo={entry.logo}
@@ -184,6 +182,6 @@ function PluginRow({
         ) : null}
       </View>
       {installed ? <Text style={styles.secondary}>{t`Added`}</Text> : <Chevron />}
-    </Pressable>
+    </EllaCard>
   );
 }

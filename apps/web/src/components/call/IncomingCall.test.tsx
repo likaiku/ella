@@ -17,6 +17,9 @@ vi.mock("@lingui/react/macro", () => ({
   }),
 }));
 vi.mock("@ella/ui-web", () => ({
+  BeuiPulse: ({ children, ...props }: { children?: ReactNode }) => (
+    <span {...props}>{children}</span>
+  ),
   BotAvatar: () => null,
   defaultBotAvatarValue: () => "",
   Button: ({ children, ...props }: { children: ReactNode }) => (
@@ -103,6 +106,15 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it("anchors the mobile call dialog to the whole viewport", async () => {
+  viewport(390);
+  render([bot("call-1", start + 45_000)]);
+  await flushFocus();
+  const popup = document.querySelector<HTMLElement>('[data-testid="incoming-call"]')!;
+  expect(popup.className).toContain("fixed");
+  expect(popup.className).toContain("inset-0");
 });
 
 it("uses current time after idle and rejects already expired calls", () => {

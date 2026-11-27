@@ -1,10 +1,4 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
-import type {
-  AutomatedSenderPolicies,
-  AutomatedSenderPolicyMode,
-  RpcInput,
-} from "@ella/contracts";
+import type { AutomatedSenderPolicies, AutomatedSenderPolicyMode, RpcInput } from "@ella/contracts";
 import type { ListenMode } from "@ella/core";
 import {
   AUTOMATED_SENDER_MODES,
@@ -15,13 +9,16 @@ import {
   withRollupHours,
   withSenderMode,
 } from "@ella/core";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useRef, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
+import { EllaInput } from "../../components/ui/beui/ella-input";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPickerMenu } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
@@ -173,7 +170,8 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
             />
           ) : null}
         </View>
-        <TextInput
+        {/* Room instructions need native multiline height; BEUI owns focus and error motion. */}
+        <EllaInput
           accessibilityLabel={t`Instructions for this room`}
           value={rules ?? ""}
           // An emptied field follows the bot again, as it shows.
@@ -182,6 +180,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
           multiline
           placeholder={bot.teamChatRules || undefined}
           placeholderTextColor={tokens.mutedForeground}
+          classNames={{ field: "rounded-xl" }}
           style={[styles.input, { color: tokens.foreground }]}
         />
       </View>
@@ -231,13 +230,14 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
                 title={t`Every`}
                 trailing={
                   <View style={styles.hours}>
-                    <TextInput
+                    <EllaInput
                       accessibilityLabel={t`${ph({ sender: sender.name })} rollup hours`}
                       keyboardType="number-pad"
                       value={hoursDrafts[sender.id] ?? String(policy.rollupHours ?? 6)}
                       onChangeText={(text) =>
                         setHoursDrafts((current) => ({ ...current, [sender.id]: text }))
                       }
+                      classNames={{ field: "rounded-lg" }}
                       style={[styles.hoursInput, { color: tokens.foreground }]}
                     />
                     <Text style={styles.hint}>{t`hours`}</Text>

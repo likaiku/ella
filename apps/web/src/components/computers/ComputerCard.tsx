@@ -1,5 +1,3 @@
-import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import type { ComputerReleaseReason, MessageBlock } from "@ella/contracts";
 import {
@@ -8,7 +6,16 @@ import {
   TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
 } from "@ella/core";
-import { Button } from "@ella/ui-web";
+import {
+  BeuiButton,
+  BeuiSkeletonPulse,
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Laptop, Monitor } from "lucide-react";
 import type { ReactNode } from "react";
@@ -129,7 +136,7 @@ function PendingComputerCard({
         <ChatMarkdown>{block.text}</ChatMarkdown>
       </div>
       {image ? (
-        <button
+        <BeuiButton
           type="button"
           tabIndex={-1}
           aria-hidden
@@ -138,9 +145,9 @@ function PendingComputerCard({
           onClick={() => onOpen(botId)}
         >
           <img src={image} alt="" className="block h-auto w-full" draggable={false} />
-        </button>
+        </BeuiButton>
       ) : preview.isPending && botId && runId ? (
-        <div className="mt-3 aspect-[16/10] w-full animate-pulse rounded-lg bg-foreground/5" />
+        <BeuiSkeletonPulse className="mt-3 aspect-[16/10] w-full rounded-lg bg-foreground/5" />
       ) : null}
       {releaseError ? (
         <p role="alert" className="mt-3 text-body-sm text-destructive">
@@ -196,16 +203,16 @@ function SettledComputerCard({
   const [expanded, setExpanded] = useState(false);
   const label = stateLabel(block.state);
   return (
-    <div
-      data-testid="computer-card"
-      className="w-full rounded-[18px] border border-border bg-muted"
-    >
-      <button
-        type="button"
-        aria-expanded={expanded}
-        data-testid="computer-card-toggle"
-        className="flex w-full min-w-0 cursor-pointer items-center px-[18px] py-3 text-left"
-        onClick={() => setExpanded((open) => !open)}
+    <Collapsible open={expanded} onOpenChange={setExpanded}>
+      <CollapsibleTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="compact"
+            data-testid="computer-card-toggle"
+            className="w-full min-w-0 px-[18px] text-left"
+          />
+        }
       >
         <Header>
           {expanded ? null : (
@@ -214,8 +221,8 @@ function SettledComputerCard({
             </span>
           )}
         </Header>
-      </button>
-      {expanded ? (
+      </CollapsibleTrigger>
+      <CollapsibleContent>
         <div className="px-[18px] pb-4">
           <div className="text-body-lg font-semibold text-foreground">{label}</div>
           <div className="mt-0.5 text-body-lg leading-[1.5] text-muted-foreground">
@@ -234,7 +241,7 @@ function SettledComputerCard({
             </Button>
           </div>
         </div>
-      ) : null}
-    </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

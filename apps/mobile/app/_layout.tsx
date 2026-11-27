@@ -1,3 +1,4 @@
+import "../global.css";
 import type { LinkFavicons } from "@ella/chat-ui/native";
 import {
   CodeCopyButtonContext,
@@ -27,7 +28,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { I18nManager, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardAvoidingView, KeyboardProvider } from "react-native-keyboard-controller";
-import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CallCard } from "../components/calls/CallCard";
 import { IncomingCall } from "../components/calls/IncomingCall";
@@ -41,6 +41,7 @@ import { floatingHeaderOptions, glassHeaderOptions } from "../components/native/
 import { NativeSymbol } from "../components/native/native-symbol";
 import { chatRouteHeader } from "../components/thread/header/chat-route-header";
 import { AppErrorBoundary } from "../components/ui/app-error-boundary";
+import { BEUIAnimated, useMotionStyle, useMotionValue } from "../components/ui/beui/ella-motion";
 import {
   currentApiBase,
   rpc,
@@ -151,7 +152,7 @@ function SplitFrame({ children }: { children: ReactNode }) {
   const settingsPage = Platform.OS !== "ios" && segments[0] === "(settings)";
   const showsInbox = split && inboxShown && !FULL_WINDOW_ROUTES.has(pathname) && !settingsPage;
   // Dragging resizes the list natively; the width is kept when the finger lifts.
-  const paneWidth = useSharedValue(inboxWidth);
+  const paneWidth = useMotionValue(inboxWidth);
   const dragStart = useRef(inboxWidth);
   useEffect(() => {
     paneWidth.value = inboxWidth;
@@ -174,12 +175,12 @@ function SplitFrame({ children }: { children: ReactNode }) {
     .onEnd((_event, success) => {
       if (success) chooseInboxWidth(paneWidth.value);
     });
-  const paneStyle = useAnimatedStyle(() => ({ width: paneWidth.value }));
-  const handleStyle = useAnimatedStyle(() => ({ left: paneWidth.value - DIVIDER_GRAB_WIDTH / 2 }));
+  const paneStyle = useMotionStyle(() => ({ width: paneWidth.value }));
+  const handleStyle = useMotionStyle(() => ({ left: paneWidth.value - DIVIDER_GRAB_WIDTH / 2 }));
   return (
     <View style={{ flex: 1, flexDirection: "row" }}>
       {showsInbox ? (
-        <Animated.View style={paneStyle}>
+        <BEUIAnimated.View style={paneStyle}>
           <InboxPane
             onSelectSpace={(spaceId) => {
               if (closesSplitPane(pathname, paneSpace.current, spaceId)) {
@@ -187,7 +188,7 @@ function SplitFrame({ children }: { children: ReactNode }) {
               }
             }}
           />
-        </Animated.View>
+        </BEUIAnimated.View>
       ) : null}
       {/* Keeps its place among the children so the navigation stack survives folding. */}
       <View style={{ flex: 1, marginLeft: showsInbox ? foldGap : 0 }}>
@@ -197,7 +198,7 @@ function SplitFrame({ children }: { children: ReactNode }) {
         <GestureDetector gesture={resize}>
           {/* The divider line resizes the list: drawn last, with a grab area wider than the line
               over both panes, so it is easy to grab without a handle on show. */}
-          <Animated.View
+          <BEUIAnimated.View
             accessible={false}
             collapsable={false}
             style={[
@@ -215,7 +216,7 @@ function SplitFrame({ children }: { children: ReactNode }) {
             <View
               style={{ flex: 1, width: StyleSheet.hairlineWidth, backgroundColor: tokens.border }}
             />
-          </Animated.View>
+          </BEUIAnimated.View>
         </GestureDetector>
       ) : null}
     </View>

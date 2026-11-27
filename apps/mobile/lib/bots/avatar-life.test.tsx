@@ -49,24 +49,40 @@ vi.mock("react-native-reanimated", () => {
       children,
     );
   const easing = (value: unknown) => value;
-  const fade = { duration: () => ({}) };
+  const fade = { duration: () => ({ reduceMotion: () => ({}) }) };
   return {
+    useAnimatedReaction: () => undefined,
     default: { View: passthrough, createAnimatedComponent: () => passthrough },
     cancelAnimation: () => {
       motion.cancelled += 1;
     },
-    Easing: { in: easing, out: easing, inOut: easing, quad: 0, cubic: 0, linear: 0 },
+    Easing: {
+      bezier: () => (t: number) => t,
+      in: easing,
+      out: easing,
+      inOut: easing,
+      quad: 0,
+      cubic: 0,
+      linear: 0,
+    },
     FadeIn: fade,
     FadeOut: fade,
-    ReduceMotion: { Never: "never" },
+    ReduceMotion: { Never: "never", System: "system" },
     useAnimatedProps: (worklet: () => unknown) => worklet(),
     useAnimatedStyle: (worklet: () => unknown) => worklet(),
+    useDerivedValue: (worklet: () => unknown) => ({
+      get value() {
+        return worklet();
+      },
+    }),
     useReducedMotion: () => motion.reducedMotion,
     useSharedValue: <T,>(value: T) => useRef({ value }).current,
     withSpring: (value: unknown, config?: Record<string, number>) => {
-      motion.springs.push([value, config]);
+      const { reduceMotion: _reduceMotion, ...spring } = config ?? {};
+      motion.springs.push([value, spring]);
       return value;
     },
+    withRepeat: (value: unknown) => value,
     withTiming: (value: unknown, config?: { duration?: number }) => {
       motion.timings.push([value, config?.duration ?? 0]);
       return value;
@@ -79,6 +95,11 @@ vi.mock("react-native-svg", () => {
   return { default: element, Ellipse: element, G: element, Path: element, Rect: element };
 });
 vi.mock("react-native", () => ({
+  StyleSheet: { create: (styles: unknown) => styles, flatten: (styles: unknown) => styles },
+  AccessibilityInfo: {
+    addEventListener: () => ({ remove: () => undefined }),
+    isReduceMotionEnabled: async () => motion.reducedMotion,
+  },
   View: ({
     children,
     accessibilityLabel,
@@ -360,7 +381,12 @@ describe("activity mark", () => {
     { id: "bot-a", color: SHAPE, status: "running" },
     { id: "bot-b", color: "#FF781C", status: "running" },
   ];
-  const grewIn = () => motion.springs.some(([, config]) => config === MARK_SPRING);
+  const grewIn = () =>
+    motion.springs.some(
+      ([, config]) =>
+        config?.duration === MARK_SPRING.duration &&
+        config?.dampingRatio === MARK_SPRING.dampingRatio,
+    );
 
   it("opens its row and grows in only once the chat is at the newest message", () => {
     render(<ActivityMark bots={bots.slice(0, 1)} atBottom={false} />);

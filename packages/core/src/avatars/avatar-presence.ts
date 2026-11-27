@@ -1,4 +1,4 @@
-import { isRunWaitingOnUser, isRunWorking } from "./runs/run-state.js";
+import { isRunWaitingOnUser, isRunWorking } from "../runs/run-state.js";
 
 /**
  * How a bot's avatar reads at a glance, matching the behaviours a bot avatar is expected

@@ -1,12 +1,13 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { SignInProvider } from "@ella/contracts";
 import { signInProviderGroups } from "@ella/contracts";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { NativeProviderButton } from "../native/native-provider-button";
+import { EllaButton } from "../ui/beui/ella-button";
 
 export function SocialSignInButtons({
   providers,
@@ -95,32 +96,20 @@ export function SocialSignInButtons({
         ) : null}
       </View>
       {secondary.map((provider) => (
-        <Pressable
+        <EllaButton
           key={provider.id}
-          accessibilityRole="button"
+          label={t`Continue with ${ph({ name: provider.name })}`}
+          variant="ghost"
+          size="sm"
           disabled={disabled}
           onPress={() => onPress(provider.id)}
           style={{
             alignSelf: "center",
             maxWidth: "100%",
             minHeight: 44,
-            justifyContent: "center",
             marginTop: 8,
-            opacity: disabled ? 0.45 : 1,
           }}
-        >
-          <Text
-            numberOfLines={1}
-            style={{
-              flexShrink: 1,
-              color: tokens.mutedForeground,
-              fontSize: 14,
-              fontWeight: "500",
-            }}
-          >
-            {t`Continue with ${ph({ name: provider.name })}`}
-          </Text>
-        </Pressable>
+        />
       ))}
     </View>
   );
@@ -149,34 +138,26 @@ function Choice({
   onPress: () => void;
   mark: ReactNode;
   fill?: boolean;
-  style: { backgroundColor: string; borderColor: string; color: string };
+  style: { backgroundColor: string; borderColor: string };
 }) {
+  const tokens = useMobileTokens();
   return (
-    <Pressable
-      accessibilityRole="button"
+    <EllaButton
+      label={label}
+      leading={mark}
+      variant={style.backgroundColor === tokens.primary ? "primary" : "outline"}
       disabled={disabled}
       onPress={onPress}
+      fullWidth={fill}
       style={{
         flex: fill ? undefined : 1,
         alignSelf: fill ? "stretch" : undefined,
         minHeight: 48,
-        borderRadius: 12,
         borderWidth: 1,
         borderColor: style.borderColor,
         backgroundColor: style.backgroundColor,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 8,
-        paddingHorizontal: 16,
-        opacity: disabled ? 0.45 : 1,
       }}
-    >
-      {mark}
-      <Text numberOfLines={1} style={{ color: style.color, fontSize: 16, fontWeight: "600" }}>
-        {label}
-      </Text>
-    </Pressable>
+    />
   );
 }
 

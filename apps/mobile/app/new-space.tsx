@@ -1,14 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import { Stack, useNavigation, useRouter } from "expo-router";
 import { useState } from "react";
-import { AccessibilityInfo, Alert, ScrollView, Text, TextInput } from "react-native";
+import { AccessibilityInfo, Alert, ScrollView, Text } from "react-native";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions } from "../components/native/sheet-header";
+import { EllaInput } from "../components/ui/beui/ella-input";
 import { selectSpace } from "../lib/api/api-server";
 import { errorText } from "../lib/api/user-error";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { hapticSuccess } from "../lib/native/haptics";
-import { native, useMobileTokens } from "../lib/native/native";
+import { useMobileTokens } from "../lib/native/native";
 import { useSave } from "../lib/query/query";
 import { ACCOUNT_SETTINGS } from "../lib/query/settings-target";
 import { isSearchInboxSession, searchInboxSession } from "../lib/search/search-inbox";
@@ -57,7 +58,7 @@ export default function NewSpace() {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={{ color: tokens.mutedForeground, fontSize: 14 }}>{t`Name`}</Text>
-        <TextInput
+        <EllaInput
           accessibilityLabel={t`Name`}
           autoFocus
           value={name}
@@ -67,10 +68,9 @@ export default function NewSpace() {
           placeholder={t`Customer support`}
           placeholderTextColor={tokens.mutedForeground}
           returnKeyType="done"
+          classNames={{ field: "rounded-xl" }}
           style={{
             marginTop: 8,
-            backgroundColor: native.fill,
-            borderRadius: 11,
             padding: 14,
             color: tokens.foreground,
             fontSize: 16,

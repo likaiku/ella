@@ -1,11 +1,19 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { useLinkPrompt } from "@ella/chat-ui/web";
 import type { MessageBlock } from "@ella/contracts";
 import { appConnectedInput, appConnectLabel, waitForSignIn } from "@ella/core";
-import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@ella/ui-web";
+import {
+  BeuiFadeUp,
+  BeuiSuccessMark,
+  Button,
+  Card,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { OptionRow } from "../../../components/messages/OptionRow";
 import { connectMcpOauth } from "../../../lib/integrations/mcp-connect";
@@ -58,7 +66,7 @@ export function ChoiceCard({
 
   return (
     <div className="flex justify-start">
-      <BuiCard className="relative w-[420px] max-w-full px-[18px] py-[14px]">
+      <Card className="relative w-[420px] max-w-full gap-0 rounded-2xl border-0 bg-card px-[18px] py-[14px] ring-0">
         {!block.answerId ? (
           <Button
             variant="ghost"
@@ -95,7 +103,7 @@ export function ChoiceCard({
           ))}
         </div>
         {error ? <p className="mt-2 text-label text-destructive">{error}</p> : null}
-      </BuiCard>
+      </Card>
     </div>
   );
 }
@@ -202,10 +210,10 @@ export function AppConnectCard({
     }
   }
   return (
-    <BuiCard
+    <Card
       role="group"
       aria-label={t`${block.name} connection`}
-      className="w-full max-w-[440px] px-4 py-3.5"
+      className="w-full max-w-[440px] gap-0 rounded-2xl border-0 bg-card px-4 py-3.5 ring-0"
     >
       <div className="flex items-center gap-3.5">
         {block.logo ? (
@@ -226,7 +234,10 @@ export function AppConnectCard({
           </span>
         </span>
         {status === "connected" ? (
-          <SuccessPop label={t`Connected`} />
+          <span role="status" className="flex items-center gap-2">
+            <BeuiSuccessMark />
+            <BeuiFadeUp className="text-body-sm font-medium text-foreground">{t`Connected`}</BeuiFadeUp>
+          </span>
         ) : (
           <Button disabled={busy} onClick={() => void authorize()}>
             {busy ? t`Waiting…` : t`Connect`}
@@ -234,7 +245,7 @@ export function AppConnectCard({
         )}
       </div>
       {error ? <p className="mt-2 text-label text-destructive">{error}</p> : null}
-    </BuiCard>
+    </Card>
   );
 }
 
@@ -401,7 +412,10 @@ export function McpApprovalCard({
 
   const summary = endpoint ?? `stdio (${transport})`;
   return (
-    <BuiCard data-testid="mcp-approval-card" className="w-full min-w-0 max-w-xl p-4">
+    <Card
+      data-testid="mcp-approval-card"
+      className="w-full min-w-0 max-w-xl gap-0 rounded-2xl border-0 bg-card p-4 ring-0"
+    >
       <div className="flex items-center gap-2">
         <span className="grid h-7 w-7 place-items-center rounded-lg bg-muted text-label text-foreground">
           M
@@ -439,7 +453,10 @@ export function McpApprovalCard({
       ) : null}
       {state === "connected" ? (
         <div className="mt-3">
-          <SuccessPop label={t`Connected`} />
+          <span role="status" className="flex items-center gap-2">
+            <BeuiSuccessMark />
+            <BeuiFadeUp className="text-body-sm font-medium text-foreground">{t`Connected`}</BeuiFadeUp>
+          </span>
         </div>
       ) : null}
       {state === "dismissed" ? (
@@ -447,7 +464,7 @@ export function McpApprovalCard({
           <Trans>Dismissed. Reconnect anytime from MCP settings.</Trans>
         </p>
       ) : null}
-    </BuiCard>
+    </Card>
   );
 }
 
@@ -481,7 +498,7 @@ export function ChartBlockView({
           variant="outline"
           size="xs"
           onClick={() => setExpanded(true)}
-          className="absolute end-3 top-3 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          className="absolute end-3 top-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
         >
           <Trans>Expand</Trans>
         </Button>
@@ -551,13 +568,15 @@ export function ArtifactImage({
   return (
     <div ref={container}>
       {src ? (
-        <button
-          type="button"
+        <Button
+          variant="text"
+          size="inline"
+          aria-label={name}
           onClick={() => setOpen(true)}
-          className="max-w-[240px] overflow-hidden rounded-2xl"
+          className="max-w-[240px] overflow-hidden rounded-2xl p-0"
         >
           <img src={src} alt={name} className="max-h-48 w-full object-cover" />
-        </button>
+        </Button>
       ) : (
         <div className="rounded-2xl bg-muted px-4 py-3 text-body text-muted-foreground">{name}</div>
       )}

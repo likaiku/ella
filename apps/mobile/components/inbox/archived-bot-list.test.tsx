@@ -4,7 +4,19 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { MobileBot, MobileGroup } from "../../lib/api/mobile-types";
+import { ArchivedBotList as ArchivedBotListFallback } from "./archived-bot-list";
 import { ArchivedBotList } from "./archived-bot-list.ios";
+
+const fallback = vi.hoisted(() => ({
+  cards: [] as Array<{
+    label?: string;
+    disabled?: boolean;
+    onPress?: () => void;
+    onLongPress?: () => void;
+  }>,
+  longPress: undefined as (() => void) | undefined,
+  menuAction: undefined as ((event: { nativeEvent: { event: string } }) => void) | undefined,
+}));
 
 const swift = vi.hoisted(() => ({
   buttons: [] as Array<{
@@ -123,12 +135,57 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => {
     shapes: { rectangle: () => ({ shape: "rectangle" }) },
   };
 });
-vi.mock("react-native", () => ({ PlatformColor: (name: string) => ({ semantic: [name] }) }));
+vi.mock("@expo/ui/community/menu", () => ({
+  MenuView: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("../ui/long-press-menu", () => ({
+  LongPressMenu: ({
+    children,
+    onPressAction,
+  }: {
+    children: (onLongPress: () => void) => ReactNode;
+    onPressAction: (event: { nativeEvent: { event: string } }) => void;
+  }) => {
+    fallback.longPress = () => undefined;
+    fallback.menuAction = onPressAction;
+    return children(fallback.longPress);
+  },
+}));
+vi.mock("../ui/beui/ella-card", () => ({
+  EllaCard: ({
+    children,
+    accessibilityLabel,
+    disabled,
+    onPress,
+    onLongPress,
+  }: {
+    children?: ReactNode;
+    accessibilityLabel?: string;
+    disabled?: boolean;
+    onPress?: () => void;
+    onLongPress?: () => void;
+  }) => {
+    fallback.cards.push({ label: accessibilityLabel, disabled, onPress, onLongPress });
+    return <div>{children}</div>;
+  },
+}));
+vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../ui/row-accessories", () => ({ Chevron: () => null }));
+vi.mock("react-native", () => ({
+  PlatformColor: (name: string) => ({ semantic: [name] }),
+  ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  StyleSheet: { create: <T,>(styles: T) => styles },
+  Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+  View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  Pressable: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("../../lib/native/native", () => ({
+  native: { fill: "fill", label: "label", secondaryLabel: "secondary" },
   useMobileTokens: () => ({ foreground: "ink" }),
   useResolvedAppearance: () => "light",
 }));
+vi.mock("../../lib/layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../../lib/native/native-controls", () => ({ iosAtLeast: () => true }));
 vi.mock("../../lib/layout/floating-header", () => ({
   useFloatingHeaderInset: () => swift.headerInset,
@@ -222,6 +279,34 @@ it("keeps a cancelled swipe Delete from hiding the row", () => {
   // only the menu's Delete keeps the role.
   const deletes = swift.buttons.filter((button) => button.label === "Delete");
   expect(deletes.map((button) => button.role)).toEqual(["destructive", undefined]);
+});
+
+it("keeps the fallback archived row's open, long-press menu and pending state on its BEUI card", () => {
+  fallback.cards.length = 0;
+  const bot = { id: "b", name: "Ada" } as MobileBot;
+  const opened = vi.fn();
+  const restored = vi.fn();
+  const deleted = vi.fn();
+  renderToStaticMarkup(
+    <ArchivedBotListFallback
+      bots={[bot]}
+      groups={[]}
+      pending
+      onOpen={opened}
+      onRestore={restored}
+      onDelete={deleted}
+      onRestoreGroup={vi.fn()}
+    />,
+  );
+  expect(fallback.cards).toHaveLength(1);
+  const card = fallback.cards[0]!;
+  expect(card.label).toBe("Ada");
+  expect(card.disabled).toBe(true);
+  expect(card.onLongPress).toBe(fallback.longPress);
+  fallback.menuAction?.({ nativeEvent: { event: "restore" } });
+  fallback.menuAction?.({ nativeEvent: { event: "delete" } });
+  expect(restored).toHaveBeenCalledWith(bot);
+  expect(deleted).toHaveBeenCalledWith(bot);
 });
 
 it("starts the list below the floating header from its measured height, not the host's safe area", () => {

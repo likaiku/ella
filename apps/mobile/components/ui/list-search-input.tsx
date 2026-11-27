@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import { StyleSheet, TextInput } from "react-native";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { native } from "../../lib/native/native";
+import { EllaInput } from "./beui/ella-input";
 
 export function ListSearchInput({
   query,
@@ -10,9 +10,8 @@ export function ListSearchInput({
   setQuery: (query: string) => void;
 }) {
   const { t } = useLingui();
-  const styles = useThemedStyles(createStyles);
   return (
-    <TextInput
+    <EllaInput
       accessibilityLabel={t`Search`}
       placeholder={t`Search`}
       placeholderTextColor={native.secondaryLabel}
@@ -21,19 +20,8 @@ export function ListSearchInput({
       autoCapitalize="none"
       autoCorrect={false}
       returnKeyType="search"
-      style={styles.search}
+      containerStyle={{ marginBottom: 16 }}
+      style={{ borderRadius: 10, padding: 12, backgroundColor: native.fill }}
     />
   );
-}
-function createStyles() {
-  return StyleSheet.create({
-    search: {
-      color: native.label,
-      backgroundColor: native.fill,
-      borderRadius: 10,
-      padding: 12,
-      marginBottom: 16,
-      fontSize: 17,
-    },
-  });
 }

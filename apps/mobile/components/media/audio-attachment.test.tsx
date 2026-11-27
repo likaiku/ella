@@ -36,6 +36,8 @@ vi.mock("../../lib/appearance/appearance", () => ({
     secondary: "token-secondary",
   }),
 }));
+vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../ui/beui/ella-loader", () => ({ EllaLoader: () => null }));
 vi.mock("../../lib/artifacts/artifact-open", () => ({
   audioArtifactUri: vi.fn(),
   openMobileArtifact: mocks.share,
@@ -50,8 +52,8 @@ vi.mock("../../lib/messages/attachment-audio", () => ({
     return { toggle: mocks.toggle, dispose: mocks.dispose };
   },
 }));
-vi.mock("../native/glass-icon-button", () => ({
-  GlassIconButton: (props: { accessibilityLabel: string; onPress: () => void; color?: string }) => {
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaIconButton: (props: { accessibilityLabel: string; onPress: () => void; color?: string }) => {
     mocks.icon(props);
     return createElement("button", {
       type: "button",
@@ -125,17 +127,15 @@ it("names each clip's play and pause controls, with a fallback for a blank name"
   try {
     await act(async () =>
       root.render(
-        <>
-          {filenames.map((name) => (
-            <AudioAttachment
-              key={name}
-              target={{ botId: "bot-1" }}
-              artifactId={name}
-              name={name}
-              mimeType="audio/mp4"
-            />
-          ))}
-        </>,
+        filenames.map((name) => (
+          <AudioAttachment
+            key={name}
+            target={{ botId: "bot-1" }}
+            artifactId={name}
+            name={name}
+            mimeType="audio/mp4"
+          />
+        )),
       ),
     );
     expect(playbackLabels()).toEqual(["Play first.m4a", "Play second.m4a", "Play"]);
@@ -202,7 +202,10 @@ it.each([
     const texts = mocks.text.mock.calls.map(([props]) => props);
     expect(texts.find((props) => props.children === "clip")?.style.color).toBe(name);
     expect(texts.find((props) => props.children !== "clip")?.style.color).toBe(time);
-    expect(mocks.icon.mock.calls.map(([props]) => props.color)).toEqual([labelColor, labelColor]);
+    expect(mocks.icon.mock.calls.map(([props]) => props.icon.props.color)).toEqual([
+      labelColor ?? "token-foreground",
+      labelColor ?? "token-foreground",
+    ]);
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

@@ -1,0 +1,9 @@
+BEUI Web motion source
+
+Source: https://github.com/starc007/ui-components (beui.dev)
+Vendored from commit 1d7fd243371decc96a3d52cda4e32ed7606311f0.
+Copyright (c) 2026 Saurabh Chauhan. MIT licensed; see LICENSE in this directory.
+
+Files in this directory are selected upstream implementations, adapted only for
+Ella's imports, semantic tokens, Base UI composition, accessibility labels and
+supported API. They are not the BEUI demo application.

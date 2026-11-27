@@ -33,6 +33,9 @@ describe("web markdown remote images", () => {
     expect(container.querySelector("img")).toBeNull();
 
     const button = container.querySelector("button");
+    expect(button?.dataset.slot).toBe("button");
+    expect(button?.className).toContain("h-auto");
+    expect(button?.className).toContain("whitespace-normal");
     expect(button?.textContent).toBe("chartimages.example.test");
     await act(async () => {
       button?.click();
@@ -826,7 +829,40 @@ describe("web markdown mentions", () => {
   });
 });
 
+describe("web markdown task lists", () => {
+  it("draws disabled task states with the shared checkbox control", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderToStaticMarkup(
+      <ChatMarkdown>{"- [x] done\n- [ ] pending"}</ChatMarkdown>,
+    );
+    const checkboxes = [...container.querySelectorAll<HTMLButtonElement>('[data-slot="checkbox"]')];
+    expect(checkboxes).toHaveLength(2);
+    expect(checkboxes.every((checkbox) => checkbox.getAttribute("role") === "checkbox")).toBe(true);
+    expect(checkboxes[0]?.getAttribute("aria-checked")).toBe("true");
+    expect(checkboxes[1]?.getAttribute("aria-checked")).toBe("false");
+    expect(checkboxes.every((checkbox) => checkbox.disabled)).toBe(true);
+    expect(container.querySelectorAll("li")).toHaveLength(2);
+  });
+});
+
 describe("web markdown streaming", () => {
+  it("uses the shared motion primitive only while a reply streams", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<ChatMarkdown streaming>Writing</ChatMarkdown>));
+    const indicator = container.querySelector('[data-slot="spinner"]');
+    expect(indicator).not.toBeNull();
+    expect(indicator?.closest('[aria-hidden="true"]')).not.toBeNull();
+
+    await act(async () => root.render(<ChatMarkdown>Written</ChatMarkdown>));
+    expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(container.textContent).toBe("Written");
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
   it("draws every streamed prefix as the whole text would be drawn", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const reply = [
@@ -861,9 +897,14 @@ describe("web markdown streaming", () => {
     ].join("\n");
     const shape = (node: Node): string =>
       [...node.childNodes]
-        .map((child) =>
-          child instanceof Element ? `<${child.tagName}>${shape(child)}</>` : child.textContent,
-        )
+        .map((child) => {
+          if (child instanceof Element && child.classList.contains("rk-chat-markdown-cursor")) {
+            return "<SPAN></>";
+          }
+          return child instanceof Element
+            ? `<${child.tagName}>${shape(child)}</>`
+            : child.textContent;
+        })
         .join("");
     const streamed = document.createElement("div");
     const whole = document.createElement("div");
@@ -935,6 +976,7 @@ describe("web markdown page links", () => {
     });
     const chips = container.querySelectorAll<HTMLButtonElement>("button.rk-chat-page-chip");
     expect([...chips].map((chip) => chip.textContent)).toEqual(["Duplex voice"]);
+    expect(chips[0]?.dataset.slot).toBe("button");
     expect(chips[0]!.querySelector("svg")).not.toBeNull();
     await act(async () => {
       chips[0]!.click();

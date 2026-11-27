@@ -8,6 +8,9 @@ export const controlHeight = {
   default: "h-8",
   lg: "h-9",
   xl: "h-12",
+  touch: "h-14 md:h-11",
+  compact: "h-11",
+  "compact-touch": "h-7 pointer-coarse:h-11",
 } as const;
 
 /** Square controls, such as icon buttons, on the same scale. */
@@ -16,9 +19,13 @@ export const controlSquare = {
   sm: "size-7",
   default: "size-8",
   lg: "size-9",
+  touch: "size-14 md:size-12",
+  compact: "size-11",
+  "compact-touch": "size-7 pointer-coarse:size-11",
+  window: "size-3",
 } as const;
 
 export type ControlSize = keyof typeof controlHeight;
 
 /** The sizes a field (an Input or a select) comes in; a button also has xs. */
-export type FieldSize = Exclude<ControlSize, "xs">;
+export type FieldSize = Exclude<ControlSize, "xs" | "touch" | "compact" | "compact-touch">;

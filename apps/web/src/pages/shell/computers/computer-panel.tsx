@@ -1,8 +1,8 @@
-import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
 import type { Bot, ComputerStatus } from "@ella/contracts";
 import { computerPreviewPlaceholder } from "@ella/i18n/computer-preview";
 import { BotAvatar, Button } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import { HardDrive, Maximize2, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { ComputersUnavailableHint } from "../../../components/computers/ComputersUnavailableHint";
@@ -130,9 +130,7 @@ function ComputerPreview({
   }
   const canOpen = !computerScreenError && !showingRecoveryHint;
   // The Open pill replaces the status text on hover; fade it so they never overlap.
-  const hideOnHover = canOpen
-    ? "transition-opacity group-hover:opacity-0 group-has-[:focus-visible]:opacity-0"
-    : "";
+  const hideOnHover = canOpen ? "group-hover:opacity-0 group-has-[:focus-visible]:opacity-0" : "";
   return (
     <div>
       <div
@@ -187,10 +185,11 @@ function ComputerPreview({
           </div>
         )}
         {canOpen ? (
-          <button
-            type="button"
+          <Button
+            variant="text"
+            size="inline"
             data-testid="computer-preview-open"
-            className="absolute inset-0 flex cursor-pointer items-center justify-center bg-overlay/40 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            className="absolute inset-0 flex cursor-pointer items-center justify-center rounded-none bg-overlay/40 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
             aria-label={t`Open`}
             onClick={onOpen}
           >
@@ -198,7 +197,7 @@ function ComputerPreview({
               <Maximize2 size={15} strokeWidth={1.9} aria-hidden />
               <Trans>Open</Trans>
             </span>
-          </button>
+          </Button>
         ) : null}
       </div>
     </div>

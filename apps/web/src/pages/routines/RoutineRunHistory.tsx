@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { RoutineRun, RoutineRunCursor } from "@ella/contracts";
 import {
   formatRoutineRunAt,
@@ -9,7 +8,8 @@ import {
   routineRunLateness,
 } from "@ella/core";
 import { translateRunError } from "@ella/i18n/run-error";
-import { Button, SectionHeading, Spinner } from "@ella/ui-web";
+import { Button, Disclosure, SectionHeading, Spinner } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -118,10 +118,9 @@ function RunRow({ run }: { run: RoutineRun }) {
       {run.status === "failed" && run.error ? (
         <div className="-mt-1 pb-2 text-destructive">
           <p>{normalizeRunError(run.error, translateRunError, locale).summary}</p>
-          <details key={run.error} className="mt-1">
-            <summary className="w-fit cursor-pointer">{t`Details`}</summary>
+          <Disclosure key={run.error} summary={t`Details`} className="mt-1">
             <pre className="mt-2 whitespace-pre-wrap break-words text-label">{run.error}</pre>
-          </details>
+          </Disclosure>
         </div>
       ) : null}
     </li>

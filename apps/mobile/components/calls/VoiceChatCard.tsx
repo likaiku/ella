@@ -1,13 +1,14 @@
-import { useLingui } from "@lingui/react/macro";
 import type { VoiceChatGroup } from "@ella/core";
 import { speechFromBlocks, voiceChatDuration, voiceChatSummary } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import { Fragment, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { canSelectMessage } from "../../lib/messages/message-selection";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaCard } from "../ui/beui/ella-card";
 
 function clock(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -38,7 +39,8 @@ export function VoiceChatCard({
   const duration = clock(voiceChatDuration(group));
   return (
     <View style={[styles.card, { backgroundColor: native.fill }]}>
-      <Pressable
+      <EllaCard
+        tone="plain"
         accessibilityRole="button"
         accessibilityLabel={
           open
@@ -68,7 +70,7 @@ export function VoiceChatCard({
             color={tokens.mutedForeground}
           />
         </View>
-      </Pressable>
+      </EllaCard>
       {open ? (
         <View style={styles.transcript}>
           {group.messages.map((message) => {
@@ -91,8 +93,11 @@ export function VoiceChatCard({
               );
             if (!selectedIds && onStartSelection && canSelectMessage(message)) {
               return (
-                <Pressable
+                <EllaCard
                   key={message.id}
+                  tone="plain"
+                  accessibilityRole="button"
+                  accessibilityLabel={text}
                   accessibilityActions={[{ name: "selectMessages", label: t`Select messages` }]}
                   onAccessibilityAction={(event) => {
                     if (event.nativeEvent.actionName === "selectMessages")
@@ -101,7 +106,7 @@ export function VoiceChatCard({
                   onLongPress={() => onStartSelection(message)}
                 >
                   {turn}
-                </Pressable>
+                </EllaCard>
               );
             }
             if (!selectedIds || !onToggleSelection || !canSelectMessage(message)) {
@@ -109,8 +114,9 @@ export function VoiceChatCard({
             }
             const selected = selectedIds.has(message.id);
             return (
-              <Pressable
+              <EllaCard
                 key={message.id}
+                tone="plain"
                 accessibilityRole="checkbox"
                 accessibilityLabel={text}
                 accessibilityState={{ checked: selected }}
@@ -126,7 +132,7 @@ export function VoiceChatCard({
                 <View style={styles.choosableTurn} pointerEvents="none">
                   {turn}
                 </View>
-              </Pressable>
+              </EllaCard>
             );
           })}
         </View>

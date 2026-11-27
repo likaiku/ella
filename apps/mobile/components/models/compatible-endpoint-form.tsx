@@ -1,14 +1,17 @@
-import { useLingui } from "@lingui/react/macro";
 import type { ModelApiProtocol, ModelHeaderRow } from "@ella/contracts";
 import { isUnlistedCompatibleModel, toggleEnabledModelId } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Text, View } from "react-native";
 import { native, useThemedStyles } from "../../lib/native/native";
 import type { useListSearch } from "../../lib/search/use-list-search";
 import { HeaderRowsEditor } from "../integrations/header-rows-editor";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSwitch } from "../native/native-switch";
 import { SettingsRow } from "../settings/settings-group";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaInput } from "../ui/beui/ella-input";
 import { ListSearchInput } from "../ui/list-search-input";
 import { MenuPickerMenu } from "../ui/menu-picker";
 import { Checkmark } from "../ui/row-accessories";
@@ -85,7 +88,7 @@ export function CompatibleEndpointForm({
       {hasPreset ? null : (
         <>
           <Text style={styles.sectionTitle}>{t`Server URL`}</Text>
-          <TextInput
+          <EllaInput
             accessibilityLabel={t`OpenAI-compatible server URL`}
             autoCapitalize="none"
             autoCorrect={false}
@@ -116,7 +119,8 @@ export function CompatibleEndpointForm({
             // The switch sits beside the radio, not inside it: an accessible
             // Pressable would merge it into the row and hide it from VoiceOver.
             <View key={entry} style={styles.modelRow}>
-              <Pressable
+              <EllaCard
+                tone="plain"
                 accessibilityRole="radio"
                 accessibilityState={{ selected: entry === modelId }}
                 disabled={probing}
@@ -124,15 +128,11 @@ export function CompatibleEndpointForm({
                   onSelectModel(entry);
                   onToggleModelPicker();
                 }}
-                style={({ pressed }) => [
-                  styles.modelRowChoice,
-                  probing && styles.disabled,
-                  pressed && styles.pressed,
-                ]}
+                style={[styles.modelRowChoice, probing && styles.disabled]}
               >
                 <Text style={styles.modelLabel}>{entry}</Text>
                 {entry === modelId ? <Checkmark /> : null}
-              </Pressable>
+              </EllaCard>
               <NativeSwitch
                 accessibilityLabel={entry}
                 value={entry === modelId || enabledModelIds.includes(entry)}
@@ -144,25 +144,22 @@ export function CompatibleEndpointForm({
             </View>
           ))}
           {compatibleRows.includes(modelId) ? (
-            <Pressable
+            <EllaCard
+              tone="plain"
               accessibilityRole="radio"
               accessibilityState={{ selected: false }}
               disabled={probing}
               onPress={() => onSelectModel("")}
-              style={({ pressed }) => [
-                styles.modelRow,
-                probing && styles.disabled,
-                pressed && styles.pressed,
-              ]}
+              style={[styles.modelRow, probing && styles.disabled]}
             >
               <Text style={styles.modelLabel}>{t`Other model…`}</Text>
-            </Pressable>
+            </EllaCard>
           ) : null}
         </View>
       ) : null}
       {compatibleRows.includes(modelId) ? null : (
         <>
-          <TextInput
+          <EllaInput
             accessibilityLabel={t`Model id`}
             autoCapitalize="none"
             autoCorrect={false}
@@ -174,15 +171,11 @@ export function CompatibleEndpointForm({
             value={modelId}
           />
           {probeModels.length ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                onSelectModel(probeModels[0] ?? "");
-              }}
-              style={({ pressed }) => [pressed && styles.pressed]}
-            >
-              <Text style={styles.textAction}>{t`Use a found model`}</Text>
-            </Pressable>
+            <EllaButton
+              label={t`Use a found model`}
+              variant="ghost"
+              onPress={() => onSelectModel(probeModels[0] ?? "")}
+            />
           ) : null}
         </>
       )}

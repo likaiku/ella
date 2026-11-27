@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
-import Animated from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { mobileTokens } from "../../lib/appearance/appearance";
+import { BEUIAnimated } from "../ui/beui/ella-motion";
 
 /**
  * Fades messages scrolling under the header or the composer into the thread background.
@@ -12,12 +12,12 @@ export function ThreadEdgeFade({
   style,
 }: {
   edge: "top" | "bottom";
-  style: ComponentProps<typeof Animated.View>["style"];
+  style: ComponentProps<typeof BEUIAnimated.View>["style"];
 }) {
   const color = mobileTokens().background;
   const id = `thread-fade-${edge}`;
   return (
-    <Animated.View
+    <BEUIAnimated.View
       pointerEvents="none"
       style={[{ position: "absolute", left: 0, right: 0, [edge]: 0 }, style]}
     >
@@ -37,6 +37,6 @@ export function ThreadEdgeFade({
         </Defs>
         <Rect width="100%" height="100%" fill={`url(#${id})`} />
       </Svg>
-    </Animated.View>
+    </BEUIAnimated.View>
   );
 }

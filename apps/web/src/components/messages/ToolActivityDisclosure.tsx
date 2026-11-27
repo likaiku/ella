@@ -1,12 +1,14 @@
-import { Plural, Trans } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import type { ThreadMessage } from "@ella/contracts";
 import { formatCompactDuration } from "@ella/core";
+import { BeuiCollapsibleIndicator, BeuiPulse } from "@ella/ui-web";
+import { Button } from "@ella/ui-web/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@ella/ui-web/components/ui/collapsible";
+import { Plural, Trans } from "@lingui/react/macro";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Fragment } from "react";
@@ -47,15 +49,13 @@ export function ToolSteps({
               </div>
             ) : null}
             <div className="flex min-w-0 items-center gap-2 leading-5">
-              <span
-                className={`text-label ${
-                  isCurrent
-                    ? "text-warning motion-safe:animate-[rkPulse_1.2s_ease-in-out_infinite]"
-                    : "text-success"
-                }`}
-              >
-                {isCurrent ? "◷" : "✓"}
-              </span>
+              {isCurrent ? (
+                <BeuiPulse className="text-label text-warning" data-tool-state="running">
+                  ◷
+                </BeuiPulse>
+              ) : (
+                <span className="text-label text-success">✓</span>
+              )}
               <span
                 className={`min-w-0 flex-1 truncate text-body-sm ${
                   isCurrent ? "text-foreground" : "text-muted-foreground"
@@ -96,27 +96,30 @@ export function ToolActivityDisclosure({
       defaultOpen={live}
       data-testid="tool-activity"
       data-live={live || undefined}
-      className="group"
     >
       <CollapsibleTrigger
-        className={`flex min-h-6 w-fit cursor-pointer list-none items-center gap-1 rounded-md py-0.5 pe-1.5 text-body-sm font-medium outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
-          live ? "text-foreground/75" : "text-muted-foreground"
-        }`}
-      >
-        <ChevronRight
-          aria-hidden
-          size={14}
-          strokeWidth={1.8}
-          className="transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
-        />
-        <span className="flex items-center gap-2">
-          <span>{live ? <Trans>Working…</Trans> : <Trans>Done</Trans>}</span>
-          <span>
-            <Plural value={toolCount} one="# tool" other="# tools" />
-          </span>
-          {!live && duration ? <span>{duration}</span> : null}
-        </span>
-      </CollapsibleTrigger>
+        render={(props, state) => (
+          <Button
+            {...props}
+            variant="text"
+            size="inline"
+            className={`flex h-auto min-h-6 w-fit cursor-pointer items-center gap-1 rounded-md bg-transparent py-0.5 pe-1.5 text-body-sm font-medium hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+              live ? "text-foreground/75" : "text-muted-foreground"
+            }`}
+          >
+            <BeuiCollapsibleIndicator open={state.open} className="inline-flex">
+              <ChevronRight size={14} strokeWidth={1.8} />
+            </BeuiCollapsibleIndicator>
+            <span className="flex items-center gap-2">
+              <span>{live ? <Trans>Working…</Trans> : <Trans>Done</Trans>}</span>
+              <span>
+                <Plural value={toolCount} one="# tool" other="# tools" />
+              </span>
+              {!live && duration ? <span>{duration}</span> : null}
+            </span>
+          </Button>
+        )}
+      />
       <CollapsibleContent hiddenUntilFound>
         <div className="ms-[7px] mt-0.5 border-s border-border ps-3">{children}</div>
       </CollapsibleContent>

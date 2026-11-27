@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -16,6 +16,19 @@ vi.mock("../../lib/native/native", () => ({
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../native/native-action-button", () => ({ NativeActionButton: () => null }));
+vi.mock("../ui/beui/ella-input", () => ({
+  EllaInput: (props: Record<string, unknown>) => {
+    return createElement("input", {
+      "data-beui-input": "true",
+      "aria-label": props.accessibilityLabel as string,
+      "aria-description": props.accessibilityHint as string,
+      value: props.value as string,
+      readOnly: props.editable === false,
+      onChange: (event: { target: { value: string } }) =>
+        (props.onChangeText as ((text: string) => void) | undefined)?.(event.target.value),
+    });
+  },
+}));
 vi.mock("react-native", () => ({
   Platform: { OS: "android" },
   StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
@@ -95,3 +108,19 @@ it.each([
     expect(switches.map((control) => control.getAttribute("aria-description"))).toEqual(hints);
   },
 );
+
+it("routes editable and hidden fields through the BEUI input surface", () => {
+  act(() =>
+    root.render(
+      <LoginFieldsEditor
+        fields={[{ id: 0, label: "Password", value: "secret", hidden: true }]}
+        editable
+        inputs={{ current: [] }}
+        onChange={vi.fn()}
+        onEndEditing={vi.fn()}
+        onSubmit={vi.fn()}
+      />,
+    ),
+  );
+  expect(container.querySelectorAll('[data-beui-input="true"]')).toHaveLength(2);
+});

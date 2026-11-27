@@ -1,5 +1,3 @@
-import { i18n } from "@lingui/core";
-import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import type {
   BotAvatarSet,
@@ -25,7 +23,9 @@ import {
   voiceChatHoldsMessage,
 } from "@ella/core";
 import type { GroupAvatarMember } from "@ella/ui-web";
-import { Button, cn, Spinner } from "@ella/ui-web";
+import { BeuiFade, Button, cn, Spinner } from "@ella/ui-web";
+import { i18n } from "@lingui/core";
+import { useLingui } from "@lingui/react/macro";
 import { ArrowDown } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
@@ -467,6 +467,17 @@ export const Transcript = memo(function Transcript({
 
   const scrolledJump = useRef<number | null>(null);
   const [jumpScroll, setJumpScroll] = useState<number | null>(null);
+  const [jumpHighlight, setJumpHighlight] = useState<{ id: string; visible: boolean } | null>(null);
+  useTimeout(
+    () => setJumpHighlight((current) => (current ? { ...current, visible: false } : null)),
+    jumpHighlight?.visible ? 1_000 : null,
+    jumpHighlight,
+  );
+  useTimeout(
+    () => setJumpHighlight(null),
+    jumpHighlight && !jumpHighlight.visible ? 200 : null,
+    jumpHighlight,
+  );
   const endJumpScroll = useCallback(() => {
     jumpScrolling.current = false;
     setJumpScroll(null);
@@ -481,9 +492,8 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
-    const row = element?.querySelector(
-      `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
-    );
+    const messageId = exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId;
+    const row = element?.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`);
     if (!element || !row) return;
     scrolledJump.current = scrollRequest.nonce;
     following.current = false;
@@ -494,16 +504,7 @@ export const Transcript = memo(function Transcript({
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Streaming layout updates can interrupt a smooth jump before it reaches the row.
     row.scrollIntoView({ behavior: "auto", block: "center" });
-    row.animate(
-      reducedMotion
-        ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
-        : [
-            { backgroundColor: "transparent" },
-            { backgroundColor: "var(--muted)" },
-            { backgroundColor: "transparent" },
-          ],
-      { duration: 1200 },
-    );
+    if (!reducedMotion) setJumpHighlight({ id: messageId, visible: true });
     onScrollRequestHandled();
   }, [messages, scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
 
@@ -690,6 +691,14 @@ export const Transcript = memo(function Transcript({
                 data-message-id={message.id}
                 className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
               >
+                {jumpHighlight?.id === message.id ? (
+                  <BeuiFade
+                    active={jumpHighlight.visible}
+                    aria-hidden="true"
+                    data-testid="jump-highlight"
+                    className="pointer-events-none absolute inset-0 bg-muted"
+                  />
+                ) : null}
                 <div
                   className={
                     peerReceipt
@@ -805,20 +814,24 @@ export const Transcript = memo(function Transcript({
         {announcement}
       </span>
       {quoteDraft ? <QuoteSelectionButton range={quoteDraft.range} onQuote={applyQuote} /> : null}
-      <Button
-        ref={jumpButtonRef}
-        variant="floating"
-        size="icon-lg"
-        aria-label={t`Jump to latest`}
-        aria-hidden={atEnd}
-        tabIndex={atEnd ? -1 : 0}
-        onClick={jumpToLatest}
-        className={`absolute bottom-11 left-1/2 z-20 -translate-x-1/2 shadow-md transition-[opacity,transform,background-color] duration-200 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${
-          atEnd ? "pointer-events-none translate-y-2 opacity-0" : "translate-y-0 opacity-100"
+      <BeuiFade
+        active={!atEnd}
+        className={`absolute bottom-11 left-1/2 z-20 -translate-x-1/2 shadow-md ${
+          atEnd ? "pointer-events-none" : ""
         }`}
       >
-        <ArrowDown strokeWidth={1.8} className="size-[17px]" />
-      </Button>
+        <Button
+          ref={jumpButtonRef}
+          variant="floating"
+          size="icon-lg"
+          aria-label={t`Jump to latest`}
+          aria-hidden={atEnd}
+          tabIndex={atEnd ? -1 : 0}
+          onClick={jumpToLatest}
+        >
+          <ArrowDown strokeWidth={1.8} className="size-[17px]" />
+        </Button>
+      </BeuiFade>
     </div>
   );
 });

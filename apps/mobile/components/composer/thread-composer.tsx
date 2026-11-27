@@ -1,7 +1,3 @@
-import type { MenuAction } from "@expo/ui/community/menu";
-import { MenuView } from "@expo/ui/community/menu";
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import type { AgentSkillCatalogEntry } from "@ella/contracts";
 import type {
@@ -29,6 +25,10 @@ import {
   truncateSlashDescription,
 } from "@ella/core";
 import { MAX_FONT_SCALE } from "@ella/ui-tokens";
+import type { MenuAction } from "@expo/ui/community/menu";
+import { MenuView } from "@expo/ui/community/menu";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { Ref } from "react";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { TextInputInstance, ViewStyle } from "react-native";
@@ -47,11 +47,13 @@ import { readComposerDraft, writeComposerDraft } from "../../lib/composer/compos
 import type { ComposerModel } from "../../lib/composer/composer-model";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
-import { BotAvatar } from "../bots/bot-avatar";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaIconButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
 import { ModelChip, TrailingControls } from "./composer-model-chip";
 import { DictationBar } from "./dictation-bar";
+import { MENTION_AVATAR_SIZE, MentionOptionIcon } from "./mention-option-icon";
 
 type NativeEdit = {
   beforeText: string;
@@ -75,7 +77,6 @@ const MENTION_PICKER_MAX_ROWS = 5;
 const MENTION_ROW_HEIGHT = 44;
 const MENTION_ROW_PADDING = 14;
 const MENTION_ROW_GAP = 12;
-const MENTION_AVATAR_SIZE = 24;
 
 type ThreadComposerProps = {
   ref: Ref<ThreadComposerHandle>;
@@ -466,27 +467,34 @@ export function ThreadComposer({
     (!canSend && dictation.status === "idle");
 
   const sendButton = (
-    <Pressable
-      accessibilityRole="button"
+    <EllaIconButton
       accessibilityLabel={t`Send`}
       disabled={sendBlocked}
       hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
       onPress={sendOrFinish}
-      style={{ marginBottom: pillInset, opacity: sendBlocked ? 0.5 : 1 }}
-    >
-      <GlassSurface
-        tint={tokens.primary}
-        style={composerPillStyle}
-        fallbackStyle={{ backgroundColor: tokens.primary }}
-      >
-        <NativeSymbol
-          ios="arrow.up"
-          android="arrow-up"
-          size={15}
-          color={tokens.primaryForeground}
-        />
-      </GlassSurface>
-    </Pressable>
+      style={{
+        marginBottom: pillInset,
+        minWidth: 36,
+        minHeight: 28,
+        paddingHorizontal: 0,
+        backgroundColor: "transparent",
+        borderColor: "transparent",
+      }}
+      icon={
+        <GlassSurface
+          tint={tokens.primary}
+          style={composerPillStyle}
+          fallbackStyle={{ backgroundColor: tokens.primary }}
+        >
+          <NativeSymbol
+            ios="arrow.up"
+            android="arrow-up"
+            size={15}
+            color={tokens.primaryForeground}
+          />
+        </GlassSurface>
+      }
+    />
   );
 
   return (
@@ -517,8 +525,8 @@ export function ThreadComposer({
                   }}
                 />
               ) : null}
-              <Pressable
-                accessibilityRole="button"
+              <EllaCard
+                tone="plain"
                 accessibilityLabel={t`@${ph({ name: mention.name })}`}
                 onPress={() => insertMention(mention)}
                 style={{
@@ -549,7 +557,7 @@ export function ThreadComposer({
                     {mention.subtitle}
                   </Text>
                 ) : null}
-              </Pressable>
+              </EllaCard>
             </View>
           ))}
         </ScrollView>
@@ -570,9 +578,9 @@ export function ThreadComposer({
           }}
         >
           {slashSkillOptions.map((skill) => (
-            <Pressable
+            <EllaCard
               key={skill.id}
-              accessibilityRole="button"
+              tone="plain"
               accessibilityLabel={t`Skill ${ph({ name: skill.name })}`}
               onPress={() => insertSkill(skill)}
               style={{
@@ -598,12 +606,12 @@ export function ThreadComposer({
                   {truncateSlashDescription(skill.description)}
                 </Text>
               </View>
-            </Pressable>
+            </EllaCard>
           ))}
           {slashActionOptions.map((action) => (
-            <Pressable
+            <EllaCard
               key={action.id}
-              accessibilityRole="button"
+              tone="plain"
               accessibilityLabel={slashActionLabel(action.id)}
               onPress={() => runSlashAction(action.id)}
               style={{
@@ -623,7 +631,7 @@ export function ThreadComposer({
               <Text style={{ color: tokens.foreground, fontSize: 14 }}>
                 {slashActionLabel(action.id)}
               </Text>
-            </Pressable>
+            </EllaCard>
           ))}
         </ScrollView>
       ) : null}
@@ -700,8 +708,7 @@ export function ThreadComposer({
                 >
                   {selectedSkill.name}
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
+                <EllaIconButton
                   accessibilityLabel={t`Remove skill ${ph({ name: selectedSkill.name })}`}
                   hitSlop={8}
                   onPress={() => {
@@ -715,16 +722,26 @@ export function ThreadComposer({
                       ),
                     );
                   }}
-                >
-                  <NativeSymbol
-                    ios="xmark"
-                    android="close"
-                    size={12}
-                    color={tokens.mutedForeground}
-                  />
-                </Pressable>
+                  style={{
+                    minWidth: 28,
+                    minHeight: 28,
+                    paddingHorizontal: 0,
+                    backgroundColor: "transparent",
+                    borderColor: "transparent",
+                  }}
+                  icon={
+                    <NativeSymbol
+                      ios="xmark"
+                      android="close"
+                      size={12}
+                      color={tokens.mutedForeground}
+                    />
+                  }
+                />
               </View>
             ) : null}
+            {/* Native focus proxy: beUI buttons/cards force an accessible press target,
+                which would add a screen-reader stop and group the native editor's descendants. */}
             <Pressable
               accessible={false}
               onLayout={(event) => {
@@ -760,6 +777,8 @@ export function ThreadComposer({
                   {composerPrompt}
                 </Text>
               ) : null}
+              {/* Native multiline boundary: EllaInput's fixed 44-point form field cannot
+                  provide this growing scroll viewport, inline mentions or selection reconciliation. */}
               <TextInput
                 ref={inputRef}
                 // The iOS file-drop module attaches images pasted into this field only.
@@ -886,47 +905,61 @@ export function ThreadComposer({
                 />
               ) : null}
               {onCall ? null : (
-                <Pressable
-                  accessibilityRole="button"
+                <EllaIconButton
                   accessibilityLabel={t`Dictate`}
                   hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
                   onPress={toggleDictation}
-                  style={{ marginBottom: pillInset }}
-                >
-                  <GlassSurface
-                    style={composerPillStyle}
-                    fallbackStyle={{ backgroundColor: tokens.muted }}
-                  >
-                    <NativeSymbol
-                      ios="mic"
-                      android="mic-outline"
-                      size={15}
-                      color={tokens.mutedForeground}
-                    />
-                  </GlassSurface>
-                </Pressable>
+                  style={{
+                    marginBottom: pillInset,
+                    minWidth: 36,
+                    minHeight: 28,
+                    paddingHorizontal: 0,
+                    backgroundColor: "transparent",
+                    borderColor: "transparent",
+                  }}
+                  icon={
+                    <GlassSurface
+                      style={composerPillStyle}
+                      fallbackStyle={{ backgroundColor: tokens.muted }}
+                    >
+                      <NativeSymbol
+                        ios="mic"
+                        android="mic-outline"
+                        size={15}
+                        color={tokens.mutedForeground}
+                      />
+                    </GlassSurface>
+                  }
+                />
               )}
               {!canSend && botId && !onCall ? (
-                <Pressable
-                  accessibilityRole="button"
+                <EllaIconButton
                   accessibilityLabel={t`Call`}
                   hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
                   onPress={() => void startVoiceCall()}
-                  style={{ marginBottom: pillInset }}
-                >
-                  <GlassSurface
-                    tint={tokens.primary}
-                    style={composerPillStyle}
-                    fallbackStyle={{ backgroundColor: tokens.primary }}
-                  >
-                    <NativeSymbol
-                      ios="waveform"
-                      android="pulse-outline"
-                      size={15}
-                      color={tokens.primaryForeground}
-                    />
-                  </GlassSurface>
-                </Pressable>
+                  style={{
+                    marginBottom: pillInset,
+                    minWidth: 36,
+                    minHeight: 28,
+                    paddingHorizontal: 0,
+                    backgroundColor: "transparent",
+                    borderColor: "transparent",
+                  }}
+                  icon={
+                    <GlassSurface
+                      tint={tokens.primary}
+                      style={composerPillStyle}
+                      fallbackStyle={{ backgroundColor: tokens.primary }}
+                    >
+                      <NativeSymbol
+                        ios="waveform"
+                        android="pulse-outline"
+                        size={15}
+                        color={tokens.primaryForeground}
+                      />
+                    </GlassSurface>
+                  }
+                />
               ) : (
                 sendButton
               )}
@@ -935,44 +968,5 @@ export function ThreadComposer({
         </GlassSurface>
       </View>
     </>
-  );
-}
-
-function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
-  const tokens = useMobileTokens();
-  if (mention.kind === "bot") {
-    return (
-      <BotAvatar
-        color={mention.color ?? tokens.mutedForeground}
-        avatarSet={mention.avatarSet}
-        identity={mention.id}
-        size={MENTION_AVATAR_SIZE}
-      />
-    );
-  }
-  const symbol =
-    mention.kind === "routine"
-      ? ({ ios: "clock", android: "time-outline" } as const)
-      : mention.kind === "connector"
-        ? ({ ios: "puzzlepiece.extension", android: "extension-puzzle-outline" } as const)
-        : ({ ios: "person.3.fill", android: "people" } as const);
-  return (
-    <View
-      style={{
-        width: MENTION_AVATAR_SIZE,
-        height: MENTION_AVATAR_SIZE,
-        borderRadius: MENTION_AVATAR_SIZE / 2,
-        backgroundColor: tokens.muted,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <NativeSymbol
-        ios={symbol.ios}
-        android={symbol.android}
-        size={14}
-        color={tokens.mutedForeground}
-      />
-    </View>
   );
 }

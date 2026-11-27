@@ -8,7 +8,7 @@ import type { ReactElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Columns } from "./dataviz.js";
 import { inlineMarkup } from "./inline.js";
 import { Page, Section, Text } from "./layout.js";
@@ -35,10 +35,20 @@ import { computeDAGLayout, useSource, useTheme } from "./theme.js";
 const html = (element: ReactElement) => renderToStaticMarkup(element);
 
 let cleanup: (() => void) | undefined;
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+});
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
   document.documentElement.removeAttribute("data-theme");
+  vi.unstubAllGlobals();
 });
 
 function mount(element: ReactElement) {
@@ -195,7 +205,7 @@ describe("structure", () => {
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
       expect(fold.hasAttribute("inert")).toBe(true);
 
-      range.selectNodeContents(toggle.querySelector("span")!);
+      range.selectNodeContents(toggle.querySelector(".rk-section-toggle-label")!);
       selection.removeAllRanges();
       selection.addRange(range);
       act(() => toggle.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
@@ -281,13 +291,15 @@ describe("TableOfContents", () => {
   });
 
   it("marks the first entry current, indents by depth and scrolls on click", () => {
-    const target = document.body.appendChild(document.createElement("section"));
-    target.id = "p2";
-    target.scrollIntoView = vi.fn();
     const host = mount(<TableOfContents items={items.slice(0, 5)} title="Contents" />);
     expect(host.querySelector("nav")!.getAttribute("aria-label")).toBe("Contents");
     expect(host.querySelector('a[aria-current="location"]')!.textContent).toBe("Part 1");
     expect(host.querySelector<HTMLAnchorElement>('a[href="#p5"]')!.style.paddingLeft).toBe("22px");
+    // The heading arrives after mount: the shared observer stub reports anything it sees as in
+    // view, so one present during the initial render would already be the current entry.
+    const target = document.body.appendChild(document.createElement("section"));
+    target.id = "p2";
+    target.scrollIntoView = vi.fn();
     act(() => host.querySelector<HTMLAnchorElement>('a[href="#p2"]')!.click());
     expect(target.scrollIntoView).toHaveBeenCalledOnce();
     target.remove();

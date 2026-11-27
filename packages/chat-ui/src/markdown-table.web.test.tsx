@@ -11,7 +11,26 @@ const longTable = [
   ...Array.from({ length: 11 }, (_, index) => `| row ${index + 1} | ${index + 1} |`),
 ].join("\n");
 
-describe("web markdown table pager focus", () => {
+describe("web markdown table controls", () => {
+  it("uses shared controls without changing the table semantics", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<ChatMarkdown>{longTable}</ChatMarkdown>);
+    });
+
+    const buttons = [...container.querySelectorAll("button")];
+    expect(buttons.length).toBeGreaterThan(0);
+    expect(buttons.every((button) => button.dataset.slot === "button")).toBe(true);
+    expect(container.querySelectorAll("table thead th").length).toBe(3);
+    expect(container.querySelectorAll("table tbody tr").length).toBe(10);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
   it("moves focus to the other pager button when the pressed one disables", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const container = document.createElement("div");

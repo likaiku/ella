@@ -2,16 +2,10 @@ import { MAX_PASSWORD_LENGTH, PASSWORD_RULES } from "@ella/core";
 import { useLingui } from "@lingui/react/macro";
 import { useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-} from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { EllaInput } from "../../components/ui/beui/ella-input";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { changePassword } from "../../lib/auth/api-auth";
@@ -105,7 +99,7 @@ export default function ChangePassword() {
               current: false,
             },
           ].map((field) => (
-            <TextInput
+            <EllaInput
               key={field.label}
               accessibilityLabel={field.label}
               autoCapitalize="none"

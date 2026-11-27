@@ -1,18 +1,37 @@
 import { Progress as ProgressPrimitive } from "@base-ui/react/progress";
 import { cn } from "@ella/ui-web/lib/utils";
+import { createContext, useContext } from "react";
+import { BeuiProgressIndicator } from "../../beui/feedback.js";
 
-function Progress({ className, children, value, ...props }: ProgressPrimitive.Root.Props) {
+const ProgressValueContext = createContext<{
+  value: number | null;
+  min: number;
+  max: number;
+}>({ value: null, min: 0, max: 100 });
+
+function Progress({
+  className,
+  children,
+  value,
+  min = 0,
+  max = 100,
+  ...props
+}: ProgressPrimitive.Root.Props) {
   return (
     <ProgressPrimitive.Root
       value={value}
+      min={min}
+      max={max}
       data-slot="progress"
       className={cn("flex flex-wrap gap-3", className)}
       {...props}
     >
-      {children}
-      <ProgressTrack>
-        <ProgressIndicator />
-      </ProgressTrack>
+      <ProgressValueContext.Provider value={{ value, min, max }}>
+        {children}
+        <ProgressTrack>
+          <ProgressIndicator />
+        </ProgressTrack>
+      </ProgressValueContext.Provider>
     </ProgressPrimitive.Root>
   );
 }
@@ -30,11 +49,16 @@ function ProgressTrack({ className, ...props }: ProgressPrimitive.Track.Props) {
   );
 }
 
-function ProgressIndicator({ className, ...props }: ProgressPrimitive.Indicator.Props) {
+function ProgressIndicator({ className, render, ...props }: ProgressPrimitive.Indicator.Props) {
+  const { value, min, max } = useContext(ProgressValueContext);
+  const progress = value === null ? null : Math.min(1, Math.max(0, (value - min) / (max - min)));
   return (
     <ProgressPrimitive.Indicator
       data-slot="progress-indicator"
-      className={cn("h-full bg-primary transition-all", className)}
+      render={
+        render ?? ((renderProps) => <BeuiProgressIndicator {...renderProps} progress={progress} />)
+      }
+      className={cn("h-full", className)}
       {...props}
     />
   );

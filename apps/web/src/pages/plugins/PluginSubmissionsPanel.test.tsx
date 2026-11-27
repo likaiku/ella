@@ -54,6 +54,11 @@ vi.mock("@ella/ui-web", () => {
     }: ComponentProps<"button"> & { variant?: string; size?: string }) => (
       <button type="button" {...props} />
     ),
+    Card: ({ children, ...props }: ComponentProps<"div">) => (
+      <div data-slot="card" {...props}>
+        {children}
+      </div>
+    ),
     Dialog: ({ open, children }: { open: boolean; children?: ReactNode }) =>
       open ? <div role="dialog">{children}</div> : null,
     DialogContent: Pass,

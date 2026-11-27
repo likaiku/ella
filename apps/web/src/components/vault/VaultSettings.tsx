@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   BotSecretMetadata,
   SettingsScope,
@@ -24,8 +23,10 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Input,
   ListSearchInput,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, FileUp, Plus } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -424,7 +425,7 @@ export function VaultSettings({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <input
+        <Input
           ref={fileInput}
           type="file"
           accept=".csv,text/csv"
@@ -454,11 +455,12 @@ export function VaultSettings({
             const line = item.auth ? subtitle(item) : "";
             return (
               <li key={item.name} className="border-t border-border first:border-t-0">
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="compact"
                   data-testid="vault-credential-row"
                   data-name={item.name}
-                  className="flex w-full items-center gap-3 px-3.5 py-2.5 text-start hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                  className="w-full items-center gap-3 px-3.5 text-start hover:bg-accent focus-visible:bg-accent"
                   onClick={() => {
                     setDetailError(null);
                     setOpened(item.name);
@@ -486,7 +488,7 @@ export function VaultSettings({
                     )}
                   </span>
                   <ChevronRight className="size-4 shrink-0 text-faint-foreground rtl:rotate-180" />
-                </button>
+                </Button>
               </li>
             );
           })}

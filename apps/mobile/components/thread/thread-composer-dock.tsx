@@ -3,9 +3,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useRef } from "react";
-import { Image, Platform, Pressable, Text, View } from "react-native";
-import type { SharedValue } from "react-native-reanimated";
-import Animated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
+import { Image, Platform, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MobileMessage } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -18,6 +16,9 @@ import { ComposerReplyPreview } from "../composer/composer-reply-preview";
 import { ReplyDismissButton } from "../composer/reply-dismiss-button";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaIconButton } from "../ui/beui/ella-button";
+import type { MotionValue } from "../ui/beui/ella-motion";
+import { BEUIAnimated, useMotionStyle } from "../ui/beui/ella-motion";
 import { ThreadEdgeFade } from "./thread-edge-fade";
 
 /**
@@ -43,7 +44,7 @@ export function ThreadComposerDock({
 }: {
   hidden: boolean;
   /** Frame by frame, including a swipe that drags the keyboard down. */
-  keyboardProgress: SharedValue<number>;
+  keyboardProgress: MotionValue<number>;
   columnPadding: ThreadColumnPadding;
   /** Shown above the reply, as part of the dock. */
   notice: ReactNode;
@@ -73,13 +74,13 @@ export function ThreadComposerDock({
       : Math.max(insets.bottom + 12, 24);
   // Hands the composer from the keyboard to the safe area as the keyboard moves, so it never
   // dips into the home indicator and then jumps back up.
-  const composerKeyboardPadding = useAnimatedStyle(() => ({
-    paddingBottom: interpolate(keyboardProgress.value, [0, 1], [composerRestingPadding, 12]),
+  const composerKeyboardPadding = useMotionStyle(() => ({
+    paddingBottom: composerRestingPadding + keyboardProgress.value * (12 - composerRestingPadding),
   }));
 
   // Ends about halfway up the input, following it as the keyboard moves.
-  const fadeHeight = useAnimatedStyle(() => ({
-    height: interpolate(keyboardProgress.value, [0, 1], [composerRestingPadding, 12]) + 22,
+  const fadeHeight = useMotionStyle(() => ({
+    height: composerRestingPadding + keyboardProgress.value * (12 - composerRestingPadding) + 22,
   }));
 
   // A read-only chat has no composer, but its messages can still be chosen and copied.
@@ -111,7 +112,7 @@ export function ThreadComposerDock({
       >
         {notice}
       </View>
-      <Animated.View
+      <BEUIAnimated.View
         pointerEvents="box-none"
         style={[
           { display: controlsShown ? "flex" : "none", flexShrink: 1 },
@@ -208,17 +209,18 @@ export function ThreadComposerDock({
                     <Text style={{ color: tokens.foreground, maxWidth: 140 }} numberOfLines={1}>
                       {attachment.name}
                     </Text>
-                    <Pressable
+                    <EllaIconButton
                       accessibilityLabel={t`Remove ${ph({ name: attachment.name })}`}
                       onPress={() => onRemoveAttachment(attachment.id)}
-                    >
-                      <NativeSymbol
-                        ios="xmark"
-                        android="close"
-                        size={14}
-                        color={tokens.mutedForeground}
-                      />
-                    </Pressable>
+                      icon={
+                        <NativeSymbol
+                          ios="xmark"
+                          android="close"
+                          size={14}
+                          color={tokens.mutedForeground}
+                        />
+                      }
+                    />
                   </View>
                 ))}
               </View>
@@ -226,7 +228,7 @@ export function ThreadComposerDock({
             {children}
           </View>
         </View>
-      </Animated.View>
+      </BEUIAnimated.View>
     </View>
   );
 }

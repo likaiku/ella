@@ -1,5 +1,3 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { McpServer, PluginPart } from "@ella/contracts";
 import { mcpServerConnection, mcpServerNeedsSignIn, PluginPreviewSchema } from "@ella/contracts";
 import {
@@ -8,6 +6,8 @@ import {
   installedPluginParts,
   isCatalogItemConnected,
 } from "@ella/core";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
@@ -15,7 +15,6 @@ import {
   ActivityIndicator,
   Alert,
   Linking,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -31,6 +30,8 @@ import {
   SpaceAvailabilityPicker,
   useOwnSpaces,
 } from "../../components/settings/space-availability";
+import { EllaButton } from "../../components/ui/beui/ella-button";
+import { EllaCard } from "../../components/ui/beui/ella-card";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
@@ -309,20 +310,22 @@ function PluginScreen() {
               {params.name}
             </Text>
             {source ? (
-              <Pressable
-                accessibilityRole="link"
+              <EllaButton
+                label={t`View source`}
+                variant="ghost"
+                size="sm"
                 hitSlop={8}
+                leading={
+                  <NativeSymbol
+                    android="open-outline"
+                    color={native.secondaryLabel}
+                    ios="arrow.up.right"
+                    size={12}
+                  />
+                }
                 onPress={() => void openExternalUrl(source)}
                 style={styles.sourceLink}
-              >
-                <Text style={styles.secondary}>{t`View source`}</Text>
-                <NativeSymbol
-                  android="open-outline"
-                  color={native.secondaryLabel}
-                  ios="arrow.up.right"
-                  size={12}
-                />
-              </Pressable>
+              />
             ) : null}
           </View>
         </View>
@@ -497,15 +500,17 @@ function PluginScreen() {
                 </View>
               ))}
               {skills.length > shownSkills.length ? (
-                <Pressable
+                <EllaCard
+                  tone="plain"
                   accessibilityRole="button"
+                  accessibilityLabel={t`${ph({ count: skills.length - shownSkills.length })} more`}
                   onPress={() => setAllSkills(true)}
-                  style={[styles.item, styles.divider]}
+                  style={[styles.item, styles.divider, { alignItems: "flex-end" }]}
                 >
                   <Text style={styles.more}>
                     {t`${ph({ count: skills.length - shownSkills.length })} more`}
                   </Text>
-                </Pressable>
+                </EllaCard>
               ) : null}
             </View>
           </View>

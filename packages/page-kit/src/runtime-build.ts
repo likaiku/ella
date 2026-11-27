@@ -18,6 +18,8 @@ export async function buildPageRuntime(): Promise<string> {
     minify: true,
     jsx: "automatic",
     legalComments: "eof",
+    // The frame injects PAGE_STYLES; the app's Tailwind stylesheet is not part of the sandbox.
+    loader: { ".css": "empty" },
     define: { "process.env.NODE_ENV": '"production"' },
     logLevel: "silent",
   });

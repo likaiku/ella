@@ -56,10 +56,26 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    Platform: {
+      OS: "ios",
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+    },
+    StyleSheet: {
+      create: (styles: unknown) => styles,
+      flatten: (styles: unknown) => styles,
+      absoluteFill: {},
+      hairlineWidth: 1,
+    },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
     View,
     ScrollView: View,
-    AccessibilityInfo: { announceForAccessibility: announce },
+    AccessibilityInfo: {
+      announceForAccessibility: announce,
+      addEventListener: () => ({ remove: () => undefined }),
+      removeEventListener: () => undefined,
+      isReduceMotionEnabled: async () => false,
+    },
     Text: ({
       children,
       accessibilityRole,

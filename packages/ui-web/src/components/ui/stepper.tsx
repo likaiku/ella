@@ -1,6 +1,11 @@
 import { cn } from "@ella/ui-web/lib/utils";
 import { CheckIcon } from "lucide-react";
+import { useReducedMotion } from "motion/react";
 import * as React from "react";
+import { BeuiButton } from "../../beui/button.js";
+import { EASE_OUT } from "../../beui/ease.js";
+import { beuiMotion } from "../../beui/motion.js";
+import { TextShimmer } from "../../beui/text-shimmer.js";
 
 type StepperStatus = "complete" | "current" | "upcoming";
 
@@ -34,6 +39,7 @@ function Stepper({
   completeLabel: string;
 }) {
   const baseId = React.useId();
+  const reduce = useReducedMotion() ?? false;
   return (
     <ol data-slot="stepper" className={cn("flex flex-col", className)} {...props}>
       {steps.map((step, index) => {
@@ -55,11 +61,17 @@ function Stepper({
                 aria-hidden="true"
                 className="absolute top-9 bottom-1 left-[15.5px] w-px overflow-hidden bg-border"
               >
-                <span
-                  className={cn(
-                    "absolute inset-0 origin-top bg-primary transition-transform duration-300 ease-out motion-reduce:transition-none",
-                    complete ? "scale-y-100 delay-300" : "scale-y-0",
-                  )}
+                <beuiMotion.span
+                  data-beui="step-connector"
+                  aria-hidden="true"
+                  className="absolute inset-0 origin-top bg-primary"
+                  initial={false}
+                  animate={{ scaleY: complete ? 1 : 0 }}
+                  transition={{
+                    duration: reduce ? 0 : 0.3,
+                    ease: EASE_OUT,
+                    delay: reduce ? 0 : 0.3,
+                  }}
                 />
               </span>
             ) : null}
@@ -75,27 +87,44 @@ function Stepper({
                     : "border-2 border-primary text-foreground",
                 )}
               >
-                <span
+                <beuiMotion.span
+                  data-beui="step-fill"
                   aria-hidden="true"
-                  className={cn(
-                    "absolute inset-0 bg-primary transition-[clip-path] duration-300 ease-in-out motion-reduce:transition-none",
-                    complete ? "[clip-path:inset(0)]" : "[clip-path:inset(0_0_100%_0)] delay-300",
-                  )}
+                  className="absolute inset-0 bg-primary"
+                  initial={false}
+                  animate={{ clipPath: complete ? "inset(0)" : "inset(0 0 100% 0)" }}
+                  transition={{
+                    duration: reduce ? 0 : 0.3,
+                    ease: EASE_OUT,
+                    delay: reduce ? 0 : 0.3,
+                  }}
                 />
-                <span
-                  className={cn(
-                    "relative transition-opacity motion-reduce:transition-none",
-                    complete ? "opacity-0" : "delay-300",
-                  )}
+                <beuiMotion.span
+                  aria-hidden="true"
+                  className="relative"
+                  initial={false}
+                  animate={{ opacity: complete ? 0 : 1 }}
+                  transition={{
+                    duration: reduce ? 0 : 0.2,
+                    delay: reduce ? 0 : 0.3,
+                  }}
                 >
                   {index + 1}
-                </span>
-                <CheckIcon
-                  className={cn(
-                    "absolute size-4 text-primary-foreground transition-opacity duration-200 motion-reduce:transition-none",
-                    complete ? "opacity-100 delay-200" : "opacity-0 delay-200",
-                  )}
-                />
+                </beuiMotion.span>
+                <beuiMotion.span
+                  data-beui="step-check"
+                  aria-hidden="true"
+                  className="absolute inline-flex size-4 text-primary-foreground"
+                  initial={false}
+                  animate={{ opacity: complete ? 1 : 0, scale: complete ? 1 : 0.7 }}
+                  transition={{
+                    duration: reduce ? 0 : 0.2,
+                    ease: EASE_OUT,
+                    delay: reduce ? 0 : 0.2,
+                  }}
+                >
+                  <CheckIcon className="size-4" />
+                </beuiMotion.span>
               </span>
               <span className="flex min-w-0 flex-col gap-1 pt-1.5 pb-6 text-left">
                 <span
@@ -114,19 +143,24 @@ function Stepper({
                   </span>
                 ) : null}
                 {step.description ? (
-                  <span
-                    className={cn("text-body text-muted-foreground", step.busy && "text-shimmer")}
-                  >
-                    {step.description}
-                  </span>
+                  step.busy ? (
+                    <TextShimmer as="span" className="text-body text-muted-foreground">
+                      {step.description}
+                    </TextShimmer>
+                  ) : (
+                    <span className="text-body text-muted-foreground">{step.description}</span>
+                  )
                 ) : null}
               </span>
             </div>
             {selectable ? (
-              <button
-                type="button"
+              <BeuiButton
+                data-slot="stepper-select"
+                data-beui="button"
                 aria-labelledby={complete ? `${titleId} ${statusId}` : titleId}
                 onClick={() => onSelect(step.id)}
+                pressScale={0.995}
+                hoverScale={1}
                 className="absolute inset-0 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               />
             ) : null}

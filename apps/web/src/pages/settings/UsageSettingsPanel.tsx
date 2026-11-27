@@ -1,6 +1,6 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCatalogEntry, UsageBreakdownBot, UsageDateRange } from "@ella/contracts";
 import {
+  Card,
   Field,
   FieldLabel,
   OptionSelect,
@@ -19,6 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from "@ella/ui-web/components/ui/table";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useEffect, useState } from "react";
@@ -169,17 +170,17 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
           { label: t`Tokens`, value: number(totals?.totalTokens) },
           { label: t`Cost`, value: cost(totals?.costUsd) },
         ].map((stat) => (
-          <div key={stat.label} className="rounded-xl border border-border px-4 py-3">
+          <Card key={stat.label} className="gap-1 px-4 py-3">
             <dt className="text-body-sm text-muted-foreground">{stat.label}</dt>
             <dd className="mt-1 text-heading3 font-medium tabular-nums text-foreground">
               {stat.value}
             </dd>
-          </div>
+          </Card>
         ))}
       </dl>
 
       {overTime.length > 0 ? (
-        <div className="rounded-xl border border-border px-4 py-3">
+        <Card className="gap-0 px-4 py-3">
           <SectionHeading variant="label" className="mb-3">
             <Trans>Usage over time</Trans>
           </SectionHeading>
@@ -221,11 +222,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
               );
             })}
           </div>
-        </div>
+        </Card>
       ) : null}
 
       {models.length > 0 ? (
-        <div className="rounded-xl border border-border px-2">
+        <Card className="gap-0 px-2 py-0">
           <Table className="text-body">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -275,7 +276,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
               })}
             </TableBody>
           </Table>
-        </div>
+        </Card>
       ) : isError ? (
         <p className="text-body-sm text-muted-foreground">
           <Trans>Could not load usage.</Trans>

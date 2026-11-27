@@ -1,8 +1,6 @@
-import { i18n } from "@lingui/core";
-import { t } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group, Me, Space, ThreadSnapshot } from "@ella/contracts";
 import {
+  BeuiCollapsibleIndicator,
   BotAvatar,
   Button,
   Collapsible,
@@ -17,6 +15,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@ella/ui-web";
+import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ChevronDown,
   CircleAlert,
@@ -163,9 +164,15 @@ export function SidebarRoster({
                   <ContextMenu disabled={!section}>
                     <ContextMenuTrigger
                       render={
-                        group.emptySpaceId ? <button type="button" /> : <CollapsibleTrigger />
+                        group.emptySpaceId ? (
+                          <Button variant="text" size="xs" />
+                        ) : (
+                          <CollapsibleTrigger
+                            render={<Button variant="text" size="xs" className="font-medium" />}
+                          />
+                        )
                       }
-                      className={`flex min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-label font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring ${hasSpaceActions ? "col-start-1 row-start-1 w-full" : "flex-1"}`}
+                      className={`flex min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-label font-medium text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring ${hasSpaceActions ? "col-start-1 row-start-1 w-full" : "flex-1"}`}
                       onClick={() => {
                         if (group.emptySpaceId) {
                           openSpaceChat(group.emptySpaceId, "/onboarding");
@@ -216,14 +223,14 @@ export function SidebarRoster({
                         ) : null}
                       </span>
                       {group.emptySpaceId ? null : (
-                        <ChevronDown
-                          size={14}
-                          strokeWidth={1.8}
-                          className={
-                            collapsed ? "-rotate-90 transition-transform" : "transition-transform"
-                          }
-                          aria-hidden="true"
-                        />
+                        <BeuiCollapsibleIndicator open={!collapsed} className="flex">
+                          <ChevronDown
+                            size={14}
+                            strokeWidth={1.8}
+                            className="rotate-180"
+                            aria-hidden="true"
+                          />
+                        </BeuiCollapsibleIndicator>
                       )}
                     </ContextMenuTrigger>
                     {section ? (
@@ -336,7 +343,7 @@ export function SidebarRoster({
                   );
                 const chatTrigger = (
                   <ContextMenuTrigger
-                    render={<button type="button" />}
+                    render={<Button variant="text" size="inline" className="font-normal" />}
                     draggable={item.kind === "bot"}
                     data-roster-bot-id={item.kind === "bot" ? item.chat.id : undefined}
                     data-roster-unread={item.chat.unread ? "true" : undefined}
@@ -405,9 +412,9 @@ export function SidebarRoster({
                     }}
                     // Focus the row so closing the menu returns focus here.
                     onContextMenu={(event) => event.currentTarget.focus()}
-                    className={`flex items-center ${
+                    className={`flex w-full items-center ${
                       mini
-                        ? "mx-auto size-12 justify-center rounded-xl"
+                        ? "mx-auto max-w-12 justify-center rounded-xl"
                         : compact
                           ? "w-full min-h-11 gap-2 rounded-xl px-2.5 py-1.5"
                           : "w-full gap-3 rounded-xl px-2.5 py-[10px]"

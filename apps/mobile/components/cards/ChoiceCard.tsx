@@ -1,9 +1,9 @@
-import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@ella/contracts";
 import { typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import type { ViewProps } from "react-native";
-import { Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Alert, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import {
   choiceCardOptions,
@@ -13,8 +13,9 @@ import {
 import { native, useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
-import { GlassIconButton } from "../native/glass-icon-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaIconButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
 
 const styles = StyleSheet.create({
   card: {
@@ -89,15 +90,10 @@ export function ChoiceCard({
   }
 
   return (
-    <View
+    <EllaCard
       testID="choice-card"
-      style={[
-        styles.card,
-        {
-          width: threadCardWidth(windowWidth),
-          backgroundColor: native.fill,
-        },
-      ]}
+      padded
+      style={[styles.card, { width: threadCardWidth(windowWidth), borderWidth: 0 }]}
     >
       <View style={styles.header}>
         <View style={styles.heading}>
@@ -116,14 +112,10 @@ export function ChoiceCard({
           ) : null}
         </View>
         {!readOnly && !answerId ? (
-          <GlassIconButton
+          <EllaIconButton
             testID="choice-card-dismiss"
             accessibilityLabel={t`Dismiss`}
-            ios="xmark"
-            android="close"
-            size={30}
-            iconSize={13}
-            fallbackStyle={{ backgroundColor: native.fillPressed }}
+            icon={<NativeSymbol ios="xmark" android="close" color={tokens.mutedForeground} />}
             disabled={busy}
             onPress={() => submit(DISMISSED_CHOICE_ANSWER_ID)}
           />
@@ -133,17 +125,17 @@ export function ChoiceCard({
         {choiceCardOptions({ ...block, answerId }).map((option) => {
           const chosen = option.id === answerId;
           return (
-            <Pressable
+            <EllaCard
               key={option.id}
-              accessibilityRole="button"
+              tone="plain"
               accessibilityLabel={option.label}
-              accessibilityState={{ disabled: readOnly || busy || chosen, selected: chosen }}
+              selected={chosen}
               disabled={readOnly || busy || chosen}
               onPress={() => submit(option.id)}
-              style={({ pressed }) => [
+              style={[
                 styles.option,
                 {
-                  backgroundColor: pressed || chosen ? native.fillPressed : native.page,
+                  backgroundColor: chosen ? native.fillPressed : native.page,
                   opacity: busy ? 0.6 : 1,
                 },
               ]}
@@ -169,10 +161,10 @@ export function ChoiceCard({
                   color={tokens.mutedForeground}
                 />
               ) : null}
-            </Pressable>
+            </EllaCard>
           );
         })}
       </View>
-    </View>
+    </EllaCard>
   );
 }

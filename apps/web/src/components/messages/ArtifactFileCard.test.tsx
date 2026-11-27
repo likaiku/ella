@@ -208,24 +208,47 @@ it("keeps controls when automatic playback is rejected", async () => {
 it("translates every size unit and rolls up instead of 1,024.0 KB or 1,536.0 MB", async () => {
   await act(async () =>
     root?.render(
-      <>
-        {[512, 1024, 1048575, 1610612736, 1.5 * 1024 ** 4].map((size) => (
-          <ArtifactFileCard
-            key={size}
-            target={{ botId: "b" }}
-            artifactId={`a${size}`}
-            name={`f${size}.zip`}
-            mimeType="application/zip"
-            size={size}
-          />
-        ))}
-      </>,
+      [512, 1024, 1048575, 1610612736, 1.5 * 1024 ** 4].map((size) => (
+        <ArtifactFileCard
+          key={size}
+          target={{ botId: "b" }}
+          artifactId={`a${size}`}
+          name={`f${size}.zip`}
+          mimeType="application/zip"
+          size={size}
+        />
+      )),
     ),
   );
   const sizes = [...container.querySelectorAll("button span:last-child")].map(
     (el) => el.textContent,
   );
   expect(sizes).toEqual(["«512 B»", "«1 KB»", "«1 MB»", "«1.5 GB»", "«1.5 TB»"]);
+});
+
+it("returns focus to the preview button after the shared dialog closes", async () => {
+  mocks.fetch.mockResolvedValue(new TextEncoder().encode("Notes"));
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ botId: "bot-1" }}
+        artifactId="notes-1"
+        name="notes.txt"
+        mimeType="text/plain"
+        size={5}
+      />,
+    ),
+  );
+  const preview = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Preview notes.txt"]',
+  )!;
+  expect(preview.dataset.beui).toBe("button");
+  await act(async () => preview.click());
+  await vi.waitFor(() => expect(document.querySelector("pre")).not.toBeNull());
+  const close = document.querySelector<HTMLButtonElement>('button[aria-label="Close preview"]')!;
+  expect(close.dataset.beui).toBe("button");
+  await act(async () => close.click());
+  await vi.waitFor(() => expect(document.activeElement).toBe(preview));
 });
 
 it("previews plain text in the app instead of only offering a download", async () => {

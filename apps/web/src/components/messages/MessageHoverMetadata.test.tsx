@@ -11,6 +11,8 @@ describe("MessageHoverMetadata", () => {
     );
 
     expect(html).toContain('data-testid="message-hover-rail"');
+    expect(html).toContain('data-beui="visibility-fade"');
+    expect(html).toContain("transition-duration:0.2s");
     expect(html).toContain("start-full");
     expect(html).toContain("ms-1");
     expect(html).toContain("top-1/2");

@@ -1,24 +1,19 @@
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall } from "@ella/contracts";
 import { pluginSite } from "@ella/core";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BotTemplateIcon } from "../../components/bots/bot-template-icon";
 import { PluginIcon } from "../../components/integrations/plugin-icon";
 import { SkillSymbol } from "../../components/integrations/skill-symbol";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { EllaCard } from "../../components/ui/beui/ella-card";
+import { EllaInput } from "../../components/ui/beui/ella-input";
+import { EllaLoader } from "../../components/ui/beui/ella-loader";
 import { Chevron } from "../../components/ui/row-accessories";
 import type { PluginParams } from "../../lib/integrations/plugin-marketplace";
 import {
@@ -104,12 +99,11 @@ export default function SkillsScreen() {
       >
         {importing ? (
           <View testID="plugin-git-import" style={styles.card}>
-            <TextInput
+            <EllaInput
               value={gitUrl}
               onChangeText={setGitUrl}
               accessibilityLabel={t`Plugin GitHub URL`}
               placeholder="https://github.com/owner/plugin"
-              placeholderTextColor={native.tertiaryLabel}
               autoCapitalize="none"
               autoCorrect={false}
               autoFocus
@@ -128,13 +122,13 @@ export default function SkillsScreen() {
         <View testID="your-skills" style={styles.list}>
           <Text style={styles.section}>{t`Your skills`}</Text>
           {ownSkills.map((skill) => (
-            <Pressable
+            <EllaCard
               key={skill.id}
               testID="own-skill"
-              accessibilityRole="button"
               accessibilityLabel={skill.name}
               onPress={() => router.push({ pathname: "/skill", params: { id: skill.id } })}
-              style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+              tone="plain"
+              style={styles.row}
             >
               <View style={styles.skillMark}>
                 <SkillSymbol size={17} />
@@ -150,27 +144,29 @@ export default function SkillsScreen() {
                 ) : null}
               </View>
               <Chevron />
-            </Pressable>
+            </EllaCard>
           ))}
-          <Pressable
-            accessibilityRole="button"
+          <EllaCard
+            accessibilityLabel={t`New skill`}
             onPress={() => router.push("/skill")}
-            style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+            tone="plain"
+            style={styles.row}
           >
             <Text style={[styles.title, styles.grow]}>{t`New skill`}</Text>
             <Chevron />
-          </Pressable>
+          </EllaCard>
         </View>
-        <Pressable
+        <EllaCard
           testID="open-bot-templates"
-          accessibilityRole="button"
+          accessibilityLabel={t`Templates`}
           onPress={() => router.push("/bot-templates")}
-          style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+          tone="plain"
+          style={styles.row}
         >
           <BotTemplateIcon size={LOGO_SIZE} />
           <Text style={[styles.title, styles.grow]}>{t`Templates`}</Text>
           <Chevron />
-        </Pressable>
+        </EllaCard>
         {skillSets.length ? (
           <View testID="plugin-skill-sets" style={styles.list}>
             <Text style={styles.section}>{t`Plugins`}</Text>
@@ -178,13 +174,13 @@ export default function SkillsScreen() {
               const params = setParams(install);
               const count = pluginSkillCount(install);
               return (
-                <Pressable
+                <EllaCard
                   key={install.id}
                   testID="plugin-skill-set"
-                  accessibilityRole="button"
                   accessibilityLabel={params.name}
                   onPress={() => openSkills(params)}
-                  style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                  tone="plain"
+                  style={styles.row}
                 >
                   <PluginIcon
                     logo={params.logo}
@@ -201,18 +197,17 @@ export default function SkillsScreen() {
                     </Text>
                   </View>
                   <Chevron />
-                </Pressable>
+                </EllaCard>
               );
             })}
           </View>
         ) : null}
         <Text style={styles.section}>{t`Browse`}</Text>
-        <TextInput
+        <EllaInput
           value={query}
           onChangeText={setQuery}
           accessibilityLabel={t`Search skills`}
           placeholder={t`Search skills`}
-          placeholderTextColor={native.tertiaryLabel}
           autoCapitalize="none"
           autoCorrect={false}
           returnKeyType="search"
@@ -234,17 +229,15 @@ export default function SkillsScreen() {
             />
           </View>
         ) : null}
-        {state === "loading" ? (
-          <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
-        ) : null}
+        {state === "loading" ? <EllaLoader label={t`Loading…`} /> : null}
         <View testID="skill-packs" style={styles.list}>
           {packs.map((entry) => (
-            <Pressable
+            <EllaCard
               key={entry.id}
-              accessibilityRole="button"
               accessibilityLabel={entry.displayName}
               onPress={() => openSkills(pluginParams(entry))}
-              style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+              tone="plain"
+              style={styles.row}
             >
               <PluginIcon
                 logo={entry.logo}
@@ -267,7 +260,7 @@ export default function SkillsScreen() {
               ) : (
                 <Chevron />
               )}
-            </Pressable>
+            </EllaCard>
           ))}
         </View>
       </ScrollView>
@@ -282,12 +275,9 @@ function createStyles() {
     card: { gap: 10 },
     list: { gap: 8 },
     input: {
-      minHeight: 48,
-      borderRadius: 12,
       backgroundColor: native.fillPressed,
       color: native.label,
-      paddingHorizontal: 14,
-      fontSize: 15,
+      fontSize: 17,
     },
     row: {
       minHeight: 56,

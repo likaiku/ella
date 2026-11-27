@@ -10,7 +10,10 @@ import { InboxHeader } from "../../components/inbox/inbox-header";
 import "../i18n/i18n";
 
 const header = vi.hoisted(() => ({
-  platform: { OS: "ios" },
+  platform: {
+    OS: "ios",
+    select: (values: Record<string, unknown>) => values.ios ?? values.default,
+  },
   push: vi.fn(),
 }));
 const { labelled } = vi.hoisted(() => ({
@@ -30,6 +33,12 @@ const { labelled } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   Platform: header.platform,
+  AccessibilityInfo: {
+    isReduceMotionEnabled: async () => false,
+    addEventListener: () => ({ remove: () => undefined }),
+    removeEventListener: () => undefined,
+    announceForAccessibility: () => undefined,
+  },
   Pressable: labelled("button"),
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: labelled("span"),
@@ -69,7 +78,20 @@ vi.mock("../appearance/appearance", () => ({
   mobileTokens: () => ({}),
   resolveMobileAppearance: () => "light",
 }));
-vi.mock("../native/native", () => ({ native: {}, useThemedStyles: () => ({}) }));
+vi.mock("../native/native", () => ({
+  useMobileTokens: () => ({
+    primary: "#111",
+    primaryForeground: "#fff",
+    mutedForeground: "#666",
+    border: "#ddd",
+    destructive: "#c00",
+    destructiveFill: "#c00",
+    destructiveForeground: "#fff",
+    link: "#06c",
+  }),
+  native: {},
+  useThemedStyles: () => ({}),
+}));
 vi.mock("../layout/split-view", () => ({
   setInboxHidden: vi.fn(),
   useSplitView: () => ({ foldActive: false }),

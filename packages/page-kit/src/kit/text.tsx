@@ -1,3 +1,5 @@
+import { BeuiCollapsibleIndicator } from "@ella/ui-web/beui/feedback";
+import { Button as UiButton } from "@ella/ui-web/components/ui/button";
 import type { MouseEvent, ReactNode } from "react";
 import { Children, isValidElement, useEffect, useState } from "react";
 import { Inline, openViaHost, webUrl } from "./inline.js";
@@ -412,8 +414,10 @@ export function BackToTop({ label }: { label?: string }) {
   const words = useWords();
   return (
     <div className="rk-backtotop">
-      <button
+      <UiButton
         type="button"
+        variant="text"
+        size="sm"
         onClick={() => scrollToElement(document.querySelector(".rk-page") ?? document.body)}
       >
         <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
@@ -427,7 +431,7 @@ export function BackToTop({ label }: { label?: string }) {
           />
         </svg>
         {text(label) || words.t("backToTop")}
-      </button>
+      </UiButton>
     </div>
   );
 }
@@ -509,25 +513,29 @@ export function TableOfContents({ items, title }: { items: TocItem[]; title?: st
       data-compact-open={compactOpen || undefined}
     >
       <p className="rk-toc-title">{text(title) || words.t("onThisPage")}</p>
-      <button
+      <UiButton
         type="button"
         className="rk-toc-compact"
+        variant="text"
+        size="sm"
         aria-expanded={compactOpen}
         onClick={() => setCompactOpen(!compactOpen)}
       >
         <span className="rk-toc-compact-label">{text(title) || words.t("onThisPage")}</span>
         <span className="rk-toc-compact-current">{current.label}</span>
-        <svg width="16" height="16" viewBox="-2 -2 16 16" aria-hidden="true">
-          <path
-            d="M3 4.5l3 3 3-3"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </button>
+        <BeuiCollapsibleIndicator open={compactOpen} className="rk-toc-compact-indicator">
+          <svg width="16" height="16" viewBox="-2 -2 16 16" aria-hidden="true">
+            <path
+              d="M3 4.5l3 3 3-3"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </BeuiCollapsibleIndicator>
+      </UiButton>
       {shown.map((entry, index) => (
         <a
           key={index}
@@ -541,14 +549,16 @@ export function TableOfContents({ items, title }: { items: TocItem[]; title?: st
         </a>
       ))}
       {folds ? (
-        <button
+        <UiButton
           type="button"
           className="rk-toc-fold"
+          variant="text"
+          size="sm"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
           {open ? words.t("showFewer") : words.t("showAll", { count: entries.length })}
-        </button>
+        </UiButton>
       ) : null}
     </nav>
   );
@@ -680,15 +690,15 @@ export const TEXT_KIT_CSS = `
 .rk-linkcards{display:flex;flex-direction:column;margin:0;padding:0;list-style:none;border:1px solid var(--rk-line);border-radius:22px;overflow:hidden}
 .rk-linkcards>li+li{position:relative}
 .rk-linkcards>li+li::before{content:"";position:absolute;top:0;left:54px;right:0;height:1px;background:color-mix(in srgb,var(--foreground) 10%,transparent)}
-.rk-linkcard{display:flex;align-items:center;gap:10px;padding:12px 16px;color:var(--rk-tertiary);text-decoration:none;transition:background-color .14s ease}
+.rk-linkcard{display:flex;align-items:center;gap:10px;padding:12px 16px;color:var(--rk-tertiary);text-decoration:none}
 a.rk-linkcard:hover{background:var(--rk-fill)}
-a.rk-linkcard:hover .rk-linkcard-arrow{color:var(--foreground);transform:translate(1px,-1px)}
+a.rk-linkcard:hover .rk-linkcard-arrow{color:var(--foreground)}
 a.rk-linkcard:focus-visible{outline:2px solid var(--ring);outline-offset:-2px;border-radius:21px}
 .rk-linkcard-badge{flex:none;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;border:1px solid color-mix(in srgb,var(--foreground) 5%,transparent);background:color-mix(in srgb,var(--rk-other) 17%,transparent);color:var(--rk-secondary);font-size:.8125rem;font-variant-numeric:tabular-nums}
 .rk-linkcard-text{flex:1;min-width:0;display:flex;flex-direction:column}
 .rk-linkcard-title{font-size:.875rem;line-height:1.25rem;color:var(--foreground);overflow-wrap:anywhere}
 .rk-linkcard-meta{font-size:.75rem;line-height:1rem;color:var(--rk-secondary);overflow-wrap:anywhere}
-.rk-linkcard-arrow{flex:none;transition:transform .14s ease,color .14s ease}
+.rk-linkcard-arrow{flex:none}
 .rk-legend-list{display:flex;margin:0;padding:0;list-style:none;flex-wrap:wrap;align-items:center;gap:4px 16px;font-size:.75rem;line-height:1rem;color:var(--rk-secondary)}
 .rk-legend-list>li{display:inline-flex;align-items:center;gap:6px}
 .rk-legend-name{color:var(--rk-secondary)}
@@ -707,12 +717,12 @@ a.rk-linkcard:focus-visible{outline:2px solid var(--ring);outline-offset:-2px;bo
 .rk-floating-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;pointer-events:auto}
 .rk-floating-row[data-bar]{padding:8px;border:1px solid var(--rk-line);border-radius:12px;background:var(--card)}
 .rk-backtotop{display:flex;justify-content:flex-end}
-.rk-backtotop button{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border:0;border-radius:8px;background:color-mix(in srgb,var(--rk-other) 17%,transparent);color:var(--foreground);font:inherit;font-size:.8125rem;cursor:pointer;transition:background-color .14s ease}
+.rk-backtotop button{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border:0;border-radius:8px;background:color-mix(in srgb,var(--rk-other) 17%,transparent);color:var(--foreground);font:inherit;font-size:.8125rem;cursor:pointer}
 .rk-backtotop button:hover{background:color-mix(in srgb,var(--rk-other) 28%,transparent)}
 .rk-backtotop button:focus-visible,.rk-toc a:focus-visible,.rk-toc-fold:focus-visible,.rk-section-toggle:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .rk-toc{display:flex;flex-direction:column;gap:4px;padding:12px 16px;border:1px solid var(--rk-line);border-radius:12px}
 .rk-toc-title{margin:0;font-size:.75rem;line-height:1rem;font-weight:500;letter-spacing:.01em;color:var(--rk-secondary)}
-.rk-toc a{display:block;margin:-2px -6px;padding:2px 6px;border-radius:4px;font-size:.875rem;line-height:1.25rem;letter-spacing:.1px;color:var(--rk-secondary);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:background-color .14s ease,color .14s ease}
+.rk-toc a{display:block;margin:-2px -6px;padding:2px 6px;border-radius:4px;font-size:.875rem;line-height:1.25rem;letter-spacing:.1px;color:var(--rk-secondary);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rk-toc a:hover{background:var(--rk-fill);color:var(--foreground)}
 .rk-toc a[aria-current]{color:var(--foreground);font-weight:500}
 .rk-toc-fold{align-self:flex-start;margin:0;padding:0;border:0;background:none;font:inherit;font-size:.875rem;line-height:1.25rem;font-weight:500;color:var(--rk-secondary);cursor:pointer}
@@ -732,36 +742,31 @@ a.rk-linkcard:focus-visible{outline:2px solid var(--ring);outline-offset:-2px;bo
 .rk-sum-sign{font-size:1.25rem;line-height:1.25rem}
 .rk-paren{white-space:nowrap}
 .rk-section-toggle{display:flex;align-items:flex-start;gap:6px;width:100%;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:start;cursor:pointer;-webkit-user-select:text;user-select:text}
-.rk-section-toggle svg{flex:none;margin-top:calc((1lh - 16px)/2);color:var(--rk-tertiary);transition:transform .2s ease}
-.rk-section-toggle[aria-expanded="false"] svg{transform:rotate(-90deg)}
-.rk-section-fold{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .24s ease,opacity .2s ease}
-.rk-section-fold[data-open]{grid-template-rows:1fr;opacity:1}
+.rk-section-indicator{display:inline-flex;flex:none;margin-top:calc((1lh - 16px)/2);color:var(--rk-tertiary)}
+.rk-section-fold{overflow:clip}
 .rk-section-body{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;padding-left:22px}
 .rk-section-fold[data-open]>.rk-section-body{overflow:visible}
 .rk-section .rk-section h4.rk-heading{font-size:1rem;line-height:1.5;font-weight:600;letter-spacing:.1px}
 .rk-section .rk-section h5.rk-heading{font-size:.875rem;line-height:1.25rem;font-weight:600}
 .rk-section .rk-section h6.rk-heading{font-size:.75rem;line-height:1rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--rk-secondary)}
 .rk-page>.rk-header+.rk-toc{margin-top:calc(2rem - 3.9rem)}
-@media (prefers-reduced-motion:reduce){.rk-section-fold,.rk-section-toggle svg,.rk-toc a,.rk-linkcard,.rk-backtotop button,.rk-linkcard-arrow{transition:none}}
 .rk-toc-compact{display:none}
 .rk-callout[data-tone]{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:.625rem}
 .rk-callout-icon{margin-top:.25rem;fill:none;stroke:var(--rk-tone);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .rk-page ::selection{background:color-mix(in srgb,var(--rk-accent) 32%,transparent)}
-@media (pointer:coarse){.rk-section-toggle{min-height:44px;align-items:center}.rk-section-toggle svg{margin-top:0}.rk-backtotop button{min-height:44px}.rk-toc>a{padding-block:8px}}
+@media (pointer:coarse){.rk-section-toggle{min-height:44px;align-items:center}.rk-section-indicator{margin-top:0}.rk-backtotop button{min-height:44px}.rk-toc>a{padding-block:8px}}
 @media (max-width:640px){
 .rk-toc{padding:0;gap:0}
 .rk-toc>.rk-toc-title{display:none}
 .rk-toc-compact{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:0;padding:0 14px;border:0;background:none;color:var(--foreground);font:inherit;font-size:.875rem;text-align:start;cursor:pointer}
 .rk-toc-compact-label{flex:none;color:var(--rk-secondary);font-size:.75rem;font-weight:500}
 .rk-toc-compact-current{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
-.rk-toc-compact svg{flex:none;color:var(--rk-tertiary);transition:transform .2s ease}
-@media (prefers-reduced-motion:reduce){.rk-toc-compact svg{transition:none}}
-.rk-toc-compact[aria-expanded="true"] svg{transform:rotate(180deg)}
+.rk-toc-compact-indicator{display:inline-flex;flex:none;color:var(--rk-tertiary)}
 .rk-toc>a,.rk-toc>.rk-toc-fold{display:none}
 .rk-toc[data-compact-open]{padding-bottom:12px}
 .rk-toc[data-compact-open]>a{display:flex;align-items:center;min-height:36px;margin:0 8px;padding:0 6px}
 .rk-toc[data-compact-open]>.rk-toc-fold{display:block;margin:4px 14px 0}
 }
 @media (max-width:720px){.rk-page>.rk-header+.rk-toc{margin-top:0}.rk-equation{grid-template-columns:minmax(0,1fr)}.rk-equation-body,.rk-equation-label{grid-column:1;justify-self:start}.rk-equation-body{flex-wrap:nowrap;white-space:nowrap}}
-@media print{.rk-floating,.rk-backtotop,.rk-toc-fold{display:none}.rk-section-fold{grid-template-rows:1fr;opacity:1}.rk-section-body{overflow:visible}.rk-linkcards>li,.rk-proscons-card,.rk-equation,.rk-quote,.rk-toc{break-inside:avoid}}
+@media print{.rk-floating,.rk-backtotop,.rk-toc-fold{display:none}.rk-section-body{overflow:visible}.rk-linkcards>li,.rk-proscons-card,.rk-equation,.rk-quote,.rk-toc{break-inside:avoid}}
 `;

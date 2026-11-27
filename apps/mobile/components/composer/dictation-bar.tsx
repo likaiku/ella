@@ -2,11 +2,13 @@ import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import type { ViewStyle } from "react-native";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import { View } from "react-native";
 import type { ComposerDictationStatus } from "../../lib/composer/composer-dictation";
 import { useMobileTokens } from "../../lib/native/native";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaIconButton } from "../ui/beui/ella-button";
+import { EllaLoader } from "../ui/beui/ella-loader";
 
 const BAR_WIDTH = 3;
 const BAR_GAP = 3;
@@ -36,32 +38,36 @@ export function DictationBar({
   const hitSlop = { top: 8, bottom: 8, left: 4, right: 4 };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: 8 }}>
-      <Pressable
-        accessibilityRole="button"
+      <EllaIconButton
         accessibilityLabel={t`Cancel dictation`}
         hitSlop={hitSlop}
         onPress={onCancel}
-      >
-        <GlassSurface style={pillStyle} fallbackStyle={{ backgroundColor: tokens.muted }}>
-          <NativeSymbol ios="xmark" android="close" size={15} color={tokens.foreground} />
-        </GlassSurface>
-      </Pressable>
+        style={{ minWidth: 36, minHeight: 28 }}
+        icon={
+          <GlassSurface style={pillStyle} fallbackStyle={{ backgroundColor: tokens.muted }}>
+            <NativeSymbol ios="xmark" android="close" size={15} color={tokens.foreground} />
+          </GlassSurface>
+        }
+      />
       {transcribing ? <View style={{ flex: 1 }} /> : <DictationLevels onLevel={onLevel} />}
-      <Pressable
-        accessibilityRole="button"
+      <EllaIconButton
         accessibilityLabel={t`Stop dictating`}
         disabled={transcribing}
         hitSlop={hitSlop}
         onPress={onStop}
-      >
-        <GlassSurface style={pillStyle} fallbackStyle={{ backgroundColor: tokens.muted }}>
-          {transcribing ? (
-            <ActivityIndicator size="small" color={tokens.foreground} />
-          ) : (
-            <NativeSymbol ios="stop.fill" android="stop" size={13} color={tokens.foreground} />
-          )}
-        </GlassSurface>
-      </Pressable>
+        style={{ minWidth: 36, minHeight: 28 }}
+        icon={
+          <GlassSurface style={pillStyle} fallbackStyle={{ backgroundColor: tokens.muted }}>
+            {transcribing ? (
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <EllaLoader size="small" color={tokens.foreground} disableAnimation />
+              </View>
+            ) : (
+              <NativeSymbol ios="stop.fill" android="stop" size={13} color={tokens.foreground} />
+            )}
+          </GlassSurface>
+        }
+      />
       {children}
     </View>
   );

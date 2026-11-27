@@ -17,7 +17,15 @@ vi.mock("../native/native-symbol", () => ({
     createElement("i", { "data-symbol": ios, "data-color": color, "data-size": size }),
 }));
 vi.mock("react-native", () => ({
-  View: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
+  AccessibilityInfo: {
+    isReduceMotionEnabled: async () => false,
+    addEventListener: () => ({ remove: () => undefined }),
+    removeEventListener: () => undefined,
+    announceForAccessibility: () => undefined,
+  },
+  StyleSheet: { create: (styles: unknown) => styles, flatten: (styles: unknown) => styles },
+  View: ({ children, accessibilityRole }: { children?: ReactNode; accessibilityRole?: string }) =>
+    createElement("div", { role: accessibilityRole }, children),
   Image: ({ source, resizeMode }: { source: { uri: string }; resizeMode: string }) =>
     createElement("img", { src: source.uri, "data-resize": resizeMode }),
   Pressable: ({

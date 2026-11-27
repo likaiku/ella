@@ -1,3 +1,4 @@
+import { Button } from "@ella/ui-web";
 import { useLingui } from "@lingui/react/macro";
 import {
   DARWIN_WINDOW_CONTROLS_WIDTH_PX,
@@ -27,21 +28,24 @@ export function WindowChrome({ className }: { className?: string }) {
   }
   return (
     <div className={chromeClass("app-drag flex shrink-0 gap-[7px]", className)}>
-      <button
-        type="button"
-        className="app-no-drag h-3 w-3 rounded-full bg-[#FF5F57]"
+      <Button
+        variant="ghost"
+        size="icon-window"
+        className="app-no-drag rounded-full bg-[#FF5F57] hover:bg-[#FF5F57]"
         aria-label={t`Close`}
         onClick={() => void desktop?.window.close()}
       />
-      <button
-        type="button"
-        className="app-no-drag h-3 w-3 rounded-full bg-[#FEBC2E]"
+      <Button
+        variant="ghost"
+        size="icon-window"
+        className="app-no-drag rounded-full bg-[#FEBC2E] hover:bg-[#FEBC2E]"
         aria-label={t`Minimize`}
         onClick={() => void desktop?.window.minimize()}
       />
-      <button
-        type="button"
-        className="app-no-drag h-3 w-3 rounded-full bg-[#28C840]"
+      <Button
+        variant="ghost"
+        size="icon-window"
+        className="app-no-drag rounded-full bg-[#28C840] hover:bg-[#28C840]"
         aria-label={t`Fullscreen`}
         onClick={() => void desktop?.window.toggleMaximize()}
       />

@@ -2,6 +2,7 @@ import type { CapabilityInstall, PluginMarketplaceEntry } from "@ella/contracts"
 import { PluginPreviewSchema } from "@ella/contracts";
 import { installedPluginParts, matchesPluginQuery } from "@ella/core";
 import {
+  BeuiButton,
   Button,
   Dialog,
   DialogClose,
@@ -168,7 +169,7 @@ export function SkillsDialog({
               {skillSets.map((install) => {
                 const set = installedSelection(install);
                 return (
-                  <button
+                  <BeuiButton
                     key={install.id}
                     type="button"
                     data-testid="plugin-skill-set"
@@ -182,7 +183,7 @@ export function SkillsDialog({
                         <Plural value={skillCount(install)} one="# skill" other="# skills" />
                       </span>
                     </span>
-                  </button>
+                  </BeuiButton>
                 );
               })}
             </div>

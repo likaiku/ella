@@ -1,8 +1,8 @@
-import { t } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@ella/contracts";
 import { accountDisplay, chatSnoozed } from "@ella/core";
 import { bestEffort } from "@ella/logging/best-effort";
+import { t } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { Href } from "expo-router";
 import {
   Redirect,
@@ -20,7 +20,6 @@ import {
   AppState,
   FlatList,
   Platform,
-  Pressable,
   RefreshControl,
   Text,
   useWindowDimensions,
@@ -44,6 +43,7 @@ import { NativeInboxList } from "../components/inbox/native-inbox-list";
 import { OrganizationTitleMenu } from "../components/inbox/organization-menu";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
+import { EllaButton } from "../components/ui/beui/ella-button";
 import { currentApiBase } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
@@ -389,7 +389,6 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
         undefined,
         snoozeNow,
       );
-    // Android pins sit above the list; iOS keeps rows with native swipe and context menus.
     const otherSpaces = shownSpaces.filter((space) => space.id !== me?.spaceId);
     const pinned: PinnedChat[] = [
       ...[...visible, ...otherSpaces.flatMap((space) => space.bots)]
@@ -400,15 +399,10 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
         .map((group) => ({ kind: "group" as const, group })),
     ];
     // A snoozed pin waits under Snoozed rather than in the tiles.
-    const sidebarSpaces = inboxSpaces.map((space) => ({
-      ...space,
-      bots: space.bots.filter((bot) => SWIPE_ROWS || !bot.pinned || chatSnoozed(bot, snoozeNow)),
-      groups: space.groups.filter(
-        (group) => SWIPE_ROWS || !group.pinned || chatSnoozed(group, snoozeNow),
-      ),
-    }));
-    const items: InboxItem[] = spaceInboxItems(sidebarSpaces, collapsed, me?.spaceId, snoozeNow);
-    return !SWIPE_ROWS && pinned.length > 0 ? [{ type: "pinned", chats: pinned }, ...items] : items;
+    const items: InboxItem[] = spaceInboxItems(inboxSpaces, collapsed, me?.spaceId, snoozeNow, {
+      excludePinned: true,
+    });
+    return pinned.length > 0 ? [{ type: "pinned", chats: pinned }, ...items] : items;
   }, [
     inboxSpaces,
     collapsed,
@@ -651,7 +645,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     (spaceId?: string) =>
       openCreate({
         pathname: "/new-bot",
-        params: { avatarSet: me?.botAvatarSet, ...(spaceId ? { spaceId } : {}) },
+        params: spaceId ? { spaceId } : {},
       }),
     [me?.botAvatarSet, openCreate],
   );
@@ -794,14 +788,14 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     <>
       {inlineError ? <Text style={styles.error}>{inlineError}</Text> : null}
       {spaceRecoveryId ? (
-        <Pressable
-          accessibilityRole="button"
+        <EllaButton
+          label={t`Try again.`}
+          variant="ghost"
+          size="sm"
           disabled={spaceBusy}
           onPress={() => void chooseInboxSpace(spaceRecoveryId)}
           style={styles.recoveryAction}
-        >
-          <Text style={styles.spaceTitle}>{t`Try again.`}</Text>
-        </Pressable>
+        />
       ) : null}
       {showActivity ? (
         <ActivitySection

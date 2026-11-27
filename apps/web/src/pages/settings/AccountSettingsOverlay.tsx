@@ -1,5 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { AccountSecurity, BotAvatarSet, SignInProvider } from "@ella/contracts";
+import type { AccountSecurity, SignInProvider } from "@ella/contracts";
 import {
   APP_LOCALE_LABELS,
   accountDisplay,
@@ -20,6 +19,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useId, useRef, useState } from "react";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
 import { PasskeySettings } from "../../components/account/PasskeySettings";
@@ -62,8 +62,6 @@ export type SettingsGeneralProps = {
   timezone?: string | null;
   onTimezoneChange?: (timezone: string, client: RpcClient) => Promise<void>;
   /** The icon set new and unpinned bots wear; absent from servers that predate it. */
-  botAvatarSet?: BotAvatarSet;
-  onBotAvatarSetChange?: (set: BotAvatarSet) => Promise<void>;
   onAccountImported?: () => Promise<void>;
   onImportAgent?: () => void;
 };
@@ -74,8 +72,6 @@ export function GeneralSettingsPanels({
   onNameSaved,
   timezone = null,
   onTimezoneChange,
-  botAvatarSet,
-  onBotAvatarSetChange,
   onAccountImported,
   onImportAgent,
 }: SettingsGeneralProps) {
@@ -126,8 +122,6 @@ export function GeneralSettingsPanels({
   );
   const sidebarDensity = botsSidebarDensityPreference.use();
   const sidebarDensityLabelId = useId();
-  const botStyleLabelId = useId();
-  const [botStyleError, setBotStyleError] = useState<string | null>(null);
   const streamReplies = responseStreamingPreference.use();
   const streamRepliesId = useId();
   const showToolActivity = toolActivityPreference.use();
@@ -291,51 +285,6 @@ export function GeneralSettingsPanels({
             />
           }
         />
-        {onBotAvatarSetChange ? (
-          <SettingsRow
-            label={
-              <span id={botStyleLabelId}>
-                <Trans>Bot style</Trans>
-              </span>
-            }
-            control={
-              <div className="space-y-1">
-                <ToggleGroup
-                  aria-labelledby={botStyleLabelId}
-                  data-testid="bot-style-select"
-                  value={botAvatarSet ? [botAvatarSet] : []}
-                  onValueChange={([next]) => {
-                    if (!next || next === botAvatarSet) return;
-                    setBotStyleError(null);
-                    onBotAvatarSetChange(next as BotAvatarSet).catch(() =>
-                      setBotStyleError(t`Couldn't update bot style`),
-                    );
-                  }}
-                  spacing={1}
-                  className="grid min-w-0 grid-cols-2 rounded-lg bg-muted p-1"
-                >
-                  <ToggleGroupItem
-                    value="organic"
-                    className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-                  >
-                    <Trans>Original</Trans>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="ella"
-                    className="text-body-sm aria-pressed:bg-background aria-pressed:shadow-sm"
-                  >
-                    <Trans>Ella</Trans>
-                  </ToggleGroupItem>
-                </ToggleGroup>
-                {botStyleError ? (
-                  <p role="alert" className="text-body-sm text-destructive">
-                    {botStyleError}
-                  </p>
-                ) : null}
-              </div>
-            }
-          />
-        ) : null}
         <SettingsRow
           label={
             <span id={sidebarDensityLabelId}>
@@ -663,7 +612,7 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
           }}
         >
           <div className="grid gap-3">
-            <input
+            <Input
               type="text"
               name="username"
               autoComplete="username"

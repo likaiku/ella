@@ -1,9 +1,10 @@
 import { fontWeight, typeScale } from "@ella/ui-tokens";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import type { JumpDirection } from "../../lib/inbox/offscreen-unreads";
 import { useMobileTokens } from "../../lib/native/native";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaCard } from "../ui/beui/ella-card";
 
 export const UNREAD_JUMP_PILL_HEIGHT = 38;
 
@@ -23,11 +24,11 @@ export function UnreadJumpPill({
   // White on the tinted glass in both themes, like the user bubble's text.
   const onFill = tokens.chatUserForeground;
   return (
-    <Pressable
+    <EllaCard
+      tone="plain"
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
-      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
     >
       <GlassSurface
         tint={tokens.unread}
@@ -46,7 +47,7 @@ export function UnreadJumpPill({
           color={onFill}
         />
       </GlassSurface>
-    </Pressable>
+    </EllaCard>
   );
 }
 

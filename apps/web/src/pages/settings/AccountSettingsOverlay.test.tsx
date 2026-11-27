@@ -21,6 +21,7 @@ vi.mock("@lingui/react/macro", () => ({
 
 vi.mock("@ella/ui-web", async (importOriginal) => ({
   BotAvatar: () => null,
+  Card: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Button: ({ children, ...props }: React.ComponentProps<"button">) => (
     <button type="button" {...props}>
       {children}

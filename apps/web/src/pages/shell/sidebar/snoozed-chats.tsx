@@ -1,7 +1,7 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Space } from "@ella/contracts";
 import { snoozeWakeDay } from "@ella/core";
 import { BotAvatar, Button, GroupAvatar } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { SidebarShelf } from "./sidebar-shelf";
 import type { SnoozeChat } from "./use-chat-snooze";
 
@@ -37,9 +37,10 @@ export function SnoozedChats({
           key={`${kind}:${chat.id}`}
           className="group/shelf flex items-center gap-2 rounded-lg px-2.5 py-1 hover:bg-sidebar-accent"
         >
-          <button
-            type="button"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1 text-start"
+          <Button
+            variant="text"
+            size="inline"
+            className="min-w-0 flex-1 items-center gap-2 rounded-lg py-1 text-start"
             onClick={() =>
               openSpaceChat(chat.spaceId, kind === "bot" ? `/app/${chat.id}` : `/app/g/${chat.id}`)
             }
@@ -61,7 +62,7 @@ export function SnoozedChats({
             <span className="shrink-0 text-label text-faint-foreground tabular-nums group-focus-within/shelf:hidden group-hover/shelf:hidden">
               {wakeLabel(chat.snoozedUntil)}
             </span>
-          </button>
+          </Button>
           <Button
             variant="ghost"
             size="xs"

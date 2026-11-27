@@ -29,7 +29,7 @@ export function signInNext(next: string | null): string | null {
   return null;
 }
 
-/** Where a new account starts: an invite it came for, otherwise onboarding. */
-export function newAccountDestination(next: string | null): string {
-  return next && INVITE_PATH.test(next) ? next : "/onboarding";
+/** Where a new account starts: its invite, or the entry page for this sign-in. */
+export function newAccountDestination(next: string | null, fallback = "/onboarding"): string {
+  return next && INVITE_PATH.test(next) ? next : fallback;
 }

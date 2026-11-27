@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import { i18n } from "@lingui/core";
 import type { BotSecretMetadata, SettingsScope } from "@ella/contracts";
 import {
   encodeCardSecret,
@@ -10,6 +9,7 @@ import {
   VAULT_ITEM_LIMIT,
 } from "@ella/contracts";
 import { deferred, flush } from "@ella/core/test-async";
+import { i18n } from "@lingui/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -1056,6 +1056,7 @@ describe("VaultSettings list", () => {
     expect(find("vault-new")).not.toBeNull();
     expect(find("vault-card")).toBeNull();
     expect(find("vault-filter-all")).toBeNull();
+    expect(find<HTMLInputElement>("vault-import-file")?.dataset.slot).toBe("input");
   });
 
   it("lists the bots' email addresses in the account's vault only", async () => {

@@ -1,9 +1,8 @@
-import { i18n } from "@lingui/core";
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { MessageReaction, ThreadMessage } from "@ella/contracts";
 import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@ella/contracts";
 import { canMarkMessageUnread, copyableMessageText, formatTimeSeparator } from "@ella/core";
 import {
+  Button,
   CopyTextFallback,
   DropdownMenu,
   DropdownMenuContent,
@@ -14,9 +13,26 @@ import {
   PopoverTrigger,
   useCopyText,
 } from "@ella/ui-web";
+import { i18n } from "@lingui/core";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { Check, Copy, MessageSquareDot, MoreHorizontal, Reply, Smile } from "lucide-react";
+import type { ComponentProps } from "react";
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
+
+function HoverAction({ className, ...props }: ComponentProps<typeof Button>) {
+  return (
+    <span className="grid h-11 w-11 shrink-0 place-items-center [@media(hover:hover)_and_(pointer:fine)]:h-7 [@media(hover:hover)_and_(pointer:fine)]:w-7">
+      <Button
+        variant="text"
+        size="icon-touch"
+        {...props}
+        style={{ width: "100%", height: "100%" }}
+        className={className}
+      />
+    </span>
+  );
+}
 
 export function MessageHoverActions({
   message,
@@ -62,8 +78,7 @@ export function MessageHoverActions({
     });
   }
 
-  const iconButtonClass =
-    "grid h-11 w-11 place-items-center text-muted-foreground transition-colors hover:text-foreground [@media(hover:hover)_and_(pointer:fine)]:h-7 [@media(hover:hover)_and_(pointer:fine)]:w-7";
+  const iconButtonClass = "grid place-items-center text-muted-foreground hover:text-foreground";
 
   return (
     <MessageHoverMetadata pinned={moreOpen || reactionsOpen || copied} side={side}>
@@ -76,7 +91,10 @@ export function MessageHoverActions({
       >
         {canReactToThreadMessage(message) ? (
           <Popover open={reactionsOpen} onOpenChange={setReactionsOpen}>
-            <PopoverTrigger aria-label={t`React`} className={iconButtonClass}>
+            <PopoverTrigger
+              aria-label={t`React`}
+              render={<HoverAction className={iconButtonClass} />}
+            >
               <Smile size={15} strokeWidth={1.7} />
             </PopoverTrigger>
             <PopoverContent
@@ -85,32 +103,35 @@ export function MessageHoverActions({
               aria-label={t`Reactions`}
             >
               {MESSAGE_REACTIONS.map((emoji) => (
-                <button
+                <Button
                   key={emoji}
-                  type="button"
+                  variant="ghost"
+                  size="icon-touch"
                   aria-label={emoji}
-                  className="grid h-11 w-11 place-items-center rounded-xl text-heading1 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                  className="rounded-xl text-heading1"
                   onClick={() => {
                     setReactionsOpen(false);
                     void onReact(message, emoji);
                   }}
                 >
                   {emoji}
-                </button>
+                </Button>
               ))}
             </PopoverContent>
           </Popover>
         ) : null}
-        <button
-          type="button"
+        <HoverAction
           aria-label={t`Reply`}
           onClick={() => onReply(message)}
           className={iconButtonClass}
         >
           <Reply size={15} strokeWidth={1.7} />
-        </button>
+        </HoverAction>
         <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
-          <DropdownMenuTrigger aria-label={t`More`} className={iconButtonClass}>
+          <DropdownMenuTrigger
+            aria-label={t`More`}
+            render={<HoverAction className={iconButtonClass} />}
+          >
             {copied ? (
               <Check size={15} strokeWidth={1.7} />
             ) : (

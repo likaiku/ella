@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
+import { stubIntersectionObserver } from "../test-intersection-observer";
 import { MessageView } from "./message-view";
 
 const skills = vi.hoisted(() => ({
@@ -30,6 +31,7 @@ vi.mock("@lingui/react/macro", () => ({
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  stubIntersectionObserver();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.matchMedia ??= ((query: string) => ({
     matches: false,

@@ -28,6 +28,10 @@ vi.mock("expo-router", () => ({
   },
 }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../ui/beui/ella-button", () => ({ EllaButton: () => null }));
+vi.mock("../ui/beui/ella-card", () => ({
+  EllaCard: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("../native/native-action-button", () => ({ NativeActionButton: () => null }));
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;

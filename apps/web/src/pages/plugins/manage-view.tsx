@@ -1,8 +1,9 @@
-import { Plural, Trans } from "@lingui/react/macro";
 import type { CapabilityInstall, ConnectionCatalogItem, McpServer } from "@ella/contracts";
 import { mcpServerNeedsSignIn } from "@ella/contracts";
 import { catalogItemKey } from "@ella/core";
 import { Button } from "@ella/ui-web";
+import { cn } from "@ella/ui-web/lib/utils";
+import { Plural, Trans } from "@lingui/react/macro";
 import { useId } from "react";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
 import {
@@ -211,7 +212,12 @@ function InstalledPluginRow({
   const signInNeeded = servers.some(mcpServerNeedsSignIn);
   return (
     <div data-testid="installed-plugin" className={`${ROW_SHELL} ${ROW_HOVER}`}>
-      <button type="button" className={ROW_BUTTON} onClick={() => onOpen(selection)}>
+      <Button
+        variant="ghost"
+        size="xl"
+        className={cn(ROW_BUTTON, "justify-start rounded-none px-0 font-normal")}
+        onClick={() => onOpen(selection)}
+      >
         <PluginLogo name={selection.name} logo={selection.logo} site={selection.site} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body-lg font-medium">{selection.name}</span>
@@ -219,7 +225,7 @@ function InstalledPluginRow({
             <Plural value={servers.length} one="# connector" other="# connectors" />
           </span>
         </span>
-      </button>
+      </Button>
       <AvailabilityLabel availability={install.availability} />
       {signInNeeded ? (
         <Button variant="secondary" size="sm" onClick={() => onOpen(selection)}>

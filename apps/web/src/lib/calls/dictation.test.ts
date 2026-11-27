@@ -22,6 +22,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Pins the UI language someone picked; without one the app starts in Simplified Chinese. */
+function stubStoredLocale(locale: string) {
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => (key === "ella.uiLocale" ? locale : null),
+    setItem: () => undefined,
+    removeItem: () => undefined,
+    clear: () => undefined,
+  });
+}
+
 function stubRecorderFallback(fetchMock: ReturnType<typeof vi.fn>) {
   const track = { stop: vi.fn() };
   vi.stubGlobal("navigator", {
@@ -360,6 +370,7 @@ describe("Dictation recorder fallback", () => {
     }
     vi.stubGlobal("MediaRecorder", FakeRecorder);
 
+    stubStoredLocale("es");
     const onFinal = vi.fn();
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", onFinal });
@@ -1350,6 +1361,7 @@ describe("Dictation web speech", () => {
 
   it("hears the browser's regional variant of the app's language", async () => {
     vi.stubGlobal("navigator", { language: "es-CL" });
+    stubStoredLocale("es");
 
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", onFinal: () => undefined });
@@ -1395,6 +1407,7 @@ describe("Dictation web speech", () => {
 
   it("keeps the browser language when the app has no catalog for it", async () => {
     vi.stubGlobal("navigator", { language: "it-IT" });
+    stubStoredLocale("en");
 
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", onFinal: () => undefined });
@@ -2216,6 +2229,7 @@ describe("Dictation web speech", () => {
 describe("transcriptionLanguage", () => {
   it("hints the provider with the language the caller picked", () => {
     vi.stubGlobal("navigator", { language: "es-ES" });
+    stubStoredLocale("es");
     expect(transcriptionLanguage()).toBe("es");
   });
 });

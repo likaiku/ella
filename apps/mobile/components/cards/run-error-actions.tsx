@@ -1,17 +1,11 @@
 import { useWindowDimensions } from "react-native";
-import { NativeActionButton } from "../native/native-action-button";
+import { NativeSymbol } from "../native/native-symbol";
+import { EllaButton } from "../ui/beui/ella-button";
 
 /** The one action that fixes a failed run; it fills its row once large text would crowd it. */
 export function RunErrorAction({ label, onPress }: { label: string; onPress: () => void }) {
   const { fontScale } = useWindowDimensions();
-  return (
-    <NativeActionButton
-      label={label}
-      onPress={onPress}
-      prominence="primary"
-      fill={fontScale > 1.3}
-    />
-  );
+  return <EllaButton label={label} onPress={onPress} fullWidth={fontScale > 1.3} />;
 }
 
 export function RunErrorTextAction({
@@ -24,18 +18,17 @@ export function RunErrorTextAction({
   expanded?: boolean;
 }) {
   return (
-    <NativeActionButton
-      variant="text"
+    <EllaButton
+      variant="ghost"
       label={label}
       onPress={onPress}
-      fill={false}
-      icon={
-        expanded === undefined
-          ? undefined
-          : {
-              ios: expanded ? "chevron.down" : "chevron.right",
-              android: expanded ? "chevron-down" : "chevron-forward",
-            }
+      leading={
+        expanded === undefined ? undefined : (
+          <NativeSymbol
+            ios={expanded ? "chevron.down" : "chevron.right"}
+            android={expanded ? "chevron-down" : "chevron-forward"}
+          />
+        )
       }
     />
   );

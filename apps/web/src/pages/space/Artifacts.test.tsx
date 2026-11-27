@@ -60,6 +60,17 @@ vi.mock("@ella/ui-web", () => {
     AlertDialogHeader: Container,
     AlertDialogTitle: Container,
     BotAvatar: () => <span />,
+    BeuiFadeUp: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+    BeuiVisibilityFade: ({ children, ...props }: ComponentProps<"div">) => (
+      <div data-beui="visibility-fade" {...props}>
+        {children}
+      </div>
+    ),
+    Card: ({ children, ...props }: ComponentProps<"div">) => (
+      <div data-slot="card" {...props}>
+        {children}
+      </div>
+    ),
     CopyTextFallback: () => null,
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
     Button: (props: ComponentProps<"button">) => <button {...props} />,
@@ -194,6 +205,14 @@ it("opens the Artifacts screen and lists what listSpace returns", async () => {
     expect(page.container.textContent).toContain("Q3 Content Calendar");
     expect(page.container.querySelector("a[href='/app']")?.getAttribute("aria-label")).toBe("Back");
     expect(page.container.querySelector("[data-testid='app-rail']")).toBeNull();
+    const artifactLink = page.container.querySelector("a[href='/app/artifacts/artifact-1']")!;
+    expect(artifactLink.getAttribute("aria-label")).toBe("Q3 Content Calendar");
+    expect(artifactLink.closest('[data-slot="card"]')).not.toBeNull();
+    expect(
+      page.container
+        .querySelector<HTMLButtonElement>('button[aria-label="Delete Q3 Content Calendar"]')
+        ?.closest('[data-beui="visibility-fade"]'),
+    ).not.toBeNull();
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();

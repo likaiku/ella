@@ -1,4 +1,7 @@
 import { pageKitPalette } from "@ella/ui-tokens";
+import { BeuiFade } from "@ella/ui-web/beui/feedback";
+import { Button as UiButton } from "@ella/ui-web/components/ui/button";
+import { Dialog, DialogContent, DialogTrigger } from "@ella/ui-web/components/ui/dialog";
 import type { CSSProperties, ReactNode } from "react";
 import { Children, useEffect, useId, useRef, useState } from "react";
 import { LinkButton, linkUrl, ReplyButton } from "./controls.js";
@@ -48,21 +51,24 @@ function Picture({
   fit?: "contain" | "cover";
   style?: CSSProperties;
 }) {
-  const [loaded, setLoaded] = useState(false);
+  const [loadedSource, setLoadedSource] = useState<string>();
+  const loaded = loadedSource === src;
   useEffect(() => {
-    const timer = setTimeout(() => setLoaded(true), 8000);
+    const timer = setTimeout(() => setLoadedSource(src), 8000);
     return () => clearTimeout(timer);
   }, [src]);
   return (
     <div className="rk-picture" data-loading={!loaded || undefined} style={style}>
-      <img
-        src={src}
-        alt={alt}
-        decoding="async"
-        data-fit={fit === "contain" ? "contain" : undefined}
-        onLoad={() => setLoaded(true)}
-        onError={() => setLoaded(true)}
-      />
+      <BeuiFade active={loaded} className="rk-picture-reveal">
+        <img
+          src={src}
+          alt={alt}
+          decoding="async"
+          data-fit={fit === "contain" ? "contain" : undefined}
+          onLoad={() => setLoadedSource(src)}
+          onError={() => setLoadedSource(src)}
+        />
+      </BeuiFade>
     </div>
   );
 }
@@ -107,21 +113,27 @@ export function Image({
   const name = text(alt);
   return (
     <figure className="rk-figure" style={{ maxWidth: style.maxWidth }}>
-      <button
-        type="button"
-        className="rk-zoom"
-        aria-label={name ? words.t("enlarge", { name }) : words.t("enlargeImage")}
-        onClick={() => setZoomed(true)}
-      >
-        <Picture
-          src={source}
-          alt={name}
-          fit={fit}
-          style={{ height: style.height, aspectRatio: style.aspectRatio }}
-        />
-      </button>
+      <Dialog open={zoomed} onOpenChange={setZoomed}>
+        <DialogTrigger
+          render={
+            <UiButton
+              type="button"
+              className="rk-zoom"
+              variant="ghost"
+              aria-label={name ? words.t("enlarge", { name }) : words.t("enlargeImage")}
+            />
+          }
+        >
+          <Picture
+            src={source}
+            alt={name}
+            fit={fit}
+            style={{ height: style.height, aspectRatio: style.aspectRatio }}
+          />
+        </DialogTrigger>
+        <Lightbox src={source} alt={name} onClose={() => setZoomed(false)} />
+      </Dialog>
       <Caption>{text(caption)}</Caption>
-      {zoomed ? <Lightbox src={source} alt={name} onClose={() => setZoomed(false)} /> : null}
     </figure>
   );
 }
@@ -129,44 +141,30 @@ export function Image({
 /** The picture at full size over the page; a click, Escape or the close button dismisses it. */
 function Lightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const words = useWords();
-  const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    close.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" || event.key === "Tab") {
-        event.preventDefault();
-        if (event.key === "Escape") onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      opener?.focus?.();
-    };
-  }, [onClose]);
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape and the close button cover the keyboard.
-    <div
+    <DialogContent
       className="rk-lightbox"
-      role="dialog"
-      aria-modal="true"
+      overlayClassName="rk-lightbox-overlay"
       aria-label={alt || words.t("image")}
+      aria-modal="true"
+      showCloseButton={false}
       onClick={onClose}
     >
       <img src={src} alt={alt} />
-      <button
-        ref={close}
+      <UiButton
         type="button"
         className="rk-lightbox-close"
+        variant="ghost"
+        size="icon"
         aria-label={words.t("close")}
+        autoFocus
         onClick={onClose}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M4 4l8 8M12 4l-8 8" />
         </svg>
-      </button>
-    </div>
+      </UiButton>
+    </DialogContent>
   );
 }
 
@@ -350,9 +348,12 @@ export function Gallery({
       {items.length > 1 ? (
         <div className="rk-gallery-dots">
           {items.map((_, index) => (
-            <button
+            <UiButton
               key={index}
               type="button"
+              className="rk-gallery-dot"
+              variant="ghost"
+              size="icon-xs"
               aria-label={words.t("showPhoto", { n: index + 1 })}
               aria-current={index === current || undefined}
               onClick={() => show(index)}
@@ -882,11 +883,11 @@ export const MEDIA_CSS = `
 :root{--rk-surface:${pageKitPalette.dark.cardSurface};--rk-card-shadow:0 1px 2px ${pageKitPalette.dark.cardShadowNear},0 6px 20px ${pageKitPalette.dark.cardShadowFar}}
 [data-theme="light"]{--rk-surface:${pageKitPalette.light.cardSurface};--rk-card-shadow:0 1px 2px ${pageKitPalette.light.cardShadowNear},0 6px 20px ${pageKitPalette.light.cardShadowFar}}
 .rk-figure{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;container-type:inline-size}
-.rk-picture{position:relative;overflow:hidden;border-radius:16px;transition:background-color .3s}
+.rk-picture{position:relative;overflow:hidden;border-radius:16px}
 @container (min-width:560px){.rk-figure>.rk-picture{border-radius:8px}}
 .rk-picture[data-loading]{background:var(--rk-control)}
-.rk-picture img,.rk-picture video{display:block;width:100%;height:100%;object-fit:cover;transition:opacity .3s}
-.rk-picture[data-loading] img{opacity:0}
+.rk-picture img,.rk-picture video{display:block;width:100%;height:100%;object-fit:cover}
+.rk-picture-reveal{width:100%;height:100%}
 .rk-picture img[data-fit="contain"],.rk-picture video{object-fit:contain}
 .rk-picture video[data-fit="cover"]{object-fit:cover}
 .rk-picture[role="img"]{background:var(--rk-control)}
@@ -894,12 +895,12 @@ export const MEDIA_CSS = `
 .rk-zoom{display:block;width:100%;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:inherit;cursor:zoom-in;border-radius:16px}
 @container (min-width:560px){.rk-zoom{border-radius:8px}.rk-zoom>.rk-picture{border-radius:8px}}
 .rk-zoom:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-.rk-lightbox{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:color-mix(in srgb,var(--background) 92%,transparent);cursor:zoom-out;animation:rk-fade .18s ease-out}
+.rk-lightbox{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:color-mix(in srgb,var(--background) 92%,transparent);cursor:zoom-out}
+.rk-lightbox-overlay{position:fixed;inset:0;z-index:100;background:color-mix(in srgb,var(--background) 92%,transparent)}
 .rk-lightbox img{max-width:100%;max-height:100%;border-radius:12px;object-fit:contain}
 .rk-lightbox-close{position:absolute;top:12px;right:12px;display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:9999px;background:var(--rk-control);color:var(--foreground);cursor:pointer}
 .rk-lightbox-close svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
 .rk-lightbox-close:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-@keyframes rk-fade{from{opacity:0}}
 .rk-gallery-track:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
 .rk-figcaption{font-size:14px;line-height:20px;color:var(--rk-secondary)}
 .rk-audio{display:block;width:100%;height:54px;border-radius:9999px}
@@ -910,7 +911,7 @@ export const MEDIA_CSS = `
 .rk-gallery-slide .rk-picture{height:100%;border-radius:0}
 .rk-gallery-dots{position:absolute;left:0;right:0;bottom:3px;display:flex;justify-content:center}
 .rk-gallery-dots button{appearance:none;display:grid;place-items:center;width:24px;height:24px;margin:0 -6px;padding:0;border:0;background:none;cursor:pointer}
-.rk-gallery-dots button::before{content:"";width:6px;height:6px;border-radius:6px;background:${pageKitPalette.shared.onDeepTone};opacity:.5;box-shadow:0 1px 3px ${pageKitPalette.shared.dotShadow};transition:opacity .14s,width .2s}
+.rk-gallery-dots button::before{content:"";width:6px;height:6px;border-radius:6px;background:${pageKitPalette.shared.onDeepTone};opacity:.5;box-shadow:0 1px 3px ${pageKitPalette.shared.dotShadow}}
 .rk-gallery-dots button[aria-current="true"]::before{width:14px;opacity:1}
 .rk-gallery-dots button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .rk-strip{list-style:none;display:flex;gap:12px;margin:-18px 0 -30px;padding:18px 24px 30px 0;overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity}
@@ -976,6 +977,6 @@ a.rk-product-row:focus-visible{outline:2px solid var(--ring);outline-offset:-2px
 .rk-card-carousel{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:-18px -1rem -30px;padding:18px 1rem 30px;scroll-padding:0 1rem}
 .rk-card-carousel>.rk-card-cell{flex:none;width:78%;scroll-snap-align:start}
 }
-@media (prefers-reduced-motion:reduce){.rk-lightbox{animation:none}.rk-picture,.rk-picture img,.rk-gallery-dots button::before{transition:none}.rk-gallery-track{scroll-behavior:auto}}
+@media (prefers-reduced-motion:reduce){.rk-gallery-track{scroll-behavior:auto}}
 @media print{:root,[data-theme]{--rk-surface:${pageKitPalette.light.cardSurface};--rk-card-shadow:none}.rk-card,.rk-product-rows li,.rk-figure,.rk-watch{break-inside:avoid}.rk-gallery-dots,.rk-card-action{display:none}.rk-strip,.rk-card-carousel{flex-wrap:wrap;overflow:visible}}
 `;

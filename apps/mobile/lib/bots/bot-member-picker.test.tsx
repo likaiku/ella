@@ -43,6 +43,16 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    Platform: {
+      OS: "ios",
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+    },
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      announceForAccessibility: () => undefined,
+    },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     View,
     ScrollView: View,
     Pressable: ({
@@ -235,7 +245,9 @@ it("limits additions while still allowing members to be removed", async () => {
 });
 
 function openButtons() {
-  return [...container.querySelectorAll<HTMLButtonElement>("button[aria-label]")];
+  return [...container.querySelectorAll<HTMLButtonElement>("button[aria-label]")].filter(
+    (button) => !["Show all", "Show selected"].includes(button.getAttribute("aria-label") ?? ""),
+  );
 }
 
 it("opens a member's profile from group settings without touching membership", async () => {

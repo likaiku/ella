@@ -158,6 +158,37 @@ it.each([
   }
 });
 
+it("opens sign-in for a fresh Mac profile and enters the app when the session arrives", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  window.ellaDesktop = { platform: "darwin" } as NonNullable<Window["ellaDesktop"]>;
+  window.localStorage.removeItem("ella.signed-in-before");
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const render = async (session: SessionState) => {
+    capability.session = session;
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <App />
+        </MemoryRouter>,
+      );
+      await flush();
+    });
+  };
+  try {
+    await render({ isPending: false, data: null, error: null });
+    expect(container.textContent).toBe("Auth in");
+    await render(signedIn);
+    expect(container.textContent).toBe("Shell");
+  } finally {
+    capability.session = null;
+    await act(async () => root.unmount());
+    delete window.ellaDesktop;
+    window.localStorage.removeItem("ella.signed-in-before");
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps the sign-in page mounted while a signed-out session refetches", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");

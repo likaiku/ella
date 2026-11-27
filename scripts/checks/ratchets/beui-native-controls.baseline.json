@@ -1,0 +1,19 @@
+{
+  "apps/mobile/app/sign-in.tsx": 1,
+  "apps/mobile/components/composer/thread-composer.tsx": 2,
+  "apps/mobile/components/computers/computer-keyboard-bar.tsx": 1,
+  "apps/mobile/components/inbox/inbox-swipe-content.ios.tsx": 1,
+  "apps/mobile/components/media/audio-attachment.tsx": 1,
+  "apps/mobile/components/media/inline-image-attachment.tsx": 1,
+  "apps/mobile/components/messages/message-context-menu.tsx": 1,
+  "apps/mobile/components/messages/select-text-sheet.tsx": 1,
+  "apps/mobile/components/native/native-segmented-control-compose.tsx": 1,
+  "apps/mobile/components/native/native-switch-compose.tsx": 2,
+  "apps/mobile/components/native/native-switch.tsx": 1,
+  "apps/mobile/components/thread/message-bubble.tsx": 2,
+  "apps/mobile/components/thread/quote-sheet.tsx": 1,
+  "apps/mobile/components/thread/special-message-card.tsx": 1,
+  "apps/mobile/components/ui/drag-safe-pressable.tsx": 1,
+  "apps/mobile/components/ui/growing-text-input.tsx": 1,
+  "apps/mobile/components/ui/name-dialog.tsx": 1
+}

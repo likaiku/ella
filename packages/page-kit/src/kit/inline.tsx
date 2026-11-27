@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Children, Fragment } from "react";
 
 /** The frame cannot open windows itself; the host opens web links it is asked to. */
@@ -14,9 +14,13 @@ export function webUrl(value: unknown): string | undefined {
   }
 }
 
-export function openViaHost(event: MouseEvent<HTMLAnchorElement>) {
+export function openViaHost(event: {
+  preventDefault(): void;
+  currentTarget: { getAttribute(name: string): string | null };
+}) {
   event.preventDefault();
-  window.parent?.postMessage({ type: OPEN_LINK_MESSAGE, url: event.currentTarget.href }, "*");
+  const href = event.currentTarget.getAttribute("href");
+  if (href) window.parent?.postMessage({ type: OPEN_LINK_MESSAGE, url: href }, "*");
 }
 
 export function Link({ href, children }: { href: string; children?: ReactNode }) {

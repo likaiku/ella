@@ -13,8 +13,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as Clipboard from "expo-clipboard";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GestureResponderEvent, LayoutChangeEvent } from "react-native";
-import { Platform, Pressable, View } from "react-native";
-import Animated, { useReducedMotion, ZoomIn } from "react-native-reanimated";
+import { Platform, Text, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
@@ -38,6 +37,9 @@ import type { ImageArtifactPreviewTarget } from "../media/image-artifact-viewer"
 import { presentMessageMenu } from "../messages/message-action-menu";
 import { MessageContextMenu } from "../messages/message-context-menu";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaCard } from "../ui/beui/ella-card";
+import { useReducedMotionPreference } from "../ui/beui/hooks/use-reduced-motion";
+import { RiseIn } from "../ui/beui/primitives/rise-in";
 import type { MessageActionProps } from "./message-bubble";
 import { MessageBubble } from "./message-bubble";
 import { ReplyLine } from "./reply-line";
@@ -181,7 +183,7 @@ export const MessageRow = memo(function MessageRow({
   );
   const [optimisticLike, setOptimisticLike] = useState(false);
   const likeInFlight = useRef(false);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useReducedMotionPreference();
   const hasLike = messageReactions?.has("👍") ?? false;
   useEffect(() => {
     if (hasLike) setOptimisticLike(false);
@@ -519,31 +521,32 @@ export const MessageRow = memo(function MessageRow({
               }}
             >
               {[...displayedReactions].map(([emoji, count]) => (
-                <Animated.Text
-                  entering={
-                    emoji === "👍" && optimisticLike && !reducedMotion
-                      ? ZoomIn.duration(150).withInitialValues({ transform: [{ scale: 0.9 }] })
-                      : undefined
-                  }
+                <RiseIn
                   key={emoji}
-                  style={{
-                    color: tokens.foreground,
-                    backgroundColor: tokens.muted,
-                    borderRadius: 16,
-                    paddingHorizontal: 8,
-                    paddingVertical: 2,
-                    fontSize: 13,
-                  }}
+                  reduce={reducedMotion}
+                  appear={emoji === "👍" && optimisticLike}
                 >
-                  {emoji}
-                  {count > 1 ? ` ${count}` : ""}
-                </Animated.Text>
+                  <Text
+                    style={{
+                      color: tokens.foreground,
+                      backgroundColor: tokens.muted,
+                      borderRadius: 16,
+                      paddingHorizontal: 8,
+                      paddingVertical: 2,
+                      fontSize: 13,
+                    }}
+                  >
+                    {emoji}
+                    {count > 1 ? ` ${count}` : ""}
+                  </Text>
+                </RiseIn>
               ))}
             </View>
           ) : null}
         </View>
         {choosable ? (
-          <Pressable
+          <EllaCard
+            tone="plain"
             accessibilityRole="checkbox"
             accessibilityLabel={previewMessageText(message)}
             accessibilityState={{ checked: selected }}
@@ -558,7 +561,7 @@ export const MessageRow = memo(function MessageRow({
                 color={selected ? tokens.primary : tokens.mutedForeground}
               />
             </View>
-          </Pressable>
+          </EllaCard>
         ) : null}
       </View>
     </View>

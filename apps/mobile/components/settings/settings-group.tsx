@@ -2,20 +2,13 @@ import { typeScale } from "@ella/ui-tokens";
 import type { ReactNode } from "react";
 import { Children, Fragment, isValidElement } from "react";
 import type { PressableProps, TextInputProps } from "react-native";
-import {
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
-import { androidRipple } from "../../lib/appearance/ripple";
 import { stacksAtTextScale } from "../../lib/appearance/text-scale";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeSwitch } from "../native/native-switch";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaInput } from "../ui/beui/ella-input";
 import { Chevron } from "../ui/row-accessories";
 
 export function useStackedSettings(): boolean {
@@ -82,13 +75,18 @@ export function SettingsGroup({
 }
 
 /** A native text field using the same insets and growing row height as settings actions. */
-export function SettingsInputRow(props: Omit<TextInputProps, "style">) {
+export function SettingsInputRow(
+  props: Omit<TextInputProps, "style" | "editable"> & { editable?: boolean },
+) {
   const styles = useThemedStyles(createSettingsStyles);
   const stacked = useStackedSettings();
   return (
-    <TextInput
+    <EllaInput
       placeholderTextColor={native.tertiaryLabel}
       {...props}
+      disabled={props.editable === false}
+      classNames={{ field: "rounded-none border-0 bg-transparent" }}
+      containerStyle={styles.inputRow}
       style={[styles.row, styles.title, stacked && styles.compactRow]}
     />
   );
@@ -178,21 +176,18 @@ export function SettingsRow({
     );
   }
   return (
-    <Pressable
+    <EllaCard
       {...props}
+      tone="plain"
+      onPress={props.onPress}
+      disabled={props.disabled}
       accessibilityRole={
         props.accessibilityRole ?? (props.role === undefined ? "button" : undefined)
       }
-      android_ripple={androidRipple()}
-      style={({ pressed }) => [
-        styles.row,
-        stacked && styles.compactRow,
-        pressed && Platform.OS !== "android" && styles.pressed,
-        dimmed && styles.dimmed,
-      ]}
+      style={[styles.row, stacked && styles.compactRow, dimmed && styles.dimmed]}
     >
       {content}
-    </Pressable>
+    </EllaCard>
   );
 }
 
@@ -263,6 +258,7 @@ function createSettingsStyles() {
       marginStart: 16,
       backgroundColor: native.separator,
     },
+    inputRow: { minHeight: 52 },
     row: {
       minHeight: 52,
       paddingHorizontal: 16,

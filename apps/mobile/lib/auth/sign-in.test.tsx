@@ -40,9 +40,22 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native", () => {
   const Container = ({ children }: { children: ReactNode }) => <div>{children}</div>;
   return {
-    Platform: { OS: "ios" },
+    StyleSheet: {
+      create: (styles: unknown) => styles,
+      flatten: (styles: unknown) => styles,
+      absoluteFill: {},
+      hairlineWidth: 1,
+    },
+    Platform: {
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+      OS: "ios",
+    },
     Keyboard: { dismiss: vi.fn() },
-    AccessibilityInfo: { announceForAccessibility: vi.fn() },
+    AccessibilityInfo: {
+      announceForAccessibility: vi.fn(),
+      addEventListener: () => ({ remove: () => undefined }),
+      isReduceMotionEnabled: async () => false,
+    },
     KeyboardAvoidingView: Container,
     TouchableWithoutFeedback: Container,
     ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel?: string }) => (

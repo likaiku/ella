@@ -1,4 +1,5 @@
 import {
+  BeuiCollapsibleIndicator,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -26,10 +27,9 @@ export function SidebarShelf({
           <span>{title}</span>
           <span className="flex items-center gap-1 tabular-nums">
             {count}
-            <ChevronRight
-              aria-hidden="true"
-              className={`size-3.5 transition-transform ${open ? "rotate-90" : ""}`}
-            />
+            <BeuiCollapsibleIndicator open={!open} className="flex">
+              <ChevronRight aria-hidden="true" className="size-3.5 rotate-180" />
+            </BeuiCollapsibleIndicator>
           </span>
         </CollapsibleTrigger>
       </SectionHeading>

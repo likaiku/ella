@@ -46,7 +46,7 @@ function watch(element: Element, notify: Watcher["notify"]) {
 /** One observer and one visibility listener serve every moving avatar on the page. */
 export function useAvatarMotionVisibility(enabled: boolean) {
   const ref = useRef<SVGSVGElement>(null);
-  const [state, setState] = useState({ visible: true, reduced: false });
+  const [state, setState] = useState({ visible: false, reduced: false });
   useEffect(() => {
     if (enabled && ref.current)
       return watch(ref.current, (visible, reduced) =>

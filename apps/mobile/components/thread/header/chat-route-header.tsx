@@ -1,12 +1,12 @@
 import { t } from "@lingui/core/macro";
 import type { ImperativeRouter, NativeStackNavigationOptions } from "expo-router";
-import { Pressable } from "react-native";
 import { mobileTokens } from "../../../lib/appearance/appearance";
 import { setInboxHidden } from "../../../lib/layout/split-view";
 import { iosAtLeast } from "../../../lib/native/native-controls";
 import { threadEdgeOptions } from "../../../lib/thread/scroll/thread-edges";
 import { NativeSymbol } from "../../native/native-symbol";
 import { trailingHeaderOptions } from "../../native/sheet-header";
+import { EllaIconButton } from "../../ui/beui/ella-button";
 import type { ChatTitleParams } from "./chat-header-title";
 import { ChatHeaderTitle } from "./chat-header-title";
 import { openInvite, threadHeaderRight } from "./thread-header-right";
@@ -93,13 +93,11 @@ export function threadHeaderLeft({
 /** Brings the hidden chat list back. */
 export function ShowChatsButton({ color }: { color?: string }) {
   return (
-    <Pressable
-      accessibilityRole="button"
+    <EllaIconButton
       accessibilityLabel={t`Show chats`}
       hitSlop={8}
       onPress={() => setInboxHidden(false)}
-    >
-      <NativeSymbol ios="sidebar.left" android="contract-outline" size={21} color={color} />
-    </Pressable>
+      icon={<NativeSymbol ios="sidebar.left" android="contract-outline" size={21} color={color} />}
+    />
   );
 }

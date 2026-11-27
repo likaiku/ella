@@ -14,9 +14,10 @@ export const exclude = [
 ];
 
 // The add, not the remove: a listener never removed is the leak the hook prevents. Native
-// subscriptions (app state, back button) and abort signals have no hook to move to.
+// subscriptions (app state, back button, accessibility preferences) and abort signals have no
+// hook to move to.
 const CALL =
-  /(?<![\w$.])(?:window\.|globalThis\.)?(?:setTimeout|setInterval)\s*\(|(?<!(?:\b(?:AppState|BackHandler|Linking|Keyboard|Dimensions|[sS]ignal)|\))\s*\.\s*)\baddEventListener\s*\(/g;
+  /(?<![\w$.])(?:window\.|globalThis\.)?(?:setTimeout|setInterval)\s*\(|(?<!(?:\b(?:AppState|AccessibilityInfo|BackHandler|Linking|Keyboard|Dimensions|[sS]ignal)|\))\s*\.\s*)\baddEventListener\s*\(/g;
 const EFFECTS = /^import \{[^}]*\buse(?:Layout)?Effect\b[^}]*\} from "react";/m;
 // Script text sent into a sandboxed frame or web view runs there, where no React hook can.
 const TEMPLATE = /`(?:[^`\\]|\\.)*`/g;

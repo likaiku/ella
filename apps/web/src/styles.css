@@ -44,13 +44,13 @@ body,
 ::view-transition-old(rk-space-sidebar),
 ::view-transition-new(rk-space-sidebar) {
   animation-duration: 120ms;
-  animation-timing-function: ease;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 ::view-transition-old(rk-space-main) {
-  animation: rk-space-out 120ms ease both;
+  animation: rk-space-out 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 ::view-transition-new(rk-space-main) {
-  animation: rk-space-in 220ms cubic-bezier(0.22, 0.61, 0.36, 1) 60ms both;
+  animation: rk-space-in 220ms cubic-bezier(0.16, 1, 0.3, 1) 60ms both;
 }
 @keyframes rk-space-out {
   to {
@@ -89,16 +89,6 @@ body,
 
 .app-no-drag {
   -webkit-app-region: no-drag;
-}
-
-@keyframes rkPulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.3;
-  }
 }
 
 /* A page prints alone and light: the app under an open page, its popups and its backdrop stay

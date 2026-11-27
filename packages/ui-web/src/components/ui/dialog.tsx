@@ -3,12 +3,12 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Button } from "@ella/ui-web/components/ui/button";
 import { useKitLabels } from "@ella/ui-web/components/ui/kit-labels";
-
 import { cn } from "@ella/ui-web/lib/utils";
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import { XIcon } from "lucide-react";
 import type * as React from "react";
+import { BeuiFade, BeuiSurface } from "../../beui/feedback.js";
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;
@@ -28,12 +28,13 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
 
 // The backdrop stays faded out once its exit ends: a dialog that takes longer to leave would
 // otherwise show it again at full strength until the dialog is gone.
-function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
+function DialogOverlay({ className, render, ...props }: DialogPrimitive.Backdrop.Props) {
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
+      render={render ?? ((renderProps, state) => <BeuiFade {...renderProps} active={state.open} />)}
       className={cn(
-        "fixed inset-0 isolate z-50 bg-overlay duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards",
+        "fixed inset-0 isolate z-50 bg-overlay supports-backdrop-filter:backdrop-blur-xs data-open:opacity-100 data-closed:opacity-0",
         className,
       )}
       {...props}
@@ -46,7 +47,7 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
 const largeDialog = "flex max-h-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0";
 
 const dialogContentVariants = cva(
-  "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-dialog p-6 text-body text-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+  "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-dialog p-6 text-body text-foreground ring-1 ring-foreground/10 outline-none sm:max-w-sm data-open:opacity-100 data-closed:opacity-0",
   {
     variants: {
       size: {
@@ -67,6 +68,7 @@ function DialogContent({
   showCloseButton = true,
   overlayClassName,
   size,
+  render,
   ...props
 }: DialogPrimitive.Popup.Props &
   VariantProps<typeof dialogContentVariants> & {
@@ -79,6 +81,9 @@ function DialogContent({
       <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
+        render={
+          render ?? ((renderProps, state) => <BeuiSurface {...renderProps} active={state.open} />)
+        }
         className={cn(dialogContentVariants({ size }), className)}
         {...props}
       >

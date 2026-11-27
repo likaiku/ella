@@ -1,11 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { Alert, Modal, Platform, Pressable, Text, TextInput, View } from "react-native";
+import { Alert, Modal, Platform, Text, View } from "react-native";
 import { lengthLimitMessage, promptText } from "../../lib/dialogs/text-prompt";
 import { native, useMobileTokens } from "../../lib/native/native";
-import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { ButtonRoot } from "../ui/beui/components/button/button";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaInput } from "../ui/beui/ella-input";
 
 /**
  * Edits one line of text: the system prompt on iOS (Alert.prompt is iOS-only), a small dialog
@@ -56,7 +58,7 @@ export function useTextEditDialog(
             style={{ padding: 24, gap: 16, borderRadius: 16, backgroundColor: tokens.card }}
           >
             <Text style={{ color: tokens.foreground, fontSize: 18 }}>{label}</Text>
-            <TextInput
+            <EllaInput
               autoFocus
               accessibilityLabel={label}
               value={asked.draft}
@@ -65,14 +67,12 @@ export function useTextEditDialog(
               onSubmitEditing={() => commit(asked.draft, asked.onCommit)}
               style={{ minHeight: 44, color: tokens.foreground }}
             />
-            <NativeActionButton
-              label={t`Save`}
-              onPress={() => commit(asked.draft, asked.onCommit)}
-            />
-            <NativeActionButton
+            <EllaButton label={t`Save`} onPress={() => commit(asked.draft, asked.onCommit)} />
+            <EllaButton
               label={t`Cancel`}
-              prominence="plain"
+              variant="ghost"
               onPress={() => setAsked(null)}
+              style={{ alignSelf: "flex-start", paddingHorizontal: 0 }}
             />
           </View>
         </View>
@@ -102,11 +102,16 @@ export function ProfileEditDialog({
   const edit = useTextEditDialog(label, maxLength);
   return (
     <>
-      <Pressable
+      <ButtonRoot
+        variant="ghost"
         accessibilityRole="button"
         accessibilityLabel={editLabel}
+        className="self-auto"
         style={{
           minHeight: 44,
+          paddingHorizontal: 0,
+          paddingVertical: 0,
+          borderWidth: 0,
           justifyContent: icon ? "center" : large ? "flex-end" : "flex-start",
           maxWidth: "100%",
           minWidth: icon ? 44 : undefined,
@@ -129,7 +134,7 @@ export function ProfileEditDialog({
             {value}
           </Text>
         )}
-      </Pressable>
+      </ButtonRoot>
       {edit.dialog}
     </>
   );

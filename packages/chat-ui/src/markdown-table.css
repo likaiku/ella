@@ -9,31 +9,6 @@
   padding: 0.3em 0.45em;
 }
 
-.rk-table-tool {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 1.7em;
-  height: 1.7em;
-  border: 0;
-  border-radius: 0.45em;
-  background: transparent;
-  color: var(--muted-foreground);
-  cursor: pointer;
-  padding: 0;
-}
-
-.rk-table-tool:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.rk-table-tool:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--foreground);
-}
-
 /* Chrome is not table text: row numbers, the toolbar strip, the pager range,
    and the empty state must stay out of text selections so a dragged excerpt
    still matches the message's rendered text for quoting. */
@@ -70,28 +45,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.6em;
-}
-
-button.rk-table-sort {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  padding: 0;
-  cursor: pointer;
-  text-align: inherit;
-}
-
-.rk-table-sort-trigger {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  padding: 0;
-  cursor: pointer;
 }
 
 .rk-table-sort-label {
@@ -231,17 +184,6 @@ button.rk-table-sort {
 }
 
 @media (hover: none), (pointer: coarse) {
-  .rk-table-tool {
-    width: 44px;
-    height: 44px;
-  }
-
-  button.rk-table-sort,
-  .rk-table-sort-trigger {
-    min-width: 44px;
-    min-height: 44px;
-  }
-
   .rk-table-card > .rk-table-head .rk-table-tool {
     opacity: 1;
   }

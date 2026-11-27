@@ -72,8 +72,8 @@ vi.mock("@ella/ui-web", async () => {
       ({ children, render }: { children?: ReactNode; render: ReactElement }) =>
         cloneElement(render, undefined, children),
     ],
-    [
-      "Button",
+    ...["Button", "BeuiButton"].map((name) => [
+      name,
       ({
         children,
         onClick,
@@ -92,7 +92,7 @@ vi.mock("@ella/ui-web", async () => {
           { type: type ?? "button", onClick, disabled, "aria-label": label },
           children,
         ),
-    ],
+    ]),
     [
       "Input",
       (props: {

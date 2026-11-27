@@ -30,23 +30,35 @@ const WAV = "data:audio/wav;base64,UklGRg==";
 
 let host: HTMLDivElement;
 let posted: unknown[];
+const roots: ReturnType<typeof createRoot>[] = [];
 beforeEach(() => {
   host = document.body.appendChild(document.createElement("div"));
   posted = [];
   vi.spyOn(window, "postMessage").mockImplementation((message: unknown) => {
     posted.push(message);
   });
-  window.matchMedia ??= (() => ({ matches: false })) as never;
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
   Element.prototype.scrollTo ??= () => {};
 });
 afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
   host.remove();
   document.documentElement.removeAttribute("data-reply");
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 function render(element: ReactElement) {
   const root = createRoot(host.appendChild(document.createElement("div")));
+  roots.push(root);
   act(() => root.render(element));
 }
 const q = <T extends Element>(selector: string) => host.querySelector<T>(selector);
@@ -105,19 +117,19 @@ describe("media", () => {
     act(() => root.unmount());
   });
 
-  it("enlarges a picture on click and closes it with Escape, returning focus", () => {
+  it("enlarges a picture on click and closes it with Escape, returning focus", async () => {
     render(<Image src={PNG} alt="Harbour" />);
     const opener = q<HTMLButtonElement>('button[aria-label="Enlarge Harbour"]')!;
     opener.focus();
     click(opener);
-    const dialog = q('[role="dialog"]')!;
+    const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
-    act(() => {
+    await act(async () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     });
-    expect(q('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(opener);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
   it("keeps a gallery to eight photos and moves its marker with the dots and arrow keys", () => {

@@ -9,7 +9,8 @@ import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-s
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({ t: (parts: TemplateStringsArray) => parts.join("") }),
 }));
-vi.mock("@ella/ui-web", () => ({
+vi.mock("@ella/ui-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ella/ui-web")>()),
   Label: ({ children, htmlFor }: { children?: ReactNode; htmlFor?: string }) => (
     <label htmlFor={htmlFor}>{children}</label>
   ),

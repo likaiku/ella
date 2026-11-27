@@ -40,9 +40,18 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      announceForAccessibility: () => undefined,
+    },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     Alert: { alert: vi.fn() },
     KeyboardAvoidingView: View,
-    Platform: { OS: "ios" },
+    Platform: {
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+      OS: "ios",
+    },
     ScrollView: View,
     StyleSheet: { create: <T,>(styles: T) => styles },
     Text: View,
@@ -365,6 +374,10 @@ it("clears the failure message once a retried removal works", async () => {
     return true;
   });
   await pressButton("Remove two.example.test");
+  // The field keeps the message mounted while it fades out.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  });
   expect(container?.textContent).not.toContain("Could not remove the server");
 });
 

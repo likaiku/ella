@@ -1,8 +1,8 @@
-import { Trans } from "@lingui/react/macro";
 import type { McpServerHealth } from "@ella/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@ella/contracts";
-import { Disclosure } from "@ella/ui-web";
-import { CircleDashed, LoaderCircle, TriangleAlert } from "lucide-react";
+import { Disclosure, Spinner } from "@ella/ui-web";
+import { Trans } from "@lingui/react/macro";
+import { CircleDashed, TriangleAlert } from "lucide-react";
 
 /**
  * What needs attention on a configured MCP server; a working one shows nothing. Never
@@ -25,7 +25,7 @@ export function McpServerHealthLine({
         data-status="checking"
         className="flex items-center gap-1.5 text-label text-muted-foreground"
       >
-        <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
+        <Spinner aria-hidden="true" className="size-3.5" />
         <span>
           <Trans>Checking connection…</Trans>
         </span>
@@ -41,7 +41,7 @@ export function McpServerHealthLine({
         data-status="installing"
         className="flex items-center gap-1.5 text-label text-muted-foreground"
       >
-        <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
+        <Spinner aria-hidden="true" className="size-3.5" />
         <span>
           <Trans>Installing…</Trans>
         </span>

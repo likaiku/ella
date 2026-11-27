@@ -1,13 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
-import { Alert, Pressable } from "react-native";
+import { Alert } from "react-native";
 import { native } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaIconButton } from "./beui/ella-button";
 
 export function InfoButton({ label, children }: { label: string; children: string }) {
   const { t } = useLingui();
   return (
-    <Pressable
-      accessibilityRole="button"
+    <EllaIconButton
       accessibilityLabel={t`About ${label}`}
       accessibilityHint={children}
       onPress={() => Alert.alert(label, children)}
@@ -15,16 +15,17 @@ export function InfoButton({ label, children }: { label: string; children: strin
         marginStart: -4,
         minWidth: 24,
         minHeight: 24,
-        alignItems: "center",
-        justifyContent: "center",
+        paddingHorizontal: 0,
+        backgroundColor: "transparent",
       }}
-    >
-      <NativeSymbol
-        ios="questionmark.circle"
-        android="help-circle-outline"
-        size={14}
-        color={native.secondaryLabel}
-      />
-    </Pressable>
+      icon={
+        <NativeSymbol
+          ios="questionmark.circle"
+          android="help-circle-outline"
+          size={14}
+          color={native.secondaryLabel}
+        />
+      }
+    />
   );
 }

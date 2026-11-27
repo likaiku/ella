@@ -1,9 +1,10 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { ActivityMarkBot } from "../bots/activity-mark";
 import { ActivityMark } from "../bots/activity-mark";
+import { EllaButton } from "../ui/beui/ella-button";
 import { ScrollToBottomButton } from "./scroll-to-bottom-button";
 
 /** The bots still working on a reply, under the newest message. */
@@ -34,29 +35,17 @@ export function ThreadWorkingFooter({
 }
 
 export function LoadEarlierButton({ loading, onPress }: { loading: boolean; onPress: () => void }) {
-  const tokens = mobileTokens();
   const { t } = useLingui();
   return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={loading}
+    <EllaButton
+      label={t`Load earlier messages`}
+      loading={loading}
+      accessibilityHint={loading ? t`Loading…` : undefined}
       onPress={onPress}
-      style={{
-        alignSelf: "center",
-        alignItems: "center",
-        flexDirection: "row",
-        gap: 8,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-      }}
-    >
-      {loading ? (
-        <ActivityIndicator color={tokens.mutedForeground} accessibilityLabel={t`Loading…`} />
-      ) : null}
-      <Text style={{ color: tokens.mutedForeground, fontSize: 13 }}>
-        {t`Load earlier messages`}
-      </Text>
-    </Pressable>
+      variant="ghost"
+      size="sm"
+      className="self-center"
+    />
   );
 }
 

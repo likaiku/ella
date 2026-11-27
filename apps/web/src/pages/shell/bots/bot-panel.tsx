@@ -1,16 +1,18 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   Bot,
-  BotAvatarSet,
   ComputerMode,
   ModelCatalogEntry,
   ThinkingLevel,
 } from "@ella/contracts";
-import { BOT_NAME_MAX_LENGTH, isBuiltinToolName, resolveBotAvatarSet } from "@ella/contracts";
+import { BOT_NAME_MAX_LENGTH, isBuiltinToolName } from "@ella/contracts";
 import { botModelState, modelOptionKey } from "@ella/core";
 import { localizeModelEntry } from "@ella/i18n/model-provider";
 import {
+  BeuiCollapsibleIndicator,
   Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -18,6 +20,7 @@ import {
   Input,
   SectionHeading,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
@@ -93,7 +96,6 @@ export function BotSettings({
     description?: string;
     instructions?: string;
     color?: string;
-    avatarSet?: BotAvatarSet;
     notifyOnFinish?: boolean;
     computerMode?: ComputerMode;
     autoSpeak?: boolean;
@@ -130,14 +132,12 @@ export function BotSettings({
   // voice change treats that stale text as an edit and overwrites instructions.
   const savedDescriptionRef = useRef(bot.description ?? "");
   const [color, setColor] = useState(bot.color);
-  const [avatarSet, setAvatarSet] = useState(() => resolveBotAvatarSet(bot.avatarSet));
   const [notifyOnFinish, setNotifyOnFinish] = useState(bot.notifyOnFinish ?? true);
   const acceptedAutomatic = useRef({
     color: bot.color,
-    avatarSet: resolveBotAvatarSet(bot.avatarSet),
     notifyOnFinish: bot.notifyOnFinish ?? true,
   });
-  const automaticRevision = useRef({ color: 0, avatarSet: 0, notifyOnFinish: 0 });
+  const automaticRevision = useRef({ color: 0, notifyOnFinish: 0 });
   const [computerMode, setComputerMode] = useState(bot.computerMode);
   const [autoSpeak, setAutoSpeak] = useState(bot.autoSpeak);
   const [crossSpaceCommunication, setCrossSpaceCommunication] = useState(
@@ -234,7 +234,6 @@ export function BotSettings({
         name?: string;
         description?: string;
         color?: string;
-        avatarSet?: BotAvatarSet;
         notifyOnFinish?: boolean;
         fleetManagement?: boolean;
         crossSpaceCommunication?: boolean;
@@ -242,7 +241,7 @@ export function BotSettings({
         disabledBuiltinTools?: string[];
         baseDisabledBuiltinTools?: string[];
       },
-      revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
+      revisions?: { color: number; notifyOnFinish: number },
     ) => Promise<void>
   >(async () => undefined);
   // The panel can open on a cached bot. When a newer copy arrives, every field not edited since
@@ -259,12 +258,9 @@ export function BotSettings({
     const accepted = acceptedAutomatic.current;
     const nextNotify = bot.notifyOnFinish ?? true;
     if (color === accepted.color) setColor(bot.color);
-    const nextAvatarSet = resolveBotAvatarSet(bot.avatarSet);
-    if (avatarSet === accepted.avatarSet) setAvatarSet(nextAvatarSet);
     if (notifyOnFinish === accepted.notifyOnFinish) setNotifyOnFinish(nextNotify);
     acceptedAutomatic.current = {
       color: bot.color,
-      avatarSet: nextAvatarSet,
       notifyOnFinish: nextNotify,
     };
     const saved = JSON.parse(savedAdvanced) as unknown[];
@@ -296,7 +292,6 @@ export function BotSettings({
       name?: string;
       description?: string;
       color?: string;
-      avatarSet?: BotAvatarSet;
       notifyOnFinish?: boolean;
       fleetManagement?: boolean;
       crossSpaceCommunication?: boolean;
@@ -304,7 +299,7 @@ export function BotSettings({
       disabledBuiltinTools?: string[];
       baseDisabledBuiltinTools?: string[];
     },
-    revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
+    revisions?: { color: number; notifyOnFinish: number },
   ) {
     try {
       setSaving(true);
@@ -327,7 +322,6 @@ export function BotSettings({
         patchOverrides?.description !== undefined ? patchOverrides.description : description
       ).trim();
       const nextColor = patchOverrides?.color !== undefined ? patchOverrides.color : color;
-      const nextAvatarSet = patchOverrides?.avatarSet ?? avatarSet;
       const nextNotify =
         patchOverrides?.notifyOnFinish !== undefined
           ? patchOverrides.notifyOnFinish
@@ -341,10 +335,6 @@ export function BotSettings({
         ...botProfilePatch(savedDescriptionRef.current, nextDescription),
         // Unchanged color stays off the wire so a legacy named value cannot fail a name save.
         ...(nextColor !== acceptedAutomatic.current.color ? { color: nextColor } : {}),
-        ...(patchOverrides?.avatarSet !== undefined ||
-        nextAvatarSet !== acceptedAutomatic.current.avatarSet
-          ? { avatarSet: nextAvatarSet }
-          : {}),
         notifyOnFinish: nextNotify,
         computerMode,
         autoSpeak,
@@ -396,7 +386,6 @@ export function BotSettings({
       }
       acceptedAutomatic.current = {
         color: nextColor,
-        avatarSet: nextAvatarSet,
         notifyOnFinish: nextNotify,
       };
       if (nextName) savedNameRef.current = nextName;
@@ -408,11 +397,6 @@ export function BotSettings({
         revisions?.color === automaticRevision.current.color
       )
         setColor(acceptedAutomatic.current.color);
-      if (
-        patchOverrides?.avatarSet !== undefined &&
-        revisions?.avatarSet === automaticRevision.current.avatarSet
-      )
-        setAvatarSet(acceptedAutomatic.current.avatarSet);
       if (
         patchOverrides?.notifyOnFinish !== undefined &&
         revisions?.notifyOnFinish === automaticRevision.current.notifyOnFinish
@@ -459,7 +443,6 @@ export function BotSettings({
     name?: string;
     description?: string;
     color?: string;
-    avatarSet?: BotAvatarSet;
     notifyOnFinish?: boolean;
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
@@ -471,7 +454,6 @@ export function BotSettings({
     // queued work reads the latest field values, not a stale render closure.
     pendingSavesRef.current += 1;
     if (patchOverrides?.color !== undefined) automaticRevision.current.color += 1;
-    if (patchOverrides?.avatarSet !== undefined) automaticRevision.current.avatarSet += 1;
     if (patchOverrides?.notifyOnFinish !== undefined) automaticRevision.current.notifyOnFinish += 1;
     const revisions = { ...automaticRevision.current };
     const queuedPatch =
@@ -574,14 +556,9 @@ export function BotSettings({
               identity={bot.id}
               status={bot.status}
               size={76}
-              avatarSet={avatarSet}
-              onChange={(newColor, nextAvatarSet) => {
+              onChange={(newColor) => {
                 setColor(newColor);
-                if (nextAvatarSet !== undefined) setAvatarSet(nextAvatarSet);
-                void enqueueSave({
-                  color: newColor,
-                  ...(nextAvatarSet !== undefined ? { avatarSet: nextAvatarSet } : {}),
-                });
+                void enqueueSave({ color: newColor });
               }}
             />
           </div>
@@ -615,14 +592,15 @@ export function BotSettings({
             <PanelSection
               label={
                 routineCount > ROUTINE_PREVIEW_COUNT ? (
-                  <button
-                    type="button"
+                  <Button
+                    variant="text"
+                    size="xs"
                     onClick={() => onViewChange?.("routines")}
-                    className="flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    className="gap-1 rounded-sm"
                   >
                     <Trans>Routines</Trans>
                     <ChevronRight aria-hidden="true" className="size-3.5 rtl:rotate-180" />
-                  </button>
+                  </Button>
                 ) : (
                   <Trans>Routines</Trans>
                 )
@@ -651,24 +629,22 @@ export function BotSettings({
             <ScratchpadSection botId={bot.id} />
           </Suspense>
         </ErrorBoundary>
-        <div className="mt-6" data-testid="bot-settings-advanced">
+        <Collapsible
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          className="mt-6"
+          data-testid="bot-settings-advanced"
+        >
           <SectionHeading variant="label" className="flex min-h-6 items-center">
-            <button
-              type="button"
-              aria-expanded={settingsOpen}
-              aria-controls={`${ids}-settings`}
-              onClick={() => setSettingsOpen((open) => !open)}
-              className="-my-2 flex min-h-10 w-full items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
+            <CollapsibleTrigger className="-my-2 flex min-h-10 w-full items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
               <Trans>Settings</Trans>
-              <ChevronDown
-                aria-hidden="true"
-                className={`size-3.5 transition-transform ${settingsOpen ? "rotate-180" : ""}`}
-              />
-            </button>
+              <BeuiCollapsibleIndicator open={settingsOpen} className="flex">
+                <ChevronDown aria-hidden="true" className="size-3.5 rotate-180" />
+              </BeuiCollapsibleIndicator>
+            </CollapsibleTrigger>
           </SectionHeading>
           {/* Stays mounted so an instructions or description draft survives folding it away. */}
-          <div id={`${ids}-settings`} hidden={!settingsOpen} className="space-y-6 pt-2">
+          <CollapsibleContent id={`${ids}-settings`} keepMounted className="space-y-6 pt-2">
             <SettingsCard>
               <ModelRow
                 ids={ids}
@@ -779,8 +755,8 @@ export function BotSettings({
                 }}
               />
             ) : null}
-          </div>
-        </div>
+          </CollapsibleContent>
+        </Collapsible>
         {error ? <p className="mt-2 text-body-sm text-destructive">{error}</p> : null}
       </div>
     </div>
@@ -823,7 +799,8 @@ function InlineProfileField({
       aria-label={label}
       value={draft}
       maxLength={maxLength}
-      className={`h-auto border-transparent bg-transparent p-0 text-center shadow-none ${className}`}
+      style={{ height: "auto" }}
+      className={`border-transparent bg-transparent p-0 text-center shadow-none ${className}`}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commit}
       onKeyDown={(event) => {
@@ -842,10 +819,11 @@ function InlineProfileField({
       }}
     />
   ) : (
-    <button
-      type="button"
+    <Button
+      variant="text"
+      size="inline"
       aria-label={editLabel}
-      className={`min-w-0 max-w-full cursor-text break-words rounded px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring ${className}`}
+      className={`min-w-0 max-w-full cursor-text break-words rounded px-2 focus-visible:ring-2 focus-visible:ring-ring ${className}`}
       onClick={() => {
         cancelled.current = false;
         setDraft(value);
@@ -853,6 +831,6 @@ function InlineProfileField({
       }}
     >
       {value}
-    </button>
+    </Button>
   );
 }

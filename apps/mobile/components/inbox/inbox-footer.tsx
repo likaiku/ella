@@ -1,9 +1,9 @@
-import { useLingui } from "@lingui/react/macro";
 import { connectedAppMarks } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { usePathname, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useThemedStyles } from "../../lib/native/native";
@@ -11,6 +11,7 @@ import { queryClient, rpcQuery } from "../../lib/query/query";
 import { ConnectorIcon } from "../integrations/connector-icon";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaIconButton } from "../ui/beui/ella-button";
 import { createInboxStyles } from "./inbox-styles";
 
 const INTEGRATIONS_PATH = "/integrations";
@@ -48,42 +49,35 @@ export function InboxFooter({
         style={inboxStyles.headerCircle}
         fallbackStyle={inboxStyles.headerFill}
       >
-        <Pressable
-          accessibilityRole="button"
+        <EllaIconButton
           accessibilityLabel={t`Account`}
           onPress={() => router.push("/account")}
-          hitSlop={4}
-          style={({ pressed }) => [
-            inboxStyles.headerButton,
-            pressed && inboxStyles.headerButtonActive,
-          ]}
-        >
-          <Text style={inboxStyles.profileInitials}>{initial}</Text>
-        </Pressable>
+          icon={<Text style={inboxStyles.profileInitials}>{initial}</Text>}
+          style={inboxStyles.headerButton}
+        />
       </GlassSurface>
       <GlassSurface shape="capsule" style={styles.apps} fallbackStyle={inboxStyles.headerFill}>
-        <Pressable
-          accessibilityRole="button"
+        <EllaIconButton
           accessibilityLabel={t`Connect apps`}
           onPress={() => router.push(INTEGRATIONS_PATH)}
-          hitSlop={4}
-          style={({ pressed }) => [styles.appsButton, pressed && inboxStyles.headerButtonActive]}
-        >
-          {marks.length > 0 ? (
-            <>
-              {marks.map((mark, index) => (
-                <View key={mark.name} style={[styles.mark, index > 0 && styles.overlap]}>
-                  <ConnectorIcon name={mark.name} logo={mark.logo} size={MARK_SIZE} />
+          style={styles.appsButton}
+          icon={
+            marks.length > 0 ? (
+              <>
+                {marks.map((mark, index) => (
+                  <View key={mark.name} style={[styles.mark, index > 0 && styles.overlap]}>
+                    <ConnectorIcon name={mark.name} logo={mark.logo} size={MARK_SIZE} />
+                  </View>
+                ))}
+                <View style={[styles.mark, styles.plus, styles.overlap]}>
+                  <NativeSymbol ios="plus" android="add" size={14} />
                 </View>
-              ))}
-              <View style={[styles.mark, styles.plus, styles.overlap]}>
-                <NativeSymbol ios="plus" android="add" size={14} />
-              </View>
-            </>
-          ) : (
-            <NativeSymbol ios="square.grid.2x2" android="apps-outline" size={18} />
-          )}
-        </Pressable>
+              </>
+            ) : (
+              <NativeSymbol ios="square.grid.2x2" android="apps-outline" size={18} />
+            )
+          }
+        />
       </GlassSurface>
     </View>
   );

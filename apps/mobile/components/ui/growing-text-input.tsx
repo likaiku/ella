@@ -45,6 +45,8 @@ export function GrowingTextInput({
       >
         {`${value || placeholder || ""}\u200b`}
       </Text>
+      {/* Native growing-editor boundary: the invisible intrinsic-height copy and the absolute
+          editor must share font metrics; a fixed BEUI form field cannot size this surface. */}
       <TextInput
         accessibilityLabel={label}
         value={value}

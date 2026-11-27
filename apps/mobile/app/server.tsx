@@ -3,12 +3,13 @@ import { serverHeadersFromRows } from "@ella/contracts";
 import { useLingui } from "@lingui/react/macro";
 import { Stack, useRouter } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { HeaderRowsEditor } from "../components/integrations/header-rows-editor";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { cancelHeaderOptions, trailingHeaderOptions } from "../components/native/sheet-header";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import { EllaInput } from "../components/ui/beui/ella-input";
 import { LongPressMenu } from "../components/ui/long-press-menu";
 import { currentApiBase } from "../lib/api/api";
 import { resetApiBase, saveApiBase } from "../lib/api/api-server";
@@ -169,7 +170,7 @@ export default function ServerScreen() {
           contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 12, paddingBottom: 24 }}
           keyboardShouldPersistTaps="handled"
         >
-          <TextInput
+          <EllaInput
             testID="server-address"
             accessibilityLabel={t`Server`}
             autoCapitalize="none"
@@ -184,9 +185,9 @@ export default function ServerScreen() {
             placeholder={defaultApiBase()}
             placeholderTextColor={tokens.mutedForeground}
             returnKeyType="go"
+            error={error ?? undefined}
+            classNames={{ field: "rounded-xl" }}
             style={{
-              backgroundColor: tokens.muted,
-              borderRadius: 13,
               padding: 16,
               color: tokens.foreground,
               fontSize: 16,

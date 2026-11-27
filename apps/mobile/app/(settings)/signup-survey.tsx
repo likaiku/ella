@@ -1,15 +1,8 @@
-import { useLingui } from "@lingui/react/macro";
 import type { SignupSurvey as SignupSurveyAnswers } from "@ella/contracts";
 import { signupSurveyAsksTeamSize } from "@ella/contracts";
+import { useLingui } from "@lingui/react/macro";
 import { useContext, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
 import {
@@ -17,6 +10,7 @@ import {
   SettingsRow,
   useStackedSettings,
 } from "../../components/settings/settings-group";
+import { EllaInput } from "../../components/ui/beui/ella-input";
 import { MenuPickerMenu } from "../../components/ui/menu-picker";
 import type { SignupSurveyTeamSize } from "../../lib/auth/signup-survey";
 import { SIGNUP_SURVEY_TEAM_SIZE_CHOICES, signupSurveyAnswers } from "../../lib/auth/signup-survey";
@@ -88,7 +82,7 @@ export default function SignupSurvey() {
           ) : null}
         </SettingsGroup>
         <SettingsGroup label={t`How did you hear about us?`}>
-          <TextInput
+          <EllaInput
             accessibilityLabel={t`How did you hear about us?`}
             maxLength={500}
             onChangeText={setSource}
@@ -97,13 +91,14 @@ export default function SignupSurvey() {
           />
         </SettingsGroup>
         <SettingsGroup label={t`What do you most want Ella to help with?`}>
-          <TextInput
+          <EllaInput
             accessibilityLabel={t`What do you most want Ella to help with?`}
             maxLength={2000}
             multiline
             onChangeText={setReason}
             placeholder={t`Optional`}
             placeholderTextColor={native.tertiaryLabel}
+            classNames={{ field: "rounded-xl" }}
             style={[styles.input, styles.multiline]}
             textAlignVertical="top"
             value={reason}

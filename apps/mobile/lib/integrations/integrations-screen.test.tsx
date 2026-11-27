@@ -65,6 +65,17 @@ vi.mock("../appearance/appearance", () => ({
   mobileTokens: () => ({ destructive: "red", success: "green", warning: "orange" }),
 }));
 vi.mock("../native/native", () => ({
+  useMobileTokens: () => ({
+    primary: "#111",
+    primaryForeground: "#fff",
+    mutedForeground: "#666",
+    border: "#ddd",
+    destructive: "#c00",
+    destructiveFill: "#c00",
+    destructiveForeground: "#fff",
+    link: "#06c",
+  }),
+
   native: {},
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
@@ -170,6 +181,15 @@ vi.mock("react-native", () => {
     <div data-testid={testID}>{children}</div>
   );
   return {
+    Platform: {
+      OS: "ios",
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+    },
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      announceForAccessibility: () => undefined,
+    },
     ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel?: string }) => (
       <div role="progressbar" aria-label={accessibilityLabel} />
     ),

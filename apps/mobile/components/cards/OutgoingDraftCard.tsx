@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@ella/contracts";
 import {
   OutgoingDraftValues,
@@ -6,15 +5,18 @@ import {
   outgoingDraftPresentation,
 } from "@ella/contracts";
 import { typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
-import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaButton } from "../ui/beui/ella-button";
+import { EllaCard } from "../ui/beui/ella-card";
+import { EllaInput } from "../ui/beui/ella-input";
 
 export function OutgoingDraftCard({
   block,
@@ -53,7 +55,7 @@ export function OutgoingDraftCard({
   const editable = Boolean(open && !answer.pending);
 
   return (
-    <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
+    <EllaCard style={[styles.card, { borderColor: tokens.border }]}>
       <View style={styles.content}>
         <View style={styles.header}>
           <NativeSymbol
@@ -73,14 +75,13 @@ export function OutgoingDraftCard({
         ) : null}
         {shown.kind === "email" ? (
           open && values.kind === "email" ? (
-            <TextInput
+            <EllaInput
               accessibilityLabel={t`Subject`}
               placeholder={t`Subject`}
-              placeholderTextColor={tokens.mutedForeground}
               value={values.subject}
               onChangeText={(subject) => setValues({ ...values, subject })}
-              style={[styles.input, ...subjectStyle]}
-              editable={editable}
+              style={subjectStyle}
+              disabled={!editable}
             />
           ) : shown.subject ? (
             <Text style={subjectStyle}>{shown.subject}</Text>
@@ -89,7 +90,7 @@ export function OutgoingDraftCard({
         <View style={[styles.recipient, { borderBottomColor: tokens.border }]}>
           <Text style={caption}>{toLabel}</Text>
           {open ? (
-            <TextInput
+            <EllaInput
               accessibilityLabel={toLabel}
               keyboardType={isEmail ? "email-address" : "default"}
               autoCapitalize="none"
@@ -97,7 +98,9 @@ export function OutgoingDraftCard({
               multiline
               value={values.to}
               onChangeText={(to) => setValues({ ...values, to })}
-              style={[styles.input, styles.recipientValue, ...body]}
+              classNames={{ field: "rounded-none border-transparent bg-transparent" }}
+              containerStyle={styles.recipientValue}
+              style={[styles.input, ...body, { backgroundColor: "transparent" }]}
               editable={editable}
             />
           ) : (
@@ -105,13 +108,14 @@ export function OutgoingDraftCard({
           )}
         </View>
         {open ? (
-          <TextInput
+          <EllaInput
             accessibilityLabel={t`Message`}
             placeholder={t`Message`}
             placeholderTextColor={tokens.mutedForeground}
             value={values.body}
             onChangeText={(body) => setValues({ ...values, body })}
-            style={[styles.input, styles.message, ...body]}
+            classNames={{ field: "rounded-xl border-transparent bg-transparent" }}
+            style={[styles.input, styles.message, ...body, { backgroundColor: "transparent" }]}
             editable={editable}
             multiline
           />
@@ -124,15 +128,15 @@ export function OutgoingDraftCard({
       >
         {open && runId ? (
           <>
-            <NativeActionButton
+            <EllaButton
               label={t`Discard`}
-              prominence="quiet"
+              variant="ghost"
               disabled={answer.pending}
               onPress={() => answer.run({ runId, answer: "deny" })}
             />
-            <NativeActionButton
+            <EllaButton
               label={t`Send`}
-              busy={answer.pending && answer.input?.answer !== "deny"}
+              loading={answer.pending && answer.input?.answer !== "deny"}
               disabled={answer.pending || !OutgoingDraftValues.safeParse(values).success}
               onPress={() => answer.run({ runId, answer: outgoingDraftAnswer(values) })}
             />
@@ -154,7 +158,7 @@ export function OutgoingDraftCard({
           {errorText(answer.error, t`Couldn’t submit the draft`)}
         </Text>
       ) : null}
-    </View>
+    </EllaCard>
   );
 }
 

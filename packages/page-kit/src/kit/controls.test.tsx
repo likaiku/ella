@@ -318,17 +318,18 @@ describe("controls", () => {
         options={[{ value: "eu", label: "Europe" }, "Asia"]}
       />,
     );
-    const select = q<HTMLSelectElement>("select")!;
+    const select = q<HTMLElement>('[role="combobox"]')!;
     expect(q<HTMLLabelElement>("label")!.htmlFor).toBe(select.id);
-    expect(select.selectedOptions[0]!.textContent).toBe("Choose a region");
-    act(() => {
-      select.value = "Asia";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    expect(select.textContent).toContain("Choose a region");
+    click(select);
+    const asia = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (option) => option.textContent === "Asia",
+    )!;
+    click(asia);
     expect(onChange).toHaveBeenCalledWith("Asia");
     view.rerender(<Select value="eu" options={[{ value: "eu", label: "Europe" }]} disabled />);
-    expect(q<HTMLSelectElement>("select")!.selectedOptions[0]!.textContent).toBe("Europe");
-    expect(q<HTMLSelectElement>("select")!.disabled).toBe(true);
+    expect(q<HTMLElement>('[role="combobox"]')!.textContent).toContain("Europe");
+    expect(q<HTMLElement>('[role="combobox"]')!.hasAttribute("disabled")).toBe(true);
     expect(host.textContent).not.toContain("Choose a region");
   });
 
@@ -370,16 +371,21 @@ describe("controls", () => {
         <Checkbox label="Paid" value={true} />
       </>,
     );
-    const [on, off] = host.querySelectorAll<HTMLInputElement>('[role="switch"]');
-    expect(on!.checked).toBe(false);
+    const [on, off] = host.querySelectorAll<HTMLElement>('[role="switch"]');
+    expect(on!.getAttribute("aria-checked")).toBe("false");
     click(on!);
     expect(onChange).toHaveBeenCalledWith(true);
     click(off!);
     expect(onChange).toHaveBeenCalledTimes(1);
-    const box = q<HTMLInputElement>('.rk-checkbox input[type="checkbox"]')!;
-    expect(box.checked).toBe(true);
-    expect(box.disabled).toBe(true);
+    const box = q<HTMLElement>('.rk-checkbox [role="checkbox"]')!;
+    expect(box.getAttribute("aria-checked")).toBe("true");
     expect(box.getAttribute("aria-readonly")).toBe("true");
+    expect(box.getAttribute("aria-disabled")).toBe("true");
+    const input = q<HTMLInputElement>('.rk-checkbox input[type="checkbox"]')!;
+    expect(input.disabled).toBe(true);
+    click(box);
+    expect(input.checked).toBe(true);
+    expect(box.getAttribute("aria-checked")).toBe("true");
   });
 
   it("shows segment counts and keeps the chosen segment when there are too many to list", () => {

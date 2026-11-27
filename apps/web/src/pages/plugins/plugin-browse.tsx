@@ -39,8 +39,8 @@ export function PluginBrowse({
   state: PluginConnections;
   tileContext: TileContext;
   onOpenPlugin: (selection: PluginSelection) => void;
-  /** Whether the public marketplace, and the form that submits to it, are shown. */
-  showSubmit: boolean;
+  /** Whether the public marketplace's submit link is shown; a self-hosted screen leaves it out. */
+  showSubmit?: boolean;
   /** Opens the public MCP catalog searched for the query. */
   onSearchPublic: (query: string) => void;
 }) {
@@ -203,9 +203,10 @@ export function PluginBrowse({
   function renderPublicCatalogRow(query: string) {
     return (
       <div className={`mt-2 ${ROW_SHELL} ${ROW_HOVER}`}>
-        <button
-          type="button"
-          className={ROW_BUTTON}
+        <Button
+          variant="ghost"
+          size="xl"
+          className={`${ROW_BUTTON} justify-start rounded-none px-0 font-normal`}
           onClick={() => {
             onSearchPublic(query);
           }}
@@ -216,7 +217,7 @@ export function PluginBrowse({
           <span className="min-w-0 flex-1 truncate text-body-lg font-medium text-foreground">
             <Trans>Search MCP servers for “{query}”</Trans>
           </span>
-        </button>
+        </Button>
       </div>
     );
   }

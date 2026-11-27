@@ -1,29 +1,21 @@
 import { useNow } from "@ella/chat-ui/hooks";
-import { cn } from "@ella/ui-web";
+import {
+  BeuiFadeUp,
+  BeuiLoaderDotMatrix,
+  BeuiSuccessMark,
+  Card,
+  cn,
+  TextShimmer,
+} from "@ella/ui-web";
 import { useState } from "react";
-import "./beautiful-ui.css";
 
-/* Beautiful UI primitives — hand-ported from beautifului.dev
-   (github.com/TurboKach/ai-native-react-components, MIT © 2026 Turbo).
-   The upstream components are demo showcases; these ports keep their visual
-   and motion language (pixel-grid loader, shimmer sweep, pop-in success) and
-   expose real props. */
+/* BEUI AI primitives. Motion and reduced-motion behavior come from the shared
+   vendored source in @ella/ui-web; these wrappers retain Ella's labels/timers. */
 
 /** A light sweep travelling across a text label. */
 export function Shimmer({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="bg-linear-to-r from-muted-foreground from-35% via-foreground via-50% to-muted-foreground to-65% bg-size-[200%_100%] bg-clip-text text-transparent motion-safe:animate-[bui-shimmer-text_1.4s_linear_infinite] motion-reduce:bg-none motion-reduce:text-muted-foreground">
-      {children}
-    </span>
-  );
+  return <TextShimmer className="text-body font-medium">{children}</TextShimmer>;
 }
-
-// Chevron wavefront: each 3×3 cell fires by column distance from the center row.
-const CHEVRON_DELAYS = Array.from({ length: 9 }, (_, i) => {
-  const row = Math.floor(i / 3);
-  const column = i % 3;
-  return (column + Math.abs(row - 1)) * 90;
-});
 
 /** Format wall-clock seconds since `startedAtMs` as `0.0s` / `1m 2.3s`. */
 export function formatElapsed(startedAtMs: number, nowMs: number): string {
@@ -45,15 +37,7 @@ function DefaultLoadingState({ label, startedAt }: { label: string; startedAt?: 
   const elapsed = useElapsed(startedAt);
   return (
     <>
-      <span aria-hidden className="grid grid-cols-[repeat(3,4px)] gap-[1.5px]">
-        {CHEVRON_DELAYS.map((delay, i) => (
-          <span
-            key={i}
-            className="h-[4px] w-[4px] rounded-[1px] bg-foreground opacity-15 motion-safe:animate-[bui-pixel-on_650ms_ease-in-out_infinite]"
-            style={{ animationDelay: `${delay}ms` }}
-          />
-        ))}
-      </span>
+      <BeuiLoaderDotMatrix size={14} speed={0.65} className="text-foreground" />
       <span className="text-body font-medium">
         <Shimmer>{label}</Shimmer>
       </span>
@@ -81,39 +65,25 @@ export function LoadingState({
     );
   }
   return (
-    <span className="flex w-fit items-center gap-2.5">
+    <span role="status" aria-label={label} className="flex w-fit items-center gap-2.5">
       <DefaultLoadingState label={label} startedAt={startedAt} />
     </span>
   );
 }
 
-/** Pop-in green check with a fading-up label — the approval-card success beat. */
+/** BEUI check entrance with its upward-reveal label. */
 export function SuccessPop({ label }: { label: string }) {
   return (
     <span role="status" className="flex items-center gap-2">
-      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-success text-background motion-safe:animate-[bui-pop-in_300ms_cubic-bezier(0.23,1,0.32,1)_both]">
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden
-        >
-          <path d="M20 6L9 17l-5-5" />
-        </svg>
-      </span>
-      <span className="text-body-sm font-medium text-foreground motion-safe:animate-[bui-fade-up_350ms_cubic-bezier(0.23,1,0.32,1)_100ms_both]">
-        {label}
-      </span>
+      <BeuiSuccessMark />
+      <BeuiFadeUp className="text-body-sm font-medium text-foreground">{label}</BeuiFadeUp>
     </span>
   );
 }
 
-/** Card shell for every card in the chat. */
+/** BEUI-backed card shell; callers keep ownership of their spacing and surface. */
 export function BuiCard({ className, ...props }: React.ComponentPropsWithoutRef<"div">) {
-  return <div {...props} className={cn("rounded-2xl bg-card", className)} />;
+  return (
+    <Card className={cn("gap-0 rounded-2xl border-0 bg-card py-0 ring-0", className)} {...props} />
+  );
 }

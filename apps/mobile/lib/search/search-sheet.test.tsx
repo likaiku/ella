@@ -26,7 +26,10 @@ const state = vi.hoisted(() => ({
   dismiss: vi.fn(),
   alert: vi.fn(),
   announce: vi.fn(),
-  platform: { OS: "ios" },
+  platform: {
+    OS: "ios",
+    select: (values: Record<string, unknown>) => values.ios ?? values.default,
+  },
 }));
 const bot = {
   id: "bot-a",
@@ -97,6 +100,17 @@ vi.mock("../appearance/appearance", () => ({
   resolveMobileAppearance: () => "dark",
 }));
 vi.mock("../native/native", () => ({
+  useMobileTokens: () => ({
+    primary: "#111",
+    primaryForeground: "#fff",
+    mutedForeground: "#666",
+    border: "#ddd",
+    destructive: "#c00",
+    destructiveFill: "#c00",
+    destructiveForeground: "#fff",
+    link: "#06c",
+  }),
+
   native: {},
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -126,7 +140,12 @@ vi.mock("../../components/native/glass-icon-button", () => ({
   ),
 }));
 vi.mock("react-native", () => ({
-  AccessibilityInfo: { announceForAccessibility: state.announce },
+  AccessibilityInfo: {
+    announceForAccessibility: state.announce,
+    addEventListener: () => ({ remove: () => undefined }),
+    removeEventListener: () => undefined,
+    isReduceMotionEnabled: async () => false,
+  },
   Platform: state.platform,
   Alert: { alert: state.alert },
   StyleSheet: { create: (styles: unknown) => styles },

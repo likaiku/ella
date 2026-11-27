@@ -66,6 +66,10 @@ vi.mock("../../lib/native/native", () => ({
   useMobileTokens: () => ({ foreground: "foreground", mutedForeground: "muted" }),
 }));
 
+vi.mock("../ui/beui/ella-card", async () => {
+  const { Pressable, View } = await import("react-native");
+  return { EllaCard: Pressable ?? View };
+});
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 
 import type { VoiceChatGroup } from "@ella/core";
@@ -228,6 +232,7 @@ describe("VoiceChatCard", () => {
       turn?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
     });
     expect(started).toEqual(["m1"]);
+    expect(turn?.onclick).toBeNull();
     // Screen readers cannot long-press: the same turn offers the action instead.
     await act(async () => {
       turn?.focus();

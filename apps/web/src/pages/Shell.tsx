@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   AgentSkillCatalogEntry,
   Bot,
@@ -6,7 +5,7 @@ import type {
   ThreadMessage,
   VoiceStatus,
 } from "@ella/contracts";
-import { DEFAULT_NEW_BOT_AVATAR_SET, hasLab } from "@ella/contracts";
+import { hasLab } from "@ella/contracts";
 import {
   activeThreadRuns,
   answerableAskMessageIds,
@@ -26,6 +25,7 @@ import {
 import type { GroupAvatarMember } from "@ella/ui-web";
 import { Button } from "@ella/ui-web";
 import { useIsMobile } from "@ella/ui-web/hooks/use-mobile";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import {
@@ -184,7 +184,7 @@ function SpaceShell() {
     botSections,
     spaces,
     setSpaces,
-    firstBotDue,
+    firstBotOnboardingDue,
     archivedBots,
     archivedGroups,
     initialBotsLoaded,
@@ -710,8 +710,7 @@ function SpaceShell() {
     integrationsOpen: overlay?.kind === "integrations",
     initialBotsLoaded,
   });
-  // Not while the shell is leaving: a roster with nothing anywhere is on its way to onboarding,
-  // and a reopened group chat is on its way to that group.
+  // A reopened group chat takes precedence over the empty chat state.
   const showNewBotPrompt =
     initialBotsLoaded &&
     bots.length === 0 &&
@@ -721,8 +720,7 @@ function SpaceShell() {
       archivedBots.length > 0 ||
       archivedGroups.length > 0 ||
       spaces.some((space) => space.hasContent) ||
-      // Someone who has chatted before, in a new organization: nothing is on its way to them.
-      !firstBotDue);
+      !firstBotOnboardingDue);
   const shellReady =
     initialBotsLoaded &&
     (inGroup
@@ -946,6 +944,7 @@ function SpaceShell() {
       computer:
         bootstrapMe?.computerSettingsEnabled === true &&
         computersAreUnavailable(bootstrapMe?.sandboxProvider),
+      agents: Boolean(desktopBridge()),
       billing: bootstrapMe?.billingEnabled === true,
       updates: Boolean(desktopBridge()?.update),
       labs: Boolean(bootstrapMe?.labsAvailable.length),
@@ -1477,7 +1476,6 @@ function SpaceShell() {
           openSpaceSettings={openSpaceSettings}
           closeMobileSidebar={() => setMobileSidebarOpen(false)}
           createBot={createBot}
-          botAvatarSet={bootstrapMe?.botAvatarSet ?? DEFAULT_NEW_BOT_AVATAR_SET}
           discardChatAttachments={composer.discardThreadAttachments}
           clearOpenThread={() => {
             thread.resetHistory();

@@ -1,7 +1,7 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { SpaceMemoryConfig } from "@ella/contracts";
 import {
   Button,
+  Card,
   Dialog,
   DialogClose,
   DialogContent,
@@ -13,6 +13,7 @@ import {
   Spinner,
   Toggle,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { XIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
@@ -189,7 +190,7 @@ export function MemorySettingsOverlay({
               <Spinner aria-label={t`Loading memory settings…`} />
             </p>
           ) : config ? (
-            <section className="rounded-xl border border-border px-4 py-4">
+            <Card className="gap-0 px-4 py-4">
               <div className="flex items-center justify-between gap-3">
                 <SectionHeading variant="heading">{nameOf(config.provider)}</SectionHeading>
                 <span className="text-body-sm text-success">
@@ -256,7 +257,7 @@ export function MemorySettingsOverlay({
                   </Button>
                 </div>
               )}
-            </section>
+            </Card>
           ) : !addingProvider ? (
             <Button
               variant="outline"
@@ -267,7 +268,7 @@ export function MemorySettingsOverlay({
               <Trans>Connect memory provider</Trans>
             </Button>
           ) : descriptor ? (
-            <section className="rounded-xl border border-border px-4 py-4">
+            <Card className="gap-0 px-4 py-4">
               <SectionHeading id={providerSelectId} variant="heading">
                 <Trans>Provider</Trans>
               </SectionHeading>
@@ -311,7 +312,7 @@ export function MemorySettingsOverlay({
                   </div>
                 }
               />
-            </section>
+            </Card>
           ) : (
             <p className="text-body-sm text-destructive">
               <Trans>The selected memory provider is not available in this build.</Trans>

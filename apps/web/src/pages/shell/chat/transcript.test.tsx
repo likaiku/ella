@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { useShellShortcuts } from "../shell-shortcuts";
+import { stubIntersectionObserver } from "../test-intersection-observer";
 import { Transcript } from "./transcript";
 
 const stableT = (strings: TemplateStringsArray, ...values: unknown[]) =>
@@ -31,6 +32,7 @@ let root: Root;
 let scrollRef: RefObject<HTMLDivElement | null>;
 
 beforeEach(() => {
+  stubIntersectionObserver();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.matchMedia ??= ((query: string) => ({
     matches: false,
@@ -147,6 +149,14 @@ function selectText(element: Element, text: string, notify = true) {
   window.getSelection()?.addRange(range);
   if (notify) act(() => document.dispatchEvent(new Event("selectionchange")));
 }
+
+it("renders a message jump highlight through the shared fade", () => {
+  const props = baseProps(history());
+  render({ ...props, scrollRequest: { messageId: "m2", nonce: 1 } });
+  const row = container.querySelector('[data-message-id="m2"]');
+  expect(row?.querySelector('[data-testid="jump-highlight"][data-beui="fade"]')).not.toBeNull();
+  expect(props.onScrollRequestHandled).toHaveBeenCalledOnce();
+});
 
 it("shares the armed quote action with the pill and replaces quotes on new selections", () => {
   vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux");

@@ -92,6 +92,12 @@ vi.mock("react-native-keyboard-controller", () => ({
   },
 }));
 vi.mock("react-native", () => ({
+  AccessibilityInfo: {
+    isReduceMotionEnabled: async () => false,
+    addEventListener: () => ({ remove: () => undefined }),
+    removeEventListener: () => undefined,
+    announceForAccessibility: () => undefined,
+  },
   findNodeHandle: () => 1,
   StyleSheet: { create: (styles: unknown) => styles },
   Text: ({ children }: { children: ReactNode }) => createElement("span", null, children),
@@ -115,6 +121,7 @@ vi.mock("react-native", () => ({
     get OS() {
       return mocks.platform;
     },
+    select: (values: Record<string, unknown>) => values.ios ?? values.default,
   },
   Keyboard: {
     addListener: (

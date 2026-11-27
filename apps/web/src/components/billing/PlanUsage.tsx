@@ -1,8 +1,8 @@
-import { useLingui } from "@lingui/react/macro";
 import type { PlanLimitWindow } from "@ella/contracts";
 import { modelCreditsUsd, planUsagePercent } from "@ella/contracts";
 import { formatTimeUntil } from "@ella/core";
-import { Progress } from "@ella/ui-web";
+import { Card, Progress } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useSpaceQueries } from "../../lib/query/query";
 import { useBilling } from "./SubscriptionGate";
@@ -98,8 +98,8 @@ export function PlanUsage() {
   const { plans, creditsUsd } = usePlanUsage();
   if (!plans.length && creditsUsd === null) return null;
   return (
-    <div className="mb-3 rounded-xl border border-border">
+    <Card className="mb-3 gap-0 p-0">
       <PlanUsageRows />
-    </div>
+    </Card>
   );
 }

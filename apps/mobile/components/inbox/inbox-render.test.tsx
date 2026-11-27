@@ -40,6 +40,12 @@ const ui = vi.hoisted(() => ({
   avatars: [] as string[],
   chevronStarts: [] as number[],
   chevronTargets: [] as number[],
+  cards: [] as Array<{
+    label?: string;
+    onPress?: () => void;
+    onLongPress?: () => void;
+    onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
+  }>,
   rpc: vi.fn(),
   alert: vi.fn(),
   spaceId: "space-a",
@@ -57,6 +63,11 @@ vi.mock("react-native", () => {
   const flatten = (style: unknown): CSSProperties =>
     Object.assign({}, ...[style].flat(Number.POSITIVE_INFINITY).filter(Boolean));
   return {
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      announceForAccessibility: () => undefined,
+    },
     Alert: { alert: ui.alert },
     AppState: {
       addEventListener: (_event: string, listener: (state: string) => void) => {
@@ -64,7 +75,10 @@ vi.mock("react-native", () => {
         return { remove: () => (ui.appStateListener = undefined) };
       },
     },
-    Platform: { OS: "ios" },
+    Platform: {
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+      OS: "ios",
+    },
     PlatformColor: (name: string) => name,
     StyleSheet: { create: <T,>(styles: T) => styles },
     useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
@@ -112,21 +126,70 @@ vi.mock("react-native", () => {
     ),
   };
 });
-vi.mock("react-native-reanimated", () => ({
-  default: { View: ({ children }: { children?: ReactNode }) => <div>{children}</div> },
-  Easing: { out: (easing: unknown) => easing, cubic: "cubic" },
-  ReduceMotion: { System: "system" },
-  useAnimatedStyle: (style: () => unknown) => style(),
-  useSharedValue: (value: number) => {
-    const [shared] = useState(() => {
+vi.mock("react-native-reanimated", async () => {
+  const shared = await import("../../test-support/reanimated-mock");
+  return {
+    ...shared,
+    useSharedValue: (value: number) => {
+      const [state] = useState(() => {
+        ui.chevronStarts.push(value);
+        return { value };
+      });
+      return state;
+    },
+    withTiming: (value: number) => {
+      ui.chevronTargets.push(value);
+      return value;
+    },
+  };
+});
+vi.mock("../ui/beui/ella-card", () => ({
+  EllaCard: ({
+    children,
+    accessibilityLabel,
+    accessibilityActions,
+    onPress,
+    onLongPress,
+    onAccessibilityAction,
+  }: {
+    children?: ReactNode;
+    accessibilityLabel?: string;
+    accessibilityActions?: Array<{ name: string }>;
+    onPress?: () => void;
+    onLongPress?: () => void;
+    onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
+  }) => {
+    ui.cards.push({
+      label: accessibilityLabel,
+      onPress,
+      onLongPress,
+      onAccessibilityAction,
+    });
+    return (
+      <button
+        type="button"
+        aria-label={accessibilityLabel}
+        data-actions={accessibilityActions?.map((action) => action.name).join(" ")}
+        onClick={onPress}
+      >
+        {children}
+      </button>
+    );
+  },
+}));
+vi.mock("../ui/beui/ella-motion", () => ({
+  MotionView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  useMotionStyle: (style: () => unknown) => style(),
+  useMotionTransition: (value: number) => {
+    const [motion] = useState(() => {
       ui.chevronStarts.push(value);
       return { value };
     });
-    return shared;
-  },
-  withTiming: (value: number) => {
-    ui.chevronTargets.push(value);
-    return value;
+    useEffect(() => {
+      ui.chevronTargets.push(value);
+      motion.value = value;
+    }, [motion, value]);
+    return motion;
   },
 }));
 vi.mock("@expo/ui/community/menu", () => ({
@@ -310,6 +373,7 @@ beforeEach(() => {
     avatars: [],
     chevronStarts: [],
     chevronTargets: [],
+    cards: [],
   });
   onRenderItem = undefined;
   container = document.createElement("div");
@@ -528,6 +592,27 @@ it("ties the pinned tiles' avatars to the pinned row, so they freeze when it scr
   const bot = { id: "bot-p", name: "Pinned", preview: "", pinned: true } as MobileBot;
   render(<List items={[{ type: "pinned", chats: [{ kind: "bot", bot }] }]} />);
   expect(container.querySelector('[data-row="pinned"] b[data-identity="bot-p"]')).not.toBeNull();
+});
+
+it("keeps pinned tiles' tap, long-press and screen-reader actions on the BEUI control", () => {
+  const bot = { id: "bot-p", name: "Pinned", preview: "", pinned: true } as MobileBot;
+  const opened = vi.fn();
+  const organized = vi.fn();
+  const action = vi.fn();
+  render(
+    <List
+      items={[{ type: "pinned", chats: [{ kind: "bot", bot }] }]}
+      options={{ openBot: opened, organizeBot: organized, botAction: action }}
+    />,
+  );
+  const card = ui.cards.find((item) => item.label === "Pinned");
+  expect(card).toBeDefined();
+  card?.onPress?.();
+  card?.onLongPress?.();
+  card?.onAccessibilityAction?.({ nativeEvent: { actionName: "unpin" } });
+  expect(opened).toHaveBeenCalledWith(bot);
+  expect(organized).toHaveBeenCalledWith(bot);
+  expect(action).toHaveBeenCalledWith("unpin", bot);
 });
 
 it("collapses a section from its heading and keeps the choice for the account", async () => {

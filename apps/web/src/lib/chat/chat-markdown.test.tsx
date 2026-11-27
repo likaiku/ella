@@ -47,8 +47,8 @@ describe("ChatMarkdown", () => {
 
     expect(html).not.toContain("<img");
     expect(html).not.toContain("images.example.test/p.gif");
-    expect(html).toContain(
-      '<button type="button" class="rk-chat-markdown-image" title="Q3 revenue">',
+    expect(html).toMatch(
+      /<button\b[^>]*\btype="button"[^>]*\bclass="[^"]*\brk-chat-markdown-image\b[^"]*"[^>]*\btitle="Q3 revenue"/,
     );
     expect(html).toContain(
       '<span>chart</span><span class="rk-chat-markdown-image-host">images.example.test</span></button>',
@@ -105,7 +105,7 @@ describe("ChatMarkdown", () => {
     const anchor = html.match(/<a\b[^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
     expect(anchor).not.toContain("<button");
     expect(anchor).toContain("ci.example.test");
-    expect(html).toContain('class="rk-chat-markdown-image"');
+    expect(html).toMatch(/class="[^"]*\brk-chat-markdown-image\b[^"]*"/);
     expect(html).toContain(">build</span>");
     expect(html).toContain("badge.example.test");
   });

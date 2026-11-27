@@ -25,14 +25,15 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(styles: T) => styles },
   View: (props: { children?: ReactNode }) => createElement("div", null, props.children),
 }));
-vi.mock("react-native-reanimated", () => ({
-  default: {
-    View: (props: { children?: ReactNode }) => createElement("div", null, props.children),
-  },
-  FadeIn: { duration: () => ({ reduceMotion: () => "fade-in" }) },
-  FadeOut: { duration: () => ({ reduceMotion: () => "fade-out" }) },
-  ReduceMotion: { System: "system" },
-}));
+vi.mock("react-native-reanimated", async () => {
+  const shared = await import("../../test-support/reanimated-mock");
+  return {
+    ...shared,
+    useReducedMotion: () => false,
+    useDerivedValue: (sample: () => unknown) => ({ value: sample() }),
+    useAnimatedReaction: () => undefined,
+  };
+});
 vi.mock("./unread-jump-pill", () => ({
   UNREAD_JUMP_PILL_HEIGHT: 38,
   UnreadJumpPill: () => null,
@@ -115,7 +116,7 @@ describe("useUnreadJumpPills", () => {
     const edge = (UnreadJumpOverlay(overlay.props) as ReactElement<{ children: ReactElement[] }>)
       .props.children[index];
     return edge as ReactElement<{
-      entering?: unknown;
+      enter?: unknown;
       exiting?: unknown;
       children: ReactElement<{ onPress: () => void; label: string; accessibilityLabel: string }>;
     }> | null;
@@ -128,8 +129,8 @@ describe("useUnreadJumpPills", () => {
     layOut("b", 100);
     viewport(100, 300);
     expect(below()?.props.children.props.accessibilityLabel).toBe("1 unread, below");
-    expect(below()?.props.entering).toBeUndefined();
-    expect(below()?.props.exiting).toBe("fade-out");
+    // The first measured edge just appears; MotionView's exit animation is its default.
+    expect(below()?.props.enter).toBeUndefined();
     act(() =>
       pills.listProps.onScroll({
         nativeEvent: {
@@ -141,7 +142,7 @@ describe("useUnreadJumpPills", () => {
     );
     const above = edgeAt(0);
     expect(above?.props.children.props.accessibilityLabel).toBe("1 unread, above");
-    expect(above?.props.entering).toBe("fade-in");
+    expect(above?.props.enter).toBe("fade");
     render(["a", "b", "c"], [unread, read, { unread: 0, attention: 1 }]);
     expect(below()?.props.children.props.accessibilityLabel).toBe("Needs attention, below");
     render(["a", "b", "c"], [unread, read, { unread: 0, attention: 2 }]);

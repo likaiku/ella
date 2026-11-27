@@ -19,7 +19,6 @@ import {
   ActivityIndicator,
   Alert,
   BackHandler,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -33,6 +32,8 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { NativeSegmentedControl } from "../components/native/native-segmented-control";
 import { NativeSymbol } from "../components/native/native-symbol";
 import { useAccountDeletion } from "../components/settings/account-deletion";
+import { EllaButton } from "../components/ui/beui/ella-button";
+import { EllaCard } from "../components/ui/beui/ella-card";
 import { errorText } from "../lib/api/user-error";
 import { translucentColor } from "../lib/appearance/color";
 import { signOut } from "../lib/auth/api-auth";
@@ -626,7 +627,8 @@ function PlanCard({
         },
       ]}
     >
-      <Pressable
+      <EllaCard
+        tone="plain"
         accessibilityRole="radio"
         accessibilityState={{ checked: selected }}
         accessibilityLabel={[title, typeof price === "string" ? price : price.label, badge, detail]
@@ -659,7 +661,7 @@ function PlanCard({
           </View>
           <Text style={[styles.planDetail, { color: tokens.mutedForeground }]}>{detail}</Text>
         </View>
-      </Pressable>
+      </EllaCard>
       {/* Controls sit outside the radio, so VoiceOver can reach each one. */}
       {typeof price === "string" ? null : <View style={styles.planAccessory}>{price.control}</View>}
       {accessory ? <View style={styles.planAccessory}>{accessory}</View> : null}
@@ -706,11 +708,16 @@ function TimelineStep({
 }
 
 function LegalLink({ label, url }: { label: string; url: string }) {
-  const tokens = useMobileTokens();
   return (
-    <Pressable accessibilityRole="link" hitSlop={8} onPress={() => void openExternalUrl(url)}>
-      <Text style={[styles.legalLabel, { color: tokens.mutedForeground }]}>{label}</Text>
-    </Pressable>
+    <EllaButton
+      label={label}
+      accessibilityRole="link"
+      variant="ghost"
+      size="sm"
+      hitSlop={8}
+      onPress={() => void openExternalUrl(url)}
+      style={{ alignSelf: "center", paddingHorizontal: 0, paddingVertical: 0 }}
+    />
   );
 }
 

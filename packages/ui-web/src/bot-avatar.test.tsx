@@ -12,15 +12,24 @@ import {
 } from "./bot-avatar.js";
 
 describe("BotAvatar", () => {
+  it.each(["#8B5CF6", "data:image/png;base64,AAAA"])(
+    "renders a fixed silhouette for an old avatar value %s",
+    (color) => {
+      const html = renderToString(<BotAvatar color={color} identity="maya" avatarSet="ella" />);
+      expect(html).toContain("ella-shape-avatar");
+      expect(html).not.toContain("<img");
+    },
+  );
+
   it("rings only photo avatars, never drawn or organic ones", () => {
     const shape = renderToString(<BotAvatar color="#8B5CF6::shape_0" status="running" />);
-    expect(shape).not.toContain("ella-bot-avatar-ring");
+    expect(shape).not.toContain('data-beui="loader"');
     const organic = renderToString(<BotAvatar color="#8B5CF6" status="running" />);
-    expect(organic).not.toContain("ella-bot-avatar-ring");
+    expect(organic).not.toContain('data-beui="loader"');
     const photo = renderToString(
       <BotAvatar color="data:image/png;base64,abc" status="running" size={32} />,
     );
-    expect(photo).toContain("ella-bot-avatar-ring");
+    expect(photo).toContain('data-beui="loader"');
   });
 
   it("shows three dots while working, one while waiting, and none at rest", () => {
@@ -50,7 +59,7 @@ describe("BotAvatar", () => {
   // Button sizes any SVG without a size class, which beats width/height attributes but not inline styles.
   it("sizes the shape with an inline style so icon sizing in a button cannot shrink it", () => {
     const html = renderToString(<BotAvatar color="#8B5CF6::shape_0" size={26} />);
-    const shape = html.match(/<svg[^>]*transition-transform[^>]*>/)?.[0];
+    const shape = html.match(/<svg[^>]*ella-shape-avatar[^>]*>/)?.[0];
     expect(shape).toMatch(/style="[^"]*width:26px;height:26px/);
   });
 
@@ -108,13 +117,13 @@ describe("BotAvatar", () => {
     const html = renderToString(
       <BotAvatar color="data:image/png;base64,abc" identity="maya" size={32} status="running" />,
     );
-    expect(html).toContain('class="ella-bot-avatar relative shrink-0 select-none"');
+    expect(html).toContain('class="ella-bot-avatar relative inline-flex shrink-0 select-none"');
     expect(html).toContain("ella-bot-avatar-picture");
     expect(html).toContain("ella-bot-avatar-ring-working");
-    expect(html).toContain("stroke-status-working");
+    expect(html).toContain("text-status-working");
     expect(html).toContain('data-working="true"');
     expect(html.indexOf("ella-bot-avatar-picture")).toBeLessThan(
-      html.indexOf("ella-bot-avatar-ring"),
+      html.indexOf('data-beui="loader"'),
     );
   });
 
@@ -124,7 +133,7 @@ describe("BotAvatar", () => {
         <BotAvatar color="data:image/png;base64,abc" identity="maya" size={32} status={status} />,
       );
       expect(html).toContain('data-working="false"');
-      expect(html).not.toContain("ella-bot-avatar-ring");
+      expect(html).not.toContain('data-beui="loader"');
     }
   });
 
@@ -134,7 +143,7 @@ describe("BotAvatar", () => {
     );
     expect(html).toContain("ella-bot-avatar-picture");
     expect(html).toContain('data-working="false"');
-    expect(html).not.toContain("ella-bot-avatar-ring");
+    expect(html).not.toContain('data-beui="loader"');
   });
 
   it("does not treat arbitrary http(s) color values as remote images", () => {
@@ -148,12 +157,12 @@ describe("BotAvatar", () => {
     expect(html).not.toContain("evil.example");
   });
 
-  it("honors reduced-motion for the working mascot pulse class", () => {
+  it("marks working mascot motion for the shared visibility and reduced-motion gates", () => {
     const html = renderToString(
       <BotAvatar color="#8B5CF6::shape_0" identity="maya" size={32} status="running" />,
     );
-    expect(html).toContain("animate-pulse");
-    expect(html).toContain("motion-reduce:animate-none");
+    expect(html).toContain('data-avatar-motion="true"');
+    expect(html).not.toContain("animate-pulse");
   });
 
   it("restores a plain color that renders the organic body instead of a pinned shape", () => {
@@ -188,6 +197,7 @@ describe("BotAvatar", () => {
     );
     expect(html).toContain('aria-label="hex"');
     expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('data-beui="button"');
     expect(html).toContain("focus-visible:ring-2");
   });
 

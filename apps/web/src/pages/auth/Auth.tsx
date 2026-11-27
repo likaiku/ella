@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { BOT_COLOR_LIST, signInProviders } from "@ella/contracts";
 import {
   credentialIssue,
@@ -16,6 +15,7 @@ import {
   Label,
   LogoAvatar,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -27,7 +27,7 @@ import type { AuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { newAccountDestination, signInNext } from "../../lib/auth/sign-in-next";
 import { runSsoFlow } from "../../lib/auth/sso-flow";
-import { desktopBridge } from "../../lib/platform/desktop";
+import { desktopBridge, isMacDesktop } from "../../lib/platform/desktop";
 import { clearSpaceSelection } from "../../lib/query/rpc";
 import { authErrorText, credentialIssueText } from "../../lib/query/user-error";
 
@@ -255,12 +255,16 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   async function signInWithProvider(provider: string) {
     setError(null);
     try {
+      const newUserPath = newAccountDestination(
+        next,
+        mode === "in" && isMacDesktop() ? "/app" : undefined,
+      );
       const result = await runSsoFlow(
         (disableRedirect, callbackURL) =>
           authClient.signIn.social({
             disableRedirect,
             provider,
-            newUserCallbackURL: callbackURL(newAccountDestination(next)),
+            newUserCallbackURL: callbackURL(newUserPath),
             callbackURL: callbackURL(next ?? "/app"),
             errorCallbackURL: callbackURL("/sign-in"),
           }),
@@ -449,13 +453,14 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                     <p role="status" className="mt-2 text-body text-warning">
                       <Trans>
                         Did you mean{" "}
-                        <button
-                          type="button"
-                          className="font-medium underline"
+                        <Button
+                          variant="link"
+                          size="sm"
+                          className="p-0 font-medium underline"
                           onClick={() => setEmail(emailSuggestion)}
                         >
                           {emailSuggestion}
-                        </button>
+                        </Button>
                         ?
                       </Trans>
                     </p>

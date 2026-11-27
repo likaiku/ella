@@ -1,13 +1,14 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { MemoryDocument } from "@ella/contracts";
 import { isDeletableMemoryDocument } from "@ella/contracts";
 import { fetchFresh } from "@ella/core/query";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useLocalSearchParams, usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeActionButton } from "../../components/native/native-action-button";
+import { EllaInput } from "../../components/ui/beui/ella-input";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { useSideInsets } from "../../lib/layout/side-insets";
@@ -186,6 +187,7 @@ export default function MemoryNoteScreen() {
         : { label: t`Save`, disabled: !(dirty && writable), onPress: () => save() },
   });
 
+  // Long-form content needs native top alignment and growing height; BEUI owns the field surface.
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
       <ScrollView
@@ -198,13 +200,14 @@ export default function MemoryNoteScreen() {
           <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
         ) : null}
         {note ? (
-          <TextInput
+          <EllaInput
             value={draft}
             onChangeText={setDraft}
             accessibilityLabel={note.path}
             editable={writable}
             multiline
             textAlignVertical="top"
+            classNames={{ field: "rounded-xl" }}
             style={styles.editor}
           />
         ) : null}

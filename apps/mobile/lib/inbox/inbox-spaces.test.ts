@@ -3,7 +3,7 @@ import { deferred } from "@ella/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc, selectedSpaceId } from "../api/api";
 import { adoptDeletedSpaceFallback, selectSpace } from "../api/api-server";
-import type { MobileBot } from "../api/mobile-types";
+import type { MobileBot, MobileGroup } from "../api/mobile-types";
 import { mobileLogoAvatarActivity } from "../bots/logo-avatar-activity";
 import { activateUiLocale } from "../i18n/i18n";
 import type { InboxSpace } from "./inbox-spaces";
@@ -65,6 +65,18 @@ const bot: MobileBot = {
   fleetManagement: false,
 };
 
+const group: MobileGroup = {
+  id: "group-1",
+  name: "Project",
+  preview: "",
+  pinned: false,
+  sectionId: null,
+  archivedAt: null,
+  unread: false,
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  members: [],
+};
+
 describe("spaceInboxItems", () => {
   it("keeps the heading that marks guests on a lone default Space", () => {
     const lone = space({ isDefault: true, bots: [bot] });
@@ -114,6 +126,33 @@ describe("spaceInboxItems", () => {
       activateUiLocale("en");
     }
   });
+  it("can leave active pins to a separate row while keeping snoozed pins under Snoozed", () => {
+    const now = Date.parse("2026-11-07T12:00:00.000Z");
+    const input = space({
+      isDefault: true,
+      bots: [
+        { ...bot, id: "pinned", pinned: true },
+        { ...bot, id: "loose" },
+        { ...bot, id: "asleep", pinned: true, snoozedUntil: "2026-11-08T09:00:00.000Z" },
+      ],
+      groups: [{ ...group, id: "group-pinned", name: "Pinned group", pinned: true }],
+    });
+    const key = snoozedHeadingKey(input.id);
+    const ids = (items: ReturnType<typeof spaceInboxItems>) =>
+      items.map((item) =>
+        item.type === "bot"
+          ? item.bot.id
+          : item.type === "group"
+            ? item.group.id
+            : item.type === "heading"
+              ? `#${item.title}`
+              : "?",
+      );
+    expect(
+      ids(spaceInboxItems([input], new Set([key]), undefined, now, { excludePinned: true })),
+    ).toEqual(["loose", "#Snoozed", "asleep"]);
+  });
+
   it("moves snoozed chats under a folded Snoozed heading until they wake", () => {
     const now = Date.parse("2026-11-07T12:00:00.000Z");
     const input = space({

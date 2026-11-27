@@ -16,8 +16,9 @@ describe("collaboration transcript markers", () => {
 
     expect(html).toContain('data-testid="peer-receipt-chip"');
     expect(html).toContain('aria-label="Message from Research"');
+    expect(html).toContain('data-beui="button"');
     expect(html).toContain('class="flex min-w-0 max-w-full justify-center"');
-    expect(html).toContain('class="inline-flex max-w-full');
+    expect(html).toContain("max-w-full");
     expect(html).toContain("truncate font-medium");
     expect(html).toContain("ella-organic-avatar");
     expect(html).toContain("Message from Research");
@@ -35,6 +36,7 @@ describe("collaboration transcript markers", () => {
 
     expect(html).toContain('role="status"');
     expect(html).toContain('data-working="true"');
-    expect(html).toContain("ella-organic-avatar-body-working");
+    expect(html).toContain('data-activity="working"');
+    expect(html).toContain("beui-text-shimmer");
   });
 });

@@ -1,6 +1,6 @@
-import { useLingui } from "@lingui/react/macro";
 import { useNow } from "@ella/chat-ui/hooks";
-import { BotAvatar, Button, cn, defaultBotAvatarValue } from "@ella/ui-web";
+import { BeuiPulse, BotAvatar, Button, cn, defaultBotAvatarValue } from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { Captions, ChevronDown, Mic, MicOff, PhoneOff, Settings } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { CallState } from "../../lib/calls/call-session";
@@ -97,18 +97,18 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
       </div>
 
       <div className="relative flex flex-1 flex-col items-center justify-center gap-4 py-6 md:flex-none">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           aria-label={t`Open chat with ${call.botName}`}
           onClick={() => {
             if (!onBotScreen) navigate(`/app/${call.botId}`);
           }}
-          className="relative grid size-32 place-items-center md:size-24"
+          className="relative grid size-32 place-items-center rounded-full md:size-24"
         >
           {ringing ? (
-            <span
+            <BeuiPulse
               aria-hidden="true"
-              className="absolute inset-0 animate-ping rounded-full border-2"
+              className="absolute inset-0 rounded-full border-2"
               style={{ borderColor: defaultBotAvatarValue(call.botColor) }}
             />
           ) : null}
@@ -118,7 +118,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
             identity={call.botId}
             size={96}
           />
-        </button>
+        </Button>
         <div className="flex flex-col items-center gap-1 text-center">
           <span className="text-heading1 font-semibold text-foreground md:text-heading2" dir="auto">
             {call.botName}
@@ -131,18 +131,17 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
         {!ringing ? (
           <div className="flex h-7 items-center gap-[4px]" aria-hidden="true">
             {BARS.map((height, index) => (
-              <span
+              <BeuiPulse
                 key={`bar-${index + 1}`}
                 className={cn(
                   "w-1 rounded-full",
-                  call.phase === "speaking"
-                    ? "animate-pulse bg-foreground"
-                    : "animate-pulse bg-muted-foreground/50",
+                  call.phase === "speaking" ? "bg-foreground" : "bg-muted-foreground/50",
                 )}
-                style={{
-                  height,
-                  animationDelay: `${index * 90}ms`,
-                  animationDuration: call.phase === "speaking" ? "600ms" : "1400ms",
+                style={{ height }}
+                transition={{
+                  duration: call.phase === "speaking" ? 0.6 : 1.4,
+                  delay: index * 0.09,
+                  repeat: Infinity,
                 }}
               />
             ))}
@@ -179,8 +178,8 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
       <div className="flex items-center justify-center gap-3">
         <Button
           variant={call.muted ? "default" : "secondary"}
-          size="icon-lg"
-          className="size-14 rounded-full md:size-12"
+          size="icon-touch"
+          className="rounded-full"
           aria-label={call.muted ? t`Unmute` : t`Mute`}
           aria-pressed={call.muted}
           onClick={toggleMute}
@@ -189,8 +188,8 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
         </Button>
         <Button
           variant="destructive"
-          size="icon-lg"
-          className="size-14 rounded-full md:size-12"
+          size="icon-touch"
+          className="rounded-full"
           aria-label={t`Hang up`}
           onClick={endCall}
         >
@@ -208,16 +207,16 @@ export function CallReturnBar() {
   const elapsed = useCallElapsed(call);
   if (!call?.minimized) return null;
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       data-testid="call-return-bar"
       onClick={() => setCallMinimized(false)}
-      className="app-no-drag flex min-h-10 w-full shrink-0 items-center justify-center gap-1.5 bg-success px-3 text-body font-medium text-background"
+      className="app-no-drag flex min-h-10 w-full shrink-0 gap-1.5 rounded-none bg-success px-3 text-body font-medium text-background hover:bg-success/90 hover:text-background"
     >
       <span dir="auto">{t`Return to call with ${call.botName}`}</span>
       <span className="ms-1 tabular-nums">
         {call.phase === "ringing" ? t`Calling…` : callClock(elapsed)}
       </span>
-    </button>
+    </Button>
   );
 }

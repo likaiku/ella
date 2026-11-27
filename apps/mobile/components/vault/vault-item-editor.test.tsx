@@ -55,6 +55,18 @@ vi.mock("../native/native-action-button", () => ({
   NativeActionButton: ({ label }: { label: string }) =>
     createElement("button", { type: "button" }, label),
 }));
+vi.mock("../ui/beui/ella-input", () => ({
+  EllaInput: (props: Record<string, unknown>) =>
+    createElement("input", {
+      "data-beui-input": "true",
+      "aria-label": props.accessibilityLabel as string,
+      value: props.value as string,
+      maxLength: props.maxLength as number | undefined,
+      readOnly: props.editable === false,
+      onChange: (event: { target: { value: string } }) =>
+        (props.onChangeText as ((text: string) => void) | undefined)?.(event.target.value),
+    }),
+}));
 vi.mock("../native/native-segmented-control", () => ({ NativeSegmentedControl: () => null }));
 vi.mock("../settings/settings-group", () => ({ SettingsRow: () => null }));
 
@@ -102,6 +114,11 @@ const input = (label: string) =>
   [...container.querySelectorAll("input")].find(
     (node) => node.getAttribute("aria-label") === label,
   )!;
+
+it("routes secret editor fields through the BEUI input surface", async () => {
+  await render({ kind: "api_key", item: apiKey });
+  expect(input("Value").dataset.beuiInput).toBe("true");
+});
 
 it("caps Title and When to use at the lengths the server accepts", async () => {
   await render({ kind: "api_key", item: apiKey });

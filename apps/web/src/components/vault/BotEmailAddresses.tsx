@@ -1,4 +1,4 @@
-import { Button, SectionHeading } from "@ella/ui-web";
+import { Button, Card, SectionHeading } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, Mail } from "lucide-react";
@@ -15,11 +15,13 @@ export function BotEmailAddresses() {
       <SectionHeading variant="label" className="mb-2">
         <Trans>Bot email addresses</Trans>
       </SectionHeading>
-      <ul className="overflow-hidden rounded-xl bg-muted/50">
-        {email.addresses.map((row) => (
-          <BotEmailRow key={row.botId} botName={row.botName} address={row.address} />
-        ))}
-      </ul>
+      <Card className="gap-0 overflow-hidden border-transparent bg-muted/50 p-0 ring-0">
+        <ul>
+          {email.addresses.map((row) => (
+            <BotEmailRow key={row.botId} botName={row.botName} address={row.address} />
+          ))}
+        </ul>
+      </Card>
     </section>
   );
 }

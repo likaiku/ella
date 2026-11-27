@@ -8,7 +8,7 @@ import type {
 } from "@ella/contracts";
 import { mcpServerConnection, mcpServerNeedsSignIn, PluginPreviewSchema } from "@ella/contracts";
 import { installedPluginParts, pluginSite } from "@ella/core";
-import { Button, Spinner } from "@ella/ui-web";
+import { BeuiButton, Button, Spinner } from "@ella/ui-web";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { ArrowUpRight, Check, ChevronLeft, FileText, Plug } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -102,7 +102,7 @@ export function PluginRow({
   const { t } = useLingui();
   return (
     <div data-testid="plugin-row" className={`${ROW_SHELL} ${ROW_HOVER}`}>
-      <button type="button" onClick={onOpen} className={ROW_BUTTON}>
+      <BeuiButton type="button" onClick={onOpen} className={ROW_BUTTON}>
         <PluginLogo name={name} logo={logo} site={site} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body-lg font-medium text-foreground">{name}</span>
@@ -110,7 +110,7 @@ export function PluginRow({
             <span className="block truncate text-body-sm text-muted-foreground">{description}</span>
           ) : null}
         </span>
-      </button>
+      </BeuiButton>
       <Button
         type="button"
         variant="secondary"
@@ -609,14 +609,14 @@ export function PluginDetail({
               return (
                 <li key={skill.name}>
                   {skillsOn ? (
-                    <button
+                    <BeuiButton
                       type="button"
                       aria-expanded={recipe?.name === skill.name}
                       className="flex w-full items-center gap-3 px-4 py-3 text-start hover:bg-accent/60"
                       onClick={() => void toggleRecipe(skill.name)}
                     >
                       {row}
-                    </button>
+                    </BeuiButton>
                   ) : (
                     <div className="flex items-center gap-3 px-4 py-3">{row}</div>
                   )}

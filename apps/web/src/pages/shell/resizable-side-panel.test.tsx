@@ -57,6 +57,11 @@ describe("ResizableSidePanel", () => {
     host.remove();
   });
 
+  it("renders the panel through the shared animated surface", () => {
+    show(true, 390);
+    expect(host.querySelector('[data-testid="side-panel"] [data-beui="surface"]')).not.toBeNull();
+  });
+
   it("makes the covered chat inert while the panel is open over it", () => {
     expect(show(true, 390).hasAttribute("inert")).toBe(true);
   });

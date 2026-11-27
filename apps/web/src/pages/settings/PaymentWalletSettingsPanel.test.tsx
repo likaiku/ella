@@ -47,7 +47,8 @@ vi.mock("@lingui/react/macro", () => {
     Trans: ({ children }: { children?: ReactNode }) => children,
   };
 });
-vi.mock("@ella/ui-web", () => {
+vi.mock("@ella/ui-web", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ella/ui-web")>();
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const ButtonLike = ({
     children,
@@ -59,6 +60,7 @@ vi.mock("@ella/ui-web", () => {
     </button>
   );
   return {
+    ...actual,
     Button: ButtonLike,
     AlertDialog: ({ children }: { children?: ReactNode }) => (
       <div role="alertdialog">{children}</div>

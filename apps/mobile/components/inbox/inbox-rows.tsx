@@ -1,19 +1,12 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@ella/contracts";
 import { chatSnoozed, chatWoke, isRunWorking } from "@ella/core";
 import { botColors } from "@ella/ui-tokens";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { ReactElement, ReactNode } from "react";
-import { createContext, memo, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, memo, useContext, useState, useSyncExternalStore } from "react";
 import type { PressableProps } from "react-native";
-import { Platform, Pressable, Text, View } from "react-native";
-import Animated, {
-  Easing,
-  ReduceMotion,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
+import { Platform, Text, View } from "react-native";
 import type { MobileBot, MobileBotSection, MobileGroup } from "../../lib/api/mobile-types";
 import { androidRipple } from "../../lib/appearance/ripple";
 import { AvatarRow } from "../../lib/bots/avatar-life";
@@ -28,6 +21,8 @@ import { native, useThemedStyles } from "../../lib/native/native";
 import { BotAvatar } from "../bots/bot-avatar";
 import { GroupAvatar } from "../bots/group-avatar";
 import { NativeSymbol } from "../native/native-symbol";
+import { EllaCard } from "../ui/beui/ella-card";
+import { MotionView, useMotionStyle, useMotionTransition } from "../ui/beui/ella-motion";
 import { DragSafePressable } from "../ui/drag-safe-pressable";
 import type { BotOrganizationUpdate } from "./bot-organize-modal";
 import { createInboxStyles, INBOX_ROW } from "./inbox-styles";
@@ -194,24 +189,17 @@ export function SectionToggle({
 }
 
 export function SectionChevron({ collapsed }: { collapsed: boolean }) {
-  const rotation = useSharedValue(collapsed ? 0 : 90);
-  useEffect(() => {
-    rotation.value = withTiming(collapsed ? 0 : 90, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-      reduceMotion: ReduceMotion.System,
-    });
-  }, [collapsed, rotation]);
-  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
+  const rotation = useMotionTransition(collapsed ? 0 : 90, "timing", 220);
+  const style = useMotionStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
   return (
-    <Animated.View style={style}>
+    <MotionView sample={style}>
       <NativeSymbol
         ios="chevron.right"
         android="chevron-forward"
         size={12}
         color={native.tertiaryLabel}
       />
-    </Animated.View>
+    </MotionView>
   );
 }
 
@@ -253,42 +241,44 @@ export const PinnedTiles = memo(function PinnedTiles({
         const organize = () =>
           chat.kind === "bot" ? onLongPressBot(chat.bot) : onLongPressGroup(chat.group);
         return (
-          <Pressable
-            key={`${chat.kind}-${id}`}
-            accessibilityRole="button"
-            accessibilityLabel={name}
-            accessibilityState={{ selected: selectedId === id }}
-            accessibilityActions={actions.map((action) => ({
-              name: action,
-              label: i18n._(INBOX_ROW_ACTIONS[action].label),
-            }))}
-            onAccessibilityAction={(event) => {
-              const action = actions.find((item) => item === event.nativeEvent.actionName);
-              if (action) runAction(action);
-            }}
-            onPress={() => (chat.kind === "bot" ? onOpenBot(chat.bot) : onOpenGroup(chat.group))}
-            onLongPress={organize}
-            style={({ pressed }) => [
-              styles.pinnedTile,
-              selectedId === id ? { backgroundColor: native.fillPressed } : null,
-              pressed && styles.rowPressed,
-            ]}
-          >
-            {chat.kind === "bot" ? (
-              <BotAvatar
-                color={chat.bot.color || FALLBACK_COLOR}
-                avatarSet={chat.bot.avatarSet}
-                identity={chat.bot.id}
-                size={avatarSize}
-                status={chat.bot.status}
-                muted={chat.bot.notifyOnFinish === false}
-                motion="lazy"
-              />
-            ) : (
-              <GroupAvatar members={chat.group.members} size={avatarSize} />
-            )}
-            <PinnedName chat={chat} name={name} />
-          </Pressable>
+          <View key={`${chat.kind}-${id}`} style={{ width: "33.33%" }}>
+            <EllaCard
+              tone="plain"
+              accessibilityRole="button"
+              accessibilityLabel={name}
+              accessibilityState={{ selected: selectedId === id }}
+              accessibilityActions={actions.map((action) => ({
+                name: action,
+                label: i18n._(INBOX_ROW_ACTIONS[action].label),
+              }))}
+              onAccessibilityAction={(event) => {
+                const action = actions.find((item) => item === event.nativeEvent.actionName);
+                if (action) runAction(action);
+              }}
+              onPress={() => (chat.kind === "bot" ? onOpenBot(chat.bot) : onOpenGroup(chat.group))}
+              onLongPress={organize}
+              style={[
+                styles.pinnedTile,
+                { width: "100%" },
+                selectedId === id ? { backgroundColor: native.fillPressed } : null,
+              ]}
+            >
+              {chat.kind === "bot" ? (
+                <BotAvatar
+                  color={chat.bot.color || FALLBACK_COLOR}
+                  avatarSet={chat.bot.avatarSet}
+                  identity={chat.bot.id}
+                  size={avatarSize}
+                  status={chat.bot.status}
+                  muted={chat.bot.notifyOnFinish === false}
+                  motion="lazy"
+                />
+              ) : (
+                <GroupAvatar members={chat.group.members} size={avatarSize} />
+              )}
+              <PinnedName chat={chat} name={name} />
+            </EllaCard>
+          </View>
         );
       })}
     </View>

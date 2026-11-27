@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import type { MenuComponentProps, MenuComponentRef } from "@expo/ui/community/menu";
 import type { Ticket } from "@ella/contracts";
+import type { MenuComponentProps, MenuComponentRef } from "@expo/ui/community/menu";
 import type { ReactNode, Ref } from "react";
 import { act, useImperativeHandle, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -43,7 +43,15 @@ vi.mock("@expo/ui/community/menu", () => ({
   },
 }));
 vi.mock("react-native", () => ({
-  Platform: { OS: "android" },
+  AccessibilityInfo: {
+    isReduceMotionEnabled: async () => false,
+    addEventListener: () => ({ remove: () => undefined }),
+    announceForAccessibility: () => undefined,
+  },
+  Platform: {
+    OS: "android",
+    select: (values: Record<string, unknown>) => values.android ?? values.default,
+  },
   Pressable: ({
     children,
     accessibilityRole,
@@ -70,6 +78,7 @@ vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../appearance/ripple", () => ({ androidRipple: () => undefined }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
   useThemedStyles: <T,>(factory: () => T) => factory(),
 }));

@@ -6,8 +6,8 @@ import {
   useKeyboardHandler,
   useReanimatedFocusedInput,
 } from "react-native-keyboard-controller";
-import { useAnimatedReaction, useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { useMotionReaction, useMotionValue } from "../../../components/ui/beui/ella-motion";
 
 /** Longer than the keyboard's hide animation. */
 export const KEYBOARD_SETTLE_MS = 600;
@@ -19,7 +19,7 @@ export const KEYBOARD_SETTLE_MS = 600;
  * composer and stops avoiding until the keyboard next shows.
  */
 export function useThreadKeyboard() {
-  const progress = useSharedValue(KeyboardController.isVisible() ? 1 : 0);
+  const progress = useMotionValue(KeyboardController.isVisible() ? 1 : 0);
   const [avoiding, setAvoiding] = useState(true);
   const [focused, setFocused] = useState(false);
 
@@ -56,7 +56,7 @@ export function useThreadKeyboard() {
   );
 
   const { input } = useReanimatedFocusedInput();
-  useAnimatedReaction(
+  useMotionReaction(
     () => input.value !== null,
     (current, previous) => {
       if (current !== previous) scheduleOnRN(setFocused, current);

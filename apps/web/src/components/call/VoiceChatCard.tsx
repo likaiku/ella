@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import type { VoiceChatGroup } from "@ella/core";
 import {
@@ -7,7 +6,15 @@ import {
   voiceChatDuration,
   voiceChatSummary,
 } from "@ella/core";
-import { Button, buttonVariants, Collapsible, CollapsibleContent, cn } from "@ella/ui-web";
+import {
+  BeuiCollapsibleIndicator,
+  Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  cn,
+} from "@ella/ui-web";
+import { useLingui } from "@lingui/react/macro";
 import { ChevronDown, Phone, PhoneIncoming, PhoneMissed } from "lucide-react";
 import { useMemo, useState } from "react";
 import { BuiCard } from "../ai/primitives";
@@ -82,63 +89,56 @@ export function VoiceChatCard({
   const expandable = transcript.some((line) => line.text);
   const Icon = !request ? Phone : missed ? PhoneMissed : PhoneIncoming;
   return (
-    <BuiCard
-      data-testid="voice-chat-card"
-      data-call-status={request?.status}
-      className={cn(
-        "w-full max-w-[min(74%,calc(100%_-_6rem))]",
-        // The user's own call sits on their side; the bot's call on the bot's.
-        request ? "me-auto" : "ms-auto",
-      )}
-    >
-      <div className="flex items-center gap-2 px-3 py-2">
-        <button
-          type="button"
-          aria-expanded={expandable ? open : undefined}
-          disabled={!expandable}
-          onClick={() => setOpen((wasOpen) => !wasOpen)}
-          className="flex min-w-0 flex-1 items-center gap-2 text-start disabled:cursor-default"
-        >
-          <Icon
-            className={cn(
-              "size-4 shrink-0",
-              missed ? "text-destructive" : ringing ? "text-success" : "text-muted-foreground",
-            )}
-            aria-hidden="true"
-          />
-          <span className="text-body font-medium text-foreground">{title}</span>
-          {detail ? (
-            <span className="truncate text-label tabular-nums text-muted-foreground">{detail}</span>
-          ) : null}
-          {expandable ? (
-            <span
+    <Collapsible open={open} className="contents">
+      <BuiCard
+        data-testid="voice-chat-card"
+        data-call-status={request?.status}
+        className={cn(
+          "w-full max-w-[min(74%,calc(100%_-_6rem))]",
+          // The user's own call sits on their side; the bot's call on the bot's.
+          request ? "me-auto" : "ms-auto",
+        )}
+      >
+        <div className="flex items-center gap-2 px-3 py-2">
+          <CollapsibleTrigger
+            render={<Button variant="text" className="min-w-0 flex-1 gap-2 px-0 text-start" />}
+            aria-expanded={expandable ? open : undefined}
+            disabled={!expandable}
+            onClick={() => setOpen((wasOpen) => !wasOpen)}
+          >
+            <Icon
               className={cn(
-                buttonVariants({ variant: "ghost", size: "icon-sm" }),
-                "ms-auto pointer-events-none text-muted-foreground",
+                "size-4 shrink-0",
+                missed ? "text-destructive" : ringing ? "text-success" : "text-muted-foreground",
               )}
-            >
-              <span className="sr-only">{open ? t`Hide transcript` : t`Show transcript`}</span>
-              <ChevronDown
-                className={cn(
-                  "size-4 transition-transform duration-150 ease-out motion-reduce:transition-none",
-                  open && "rotate-180",
-                )}
-              />
-            </span>
+              aria-hidden="true"
+            />
+            <span className="text-body font-medium text-foreground">{title}</span>
+            {detail ? (
+              <span className="truncate text-label tabular-nums text-muted-foreground">
+                {detail}
+              </span>
+            ) : null}
+            {expandable ? (
+              <span className="ms-auto inline-flex shrink-0 items-center text-muted-foreground">
+                <span className="sr-only">{open ? t`Hide transcript` : t`Show transcript`}</span>
+                <BeuiCollapsibleIndicator open={open}>
+                  <ChevronDown className="size-4" />
+                </BeuiCollapsibleIndicator>
+              </span>
+            ) : null}
+          </CollapsibleTrigger>
+          {missed && onCallBack ? (
+            <Button size="sm" className="shrink-0" onClick={onCallBack}>
+              {t`Call back`}
+            </Button>
           ) : null}
-        </button>
-        {missed && onCallBack ? (
-          <Button size="sm" className="shrink-0" onClick={onCallBack}>
-            {t`Call back`}
-          </Button>
+        </div>
+        {!open && summary ? (
+          <p className="truncate px-3 pb-2 text-body text-muted-foreground" dir="auto">
+            {summary}
+          </p>
         ) : null}
-      </div>
-      {!open && summary ? (
-        <p className="truncate px-3 pb-2 text-body text-muted-foreground" dir="auto">
-          {summary}
-        </p>
-      ) : null}
-      <Collapsible open={open} className="contents">
         <CollapsibleContent className="flex flex-col">
           <div className="space-y-1.5 px-3 pb-3 text-body">
             {transcript.map((line) => {
@@ -162,7 +162,7 @@ export function VoiceChatCard({
             })}
           </div>
         </CollapsibleContent>
-      </Collapsible>
-    </BuiCard>
+      </BuiCard>
+    </Collapsible>
   );
 }

@@ -1,118 +1,87 @@
-import { ph } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
-import type { BotAvatarSet } from "@ella/contracts";
 import { BOT_COLORS } from "@ella/contracts";
 import {
-  botLookState,
-  botLookWithColor,
+  fixedBotLook,
   botLookWithShape,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
 } from "@ella/core";
+import { ph } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
+import { EllaCard } from "../ui/beui/ella-card";
 import { BotAvatar } from "./bot-avatar";
 
-/**
- * The shape grid and color row for a bot's look, as on web. With `organicIdentities`, the grid
- * offers the organic body each identity draws (for a bot that has no id yet); without them,
- * "Default" restores the bot's own organic body.
- */
 export function BotLookPicker({
   value,
   identity,
-  organicIdentities,
-  avatarSet,
   disabled = false,
   onChange,
 }: {
   value: string;
   identity?: string;
-  organicIdentities?: readonly string[];
-  avatarSet: BotAvatarSet;
   /** While the look is being saved, so what is shown stays what is saved. */
   disabled?: boolean;
-  onChange: (value: string, identity?: string) => void;
+  onChange: (value: string) => void;
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
-  const { photo, shapeIndex: shape, color, defaultLook } = botLookState(value);
-  const labeled = !organicIdentities;
+  const { shapeIndex: shape, color } = fixedBotLook(value, identity);
 
   return (
     <View style={{ gap: 20 }}>
-      {avatarSet === "organic" ? (
-        <View>
-          {labeled ? <Label>{t`Shape`}</Label> : null}
-          <View accessibilityRole="radiogroup" style={grid}>
-            {organicIdentities ? (
-              organicIdentities.map((organic, index) => (
-                <Choice
-                  disabled={disabled}
-                  key={organic}
-                  label={t`Shape ${ph({ number: index + 1 })}`}
-                  selected={defaultLook && identity === organic}
-                  onPress={() => onChange(color, organic)}
-                >
-                  <BotAvatar color={color} identity={organic} size={40} />
-                </Choice>
-              ))
-            ) : (
-              <Choice
-                disabled={disabled}
-                label={t`Default`}
-                selected={defaultLook}
-                onPress={() => onChange(color)}
-              >
-                <BotAvatar color={color} identity={identity} size={40} />
-              </Choice>
-            )}
-            {SHIPPED_BOT_AVATAR_SHAPE_KEYS.map((key, index) => (
-              <Choice
-                disabled={disabled}
-                key={key}
-                label={t`Shape ${ph({ number: index + 1 + (organicIdentities?.length ?? 0) })}`}
-                selected={shape === index}
-                onPress={() => onChange(botLookWithShape(color, index))}
-              >
-                <BotAvatar color={botLookWithShape(color, index)} identity={identity} size={40} />
-              </Choice>
-            ))}
-          </View>
-        </View>
-      ) : null}
       <View>
-        {labeled ? <Label>{t`Color`}</Label> : null}
+        <Label>{t`Shape`}</Label>
+        <View accessibilityRole="radiogroup" style={grid}>
+          {SHIPPED_BOT_AVATAR_SHAPE_KEYS.map((key, index) => (
+            <Choice
+              disabled={disabled}
+              key={key}
+              label={t`Shape ${ph({ number: index + 1 })}`}
+              selected={shape === index}
+              onPress={() => onChange(botLookWithShape(color, index))}
+            >
+              <BotAvatar color={botLookWithShape(color, index)} size={40} />
+            </Choice>
+          ))}
+        </View>
+      </View>
+      <View>
+        <Label>{t`Color`}</Label>
         <View accessibilityRole="radiogroup" style={grid}>
           {BOT_COLORS.map((option, index) => {
-            const selected = !photo && color.toLowerCase() === option.toLowerCase();
+            const selected = color.toLowerCase() === option.toLowerCase();
             return (
-              <Pressable
+              <EllaCard
                 key={option}
+                tone="plain"
+                selected={selected}
                 accessibilityRole="radio"
                 accessibilityLabel={t`Color ${ph({ number: index + 1 })}`}
                 accessibilityState={{ checked: selected, disabled }}
                 disabled={disabled}
-                onPress={() => onChange(botLookWithColor(value, option))}
+                onPress={() => onChange(botLookWithShape(option, shape))}
                 style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 20,
-                  padding: 3,
-                  borderWidth: 2,
-                  borderColor: selected ? tokens.foreground : "transparent",
+                  width: 44,
+                  minHeight: 44,
+                  padding: 0,
+                  borderWidth: 0,
+                  borderRadius: 22,
+                  alignItems: "center",
+                  justifyContent: "center",
                 }}
               >
                 <View
                   style={{
-                    flex: 1,
-                    borderRadius: 20,
+                    width: 38,
+                    height: 38,
+                    borderRadius: 19,
                     backgroundColor: option,
                     borderWidth: 1,
                     borderColor: tokens.border,
                   }}
                 />
-              </Pressable>
+              </EllaCard>
             );
           })}
         </View>
@@ -148,22 +117,25 @@ function Choice({
   onPress: () => void;
   children: ReactNode;
 }) {
-  const tokens = useMobileTokens();
   return (
-    <Pressable
+    <EllaCard
+      tone="plain"
+      selected={selected}
       accessibilityRole="radio"
       accessibilityLabel={label}
       accessibilityState={{ checked: selected, disabled }}
       disabled={disabled}
       onPress={onPress}
       style={{
-        padding: 4,
+        minHeight: 48,
+        padding: 0,
+        borderWidth: 0,
         borderRadius: 14,
-        borderWidth: 2,
-        borderColor: selected ? tokens.foreground : "transparent",
+        alignItems: "center",
+        justifyContent: "center",
       }}
     >
       {children}
-    </Pressable>
+    </EllaCard>
   );
 }

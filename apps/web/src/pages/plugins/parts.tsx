@@ -7,6 +7,7 @@ import type {
 import { mcpServerConnection } from "@ella/contracts";
 import { catalogItemKey } from "@ella/core";
 import { Button, SectionHeading } from "@ella/ui-web";
+import { cn } from "@ella/ui-web/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Check, ChevronLeft, CircleAlert, TriangleAlert } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
@@ -139,10 +140,15 @@ export function CatalogTile({
       className={`${ROW_SHELL} self-start${openable ? ` ${ROW_HOVER}` : ""}`}
     >
       {openable ? (
-        <button type="button" className={ROW_BUTTON} onClick={() => onOpenApp(item)}>
+        <Button
+          variant="ghost"
+          size="xl"
+          className={cn(ROW_BUTTON, "justify-start rounded-none px-0 font-normal")}
+          onClick={() => onOpenApp(item)}
+        >
           {icon}
           {title}
-        </button>
+        </Button>
       ) : (
         <>
           {icon}
@@ -171,13 +177,14 @@ export function CatalogTile({
 /** Leads from an app's tools to messaging the bot from that app. */
 export function ChatAppLink({ name, onOpen }: { name: string; onOpen: () => void }) {
   return (
-    <button
-      type="button"
-      className="rounded-sm text-foreground underline underline-offset-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    <Button
+      variant="link"
+      size="sm"
+      className="rounded-sm p-0 text-foreground underline underline-offset-2"
       onClick={onOpen}
     >
       <Trans>Chat from {name}</Trans>
-    </button>
+    </Button>
   );
 }
 

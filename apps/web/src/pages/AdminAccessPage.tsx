@@ -1,4 +1,4 @@
-import type { AccessGrant } from "@ella/contracts";
+import type { AccessGrant, AccessGrantInput } from "@ella/contracts";
 import {
   Badge,
   Button,
@@ -16,13 +16,12 @@ import {
   toast,
 } from "@ella/ui-web";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { BadgeDollarSign, Info } from "lucide-react";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { formatBillingAmount } from "../lib/billing/billing";
-import { useSpaceQueries } from "../lib/query/query";
-import { rpc } from "../lib/query/rpc";
+import { useSave, useSpaceQueries } from "../lib/query/query";
 import { errorText } from "../lib/query/user-error";
 
 export function AdminAccessPage() {
@@ -39,39 +38,34 @@ export function AdminAccessPage() {
 function AccessGrantsPanel() {
   const { t, i18n } = useLingui();
   const queries = useSpaceQueries();
-  const queryClient = useQueryClient();
   const grants = useQuery(queries.accessGrants.list.queryOptions());
   const [email, setEmail] = useState("");
   const [credits, setCredits] = useState("");
   const [months, setMonths] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
   const creditCents = Math.round(Number(credits || 0) * 100);
   const freeMonths = Number(months || 0);
+  const save = useSave({
+    save: (input: { grant: AccessGrantInput } | { revoke: string }, rpc) => {
+      if ("grant" in input) return rpc.accessGrants.create(input.grant);
+      return rpc.accessGrants.revoke({ id: input.revoke });
+    },
+    stale: [queries.accessGrants.list.key()],
+    onSaved: (_saved, input) => {
+      if ("grant" in input) {
+        setEmail("");
+        setCredits("");
+        setMonths("");
+      }
+    },
+    onFailed: (error, input) =>
+      toast.error(
+        errorText(error, "grant" in input ? t`Could not grant access` : t`Could not revoke grant`),
+      ),
+  });
 
-  async function run(key: string, failure: string, call: () => Promise<unknown>) {
-    setBusy(key);
-    try {
-      await call();
-      await queryClient.invalidateQueries({ queryKey: queries.accessGrants.list.key() });
-      return true;
-    } catch (err) {
-      toast.error(errorText(err, failure));
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function grant(event: FormEvent) {
+  function grant(event: FormEvent) {
     event.preventDefault();
-    const done = await run("grant", t`Could not grant access`, () =>
-      rpc.accessGrants.create({ email, creditCents, freeMonths }),
-    );
-    if (done) {
-      setEmail("");
-      setCredits("");
-      setMonths("");
-    }
+    save.run({ grant: { email, creditCents, freeMonths } });
   }
 
   const list = grants.data ?? [];
@@ -127,9 +121,13 @@ function AccessGrantsPanel() {
             </Field>
             <Button
               type="submit"
-              disabled={busy !== null || !email.trim() || (creditCents <= 0 && freeMonths <= 0)}
+              disabled={save.pending || !email.trim() || (creditCents <= 0 && freeMonths <= 0)}
             >
-              {busy === "grant" ? <Trans>Granting…</Trans> : <Trans>Grant</Trans>}
+              {save.pending && save.input && "grant" in save.input ? (
+                <Trans>Granting…</Trans>
+              ) : (
+                <Trans>Grant</Trans>
+              )}
             </Button>
           </form>
         </CardContent>
@@ -169,48 +167,43 @@ function AccessGrantsPanel() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <ul
-          data-testid="access-grants"
-          className="divide-y divide-border rounded-xl border border-border"
-        >
-          {list.map((item) => (
-            <li
-              key={item.id}
-              aria-label={item.email}
-              className="flex items-center gap-3 px-4 py-3 text-body-sm"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-body font-medium">{item.email}</div>
-                <div className="flex min-w-0 gap-3 text-muted-foreground">
-                  {item.creditCents > 0 ? (
-                    <span>{formatBillingAmount(item.creditCents, "usd", i18n.locale)}</span>
-                  ) : null}
-                  {item.freeMonths > 0 ? (
-                    <span>
-                      <Plural value={item.freeMonths} one="# free month" other="# free months" />
-                    </span>
-                  ) : null}
-                  {item.createdBy ? <span className="truncate">{item.createdBy}</span> : null}
+        <Card data-testid="access-grants" className="gap-0 overflow-hidden p-0">
+          <ul className="divide-y divide-border">
+            {list.map((item) => (
+              <li
+                key={item.id}
+                aria-label={item.email}
+                className="flex items-center gap-3 px-4 py-3 text-body-sm"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-body font-medium">{item.email}</div>
+                  <div className="flex min-w-0 gap-3 text-muted-foreground">
+                    {item.creditCents > 0 ? (
+                      <span>{formatBillingAmount(item.creditCents, "usd", i18n.locale)}</span>
+                    ) : null}
+                    {item.freeMonths > 0 ? (
+                      <span>
+                        <Plural value={item.freeMonths} one="# free month" other="# free months" />
+                      </span>
+                    ) : null}
+                    {item.createdBy ? <span className="truncate">{item.createdBy}</span> : null}
+                  </div>
                 </div>
-              </div>
-              <GrantStatus status={item.status} />
-              {item.status === "pending" ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy !== null}
-                  onClick={() =>
-                    void run(item.id, t`Could not revoke grant`, () =>
-                      rpc.accessGrants.revoke({ id: item.id }),
-                    )
-                  }
-                >
-                  <Trans>Revoke</Trans>
-                </Button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+                <GrantStatus status={item.status} />
+                {item.status === "pending" ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={save.pending}
+                    onClick={() => save.run({ revoke: item.id })}
+                  >
+                    <Trans>Revoke</Trans>
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
     </>
   );

@@ -9,7 +9,7 @@ import { useSpaceQueries } from "../../lib/query/query";
 
 function navClass({ isActive }: { isActive: boolean }) {
   return cn(
-    "flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-2 text-body-sm transition-colors",
+    "flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-2 text-body-sm",
     isActive
       ? "bg-accent font-medium text-foreground"
       : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",

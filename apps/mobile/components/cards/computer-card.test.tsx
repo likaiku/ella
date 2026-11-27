@@ -37,6 +37,40 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("@ella/chat-ui/native", () => ({ ChatMarkdown: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../ui/beui/ella-button", () => ({
+  EllaButton: ({
+    label,
+    onPress,
+    disabled,
+    loading,
+  }: {
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+    loading?: boolean;
+  }) => (
+    <button
+      type="button"
+      disabled={disabled || loading}
+      data-busy={String(Boolean(loading))}
+      onClick={onPress}
+    >
+      {label}
+    </button>
+  ),
+  EllaIconButton: ({
+    accessibilityLabel,
+    onPress,
+  }: {
+    accessibilityLabel: string;
+    onPress: () => void;
+  }) => <button type="button" aria-label={accessibilityLabel} onClick={onPress} />,
+}));
+vi.mock("../ui/beui/ella-card", async () => {
+  const { Pressable } = await import("react-native");
+  return { EllaCard: Pressable };
+});
+vi.mock("../ui/beui/ella-loader", () => ({ EllaLoader: () => null }));
 vi.mock("../native/native-action-button", () => ({
   NativeActionButton: ({
     label,

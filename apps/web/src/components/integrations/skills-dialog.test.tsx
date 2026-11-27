@@ -49,6 +49,11 @@ vi.mock("@lingui/react/macro", () => ({
 vi.mock("@ella/ui-web", () => {
   const Passthrough = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    BeuiButton: ({ children, ...props }: ComponentProps<"button">) => (
+      <button type="button" data-beui="button" {...props}>
+        {children}
+      </button>
+    ),
     Dialog: Passthrough,
     DialogClose: Passthrough,
     DialogContent: Passthrough,

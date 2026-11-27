@@ -1,4 +1,5 @@
 import {
+  Button,
   CopyTextFallback,
   Dialog,
   DialogClose,
@@ -201,37 +202,50 @@ export const TableCard = memo(function TableCard({
 
   const tools = (mode: "card" | "dialog") => (
     <div className="rk-table-head">
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon-compact-touch"
         className="rk-table-tool"
         onClick={copyRows}
         aria-label={copied ? copy.copied : copy.copyRows}
       >
         {copied ? <CheckIcon /> : <CopyIcon />}
-      </button>
-      <button
+      </Button>
+      <Button
         type="button"
+        variant="ghost"
+        size="icon-compact-touch"
         className="rk-table-tool"
         onClick={downloadCsv}
         aria-label={copy.downloadCsv}
       >
         <DownloadIcon />
-      </button>
+      </Button>
       {mode === "card" ? (
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-compact-touch"
           className="rk-table-tool"
           ref={expandButtonRef}
           onClick={() => setExpanded(true)}
           aria-label={copy.expandTable}
         >
           <ExpandIcon />
-        </button>
+        </Button>
       ) : (
         <DialogClose
           ref={closeButtonRef}
           aria-label={copy.closeTable}
-          render={<button type="button" className="rk-table-tool" />}
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-compact-touch"
+              className="rk-table-tool"
+            />
+          }
         >
           <CloseIcon />
         </DialogClose>
@@ -325,26 +339,30 @@ function TablePager({
   return (
     <div className="rk-table-footer">
       <span className="rk-table-range">{range}</span>
-      <button
+      <Button
         ref={previousRef}
         type="button"
+        variant="ghost"
+        size="icon-compact-touch"
         className="rk-table-tool"
         aria-label={copy.previousPage}
         disabled={page === 0}
         onClick={() => turnTo(page - 1, "previous")}
       >
         <ChevronLeftIcon />
-      </button>
-      <button
+      </Button>
+      <Button
         ref={nextRef}
         type="button"
+        variant="ghost"
+        size="icon-compact-touch"
         className="rk-table-tool"
         aria-label={copy.nextPage}
         disabled={page >= pageCount - 1}
         onClick={() => turnTo(page + 1, "next")}
       >
         <ChevronRightIcon />
-      </button>
+      </Button>
     </div>
   );
 }
@@ -454,15 +472,21 @@ function SortableColumnHeader({
   const copy = useMarkdownCopy();
   const rich = !isPlainText(content);
   const sortButton = (
-    <button
+    <Button
       type="button"
-      className={rich ? "rk-table-sort-trigger" : "rk-table-sort"}
+      variant="text"
+      size={rich ? "icon-compact-touch" : "compact-touch"}
+      className={
+        rich
+          ? "rk-table-sort-trigger text-inherit"
+          : "rk-table-sort w-full justify-between text-inherit"
+      }
       onClick={onToggleSort}
       aria-label={copy.sortBy(column)}
     >
       {rich ? null : <span className="rk-table-sort-label">{content}</span>}
       <SortIndicator direction={direction} />
-    </button>
+    </Button>
   );
   return (
     <th

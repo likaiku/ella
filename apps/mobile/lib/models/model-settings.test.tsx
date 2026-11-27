@@ -285,11 +285,19 @@ vi.mock("../../components/native/native-action-button", () => ({
 vi.mock("react-native", () => {
   const view = ({ children }: { children?: ReactNode }) => createElement("div", {}, children);
   return {
-    AccessibilityInfo: { announceForAccessibility: vi.fn() },
+    AccessibilityInfo: {
+      announceForAccessibility: vi.fn(),
+      addEventListener: () => ({ remove: () => undefined }),
+      removeEventListener: () => undefined,
+      isReduceMotionEnabled: async () => false,
+    },
     ActivityIndicator: () => createElement("span", {}, "Loading"),
     Alert: { alert: vi.fn() },
     Keyboard: { dismiss: vi.fn() },
-    Platform: { OS: "ios" },
+    Platform: {
+      OS: "ios",
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
+    },
     PlatformColor: (name: string) => name,
     useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     Linking: { openURL: vi.fn() },

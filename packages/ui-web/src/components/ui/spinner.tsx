@@ -1,15 +1,22 @@
 import { useKitLabels } from "@ella/ui-web/components/ui/kit-labels";
 import { cn } from "@ella/ui-web/lib/utils";
-import { Loader2Icon } from "lucide-react";
+import type { ComponentProps } from "react";
+import { BeuiLoaderSpinner } from "../../beui/loader.js";
 
-function Spinner({ className, ...props }: React.ComponentProps<"svg">) {
+function Spinner({
+  className,
+  speed = 1,
+  ...props
+}: Omit<ComponentProps<"svg">, "speed" | "values"> & { speed?: number }) {
   const labels = useKitLabels();
   return (
-    <Loader2Icon
+    <BeuiLoaderSpinner
       data-slot="spinner"
+      data-beui="spinner"
       role="status"
       aria-label={labels.loading}
-      className={cn("size-4 animate-spin", className)}
+      speed={speed}
+      className={cn("size-4", className)}
       {...props}
     />
   );

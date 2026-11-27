@@ -1,25 +1,18 @@
-import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/native";
 import type { PeerConversation } from "@ella/core";
 import { displayName, loadPeerHistory, newestPageCards, peerConversations } from "@ella/core";
 import { typeScale } from "@ella/ui-tokens";
+import { useLingui } from "@lingui/react/macro";
 import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef } from "react";
 import type { ScrollViewInstance } from "react-native";
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { InlineImageAttachment } from "../components/media/inline-image-attachment";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SheetCloseButton } from "../components/native/sheet-close-button";
+import { EllaButton } from "../components/ui/beui/ella-button";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { openMobileArtifact } from "../lib/artifacts/artifact-open";
@@ -152,9 +145,14 @@ export default function PeerChat() {
         ) : state.kind === "failed" ? (
           <View style={styles.center}>
             <Text style={styles.muted}>{t`Could not load this chat.`}</Text>
-            <Pressable accessibilityRole="button" onPress={retry} hitSlop={8}>
-              <Text style={styles.retry}>{t`Try again`}</Text>
-            </Pressable>
+            <EllaButton
+              label={t`Try again`}
+              variant="ghost"
+              size="sm"
+              onPress={retry}
+              hitSlop={8}
+              style={{ alignSelf: "center" }}
+            />
           </View>
         ) : !chat?.messages.length ? (
           <View style={styles.center}>

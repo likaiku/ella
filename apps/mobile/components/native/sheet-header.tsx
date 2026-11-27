@@ -1,6 +1,7 @@
-import { Pressable, Text } from "react-native";
+import { Text } from "react-native";
 import { native } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
+import { ButtonRoot } from "../ui/beui/components/button/button";
 
 /**
  * iOS 26 wraps a custom header view in a Liquid Glass capsule and lays the
@@ -22,20 +23,23 @@ function HeaderTextButton({
   edge: "leading" | "trailing";
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
+    <ButtonRoot
       accessibilityLabel={label}
       accessibilityState={disabled ? { disabled: true } : undefined}
       disabled={disabled}
       hitSlop={8}
       onPress={onPress}
+      variant="ghost"
+      size="sm"
+      className="min-h-0 border-0 bg-transparent px-0"
       style={{
+        minHeight: 0,
         backgroundColor: "transparent",
+        paddingHorizontal: 0,
         paddingVertical: 8,
         paddingStart: edge === "trailing" ? 20 : 0,
         paddingEnd: edge === "leading" ? 20 : 0,
         justifyContent: "center",
-        opacity: disabled ? 0.4 : 1,
       }}
     >
       <Text
@@ -47,7 +51,7 @@ function HeaderTextButton({
       >
         {label}
       </Text>
-    </Pressable>
+    </ButtonRoot>
   );
 }
 

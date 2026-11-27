@@ -1,13 +1,13 @@
+import type { SpaceBot, SpaceGroup } from "@ella/contracts";
 import type { MenuAction } from "@expo/ui/community/menu";
 import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { SpaceBot, SpaceGroup } from "@ella/contracts";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { useCallback } from "react";
 import type { PressableProps } from "react-native";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import type { MobileBot, MobileBotSection, MobileGroup } from "../../lib/api/mobile-types";
 import type { ResolvedAppearance } from "../../lib/appearance/appearance";
 import { AvatarRow } from "../../lib/bots/avatar-life";
@@ -115,14 +115,13 @@ function HeadingWithMenu({
     <View style={row}>
       {children({})}
       {actions.length === 1 ? (
-        <Pressable
+        <NativeActionButton
           accessibilityLabel={menu.actions[0]!.title}
-          accessibilityRole="button"
+          icon={{ ios: "ellipsis", android: "ellipsis-horizontal" }}
+          prominence="quiet"
           onPress={() => menu.onAction(menu.actions[0]!.id)}
           style={styles.spaceActions}
-        >
-          <NativeSymbol ios="ellipsis" android="ellipsis-horizontal" size={20} />
-        </Pressable>
+        />
       ) : (
         <MenuView
           actions={actions}

@@ -131,6 +131,24 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ botId: "bot-fixture", focus: mocks.focus }),
   useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]),
 }));
+vi.mock("react-native-gesture-handler", () => {
+  const chain = new Proxy({} as Record<string, unknown>, { get: () => () => chain });
+  return {
+    GestureHandlerRootView: ({ children }: { children?: ReactNode }) =>
+      createElement("div", null, children),
+    GestureDetector: ({ children }: { children?: ReactNode }) =>
+      createElement("div", null, children),
+    Gesture: {
+      Tap: () => chain,
+      Pan: () => chain,
+      Exclusive: (...gestures: unknown[]) => gestures[0],
+    },
+  };
+});
+vi.mock("react-native-screens", () => ({
+  FullWindowOverlay: ({ children }: { children?: ReactNode }) =>
+    createElement("div", null, children),
+}));
 vi.mock("react-native", () => {
   const view = ({
     children,
@@ -161,14 +179,22 @@ vi.mock("react-native", () => {
       children,
     );
   return {
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => undefined }),
+      announceForAccessibility: () => undefined,
+    },
     Alert: { alert: mocks.alert, prompt: mocks.prompt },
     Share: { share: mocks.share },
     Platform: {
+      select: (values: Record<string, unknown>) => values.ios ?? values.default,
       get OS() {
         return mocks.os;
       },
     },
     useWindowDimensions: () => ({ fontScale: 1 }),
+    findNodeHandle: () => null,
+    TurboModuleRegistry: { getEnforcing: () => ({}), get: () => null },
     StyleSheet: { create: (styles: unknown) => styles },
     Modal: view,
     ScrollView: view,
@@ -233,27 +259,34 @@ vi.mock("react-native", () => {
       accessibilityState,
       style,
       hitSlop,
+      disabled,
     }: {
       children?: ReactNode;
       onPress: () => void;
       accessibilityLabel?: string;
       accessibilityHint?: string;
       accessibilityRole?: string;
-      accessibilityState?: { expanded?: boolean };
+      accessibilityState?: { expanded?: boolean; checked?: boolean | "mixed"; disabled?: boolean };
       style?: unknown;
-      hitSlop?: number;
+      hitSlop?: number | Record<string, number>;
+      disabled?: boolean;
     }) =>
       createElement(
         "button",
         {
           type: "button",
+          disabled: disabled || accessibilityState?.disabled,
           onClick: onPress,
           "aria-label": accessibilityLabel,
+          "aria-checked": accessibilityState?.checked,
           "data-hint": accessibilityHint,
           role: accessibilityRole,
           "aria-expanded": accessibilityState?.expanded,
-          "data-style": JSON.stringify(style),
-          "data-hit-slop": hitSlop,
+          // Controls compose their style from several sheets, so read them as one object.
+          "data-style": JSON.stringify(
+            Array.isArray(style) ? Object.assign({}, ...style.flat(2)) : style,
+          ),
+          "data-hit-slop": typeof hitSlop === "object" ? JSON.stringify(hitSlop) : hitSlop,
         },
         children,
       ),
@@ -490,8 +523,9 @@ describe("bot settings device voice menu", () => {
       '[aria-label="Complete New task"]',
     )!;
     expect(complete.getAttribute("role")).toBe("checkbox");
-    expect(JSON.parse(complete.dataset.style!)).toMatchObject({ minHeight: 22, width: 22 });
-    expect(complete.dataset.hitSlop).toBe("11");
+    expect(complete.getAttribute("aria-checked")).toBe("false");
+    // Its 20-point box is topped up to a 48-point touch area.
+    expect(JSON.parse(complete.dataset.hitSlop!)).toMatchObject({ top: 14, bottom: 14 });
     mocks.rpc.mockResolvedValueOnce({});
     await act(async () => complete.click());
     expect(mocks.rpc).toHaveBeenCalledWith("scratchpad/update", { itemId: "new", status: "done" });

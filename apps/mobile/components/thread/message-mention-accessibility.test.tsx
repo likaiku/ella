@@ -37,6 +37,22 @@ vi.mock("react-native-reanimated", () => ({
   withTiming: (value: number) => value,
 }));
 
+vi.mock("../ui/beui/ella-button", () => ({ EllaButton: () => null, EllaIconButton: () => null }));
+vi.mock("../cards/change-undo", () => ({ ChangeUndo: () => null, isUndoableChange: () => false }));
+vi.mock("../cards/McpApprovalCard", () => ({ McpApprovalCard: () => null }));
+vi.mock("../cards/AskReceiptView", () => ({ AskReceiptView: () => null }));
+vi.mock("../ui/beui/components/button/button", () => ({
+  ButtonRoot: ({ children }: { children?: unknown }) => children,
+}));
+vi.mock("../ui/beui/components/card/card", () => ({
+  Card: ({ children }: { children?: unknown }) => children,
+}));
+vi.mock("../ui/beui/ella-card", () => ({ EllaCard: () => null }));
+vi.mock("../ui/beui/hooks/use-reduced-motion", () => ({
+  useReducedMotionPreference: () => true,
+}));
+vi.mock("../ui/beui/primitives/rise-in", () => ({ RiseIn: () => null }));
+
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
 vi.mock("../../lib/api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
@@ -69,6 +85,8 @@ vi.mock("../cards/ComputerCard", () => ({
   },
 }));
 // Cards this file doesn't exercise; each has its own tests.
+vi.mock("../cards/ToolQuestionCard", () => ({ ToolQuestionCard: () => null }));
+vi.mock("../cards/OutgoingDraftCard", () => ({ OutgoingDraftCard: () => null }));
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AskActions", () => ({ AskActions: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
@@ -80,8 +98,13 @@ vi.mock("../media/inline-image-attachment", () => ({ InlineImageAttachment: () =
 vi.mock("../components/instruction-undo", () => ({ InstructionUndo: () => null }));
 vi.mock("../cards/McpApprovalCard", () => ({ McpApprovalCard: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../native/native-action-button", () => ({ NativeActionButton: () => null }));
 vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
 vi.mock("./mcp-app-card", () => ({ McpAppCard: () => null }));
+vi.mock("./special-message-card", () => ({
+  isSpecialMessageBlock: () => false,
+  SpecialMessageCard: () => null,
+}));
 
 import { MessageBubble } from "./message-bubble";
 

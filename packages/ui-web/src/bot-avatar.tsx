@@ -4,6 +4,7 @@ import type { LogoAvatarActivity } from "@ella/core";
 import {
   avatarPresence,
   DEFAULT_BOT_AVATAR_COLOR,
+  fixedBotLook,
   isRunWorking,
   ORGANIC_LOGO_COLOR,
   ORGANIC_LOGO_IDENTITY,
@@ -15,11 +16,19 @@ import {
   shippedBotAvatarShapePath,
 } from "@ella/core";
 import { botEyeColor } from "@ella/ui-tokens";
+import { motion, useReducedMotion } from "motion/react";
+import type { ReactNode } from "react";
 import { memo, useMemo } from "react";
-import { AvatarPresenceOverlay, useAvatarPresenceNow } from "./avatar-presence.js";
-import { useBotAvatarLive } from "./bot-avatar-activity.js";
+import {
+  AvatarPresenceOverlay,
+  useAvatarCueMotion,
+  useAvatarPresenceNow,
+} from "./avatar-presence.js";
+import { EASE_OUT, SPRING_LAYOUT } from "./beui/ease.js";
+import { useBotAvatarLastActiveAt } from "./bot-avatar-activity.js";
+import { Button } from "./components/ui/button.js";
+import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { cn } from "./lib/utils.js";
-import { LogoAvatar } from "./logo-avatar.js";
 import { BarEyes, eyeFill, OrganicAvatar } from "./organic-avatar.js";
 import "./styles.css";
 
@@ -85,10 +94,45 @@ export interface BotAvatarProps {
   className?: string;
 }
 
+function BotAvatarFrame({
+  presence,
+  className,
+  style,
+  children,
+}: {
+  presence: string | undefined;
+  className?: string;
+  style: { width: number; height: number };
+  children: ReactNode;
+}) {
+  const reduce = useReducedMotion();
+  const { ref, running } = useAvatarCueMotion<HTMLDivElement>();
+  const failed = presence === "failed";
+  return (
+    <motion.div
+      ref={ref}
+      className={cn("ella-bot-avatar relative inline-flex shrink-0 select-none", className)}
+      data-working={isRunWorking(presence)}
+      data-presence={presence}
+      data-paused={!running}
+      style={style}
+      initial={false}
+      animate={
+        failed && running && !reduce
+          ? { rotate: [0, -7, 6, -5, 3, -1.5, 0], x: [0, -1, 1, 0, 0, 0, 0] }
+          : { rotate: 0, x: 0 }
+      }
+      transition={
+        failed && running && !reduce ? { duration: 0.9, ease: EASE_OUT } : { duration: 0 }
+      }
+    >
+      {children}
+    </motion.div>
+  );
+}
+
 export const BotAvatar = memo(function BotAvatar({
   color,
-  avatarSet,
-  activity,
   size = 36,
   status,
   identity = "",
@@ -96,134 +140,66 @@ export const BotAvatar = memo(function BotAvatar({
   className,
 }: BotAvatarProps) {
   const isWorking = isRunWorking(status);
+  const reduce = useReducedMotion();
+  const shapeMotion = useAvatarMotionVisibility(size >= 24);
 
-  const parsed = useMemo(() => parseBotAvatar(color, identity), [color, identity]);
-  const effectiveId = identity || parsed.color || "agent";
-  const liveLogo = parsed.shapeIndex === undefined && !parsed.isImage && avatarSet === "ella";
-  const live = useBotAvatarLive(identity, status, liveLogo && activity === undefined);
-  const activeAt = lastActiveAt ?? live.lastActiveAt;
+  const look = useMemo(() => fixedBotLook(color, identity), [color, identity]);
+  const lastSeen = useBotAvatarLastActiveAt(identity, Boolean(identity) && lastActiveAt == null);
+  const activeAt = lastActiveAt ?? lastSeen;
   const presenceNow = useAvatarPresenceNow(activeAt != null);
   const presence = avatarPresence({ status, lastActiveAt: activeAt, now: presenceNow });
 
-  const colorDef = useMemo(
-    () => resolvePersonaColorDef(effectiveId, parsed.color),
-    [effectiveId, parsed.color],
-  );
-
-  if (parsed.isImage && parsed.imageUrl) {
-    return (
-      <div
-        className={cn("ella-bot-avatar relative shrink-0 select-none", className)}
-        data-working={isWorking}
-        data-presence={presence}
-        style={{ width: size, height: size }}
-      >
-        <div className="ella-bot-avatar-picture relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-secondary">
-          <img src={parsed.imageUrl} alt="" className="h-full w-full object-cover" />
-        </div>
-        {isWorking ? (
-          <svg
-            className="ella-bot-avatar-ring ella-bot-avatar-ring-working absolute pointer-events-none"
-            style={{
-              inset: -4,
-              width: size + 8,
-              height: size + 8,
-            }}
-            viewBox="0 0 48 48"
-            fill="none"
-            aria-hidden="true"
-          >
-            <circle
-              cx="24"
-              cy="24"
-              r="22"
-              className="stroke-status-working"
-              strokeWidth="3.2"
-              strokeLinecap="round"
-              strokeDasharray="45 80"
-            />
-          </svg>
-        ) : null}
-        <AvatarPresenceOverlay presence={presence} color={colorDef.hex} size={size} />
-      </div>
-    );
-  }
-
-  if (parsed.shapeIndex === undefined && avatarSet === "ella") {
-    return (
-      <div
-        className={cn("ella-bot-avatar relative inline-flex shrink-0 select-none", className)}
-        data-presence={presence}
-        style={{ width: size, height: size }}
-      >
-        <LogoAvatar
-          avatarValue={color ? colorDef.hex : undefined}
-          identity={effectiveId}
-          size={size}
-          activity={activity ?? live.activity}
-        />
-        <AvatarPresenceOverlay presence={presence} color={colorDef.hex} size={size} />
-      </div>
-    );
-  }
-  if (parsed.shapeIndex === undefined) {
-    return (
-      <div
-        className={cn("ella-bot-avatar relative inline-flex shrink-0 select-none", className)}
-        data-presence={presence}
-        style={{ width: size, height: size }}
-      >
-        <OrganicAvatar
-          color={colorDef.hex}
-          identity={effectiveId}
-          size={size}
-          activity={isWorking ? "working" : "idle"}
-        />
-        <AvatarPresenceOverlay presence={presence} color={colorDef.hex} size={size} />
-      </div>
-    );
-  }
-
   return (
-    <div
-      className={cn(
-        "ella-bot-avatar bot-avatar-container relative inline-flex items-center justify-center shrink-0 select-none",
-        className,
-      )}
-      style={{
-        width: size,
-        height: size,
-      }}
-      data-working={isWorking}
-      data-presence={presence}
+    <BotAvatarFrame
+      presence={status}
+      className={cn("items-center justify-center", className)}
+      style={{ width: size, height: size }}
     >
-      <svg
+      <motion.svg
+        ref={shapeMotion.ref}
         viewBox={VIEWBOX}
         aria-hidden="true"
-        className={cn(
-          "ella-shape-avatar overflow-visible transition-transform duration-300",
-          isWorking
-            ? "animate-pulse scale-[1.04] motion-reduce:animate-none"
-            : "hover:scale-[1.03] motion-reduce:hover:scale-100",
-        )}
+        className="ella-shape-avatar overflow-visible"
+        data-avatar-motion={size >= 24}
+        data-paused={!shapeMotion.visible || shapeMotion.reducedMotion}
+        initial={false}
+        animate={
+          size < 24 || shapeMotion.reducedMotion || !shapeMotion.visible
+            ? { scale: 1 }
+            : isWorking
+              ? { scale: [1, 1.04, 1] }
+              : { scale: 1 }
+        }
+        whileHover={!reduce && !isWorking && shapeMotion.visible ? { scale: 1.03 } : undefined}
+        transition={
+          isWorking && !reduce && shapeMotion.visible
+            ? { duration: 1.2, ease: EASE_IN_OUT, repeat: Infinity }
+            : SPRING_LAYOUT
+        }
         // Inline size so a parent's icon sizing (Button sizes bare SVGs) cannot shrink it.
         style={{
           width: size,
           height: size,
           filter: isWorking
-            ? `drop-shadow(0 0 8px ${colorDef.hex}) drop-shadow(0 0 2px #ffffff)`
+            ? `drop-shadow(0 0 8px ${look.color}) drop-shadow(0 0 2px #ffffff)`
             : "drop-shadow(0 2px 4px rgba(0,0,0,0.45))",
         }}
       >
         <g>
-          <path d={shippedBotAvatarShapePath(parsed.shapeIndex)} fill={colorDef.hex} />
-          <g className={cn("bot-character-eyes", eyeFill(colorDef.hex))}>
+          <path d={shippedBotAvatarShapePath(look.shapeIndex)} fill={look.color} />
+          <motion.g
+            className={cn("bot-character-eyes", eyeFill(look.color))}
+            style={{ transformOrigin: "center", transformBox: "fill-box" }}
+            initial={false}
+            animate={{ scaleY: presence === "asleep" ? 0.08 : 1 }}
+            transition={reduce ? { duration: 0 } : { duration: 0.18, ease: EASE_OUT }}
+          >
             <BarEyes eyes={SHIPPED_BOT_AVATAR_EYES} />
-          </g>
+          </motion.g>
         </g>
-      </svg>
-      <AvatarPresenceOverlay presence={presence} color={colorDef.hex} size={size} />
-    </div>
+      </motion.svg>
+      <AvatarPresenceOverlay presence={presence} color={look.color} size={size} />
+    </BotAvatarFrame>
   );
 });
 
@@ -250,13 +226,16 @@ export function BotShapePreview({
   const colorDef = resolvePersonaColorDef("preview", color);
 
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="icon-lg"
+      hoverScale={1.05}
+      pressScale={0.95}
       onClick={onClick}
       aria-label={label ?? key}
       aria-pressed={selected ?? false}
       className={cn(
-        "relative flex size-11 items-center justify-center rounded-xl transition-transform hover:scale-105 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover",
+        "relative rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover",
         selected
           ? "ring-2 ring-primary ring-offset-2 ring-offset-popover bg-white/10"
           : "hover:bg-white/5",
@@ -272,7 +251,7 @@ export function BotShapePreview({
           </g>
         </svg>
       )}
-    </button>
+    </Button>
   );
 }
 

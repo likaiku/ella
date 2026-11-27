@@ -37,6 +37,33 @@ vi.mock("react-native", () => ({
       children,
     ),
 }));
+vi.mock("../../ui/beui/components/button/button", () => ({
+  ButtonRoot: ({
+    children,
+    disabled,
+    accessibilityLabel,
+    accessibilityHint,
+    onPress,
+  }: {
+    children?: ReactNode;
+    disabled?: boolean;
+    accessibilityLabel?: string;
+    accessibilityHint?: string;
+    onPress?: () => void;
+  }) =>
+    createElement(
+      "button",
+      {
+        type: "button",
+        "data-component": "ButtonRoot",
+        disabled,
+        "aria-label": accessibilityLabel,
+        "aria-description": accessibilityHint,
+        onClick: onPress,
+      },
+      children,
+    ),
+}));
 vi.mock("expo-router", () => ({ useRouter: () => ({ push }) }));
 vi.mock("../../native/glass-surface", () => ({
   GlassSurface: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
@@ -112,6 +139,7 @@ it("draws the inbox's bot from the route alone, before the chat publishes anythi
   expect(avatar()?.getAttribute("data-status")).toBe("running");
   expect(name()?.textContent).toBe("Helper");
   expect(name()?.getAttribute("data-placeholder")).toBe("false");
+  expect(button().getAttribute("data-component")).toBe("ButtonRoot");
   expect(button().getAttribute("aria-label")).toBe("Helper");
   expect(button().getAttribute("aria-description")).toBe("Profile");
 });

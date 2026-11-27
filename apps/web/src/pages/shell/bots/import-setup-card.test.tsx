@@ -4,7 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
@@ -20,6 +20,16 @@ vi.mock("@ella/ui-web", () => ({
   }: ComponentProps<"button"> & { variant?: string; size?: string }) => (
     <button type="button" {...props} />
   ),
+  Card: ({
+    interactive: _interactive,
+    selected: _selected,
+    ...props
+  }: ComponentProps<"div"> & {
+    interactive?: boolean;
+    selected?: boolean;
+  }) => <div {...props} />,
+  BeuiFadeUp: (props: ComponentProps<"span">) => <span data-beui="fade-up" {...props} />,
+  BeuiSuccessMark: () => <span data-beui="success-mark" />,
 }));
 
 const importSetupState = vi.fn();
@@ -28,6 +38,9 @@ vi.mock("../../../lib/query/rpc", () => ({ rpc: { bots: { importSetupState } } }
 const { ImportSetupCard } = await import("./import-setup-card");
 
 let root: Root | null = null;
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
 afterEach(() => {
   act(() => root?.unmount());
   root = null;
@@ -149,6 +162,8 @@ describe("the checklist's live state", () => {
     const card = container.querySelector("[data-testid='import-setup-card']")!;
     expect(card.getAttribute("data-complete")).toBe("true");
     expect(card.textContent).toBe("Setup complete");
+    expect(card.querySelector('[data-beui="success-mark"]')).not.toBeNull();
+    expect(card.querySelector('[data-beui="fade-up"]')).not.toBeNull();
   });
 });
 

@@ -51,6 +51,9 @@ vi.mock("@lingui/react/macro", () => ({
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("@ella/ui-web", () => ({
+  Input: ({ size: _size, ...props }: ComponentProps<"input"> & { size?: string }) => (
+    <input {...props} />
+  ),
   Button: ({ variant: _variant, ...props }: ComponentProps<"button"> & { variant?: string }) => (
     <button type="button" {...props} />
   ),

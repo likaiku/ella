@@ -1,9 +1,9 @@
-import { t } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine } from "@ella/contracts";
 import type { CronLabels } from "@ella/core";
 import { ENGLISH_CRON_LABELS, formatCron, isOneShotRoutineCrons } from "@ella/core";
 import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle, Switch } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { LucideIcon } from "lucide-react";
 import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus, Repeat } from "lucide-react";
 import { cronLabels } from "../../lib/routines/cron";
@@ -85,15 +85,16 @@ export function RoutineList({
     if (routines.length === 0) {
       // Offered even when the list could not load, so a routine can still be made.
       return (
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="xl"
           data-testid="routine-create-button"
           onClick={onCreate}
-          className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl bg-muted/50 px-4 text-start text-body text-foreground hover:bg-muted"
+          className="w-full justify-between gap-3 rounded-xl bg-muted/50 px-4 text-start text-body text-foreground hover:bg-muted"
         >
           <Trans>New routine</Trans>
           <Plus size={16} strokeWidth={1.6} aria-hidden className="text-muted-foreground" />
-        </button>
+        </Button>
       );
     }
     return (
@@ -143,17 +144,18 @@ export function RoutineList({
           onToggle={(active) => onToggle(routine, active)}
         />
       ))}
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="lg"
         data-testid="routine-create-button"
         onClick={onCreate}
-        className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-start text-body-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+        className="w-full justify-start gap-3 rounded-xl px-2.5 text-start text-body-lg text-muted-foreground"
       >
         <span className="grid h-5 w-5 place-items-center">
           <Plus size={16} strokeWidth={1.6} aria-hidden />
         </span>
         <Trans>Create routine</Trans>
-      </button>
+      </Button>
     </div>
   );
 }
@@ -176,10 +178,11 @@ function RoutineListRow({
   const TriggerIcon = routineTriggerIcon(routine);
   return (
     <div className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2.5 hover:bg-accent">
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="xl"
         onClick={onOpen}
-        className="flex min-w-0 flex-1 items-center gap-3 text-start"
+        className="min-w-0 flex-1 justify-start gap-3 rounded-none px-0 text-start font-normal"
       >
         <span className="grid h-5 w-5 place-items-center">
           <TriggerIcon size={16} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
@@ -196,7 +199,7 @@ function RoutineListRow({
             ) : null}
           </span>
         </span>
-      </button>
+      </Button>
       {running ? (
         <>
           <span className="shrink-0 text-body-sm text-warning">

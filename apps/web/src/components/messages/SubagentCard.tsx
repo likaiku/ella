@@ -1,13 +1,14 @@
-import { Trans } from "@lingui/react/macro";
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import type { ThreadMessage } from "@ella/contracts";
 import { helperCardState } from "@ella/core";
+import { BeuiCollapsibleIndicator, BeuiPulse } from "@ella/ui-web";
 import { Button } from "@ella/ui-web/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@ella/ui-web/components/ui/collapsible";
+import { Trans } from "@lingui/react/macro";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 
@@ -52,36 +53,35 @@ export function SubagentCard({
               {block.name}
             </span>
           </span>
-          <span
-            className={`${running ? "motion-safe:animate-[rkPulse_1.2s_ease-in-out_infinite]" : ""} shrink-0 rounded-full px-[11px] py-1 text-body-sm ${
-              failed
-                ? "bg-destructive/15 text-destructive"
-                : running
-                  ? "bg-warning/15 text-warning"
+          {running ? (
+            <BeuiPulse className="shrink-0 rounded-full bg-warning/15 px-[11px] py-1 text-body-sm text-warning">
+              <Trans>Running</Trans>
+            </BeuiPulse>
+          ) : (
+            <span
+              className={`shrink-0 rounded-full px-[11px] py-1 text-body-sm ${
+                failed
+                  ? "bg-destructive/15 text-destructive"
                   : stopped
                     ? "bg-muted-foreground/15 text-muted-foreground"
                     : "bg-success/15 text-success"
-            }`}
+              }`}
+            >
+              {failed ? (
+                <Trans>Failed</Trans>
+              ) : stopped ? (
+                <Trans>Stopped</Trans>
+              ) : (
+                <Trans>Completed</Trans>
+              )}
+            </span>
+          )}
+          <BeuiCollapsibleIndicator
+            open={open}
+            className="inline-flex shrink-0 text-muted-foreground"
           >
-            {running ? (
-              <Trans>Running</Trans>
-            ) : stopped ? (
-              <Trans>Stopped</Trans>
-            ) : failed ? (
-              <Trans>Failed</Trans>
-            ) : (
-              <Trans>Completed</Trans>
-            )}
-          </span>
-          <ChevronDown
-            data-testid="subagent-chevron"
-            aria-hidden
-            size={14}
-            strokeWidth={1.8}
-            className={`shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none ${
-              open ? "rotate-180" : ""
-            }`}
-          />
+            <ChevronDown data-testid="subagent-chevron" size={14} strokeWidth={1.8} />
+          </BeuiCollapsibleIndicator>
         </span>
         <span
           data-testid="subagent-task"
