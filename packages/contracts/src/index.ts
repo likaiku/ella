@@ -21,6 +21,7 @@ export {
   DeploymentPluginInputSchema,
   DeploymentPluginSchema,
 } from "./admin/admin-rpc.js";
+export * from "./agents/local-agent-cli.js";
 export * from "./artifacts/artifacts.js";
 export * from "./artifacts/board.js";
 export * from "./artifacts/page-collaboration.js";
@@ -85,6 +86,7 @@ export * from "./personal-calendar/personal-calendar.js";
 export * from "./routines/routine.js";
 export * from "./routines/routine-watch.js";
 export * from "./rpc/app-contract.js";
+export * from "./runs/run-events.js";
 export * from "./runs/runs.js";
 export * from "./settings-scope.js";
 export * from "./skills/agent-skills.js";

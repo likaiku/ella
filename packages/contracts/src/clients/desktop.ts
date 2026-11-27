@@ -90,6 +90,13 @@ export function isDesktopMenuCommand(value: unknown): value is DesktopMenuComman
   return (DESKTOP_MENU_COMMANDS as readonly unknown[]).includes(value);
 }
 
+export interface EllaDesktopLocalModelSelection {
+  /** Opaque provider id reported by localAgents.list. */
+  provider: string;
+  /** The local CLI's default model. */
+  model: "auto";
+}
+
 export interface EllaDesktop {
   /** Optional for older desktop releases. Returns false when the native write is refused. */
   clipboard?: {
@@ -112,6 +119,11 @@ export interface EllaDesktop {
     state: () => Promise<EllaDesktopDevice | null>;
     /** Turning it on asks with a native prompt the page cannot answer. */
     setAllowed: (allowed: boolean) => Promise<EllaDesktopDevice | null>;
+  };
+  /** Optional for compatibility with older desktop releases. */
+  localModels?: {
+    /** Selects a detected host CLI model and restarts this app's native local stack. */
+    use: (selection: EllaDesktopLocalModelSelection) => Promise<boolean>;
   };
   /** Absent on older desktop releases, whose menus carry no app commands. */
   menu?: {

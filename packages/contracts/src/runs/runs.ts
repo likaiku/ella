@@ -57,18 +57,7 @@ export type RunTrigger = z.infer<typeof RunTriggerSchema>;
  * Whose problem a failed run is. Every kind except "output" is the user's provider account,
  * key, plan or model choice; "output" is a model that returned nothing usable.
  */
-export const RUN_ERROR_KINDS = [
-  "key",
-  "credit",
-  "spending",
-  "rate",
-  "auth",
-  "access",
-  "model",
-  "context",
-  "output",
-] as const;
-export type RunErrorKind = (typeof RUN_ERROR_KINDS)[number];
+export { RUN_ERROR_KINDS, type RunErrorKind } from "./run-events.js";
 
 /** A limit that resets later than this is a quota to wait out, not a rate limit to retry. */
 const PROVIDER_QUOTA_MIN_RESET_MS = 60 * 60_000;

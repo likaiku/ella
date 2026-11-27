@@ -5,6 +5,7 @@ import type {
 } from "@orpc/contract";
 import { accountRpc } from "../account/account-rpc.js";
 import { adminRpc } from "../admin/admin-rpc.js";
+import { localAgentsRpc } from "../agents/local-agents-rpc.js";
 import { artifactsRpc } from "../artifacts/artifacts-rpc.js";
 import { billingRpc } from "../billing/billing-rpc.js";
 import { botsRpc } from "../bots/bots-rpc.js";
@@ -27,6 +28,7 @@ export const appContract = {
   ...spacesRpc,
   ...serverRpc,
   ...computersRpc,
+  ...localAgentsRpc,
   ...modelsRpc,
   ...botsRpc,
   ...threadsRpc,

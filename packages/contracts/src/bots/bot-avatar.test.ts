@@ -62,7 +62,7 @@ describe("per-bot avatar sets", () => {
     expect(resolveBotAvatarSet("future-set")).toBe("organic");
     expect(resolveBotAvatarSet("organic")).toBe("organic");
     expect(resolveBotAvatarSet("ella")).toBe("ella");
-    expect(DEFAULT_NEW_BOT_AVATAR_SET).toBe("organic");
+    expect(DEFAULT_NEW_BOT_AVATAR_SET).toBe("ella");
   });
 
   it("accepts an explicit set on create/update and rejects unrecognised writes", () => {
