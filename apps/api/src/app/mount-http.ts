@@ -239,6 +239,7 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
     pluginMarketplaceRead,
     cloudAgent,
     userCloudAgents,
+    userDevices,
     paymentWallet,
     codexCatalog,
     prisma,

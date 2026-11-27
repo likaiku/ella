@@ -33,6 +33,7 @@ import type {
   RemoteConnectorDependencies,
   TicketChangeNotifier,
   UserCloudAgents,
+  UserDevices,
   verifyModelServesAgents,
   WorkActivities,
 } from "@ella/adapters";
@@ -86,6 +87,8 @@ export interface RouterDeps {
   analytics?: ProductAnalytics;
   cloudAgent?: CloudAgentConnection | null;
   userCloudAgents?: UserCloudAgents;
+  /** Disconnects a paired device after an administrator revokes it. */
+  userDevices?: UserDevices;
   /** The deployment's wallet provider; absent hides purchases. */
   paymentWallet?: PaymentWalletProvider | null;
   prisma: PrismaClient;

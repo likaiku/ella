@@ -479,7 +479,7 @@ function PluginRow({ plugin, onChanged }: { plugin: DeploymentPlugin; onChanged:
       </div>
       <Switch
         id={`${id}-enabled`}
-        aria-label={t`Enabled`}
+        aria-label={t`${plugin.displayName} enabled`}
         checked={plugin.enabled}
         disabled={busy}
         onCheckedChange={(checked) => void update(checked)}

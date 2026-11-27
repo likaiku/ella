@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import {
   changeUserTimezone,
   effectiveModelRole,
@@ -18,7 +17,7 @@ import type {
   SettingsScope,
   SpaceChangeKind,
 } from "@ella/contracts";
-import { parseLabs } from "@ella/contracts";
+import { ADMIN_PERMISSIONS, parseLabs } from "@ella/contracts";
 import {
   abortableDelay,
   approvalModeFromPreference,
@@ -53,9 +52,10 @@ import {
   withTransactionRetry,
 } from "@ella/db";
 import { bestEffort, getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import { aiConsentStatus, allowAiConsent } from "../account/ai-consent.js";
 import { createAccessGrant, listAccessGrants, revokeAccessGrant } from "../auth/access-grants.js";
-import { requireAdmin } from "../auth/admins.js";
+import { requireAdminPermission } from "../auth/admins.js";
 import type { BillingService } from "../billing/billing.js";
 import {
   accountVoiceCatalog,
@@ -815,7 +815,7 @@ function requireBilling(deps: RouterDeps): BillingService {
 }
 
 async function requireGrantAdmin(deps: RouterDeps, actor: Actor) {
-  await requireAdmin(deps, actor.userId);
+  await requireAdminPermission(deps, actor.userId, ADMIN_PERMISSIONS.SETTINGS_MANAGE);
   if (!deps.billing?.modelCreditsEnabled)
     throw new ORPCError("NOT_FOUND", { message: "Model credits are not enabled" });
 }

@@ -9,6 +9,7 @@ export * from "./account/security-events.js";
 export * from "./account/signup-attribution.js";
 export * from "./account/space-availability.js";
 export * from "./account/user-devices.js";
+export * from "./admin/access.js";
 export type {
   AdminOverview,
   AdminPluginSettings,
@@ -21,6 +22,7 @@ export {
   DeploymentPluginInputSchema,
   DeploymentPluginSchema,
 } from "./admin/admin-rpc.js";
+export * from "./admin/platform-admin.js";
 export * from "./artifacts/artifacts.js";
 export * from "./artifacts/board.js";
 export * from "./artifacts/page-collaboration.js";

@@ -5,10 +5,9 @@ import type {
   DeploymentPluginInput,
   PluginMarketplaceEntry,
 } from "@ella/contracts";
-import { PLUGIN_CATEGORIES } from "@ella/core";
-import type { DeploymentPlugin as DeploymentPluginRow, PrismaClient } from "@ella/db";
-import { isUniqueViolation } from "@ella/db";
-import { ORPCError } from "@orpc/server";
+import { ClientError, PLUGIN_CATEGORIES } from "@ella/core";
+import type { Prisma, PrismaClient } from "@ella/db";
+import { isRecordNotFound, isUniqueViolation } from "@ella/db";
 
 const REGISTRY = "Deployment";
 
@@ -18,10 +17,13 @@ function checkedSource(source: string) {
   try {
     ref = parsePluginSource(source);
   } catch (error) {
-    throw new ORPCError("BAD_REQUEST", { message: (error as Error).message });
+    throw new ClientError(
+      "BAD_REQUEST",
+      error instanceof Error ? error.message : "Invalid plugin source",
+    );
   }
   if (new URL(ref.gitUrl).hostname !== "github.com")
-    throw new ORPCError("BAD_REQUEST", { message: "Use a public GitHub repository" });
+    throw new ClientError("BAD_REQUEST", "Use a public GitHub repository");
   const pinned = `${ref.gitUrl}${ref.ref ? `@${ref.ref}` : ""}${ref.subdir ? `#${ref.subdir}` : ""}`;
   const installed = `${ref.gitUrl}${ref.subdir ? `#${ref.subdir}` : ""}`;
   return { source: pinned, installedSource: installed };
@@ -30,7 +32,7 @@ function checkedSource(source: string) {
 function checkedCategory(category: string | null | undefined) {
   if (!category) return null;
   if (!(PLUGIN_CATEGORIES as readonly string[]).includes(category))
-    throw new ORPCError("BAD_REQUEST", { message: "Unknown plugin category" });
+    throw new ClientError("BAD_REQUEST", "Unknown plugin category");
   return category;
 }
 
@@ -41,6 +43,24 @@ function pluginSlug(displayName: string) {
     .replace(/^-+|-+$/g, "")
     .slice(0, 64);
 }
+
+const deploymentPluginSelect = {
+  id: true,
+  name: true,
+  displayName: true,
+  description: true,
+  source: true,
+  logo: true,
+  homepage: true,
+  category: true,
+  enabled: true,
+  createdAt: true,
+  updatedAt: true,
+} as const satisfies Prisma.DeploymentPluginSelect;
+
+type DeploymentPluginRow = Prisma.DeploymentPluginGetPayload<{
+  select: typeof deploymentPluginSelect;
+}>;
 
 function pluginRowDto(row: DeploymentPluginRow): DeploymentPlugin {
   return {
@@ -60,7 +80,7 @@ function pluginRowDto(row: DeploymentPluginRow): DeploymentPlugin {
 
 function writeData(input: DeploymentPluginInput) {
   const name = pluginSlug(input.displayName);
-  if (!name) throw new ORPCError("BAD_REQUEST", { message: "Use a name with letters or digits" });
+  if (!name) throw new ClientError("BAD_REQUEST", "Use a name with letters or digits");
   return {
     name,
     displayName: input.displayName,
@@ -74,7 +94,10 @@ function writeData(input: DeploymentPluginInput) {
 }
 
 export async function listDeploymentPlugins(prisma: PrismaClient): Promise<DeploymentPlugin[]> {
-  const rows = await prisma.deploymentPlugin.findMany({ orderBy: { createdAt: "asc" } });
+  const rows = await prisma.deploymentPlugin.findMany({
+    select: deploymentPluginSelect,
+    orderBy: { createdAt: "asc" },
+  });
   return rows.map(pluginRowDto);
 }
 
@@ -83,10 +106,15 @@ export async function createDeploymentPlugin(
   input: DeploymentPluginInput,
 ): Promise<DeploymentPlugin> {
   try {
-    return pluginRowDto(await prisma.deploymentPlugin.create({ data: writeData(input) }));
+    return pluginRowDto(
+      await prisma.deploymentPlugin.create({
+        data: writeData(input),
+        select: deploymentPluginSelect,
+      }),
+    );
   } catch (error) {
     if (isUniqueViolation(error))
-      throw new ORPCError("CONFLICT", { message: "This plugin source is already listed" });
+      throw new ClientError("CONFLICT", "This plugin source is already listed");
     throw error;
   }
 }
@@ -98,13 +126,16 @@ export async function updateDeploymentPlugin(
 ): Promise<DeploymentPlugin> {
   try {
     return pluginRowDto(
-      await prisma.deploymentPlugin.update({ where: { id }, data: writeData(input) }),
+      await prisma.deploymentPlugin.update({
+        where: { id },
+        data: writeData(input),
+        select: deploymentPluginSelect,
+      }),
     );
   } catch (error) {
     if (isUniqueViolation(error))
-      throw new ORPCError("CONFLICT", { message: "This plugin source is already listed" });
-    if (error && typeof error === "object" && "code" in error && error.code === "P2025")
-      throw new ORPCError("NOT_FOUND", { message: "Plugin not found" });
+      throw new ClientError("CONFLICT", "This plugin source is already listed");
+    if (isRecordNotFound(error)) throw new ClientError("NOT_FOUND", "Plugin not found");
     throw error;
   }
 }
@@ -160,6 +191,7 @@ export async function deploymentPluginEntries(
 ): Promise<PluginMarketplaceEntry[]> {
   const rows = await prisma.deploymentPlugin.findMany({
     where: { enabled: true },
+    select: deploymentPluginSelect,
     orderBy: { createdAt: "asc" },
   });
   return rows.map((row) => ({

@@ -1,10 +1,10 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@ella/chat-ui/hooks";
 import type { LinkFavicons } from "@ella/chat-ui/web";
 import { LinkFaviconsContext, RemoteImagesContext } from "@ella/chat-ui/web";
 import { mobileMcpOAuthReturnUrl } from "@ella/contracts";
 import { analyticsScreen } from "@ella/core";
 import { Button } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Suspense,
   useEffect,
@@ -75,17 +75,8 @@ const ArtifactsPage = lazyComponent(() =>
 const BoardPage = lazyComponent(() =>
   import("./pages/space/Board").then((module) => module.BoardPage),
 );
-const AdminLayout = lazyComponent(() =>
-  import("./pages/admin/AdminLayout").then((module) => module.AdminLayout),
-);
-const AdminOverviewPage = lazyComponent(() =>
-  import("./pages/admin/AdminOverviewPage").then((module) => module.AdminOverviewPage),
-);
-const AdminPluginsPage = lazyComponent(() =>
-  import("./pages/AdminPluginsPage").then((module) => module.AdminPluginsPage),
-);
-const AdminAccessPage = lazyComponent(() =>
-  import("./pages/AdminAccessPage").then((module) => module.AdminAccessPage),
+const AdminRoutes = lazyComponent(() =>
+  import("./pages/admin/AdminRoutes").then((module) => module.AdminRoutes),
 );
 const NavLinkPage = lazyComponent(() =>
   import("./pages/NavLinkPage").then((module) => module.NavLinkPage),
@@ -288,14 +279,7 @@ function SessionApp() {
                   )
                 }
               />
-              <Route
-                path="/admin"
-                element={user ? <AdminLayout /> : <Navigate to="/sign-in?next=/admin" replace />}
-              >
-                <Route index element={<AdminOverviewPage />} />
-                <Route path="plugins" element={<AdminPluginsPage />} />
-                <Route path="access" element={<AdminAccessPage />} />
-              </Route>
+              <Route path="/admin/*" element={<AdminRoutes signedIn={Boolean(user)} />} />
               <Route
                 path="/join/:invitationId"
                 element={

@@ -61,6 +61,7 @@ function event(id: string, overrides: Partial<AuditEvent> = {}): AuditEvent {
     id,
     createdAt: "2026-03-02T10:00:00.000Z",
     organizationId: "org-1",
+    scope: "organization",
     spaceId: "space-1",
     spaceName: "Main",
     actorType: "bot",
