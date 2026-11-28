@@ -12,6 +12,7 @@ import {
 } from "@ella/db";
 import { requireBotThread } from "../bots/bot-thread.js";
 import { mcpConnectedPrompt } from "../bots/hidden-turns.prompt.js";
+import { sandboxPolicySnapshotForComputer } from "../sandbox/run-policy.js";
 
 export type McpApprovalDeps = {
   prisma: PrismaClient;
@@ -225,7 +226,7 @@ export async function revertConnectedMcpApprovals(
 export async function queueMcpConnectedRun(
   tx: Prisma.TransactionClient,
   actor: Actor,
-  input: { botId: string; serverId: string; threadId: string },
+  input: { botId: string; serverId: string; threadId: string; sandboxProvider?: string },
 ): Promise<string | null> {
   const thread = await tx.thread.findFirst({
     where: {
@@ -242,7 +243,7 @@ export async function queueMcpConnectedRun(
   const [bot, busy, server] = await Promise.all([
     tx.bot.findFirst({
       where: { id: input.botId, spaceId: actor.spaceId, archivedAt: null },
-      select: { id: true },
+      select: { id: true, computer: { select: { kind: true } } },
     }),
     tx.run.findFirst({
       where: {
@@ -278,6 +279,10 @@ export async function queueMcpConnectedRun(
       userId: actor.userId,
       status: "queued",
       trigger: "user",
+      sandboxPolicySnapshot: sandboxPolicySnapshotForComputer(
+        bot.computer?.kind,
+        input.sandboxProvider,
+      ),
     },
     select: { id: true },
   });

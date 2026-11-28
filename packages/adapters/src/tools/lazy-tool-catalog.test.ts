@@ -790,8 +790,31 @@ describe("lazy tool catalog", () => {
 });
 
 describe("catalog wrapper tool definitions", () => {
+  it("marks discovery as read-only and execution as an unknown boundary", () => {
+    const tools = lazyCatalogTools("installed", "installed", "API");
+    expect(tools[0]?.manifest).toMatchObject({ risk: "L0", effect: "read" });
+    expect(tools[1]?.manifest).toMatchObject({ risk: "L0", effect: "read" });
+    expect(tools[2]?.manifest).toMatchObject({ risk: "L4", effect: "unknown" });
+    for (const tool of tools) {
+      expect(tool.manifest?.provenance).toMatchObject({
+        source: "catalog",
+        catalogId: "installed",
+        toolName: tool.route?.toolName,
+      });
+    }
+  });
+
   const route = (toolName: string) => ({ connectorId: "installed", toolName });
   const id = { type: "string", maxLength: 500, description: "Exact tool ID returned by search" };
+  const manifest = (toolName: string, read = false) => ({
+    manifestVersion: 1 as const,
+    provenance: { source: "catalog" as const, catalogId: "installed", toolName },
+    risk: read ? ("L0" as const) : ("L4" as const),
+    effect: read ? ("read" as const) : ("unknown" as const),
+    destinations: read ? [{ kind: "internal" as const, id: "bot" }] : [],
+    secretRequirements: [],
+    sandboxRequirements: [],
+  });
 
   it("renders the three wrappers with a name index", () => {
     expect(
@@ -818,6 +841,7 @@ describe("catalog wrapper tool definitions", () => {
           },
         },
         readOnly: true,
+        manifest: manifest("__catalog_search", true),
         route: route("__catalog_search"),
       },
       {
@@ -825,6 +849,7 @@ describe("catalog wrapper tool definitions", () => {
         description: "Load one API tool's parameters by id.",
         inputSchema: { type: "object", properties: { id }, required: ["id"] },
         readOnly: true,
+        manifest: manifest("__catalog_load", true),
         route: route("__catalog_load"),
       },
       {
@@ -838,6 +863,7 @@ describe("catalog wrapper tool definitions", () => {
           },
           required: ["id", "arguments"],
         },
+        manifest: manifest("__catalog_execute"),
         route: route("__catalog_execute"),
       },
     ]);

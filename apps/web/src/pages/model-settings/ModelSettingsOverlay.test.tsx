@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { i18n } from "@lingui/core";
 import { deferred, flush } from "@ella/core/test-async";
 import type * as UiWeb from "@ella/ui-web";
+import { i18n } from "@lingui/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -1710,6 +1710,7 @@ it("lists every connection under Providers and adds another for a connected prov
     expect(providerNames()).toEqual(["DeepSeek", "DeepSeek (Work)"]);
     await click(buttons(providersSection() as HTMLElement, "Add provider")[0]);
     expect(pickerOptions()).toContain("DeepSeek");
+    expect(pickerOptions()).not.toContain("Connect local model…");
     await choose("DeepSeek");
     expect(titles(view.container)).toEqual(["Connect DeepSeek"]);
     expect(keyField(view.container).placeholder).toBe("sk-…");
@@ -1725,6 +1726,153 @@ it("lists every connection under Providers and adds another for a connected prov
     );
     expect(models.setRole).not.toHaveBeenCalled();
     expect(titles(view.container)).toEqual([]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("scans local model servers only when opened and saves a device connection without changing the main model", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  const baseUrl = "http://127.0.0.1:11434/v1";
+  const discover = vi.fn(async () => [
+    { name: "Local runtime", baseUrl, models: ["local-mini", "local-plus"] },
+  ]);
+  const localDevice = { deviceId: "fixture-device", endpointId: "fixture-endpoint" };
+  const authorize = vi.fn(async () => localDevice);
+  vi.stubGlobal("ellaDesktop", { platform: "darwin", localModels: { discover, authorize } });
+  models.list.mockResolvedValue([deepseekEntry, compatibleEntry]);
+  const view = await renderSettings();
+  try {
+    expect(discover).not.toHaveBeenCalled();
+    await click(buttons(providersSection(), "Add provider")[0]);
+    expect(pickerOptions()).toContain("Connect local model…");
+    await choose("Connect local model…");
+    await vi.waitFor(async () => {
+      await act(async () => flush());
+      expect(view.container.querySelector("#local-model-id")).not.toBeNull();
+    });
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(authorize).not.toHaveBeenCalled();
+    await click(view.container.querySelector("#local-model-id"));
+    await choose("local-plus");
+    await click(buttons(view.container, "Connect model")[0]);
+    expect(authorize).toHaveBeenCalledWith(baseUrl);
+    expect(models.connect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "openai-compatible",
+        credentialId: null,
+        baseUrl,
+        localDevice,
+        modelId: "local-plus",
+        enabledModelIds: ["local-plus"],
+        makeDefault: false,
+      }),
+    );
+    expect(models.setRole).not.toHaveBeenCalled();
+    expect(models.probeOpenAiCompatible).not.toHaveBeenCalled();
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("checks a manually entered local address through the desktop bridge", async () => {
+  const address = "http://localhost:9020";
+  const baseUrl = "http://127.0.0.1:9020/v1";
+  const discover = vi.fn(async (target?: string) => [
+    { name: "Local runtime", baseUrl, models: target === address ? ["local-mini"] : [] },
+  ]);
+  const authorize = vi.fn(async () => null);
+  vi.stubGlobal("ellaDesktop", { platform: "darwin", localModels: { discover, authorize } });
+  models.list.mockResolvedValue([deepseekEntry, compatibleEntry]);
+  const view = await renderSettings();
+  try {
+    await click(buttons(providersSection(), "Add provider")[0]);
+    await choose("Connect local model…");
+    await vi.waitFor(async () => {
+      await act(async () => flush());
+      expect(view.container.textContent).toContain("No local models found.");
+    });
+    await click(buttons(view.container, "Enter address…")[0]);
+    await typeInto(
+      view.container.querySelector<HTMLInputElement>("#local-model-address")!,
+      address,
+    );
+    await click(buttons(view.container, "Find models")[0]);
+    await vi.waitFor(async () => {
+      await act(async () => flush());
+      expect(view.container.querySelector("#local-model-id")).not.toBeNull();
+    });
+    expect(discover).toHaveBeenCalledWith(address);
+    await click(buttons(view.container, "Connect model")[0]);
+    expect(authorize).toHaveBeenCalledWith(baseUrl);
+    expect(view.container.textContent).toContain("Allow this connection");
+    expect(models.connect).not.toHaveBeenCalled();
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("offers a local model from the first connection and makes it the main model", async () => {
+  const baseUrl = "http://127.0.0.1:11434/v1";
+  const discover = vi.fn(async () => [{ name: "Local runtime", baseUrl, models: ["local-mini"] }]);
+  const authorize = vi.fn(async () => ({
+    deviceId: "fixture-device",
+    endpointId: "fixture-endpoint",
+  }));
+  vi.stubGlobal("ellaDesktop", { platform: "darwin", localModels: { discover, authorize } });
+  vi.mocked(rpc.me).mockResolvedValue({
+    ...account("deepseek", "deepseek-chat"),
+    needsModel: true,
+  });
+  models.credentials.mockResolvedValue([]);
+  models.list.mockResolvedValue([deepseekEntry, compatibleEntry]);
+  const view = await renderSettings();
+  try {
+    await pick("Connect a model", "Connect local model…");
+    await vi.waitFor(async () => {
+      await act(async () => flush());
+      expect(view.container.querySelector("#local-model-id")).not.toBeNull();
+    });
+    await click(buttons(view.container, "Connect model")[0]);
+    expect(models.connect).toHaveBeenCalledWith(
+      expect.objectContaining({ modelId: "local-mini", makeDefault: true, scope: "account" }),
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("keeps the device binding when saving an existing local model connection", async () => {
+  const baseUrl = "http://127.0.0.1:9020/v1";
+  const localDevice = { deviceId: "fixture-device", endpointId: "fixture-endpoint" };
+  models.list.mockResolvedValue([deepseekEntry, compatibleEntry]);
+  models.credentials.mockResolvedValue([
+    {
+      id: "cred-local",
+      provider: "openai-compatible",
+      label: "Local runtime",
+      hasKey: false,
+      isDefault: false,
+      modelId: "local-mini",
+      baseUrl,
+      localDevice,
+    },
+  ]);
+  models.probeOpenAiCompatible.mockResolvedValue({ models: ["local-mini"] });
+  const view = await renderSettings();
+  try {
+    await openProvider("OpenAI-compatible (Local runtime)");
+    expect(view.container.querySelector("#model-base-url")).toBeNull();
+    await act(async () =>
+      vi.waitFor(() => expect(models.probeOpenAiCompatible).toHaveBeenCalled()),
+    );
+    expect(models.probeOpenAiCompatible).toHaveBeenCalledWith(
+      expect.objectContaining({ credentialId: "cred-local", baseUrl, apiKey: undefined }),
+    );
+    await click(buttons(view.container, "Save")[0]);
+    expect(models.connect).toHaveBeenCalledWith(
+      expect.objectContaining({ credentialId: "cred-local", baseUrl, localDevice }),
+    );
   } finally {
     await view.unmount();
   }

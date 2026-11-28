@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import {
   lockMcpOAuthMaterial,
   McpOAuthClientRequiredError,
@@ -20,6 +19,7 @@ import {
   lockOwner,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import {
   queueMcpConnectedRun,
   resolveMcpApprovalCards,
@@ -98,6 +98,7 @@ export function mcpRoutes(ctx: RouterContext) {
                 botId: bot.id,
                 serverId: server.id,
                 threadId: input.threadId,
+                sandboxProvider: deps.env.sandboxProvider,
               })
             : null;
         return { assignment, runId };

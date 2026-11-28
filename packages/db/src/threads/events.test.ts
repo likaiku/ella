@@ -5,6 +5,7 @@ import {
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@ella/contracts";
 import {
+  APPROVAL_EXECUTION_TTL_MS,
   TAKEOVER_COMPUTER_DONE_STATE,
   TAKEOVER_COMPUTER_PENDING_STATE,
   TAKEOVER_COMPUTER_SKIPPED_STATE,
@@ -83,6 +84,18 @@ function event(seq: number) {
     payload: {},
     runId: null,
     createdAt: new Date("2026-08-15T12:00:00.000Z"),
+  };
+}
+
+function approvalBinding(toolName: string) {
+  return {
+    approvalBotId: "bot-1",
+    approvalToolName: toolName,
+    approvalManifestVersion: 1,
+    approvalRequestedToolName: toolName,
+    approvalRequestedManifestVersion: 1,
+    approvalRequestHash: "a".repeat(64),
+    approvalDestination: "external_service/example",
   };
 }
 
@@ -2388,7 +2401,7 @@ describe("answerWaitingRunWithTextInTransaction", () => {
 });
 
 describe("answerRunInput approvals", () => {
-  function expiringCard() {
+  function expiringCard(options: { expired?: boolean; bound?: boolean } = {}) {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
       message: {
@@ -2420,7 +2433,12 @@ describe("answerRunInput approvals", () => {
       externalEffect: {
         findFirst: vi
           .fn()
-          .mockResolvedValue({ id: "effect-1", kind: "connector_write", status: "intended" }),
+          .mockResolvedValue({
+            id: "effect-1",
+            kind: "connector_write",
+            status: "intended",
+            ...(options.bound === false ? {} : approvalBinding("connector_write")),
+          }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
@@ -2442,10 +2460,17 @@ describe("answerRunInput approvals", () => {
         messageId: "message-1",
         answeredByUserId: "user-1",
         answer: value,
-        expired: true,
+        expired: options.expired ?? true,
       });
     return { tx, answer };
   }
+
+  it("refuses to approve an effect without a durable request binding", async () => {
+    const { tx, answer } = expiringCard({ expired: false, bound: false });
+    await expect(answer("allow")).resolves.toBe(false);
+    expect(tx.externalEffect.update).not.toHaveBeenCalled();
+    expect(tx.run.updateMany).not.toHaveBeenCalled();
+  });
 
   it("ends an expired card as a deny the bot is told nobody answered", async () => {
     const { tx, answer } = expiringCard();
@@ -2469,6 +2494,8 @@ describe("answerRunInput approvals", () => {
   });
 
   it("approves consequential actions without overwriting the task prompt", async () => {
+    expect(APPROVAL_EXECUTION_TTL_MS).toBe(15 * 60 * 1000);
+    expect(Number.isFinite(Date.now())).toBe(true);
     const fanout = new TestFanout();
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
@@ -2499,7 +2526,12 @@ describe("answerRunInput approvals", () => {
       externalEffect: {
         findFirst: vi
           .fn()
-          .mockResolvedValue({ id: "effect-1", kind: "connector_write", status: "intended" }),
+          .mockResolvedValue({
+            id: "effect-1",
+            kind: "connector_write",
+            status: "intended",
+            ...approvalBinding("connector_write"),
+          }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
@@ -2557,7 +2589,12 @@ describe("answerRunInput approvals", () => {
     });
     expect(tx.externalEffect.update).toHaveBeenCalledWith({
       where: { id: "effect-1" },
-      data: { status: "approved" },
+      data: {
+        status: "approved",
+        approvedByUserId: "user-1",
+        approvedAt: expect.any(Date),
+        expiresAt: expect.any(Date),
+      },
     });
   });
 
@@ -2743,6 +2780,7 @@ describe("answerRunInput approvals", () => {
             kind,
             request,
             batchActions: kind === "COMPOSIO_MULTI_EXECUTE_TOOL" ? ["GMAIL_SEND_EMAIL"] : null,
+            ...approvalBinding(kind),
           }),
           update: vi.fn().mockResolvedValue({ id: "effect-1" }),
         },
@@ -2796,7 +2834,12 @@ describe("answerRunInput approvals", () => {
       expect(tx.task.updateMany).not.toHaveBeenCalled();
       expect(tx.externalEffect.update).toHaveBeenCalledWith({
         where: { id: "effect-1" },
-        data: { status: "approved" },
+        data: {
+          status: "approved",
+          approvedByUserId: "user-1",
+          approvedAt: expect.any(Date),
+          expiresAt: expect.any(Date),
+        },
       });
       expect(tx.spaceSettingOverride.findUnique).toHaveBeenCalledWith({
         where: {
@@ -2883,6 +2926,7 @@ describe("answerRunInput approvals", () => {
           kind: "mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL",
           request: { tools: [{ tool_slug: "GMAIL_SEND_EMAIL" }] },
           batchActions,
+          ...approvalBinding("mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL"),
         }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
@@ -2922,7 +2966,12 @@ describe("answerRunInput approvals", () => {
 
     expect(tx.externalEffect.update).toHaveBeenCalledWith({
       where: { id: "effect-1" },
-      data: { status: "approved" },
+      data: {
+        status: "approved",
+        approvedByUserId: "user-1",
+        approvedAt: expect.any(Date),
+        expiresAt: expect.any(Date),
+      },
     });
     expect(
       tx.userActionApprovalRule.upsert.mock.calls.map(([call]) => call.create.matchValue),
@@ -5712,6 +5761,7 @@ describe("held instruction answers", () => {
           id: "effect-1",
           kind: "update_bot",
           request,
+          ...approvalBinding("update_bot"),
         })),
         findUniqueOrThrow: vi.fn(async () => ({ request })),
         update: vi.fn(),
@@ -5744,22 +5794,36 @@ describe("held instruction answers", () => {
   it("stores edited text as the approved request without replacing the user's task", async () => {
     const f = fixture();
     expect(await f.answer(JSON.stringify({ instructions: "Never send" }))).toBe(true);
-    expect(f.tx.externalEffect.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          request: {
-            instructions: "Never send",
-            reason: "Learned preference",
-            previousInstructions: "Original",
-          },
-          idempotencyKey: expect.any(String),
-        }),
-      }),
-    );
-    expect(f.tx.externalEffect.update).toHaveBeenCalledWith({
-      where: { id: "effect-1" },
-      data: { status: "approved" },
+    expect(f.tx.externalEffect.update).toHaveBeenCalledTimes(1);
+    const update = f.tx.externalEffect.update.mock.calls[0]![0] as {
+      where: { id: string };
+      data: {
+        status: string;
+        approvedByUserId: string;
+        approvedAt: Date;
+        expiresAt: Date;
+        approvalRequestHash: string;
+        idempotencyKey: string;
+        request: unknown;
+      };
+    };
+    expect(update.where).toEqual({ id: "effect-1" });
+    expect(update.data).toMatchObject({
+      status: "approved",
+      approvedByUserId: "owner",
+      request: {
+        instructions: "Never send",
+        reason: "Learned preference",
+        previousInstructions: "Original",
+      },
+      approvalRequestHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      idempotencyKey: expect.any(String),
     });
+    expect(Number.isFinite(update.data.approvedAt.getTime())).toBe(true);
+    expect(Number.isFinite(update.data.expiresAt.getTime())).toBe(true);
+    expect(update.data.expiresAt.getTime() - update.data.approvedAt.getTime()).toBe(
+      APPROVAL_EXECUTION_TTL_MS,
+    );
     expect(f.tx.task.updateMany).not.toHaveBeenCalled();
     expect(f.tx.message.update).toHaveBeenCalledWith(
       expect.objectContaining({

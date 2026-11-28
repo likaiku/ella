@@ -184,6 +184,7 @@ export async function createRunContext(
     thread,
     task,
     context,
+    sandboxPolicy: parts.computer.sandboxPolicy,
     abortController: runAbortController,
     runtimeAbortController: new AbortController(),
     pauseController: new AbortController(),

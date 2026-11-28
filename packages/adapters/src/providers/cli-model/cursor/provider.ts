@@ -20,7 +20,6 @@ export {
   cursorAgentAuthStatus,
   listCursorAgentModels,
 } from "./sdk.js";
-export { serializeCursorAgentTranscript, streamCursorAgent } from "./stream.js";
 export { CURSOR_AGENT_PROVIDER_ID };
 
 const CURSOR_AGENT_API = "cursor-agent-sdk";

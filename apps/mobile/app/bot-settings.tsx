@@ -1,4 +1,4 @@
-import type { Bot, BotAvatarSet, ComputerMode, ThinkingLevel } from "@ella/contracts";
+import type { Bot, ComputerMode, ThinkingLevel } from "@ella/contracts";
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -544,12 +544,7 @@ export default function BotSettingsScreen() {
               style={{ padding: 4 }}
               icon={
                 <>
-                  <BotAvatar
-                    color={color}
-                    identity={bot.id}
-                    size={64}
-                    status={bot.status}
-                  />
+                  <BotAvatar color={color} identity={bot.id} size={64} status={bot.status} />
                   <View
                     style={{
                       position: "absolute",
@@ -864,11 +859,7 @@ export default function BotSettingsScreen() {
           >
             <EllaButton label={t`Done`} onPress={() => setAvatarOpen(false)} fullWidth />
             {bot ? (
-              <BotLookPicker
-                value={color}
-                identity={bot.id}
-                onChange={(next) => setColor(next)}
-              />
+              <BotLookPicker value={color} identity={bot.id} onChange={(next) => setColor(next)} />
             ) : null}
           </ScrollView>
         </Modal>

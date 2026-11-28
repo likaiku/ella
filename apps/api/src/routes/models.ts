@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import {
   isSignInRetryRequest,
   isTransientModelError,
@@ -9,11 +8,14 @@ import {
   assertModelProviderAllowed,
   compatibleEndpointPreset,
   listPiCatalog,
+  localDeviceModelBaseUrl,
   ModelSignInError,
   modelCredentialDto,
   oauthCredentialEmail,
+  parseModelSecret,
   prepareStoredModelAuth,
   probeCatalogProviderModels,
+  probeLocalDeviceModels,
   probeOpenAiCompatibleModels,
   providerCatalogCache,
   resolveMemberMainModel,
@@ -52,6 +54,7 @@ import {
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { markExpectedFailure } from "@ella/logging/hono";
+import { ORPCError } from "@orpc/server";
 import { assertCompatibleDefaultChange } from "../bots/model-pins.js";
 import { mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import {
@@ -324,6 +327,9 @@ export function modelsRoutes(ctx: RouterContext) {
           const preset = compatibleEndpointPreset(input.baseUrl);
           let apiKey = input.apiKey;
           let headers = input.headers;
+          let deviceConnection:
+            | { baseUrl: string; localDevice: NonNullable<ModelCredential["localDevice"]> }
+            | undefined;
           if (!preset?.publicModels && (!apiKey?.trim() || headers === undefined)) {
             try {
               const preferred = await findModelCredential(
@@ -357,6 +363,13 @@ export function modelsRoutes(ctx: RouterContext) {
                 if (!ciphertext) continue;
                 try {
                   const plaintext = await deps.secrets.load(ciphertext, credential.secretId);
+                  if (input.credentialId === credential.id) {
+                    const saved = parseModelSecret(plaintext);
+                    if (saved.kind === "openai_compatible" && saved.localDevice) {
+                      deviceConnection = { baseUrl: saved.baseUrl, localDevice: saved.localDevice };
+                      break;
+                    }
+                  }
                   const savedKey = storedOpenAiCompatibleProbeKey(input.baseUrl, plaintext);
                   const savedHeaders = storedOpenAiCompatibleProbeHeaders(input.baseUrl, plaintext);
                   if (!savedKey && savedHeaders === undefined) continue;
@@ -374,6 +387,22 @@ export function modelsRoutes(ctx: RouterContext) {
             }
           }
           try {
+            if (deviceConnection) {
+              if (localDeviceModelBaseUrl(input) !== deviceConnection.baseUrl) {
+                throw new ClientError(
+                  "BAD_REQUEST",
+                  "Reconnect the local model to change its address.",
+                );
+              }
+              return {
+                models: await probeLocalDeviceModels(
+                  deps.userDevices,
+                  context.actor.userId,
+                  deviceConnection,
+                  context.signal,
+                ),
+              };
+            }
             const models = await probeOpenAiCompatibleModels(
               { ...input, apiKey, headers },
               preset ? deps.modelConnectionFetch : undefined,

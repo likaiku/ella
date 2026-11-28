@@ -1,5 +1,5 @@
 import { BOT_NAME_MAX_LENGTH } from "@ella/contracts";
-import { newBotLook } from "@ella/core";
+import { newBotId, suggestBotAvatar } from "@ella/core";
 import { useLingui } from "@lingui/react/macro";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -16,7 +16,8 @@ import { askForModelBeforeFirstBot, createInboxBot } from "../lib/inbox/create-i
 import { openChatFromInbox } from "../lib/inbox/inbox-changes";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens } from "../lib/native/native";
-import { useSave } from "../lib/query/query";
+import { rpcQuery, targetRpcQuery, useSave } from "../lib/query/query";
+import { useScreenQuery } from "../lib/query/screen-query";
 
 type NewBotInput = Parameters<typeof createInboxBot>[0]["input"];
 
@@ -28,7 +29,8 @@ export default function NewBot() {
   const router = useRouter();
   const params = useLocalSearchParams<{ spaceId?: string }>();
   const [name, setName] = useState("");
-  const [look, setLook] = useState(newBotLook);
+  const [id] = useState(newBotId);
+  const [pickedColor, setPickedColor] = useState<string>();
   // Once the screen is gone, a creation still in flight must not open the chat.
   const gone = useRef(false);
   // Set with the Create tap: the header's Cancel can still be the one rendered before it.
@@ -39,9 +41,13 @@ export default function NewBot() {
   // The Space the bot is created in, kept from the Create tap so a later switch leaves it shown.
   const tappedIn = useRef<string | undefined>(undefined);
   const createdIn = tappedIn.current ?? params.spaceId ?? selectedSpaceId() ?? undefined;
+  const target = createdIn ? { scope: "space" as const, spaceId: createdIn } : undefined;
+  const roster = target ? targetRpcQuery(target, "bots/list") : rpcQuery("bots/list");
+  const bots = useScreenQuery(roster).data;
+  const color = pickedColor ?? suggestBotAvatar(bots ?? []);
   const creation = useSave({
     // The bot's onboarding and focus prompt still reach its Space after another is selected.
-    target: createdIn ? { scope: "space", spaceId: createdIn } : undefined,
+    target,
     save: async (input: NewBotInput, send): Promise<InboxBotOutcome | "asked"> => {
       let outcome: InboxBotOutcome | "asked" | undefined;
       try {
@@ -71,6 +77,7 @@ export default function NewBot() {
     onSaved: (outcome) => {
       if (outcome === "needsModel" || outcome === "stale") router.back();
     },
+    stale: [roster.queryKey],
     closesScreen: true,
   });
   const pending = creation.pending;
@@ -109,7 +116,7 @@ export default function NewBot() {
     if (!trimmed) return;
     started.current = true;
     tappedIn.current = createdIn;
-    creation.run({ name: trimmed, ...look });
+    creation.run({ name: trimmed, id, ...(pickedColor ? { color: pickedColor } : {}) });
   }
 
   return (
@@ -129,7 +136,7 @@ export default function NewBot() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
-          <BotAvatar color={look.color} identity={look.id} size={96} />
+          <BotAvatar color={color} identity={id} size={96} />
         </View>
         <EllaInput
           autoFocus
@@ -155,13 +162,7 @@ export default function NewBot() {
           }}
         />
         <View style={{ marginTop: 24 }}>
-          <BotLookPicker
-            value={look.color}
-            identity={look.id}
-           
-            disabled={pending}
-            onChange={(color) => setLook((current) => ({ ...current, color }))}
-          />
+          <BotLookPicker value={color} identity={id} disabled={pending} onChange={setPickedColor} />
         </View>
         {error ? (
           <Text accessibilityRole="alert" style={{ color: tokens.destructive, marginTop: 16 }}>

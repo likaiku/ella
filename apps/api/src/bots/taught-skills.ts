@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import type { AgentHomeStore, JobPublisher, SandboxProvider } from "@ella/adapter-kit";
 import {
   createAdapterContext,
@@ -48,7 +47,9 @@ import {
   storedMessageBlocks,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import { takeComputerControl } from "../computers/computer-control.js";
+import { sandboxPolicySnapshotForBot } from "../sandbox/run-policy.js";
 
 export interface TaughtSkillsDeps {
   prisma: PrismaClient;
@@ -57,6 +58,8 @@ export interface TaughtSkillsDeps {
   sandbox: SandboxProvider;
   home: AgentHomeStore;
   dataDir: string;
+  /** The provider a bot without its own computer starts on. */
+  sandboxProvider?: string;
 }
 
 /**
@@ -535,6 +538,11 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
           userId: actor.userId,
           status: "queued",
           trigger: "skill",
+          sandboxPolicySnapshot: await sandboxPolicySnapshotForBot(
+            deps.prisma,
+            bot.id,
+            deps.sandboxProvider,
+          ),
         },
       });
       await wakeRun(deps.jobs, run.id);

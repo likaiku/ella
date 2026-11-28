@@ -309,14 +309,21 @@ async function dispatchTool(
     return result;
   } finally {
     const route = gate.call.connectorCall.route;
-    await auditToolCall(ctx, gate.call.name, outcome, {
-      effectId: gate.call.applied.effect.id,
-      autoApproved: gate.call.bypassApproval,
-      ...(route?.connectionId && {
-        connectorId: route.connectorId,
-        connectionId: route.connectionId,
-      }),
-    });
+    await auditToolCall(
+      ctx,
+      gate.call.name,
+      outcome,
+      {
+        effectId: gate.call.applied.effect.id,
+        autoApproved: gate.call.bypassApproval,
+        ...(route?.connectionId && {
+          connectorId: route.connectorId,
+          connectionId: route.connectionId,
+        }),
+      },
+      undefined,
+      { ...gate.call.audit, effectKey: gate.call.effectKey },
+    );
   }
 }
 

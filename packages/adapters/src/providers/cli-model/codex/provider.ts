@@ -35,13 +35,13 @@ export function codexCliModel(id: string, models: Models): Model<Api> {
 }
 
 export function codexCliProvider(models: Models, options: CodexCliProviderOptions): Provider {
-  const assertAllowed = async () => {
-    const refusal = options.accessCheck
-      ? await options.accessCheck()
-      : "Codex runs only inside the Ella API and worker.";
-    if (refusal) throw new Error(refusal);
-  };
-  const stream = (model: Model<Api>, context: TranscriptContext, streamOptions?: SimpleStreamOptions) =>
+  const assertAllowed: PersonalCliAccessCheck =
+    options.accessCheck ?? (async () => "Codex runs only inside the Ella API and worker.");
+  const stream = (
+    model: Model<Api>,
+    context: TranscriptContext,
+    streamOptions?: SimpleStreamOptions,
+  ) =>
     lazyStream(model, async () => {
       const { streamCodexCli } = await import("./stream.js");
       return streamCodexCli(model, context, { ...streamOptions, assertAllowed });
@@ -73,8 +73,13 @@ export function streamCodexCli(
   context: TranscriptContext,
   options: SimpleStreamOptions & { assertAllowed?: PersonalCliAccessCheck } = {},
 ) {
-  return lazyStream(model, async () => {
-    const { streamCodexCli: implementation } = await import("./stream.js");
-    return implementation(model, context, options);
-  }, undefined, options.signal);
+  return lazyStream(
+    model,
+    async () => {
+      const { streamCodexCli: implementation } = await import("./stream.js");
+      return implementation(model, context, options);
+    },
+    undefined,
+    options.signal,
+  );
 }

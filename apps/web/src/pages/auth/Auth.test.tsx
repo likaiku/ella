@@ -32,7 +32,7 @@ vi.mock("@ella/ui-web", () => ({
       {children}
     </button>
   ),
-  LogoAvatar: () => <svg aria-hidden="true" data-ella-logo="" />,
+  BotAvatar: () => <svg aria-hidden="true" data-ella-logo="" />,
   Input: (props: React.ComponentProps<"input">) => <input {...props} />,
   InputOTP: ({
     maxLength,

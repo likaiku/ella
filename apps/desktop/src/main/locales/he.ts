@@ -59,6 +59,9 @@ export const HE_MESSAGES: Record<string, string> = {
     "לא ניתן היה להשלים את העדכון. כדאי לנסות שוב מאוחר יותר.",
   "Could not reach the update server.": "לא ניתן היה להתחבר לשרת העדכונים.",
   "Allow local computer access?": "לאפשר גישה למחשב המקומי?",
+  "Allow local model access?": "לאפשר גישה למודל המקומי?",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host} יכול לשלוח שיחות מחשבון Ella שלך לשרת המודלים בכתובת {address}.",
   "Allow bots to use this computer?": "לאפשר לבוטים להשתמש במחשב הזה?",
   Cancel: "ביטול",
   Allow: "אישור",

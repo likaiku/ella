@@ -2,12 +2,17 @@ import { USER_DEVICE_CONNECT_PATH } from "@ella/contracts";
 import { secureHttpOrigin } from "@ella/contracts/network-host";
 import WebSocket from "ws";
 import type { HostScreen } from "../screens/host-screen.js";
-import type { HostComputerFrame } from "./host-computer-protocol.js";
+import type {
+  HostComputerFrame,
+  HostComputerRequest,
+  LocalModelRequest,
+} from "./host-computer-protocol.js";
 import { HOST_COMPUTER_MAX_BYTES } from "./host-computer-protocol.js";
 import type { HostComputerCall } from "./host-computer-runner.js";
 import { createHostComputerRunner } from "./host-computer-runner.js";
 import type { UserDeviceClientMessage, UserDeviceRevokeReason } from "./user-device-protocol.js";
 import {
+  USER_DEVICE_LOCAL_MODELS_HEADER,
   USER_DEVICE_REVOKED_HEADER,
   userDeviceRevokeReason,
   userDeviceServerMessage,
@@ -29,6 +34,8 @@ export interface UserDeviceClientOptions {
   onRevoked: (reason?: UserDeviceRevokeReason) => void;
   /** Whether this computer lets the server's bots run anything. Asked before every request. */
   authorize: () => Promise<boolean>;
+  /** Resolves only endpoints approved for the current pairing, independent of computer access. */
+  resolveLocalModelEndpoint?: (endpointId: string) => Promise<string | null>;
   retryMs?: { min: number; max: number };
 }
 
@@ -84,7 +91,10 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
   function connect() {
     if (stopped) return;
     const ws = new WebSocket(url, {
-      headers: { authorization: `Bearer ${options.token}` },
+      headers: {
+        authorization: `Bearer ${options.token}`,
+        ...(options.resolveLocalModelEndpoint ? { [USER_DEVICE_LOCAL_MODELS_HEADER]: "1" } : {}),
+      },
       maxPayload: USER_DEVICE_MAX_MESSAGE_BYTES,
       handshakeTimeout: 15_000,
       followRedirects: false,
@@ -93,7 +103,7 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
     socket = ws;
     const calls = new Map<
       string,
-      { call: HostComputerCall; cancelled: boolean; settled: boolean }
+      { call: Pick<HostComputerCall, "abort">; cancelled: boolean; settled: boolean }
     >();
     const authorizing = new Set<string>();
     let alive = true;
@@ -190,7 +200,46 @@ export function startUserDeviceClient(options: UserDeviceClientOptions) {
       });
     }
 
-    async function handle(id: string, request: unknown) {
+    async function handleLocalModel(id: string, request: LocalModelRequest) {
+      const controller = new AbortController();
+      const { signal } = controller;
+      const entry = {
+        call: { abort: () => controller.abort() },
+        cancelled: false,
+        settled: false,
+      };
+      calls.set(id, entry);
+      try {
+        const baseUrl = await options.resolveLocalModelEndpoint?.(request.endpointId);
+        if (signal.aborted) return;
+        if (!baseUrl) {
+          await send(id, { error: "Local model endpoint is not approved on this computer" });
+          return;
+        }
+        const { requestLocalModel } = await import("../../models/local-model-endpoint.js");
+        for await (const value of requestLocalModel(baseUrl, request, signal)) {
+          if (signal.aborted) return;
+          await send(id, { value });
+        }
+        if (!signal.aborted) await send(id, { done: true });
+      } catch {
+        if (!signal.aborted && !entry.settled && ws.readyState === WebSocket.OPEN) {
+          try {
+            await send(id, { error: "Local model endpoint could not complete the request" });
+          } catch {
+            ws.terminate();
+          }
+        }
+      } finally {
+        calls.delete(id);
+      }
+    }
+
+    async function handle(id: string, request: HostComputerRequest) {
+      if (request.method === "localModelRequest") {
+        await handleLocalModel(id, request);
+        return;
+      }
       authorizing.add(id);
       const allowed = await options.authorize().catch(() => false);
       if (!authorizing.delete(id) || socket !== ws) return;

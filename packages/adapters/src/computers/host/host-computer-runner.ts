@@ -183,7 +183,7 @@ export function createHostComputerRunner(options: { root: string; screen?: HostS
         end: () => active.delete(controller),
         async run(input, sink) {
           const parsed = hostComputerRequest.safeParse(input);
-          if (!parsed.success) return "invalid";
+          if (!parsed.success || parsed.data.method === "localModelRequest") return "invalid";
           if (!enabled || signal.aborted) return "disabled";
           const lifecycle =
             parsed.data.method === "cancelRunWork" ||

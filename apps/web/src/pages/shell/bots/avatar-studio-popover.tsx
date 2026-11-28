@@ -1,8 +1,4 @@
-import {
-  botLookWithShape,
-  fixedBotLook,
-  SHIPPED_BOT_AVATAR_SHAPE_KEYS,
-} from "@ella/core";
+import { botLookWithShape, fixedBotLook, SHIPPED_BOT_AVATAR_SHAPE_KEYS } from "@ella/core";
 import {
   BOT_COLORS,
   BotAvatar,
@@ -108,7 +104,9 @@ export function AvatarStudioPopover({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent data-testid="avatar-studio" className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle><Trans>Avatar Studio</Trans></DialogTitle>
+            <DialogTitle>
+              <Trans>Avatar Studio</Trans>
+            </DialogTitle>
           </DialogHeader>
           <BotLookPicker value={value} identity={identity} onChange={onChange} />
         </DialogContent>

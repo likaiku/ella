@@ -228,6 +228,21 @@ describe("spawned bot archival", () => {
 
   it("reconciles a retry when the peer is already archived", async () => {
     const archivedAt = new Date("2026-08-16T12:00:00.000Z");
+    const tx = {
+      ...noGroupMemberships(),
+      run: {
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      computer: {
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      bot: { update: vi.fn().mockResolvedValue({}) },
+    };
     const prisma = {
       bot: {
         findMany: vi.fn().mockResolvedValue([
@@ -244,23 +259,7 @@ describe("spawned bot archival", () => {
       computer: { findUnique: vi.fn().mockResolvedValue(null) },
       run: { findMany: vi.fn().mockResolvedValue([]) },
       routine: { findMany: vi.fn().mockResolvedValue([]) },
-      $transaction: vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
-        callback({
-          ...noGroupMemberships(),
-          run: {
-            findMany: vi.fn().mockResolvedValue([]),
-            updateMany: vi.fn().mockResolvedValue({ count: 0 }),
-          },
-          task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-          routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-          computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-          computer: {
-            updateMany: vi.fn().mockResolvedValue({ count: 0 }),
-            findMany: vi.fn().mockResolvedValue([]),
-          },
-          bot: { update: vi.fn().mockResolvedValue({}) },
-        }),
-      ),
+      $transaction: vi.fn(async (callback: (client: unknown) => Promise<void>) => callback(tx)),
     } as unknown as PrismaClient;
 
     await expect(
@@ -286,10 +285,9 @@ describe("spawned bot archival", () => {
       take: 2,
     });
     expect(prisma.run.findMany).not.toHaveBeenCalled();
-    const transaction = vi.mocked(prisma.$transaction);
-    const tx = await transaction.mock.results[0]!.value;
     expect(tx.$queryRaw).toHaveBeenCalledWith(
       expect.arrayContaining([expect.stringContaining("FROM bots")]),
+      "child-1",
     );
     expect(tx.run.findMany).toHaveBeenCalledWith({
       where: { botId: "child-1", status: { in: expect.any(Array) } },
@@ -2376,10 +2374,15 @@ describe("archiveBot", () => {
       const updateAttempt = vi.fn().mockResolvedValue({ count: 1 });
       const clearCheckpoints = vi.fn().mockResolvedValue({ count: 1 });
       const tx = {
+        ...noGroupMemberships(),
         run: {
           updateMany: updateRuns,
           updateManyAndReturn: updateRuns,
-          findMany: vi.fn(async ({ where }) => runs.filter((run) => where.id.in.includes(run.id))),
+          findMany: vi
+            .fn()
+            .mockResolvedValue(
+              runs.map(({ id, taskId, userId, spaceId }) => ({ id, taskId, userId, spaceId })),
+            ),
         },
         task: { updateMany: updateTask },
         attempt: { updateMany: updateAttempt },
@@ -2463,7 +2466,9 @@ describe("archiveBot", () => {
             ]),
           findMany: vi
             .fn()
-            .mockResolvedValue([{ id: "run-1", userId: "user-1", spaceId: "workspace-1" }]),
+            .mockResolvedValue([
+              { id: "run-1", taskId: "task-1", userId: "user-1", spaceId: "workspace-1" },
+            ]),
         },
         attempt: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
         task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
@@ -2523,7 +2528,10 @@ describe("archiveBot", () => {
       where: { id: "bot-1" },
       data: { archivedAt: expect.any(Date), pinned: false },
     });
-    expect(groupCleanup.$queryRaw).not.toHaveBeenCalled();
+    expect(groupCleanup.$queryRaw).toHaveBeenCalledExactlyOnceWith(
+      expect.arrayContaining([expect.stringContaining("FROM bots")]),
+      "bot-1",
+    );
     expect(groupCleanup.chatGroup.deleteMany).not.toHaveBeenCalled();
     expect(groupCleanup.chatGroupMember.deleteMany).not.toHaveBeenCalled();
     // The archived bot's cancelled run never reads a waiting one-time answer.
@@ -2546,7 +2554,10 @@ describe("archiveBot", () => {
     const transaction = vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
       callback({
         ...noGroupMemberships(),
-        run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        run: {
+          findMany: vi.fn().mockResolvedValue([]),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
         task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
         routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
         computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -2617,7 +2628,10 @@ describe("archiveBot", () => {
     const transaction = vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
       callback({
         ...noGroupMemberships(),
-        run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        run: {
+          findMany: vi.fn().mockResolvedValue([]),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
         task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
         routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
         computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -2737,7 +2751,10 @@ describe("archiveBot", () => {
       const transaction = vi.fn(async (callback: (tx: unknown) => Promise<void>) =>
         callback({
           ...noGroupMemberships(),
-          run: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          run: {
+          findMany: vi.fn().mockResolvedValue([]),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
           task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },

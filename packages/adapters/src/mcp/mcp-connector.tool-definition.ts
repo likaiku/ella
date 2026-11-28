@@ -1,5 +1,6 @@
 import type { ConnectorTool } from "@ella/adapter-kit";
 import type { McpServer } from "@ella/db";
+import { mcpToolManifest } from "../tools/connector-tool-manifest.js";
 
 /** Route name of the stand-in tool for an assigned server whose discovery failed. */
 export const UNAVAILABLE_TOOL = "__ella_unavailable";
@@ -16,6 +17,7 @@ export function unavailableTool(
     description: `The MCP server "${server.name}" is assigned to you but is unavailable right now, so none of its tools can be used. Reason: ${brief}. Tell the user it failed to start rather than saying it is not assigned. Calling this tool returns the same error.`,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     readOnly: true,
+    manifest: mcpToolManifest(server.id, UNAVAILABLE_TOOL),
     route: {
       connectorId: "mcp",
       resourceId: server.id,

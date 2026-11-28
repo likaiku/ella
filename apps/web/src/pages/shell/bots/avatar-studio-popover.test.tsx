@@ -1,7 +1,5 @@
 // @vitest-environment jsdom
 
-import type { BotAvatarSet } from "@ella/contracts";
-import { DEFAULT_BOT_AVATAR_COLOR } from "@ella/ui-web";
 import type { ReactNode } from "react";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
@@ -17,26 +15,17 @@ import { AvatarStudioPopover } from "./avatar-studio-popover";
 
 let container: HTMLDivElement;
 let root: Root;
-const changed = vi.fn<(value: string, avatarSet?: BotAvatarSet) => void>();
+const changed = vi.fn<(value: string) => void>();
 
-function Harness({
-  value: initial,
-  avatarSet: initialSet,
-}: {
-  value: string;
-  avatarSet?: BotAvatarSet;
-}) {
+function Harness({ initial }: { initial: string }) {
   const [value, setValue] = useState(initial);
-  const [avatarSet, setAvatarSet] = useState(initialSet);
   return (
     <AvatarStudioPopover
       value={value}
       identity="sample-bot"
-      avatarSet={avatarSet}
-      onChange={(next, nextSet) => {
-        changed(next, nextSet);
+      onChange={(next) => {
+        changed(next);
         setValue(next);
-        if (nextSet !== undefined) setAvatarSet(nextSet);
       }}
     />
   );
@@ -71,49 +60,38 @@ function button(name: string) {
 async function click(name: string) {
   await act(async () => button(name).click());
 }
-async function render(value: string, avatarSet?: BotAvatarSet, key = "initial") {
-  await act(async () => root.render(<Harness key={key} value={value} avatarSet={avatarSet} />));
+async function render(value: string) {
+  await act(async () => root.render(<Harness initial={value} />));
 }
 
-describe("selectable bot icon sets", () => {
-  it("keeps a legacy appearance on open, saves a Ella switch, and restores the saved set on reload", async () => {
-    await render("#10B981");
+describe("Avatar Studio", () => {
+  it("offers only eight shapes and replaces legacy photos in the preview", async () => {
+    await render("data:image/png;base64,AAAA");
     await click("Customize bot avatar");
-    expect(button("Original").getAttribute("aria-selected")).toBe("true");
-    expect(document.querySelector(".ella-organic-avatar")).not.toBeNull();
+    expect(document.querySelector("img")).toBeNull();
+    expect(document.querySelector('[role="tablist"]')).toBeNull();
+    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(0);
+    for (const shape of [
+      "hex",
+      "wedge",
+      "squircle",
+      "tablet",
+      "pebble",
+      "blob",
+      "teardrop",
+      "cloud",
+    ]) {
+      expect(button(shape)).toBeDefined();
+    }
     expect(changed).not.toHaveBeenCalled();
-    await click("Ella");
-    expect(changed).toHaveBeenLastCalledWith("#10B981", "ella");
-    expect(document.querySelector(".ella-logo-avatar")).not.toBeNull();
-    await render("#10B981", "ella", "reload");
-    await click("Customize bot avatar");
-    expect(button("Ella").getAttribute("aria-selected")).toBe("true");
-    await click("Original");
-    expect(changed).toHaveBeenLastCalledWith("#10B981", "organic");
-    expect(document.querySelector(".ella-organic-avatar")).not.toBeNull();
-    expect(button("wedge")).toBeDefined();
   });
 
-  it("leaves a photo intact until the user explicitly selects another set", async () => {
-    const photo = "data:image/png;base64,abc";
-    await render(photo);
-    expect(document.querySelector(`img[src="${photo}"]`)).not.toBeNull();
+  it("preserves the selected shape when changing color", async () => {
+    await render("#8B5CF6::shape_2");
     await click("Customize bot avatar");
-    expect(changed).not.toHaveBeenCalled();
-    expect(document.querySelector(`img[src="${photo}"]`)).not.toBeNull();
-    await click("Ella");
-    expect(changed).toHaveBeenLastCalledWith(DEFAULT_BOT_AVATAR_COLOR, "ella");
-    expect(document.querySelector(`img[src="${photo}"]`)).toBeNull();
-  });
-
-  it("keeps explicit original shapes and their chosen set while changing colour", async () => {
-    await render("#8B5CF6::shape_2", "organic");
-    await click("Customize bot avatar");
-    expect(changed).not.toHaveBeenCalled();
     await click("Color #00C972");
-    expect(changed).toHaveBeenLastCalledWith("#00C972::shape_2", undefined);
-    expect(button("Original").getAttribute("aria-selected")).toBe("true");
-    await click("Ella");
-    expect(changed).toHaveBeenLastCalledWith("#00C972", "ella");
+    expect(changed).toHaveBeenLastCalledWith("#00C972::shape_2");
+    await click("cloud");
+    expect(changed).toHaveBeenLastCalledWith("#00C972::shape_7");
   });
 });

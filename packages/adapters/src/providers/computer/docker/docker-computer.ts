@@ -12,6 +12,18 @@ export const dockerComputer: ComputerProviderDefinition = {
     serverHomeMount: "always",
     serverOwnsStoredTeamHome: false,
     storedHomeIsBackup: true,
+    sandboxPolicy: {
+      contractVersion: 1,
+      profiles: ["standard"],
+      isolation: "persistent",
+      fileRoots: false,
+      networkEgressBoundary: false,
+      resourceLimits: true,
+      executionIdentity: true,
+      mountDenylist: false,
+      credentialBroker: false,
+      providerCapabilityVersion: 1,
+    },
   },
   // Production without a supervisor token cannot run Docker computers; boot as none instead of exiting.
   unavailable: (source) =>

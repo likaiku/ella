@@ -78,33 +78,33 @@ describe("local $ref inputs", () => {
     expect(() => validate({ pt: { x: 1 } })).toThrow();
   });
 
-  it("terminates on a recursive schema and still checks the first levels", () => {
-    const { validate } = toolFor({
-      type: "object",
-      $defs: {
-        Node: {
-          type: "object",
-          properties: {
-            name: { type: "string" },
-            children: { type: "array", items: { $ref: "#/$defs/Node" } },
+  it("rejects a recursive schema instead of weakening its reference", () => {
+    expect(() =>
+      toolFor({
+        type: "object",
+        $defs: {
+          Node: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              children: { type: "array", items: { $ref: "#/$defs/Node" } },
+            },
+            required: ["name"],
           },
-          required: ["name"],
         },
-      },
-      properties: { root: { $ref: "#/$defs/Node" } },
-      required: ["root"],
-    });
-    const tree = { root: { name: "a", children: [{ name: "b", children: [{ name: "c" }] }] } };
-    expect(validate(tree)).toEqual(tree);
-    expect(() => validate({ root: { children: [] } })).toThrow();
+        properties: { root: { $ref: "#/$defs/Node" } },
+        required: ["root"],
+      }),
+    ).toThrow(/recursive/i);
   });
 
-  it("leaves a remote reference as it was", () => {
-    const { wire } = toolFor({
-      type: "object",
-      properties: { remote: { $ref: "https://example.com/schema.json" } },
-    });
-    expect(wire.properties.remote.type).toBe("string");
+  it("rejects a remote reference instead of widening it to any object", () => {
+    expect(() =>
+      toolFor({
+        type: "object",
+        properties: { remote: { $ref: "https://example.com/schema.json" } },
+      }),
+    ).toThrow(/remote reference/i);
   });
 });
 
@@ -119,19 +119,49 @@ describe("local $ref inputs named like keywords", () => {
   });
 });
 
+describe("unsupported input schema types", () => {
+  it("rejects a field with no supported JSON Schema type", () => {
+    expect(() =>
+      toolFor({
+        type: "object",
+        properties: { value: { description: "A value" } },
+      }),
+    ).toThrow(/unsupported.*type/i);
+  });
+
+  it("rejects a field with an explicit unknown JSON Schema type", () => {
+    expect(() =>
+      toolFor({
+        type: "object",
+        properties: { value: { type: "mystery" } },
+      }),
+    ).toThrow(/unsupported.*type/i);
+  });
+
+  it("rejects a complex const instead of advertising it as a string", () => {
+    expect(() =>
+      toolFor({
+        type: "object",
+        properties: { value: { const: { answer: 42 } } },
+      }),
+    ).toThrow(/unsupported.*const/i);
+  });
+});
+
 describe("local $ref inputs that expand too far", () => {
-  it("degrades a schema whose references multiply past the size limit", () => {
+  it("rejects a schema whose references expand past the size limit", () => {
     const big = {
       type: "object",
       properties: { text: { type: "string", description: "x".repeat(20_000) } },
     };
-    const { wire } = toolFor({
-      type: "object",
-      $defs: { Big: big },
-      properties: Object.fromEntries(
-        Array.from({ length: 50 }, (_, index) => [`field${index}`, { $ref: "#/$defs/Big" }]),
-      ),
-    });
-    expect(wire.properties).toEqual({});
+    expect(() =>
+      toolFor({
+        type: "object",
+        $defs: { Big: big },
+        properties: Object.fromEntries(
+          Array.from({ length: 50 }, (_, index) => [`field${index}`, { $ref: "#/$defs/Big" }]),
+        ),
+      }),
+    ).toThrow(/size limit/i);
   });
 });

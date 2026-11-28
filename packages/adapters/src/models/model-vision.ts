@@ -5,6 +5,11 @@ import {
   CLAUDE_CODE_PROVIDER_ID,
   claudeCodeModel,
 } from "../providers/cli-model/claude-code/provider.js";
+import { CODEX_CLI_PROVIDER_ID, codexCliModel } from "../providers/cli-model/codex/provider.js";
+import {
+  CURSOR_AGENT_PROVIDER_ID,
+  cursorAgentModel,
+} from "../providers/cli-model/cursor/provider.js";
 import { liveModelSibling, withLiveImageInput } from "../runtime/pi/models/pi-live-model.js";
 import { registerLocalProvider } from "../runtime/pi/models/pi-local-provider.js";
 import { applyPiModelCompatibility } from "../runtime/pi/models/pi-model-compat.js";
@@ -81,9 +86,16 @@ function catalogModels(): Models {
 
 function visionModel(provider: string, id: string) {
   const models = catalogModels();
-  return provider === CLAUDE_CODE_PROVIDER_ID
-    ? claudeCodeModel(id, models)
-    : models.getModel(provider, id);
+  switch (provider) {
+    case CLAUDE_CODE_PROVIDER_ID:
+      return claudeCodeModel(id, models);
+    case CODEX_CLI_PROVIDER_ID:
+      return codexCliModel(id, models);
+    case CURSOR_AGENT_PROVIDER_ID:
+      return cursorAgentModel(id, models);
+    default:
+      return models.getModel(provider, id);
+  }
 }
 
 /**

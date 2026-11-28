@@ -40,11 +40,11 @@ import {
   placeholderObservation,
   WorkspacePathError,
 } from "../../../computers/screens/computer-support.js";
+import type { NativeProcessTree } from "../../../process-tree/windows-process-tree.js";
 import {
   isTaggedCacheDirectory,
   shouldSkipPortableWorkspaceFile,
 } from "../../../storage/workspace-save-policy.js";
-import type { NativeProcessTree } from "./desktop-process-tree.js";
 import { spawnOwnedCommand } from "./desktop-process-tree.js";
 import { isAllowedDesktopPath, normalizeDesktopWorkspacePath } from "./desktop-sandbox-paths.js";
 import type { Win32FileHandle } from "./desktop-sandbox-win32-path.js";

@@ -11,7 +11,12 @@ import {
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
 } from "@ella/core";
-import { availableInSpace, parseComputerMode } from "@ella/db";
+import {
+  availableInSpace,
+  parseComputerMode,
+  readRunSandboxPolicy,
+  readRunToolPolicy,
+} from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
@@ -294,6 +299,13 @@ export async function prepareRunComputer(
   );
   const computerKind =
     (await deps.sandbox.provisionKind?.(storedComputer.homeKey)) ?? storedComputer.kind;
+  const sandboxPolicy = run.sandboxPolicySnapshot
+    ? readRunSandboxPolicy(
+        run.sandboxPolicySnapshot,
+        { table: "runs", column: "sandboxPolicySnapshot", id: run.id },
+        storedComputer.kind,
+      )
+    : undefined;
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
     async () => {
       if (!runComputer.ready) return;
@@ -394,6 +406,7 @@ export async function prepareRunComputer(
     earlierFiles,
     runComputer,
     computerKind,
+    sandboxPolicy,
     workspaceCheckpoint,
     pendingTurnFiles,
     getRunComputer,
@@ -781,6 +794,12 @@ export async function selectRunTools(
   });
   const connectorTools = new Map(strategicConnectorTools.map((tool) => [tool.name, tool] as const));
   const trustLoaders = createRunTrustLoaders(deps, {
+    policySnapshot: readRunToolPolicy(
+      run.policySnapshot,
+      { table: "runs", column: "policySnapshot", id: run.id },
+      run,
+      bot.id,
+    ),
     run,
     runId,
     botId: bot.id,
@@ -828,7 +847,18 @@ export async function selectRunTools(
   const approvedEffects = await deps.prisma.externalEffect.findMany({
     where: { runId, status: "approved" },
     orderBy: APPROVED_EFFECT_REPLAY_ORDER,
-    select: { kind: true, request: true, idempotencyKey: true },
+    select: {
+      kind: true,
+      request: true,
+      idempotencyKey: true,
+      approvalBotId: true,
+      approvalToolName: true,
+      approvalManifestVersion: true,
+      approvalRequestedToolName: true,
+      approvalRequestedManifestVersion: true,
+      approvalRequestHash: true,
+      approvalDestination: true,
+    },
   });
   const approvedEffectReplays = createApprovedEffectReplayQueue(approvedEffects);
   return {

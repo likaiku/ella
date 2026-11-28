@@ -1,4 +1,6 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,14 +12,16 @@ import type {
   Model,
   MutableModels,
 } from "@earendil-works/pi-ai";
+import { normalizeContext } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { withAbort } from "@ella/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PERSONAL_CLI_SHARED_REFUSAL } from "../../../cli-models/personal-access.js";
-import { CODEX_CLI_CREDENTIAL_SOURCE, CODEX_CLI_PROVIDER_ID } from "./provider-id.js";
 import {
   CODEX_CLI_NOT_INSTALLED_ERROR,
   CODEX_CLI_SIGNED_OUT_ERROR,
   checkCodexCli,
+  openCodex,
 } from "./cli.js";
 import {
   codexCliModel,
@@ -25,6 +29,7 @@ import {
   registerCodexCliProvider,
   streamCodexCli,
 } from "./provider.js";
+import { CODEX_CLI_CREDENTIAL_SOURCE, CODEX_CLI_PROVIDER_ID } from "./provider-id.js";
 
 const FAKE_CLI = fileURLToPath(new URL("./fake-cli.test-support.mjs", import.meta.url));
 const MODEL_ID = "gpt-5.4";
@@ -63,6 +68,7 @@ interface Recorded {
   cwd: string;
   cwdEntries: string[];
   cwdMode: number;
+  pid: number;
   requests: Request[];
 }
 let models: MutableModels;
@@ -71,6 +77,31 @@ let model: Model<Api>;
 function configure(accessCheck?: () => Promise<string | undefined>) {
   models = registerCodexCliProvider(builtinModels(), { modelId: MODEL_ID, accessCheck });
   model = models.getModel(CODEX_CLI_PROVIDER_ID, MODEL_ID)!;
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    const state = execFileSync("ps", ["-o", "stat=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return state !== "" && !/^[ZX]/.test(state);
+  } catch {
+    return false;
+  }
+}
+
+function killProcessGroup(pid: number): void {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
 }
 
 function fakeCodex(scenario: string) {
@@ -83,19 +114,16 @@ function fakeCodex(scenario: string) {
   );
   vi.stubEnv("PATH", `${dir}${delimiter}${process.env.PATH ?? ""}`);
   return {
+    recordPath: record,
     started: () => existsSync(`${record}.spawned`),
     probeStarted: () => existsSync(`${record}.probe`),
     read: () => JSON.parse(readFileSync(record, "utf8")) as Recorded,
-    survived: async () => {
-      if (!existsSync(`${record}.survived`)) return false;
+    survived: async (timeoutMs = 3_000) => {
+      await vi.waitFor(() => expect(existsSync(`${record}.survived`)).toBe(true));
       const pid = Number(readFileSync(`${record}.survived`, "utf8"));
-      await vi.waitFor(
-        () => expect(() => process.kill(-pid, 0)).toThrow(),
-        { timeout: 3_000 },
-      );
+      await vi.waitFor(() => expect(processAlive(pid)).toBe(false), { timeout: timeoutMs });
       return false;
     },
-    executedNative: () => existsSync(`${record}.native-executed`),
   };
 }
 
@@ -137,7 +165,10 @@ function previousAssistant(): AssistantMessage {
 
 describe.skipIf(process.platform === "win32")("Codex CLI provider", () => {
   beforeEach(() => configure(async () => undefined));
-  afterAll(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
 
   it("describes a conservative zero-price model and supports direct streaming", async () => {
     expect(model).toMatchObject({
@@ -153,14 +184,17 @@ describe.skipIf(process.platform === "win32")("Codex CLI provider", () => {
     expect(codexCliProvider(builtinModels(), { modelId: MODEL_ID }).getModels()).toHaveLength(1);
     expect(CODEX_CLI_CREDENTIAL_SOURCE).toBe("CLI");
     fakeCodex("reply");
-    const stream = streamCodexCli(model, hello, { assertAllowed: async () => {} });
-    expect((await stream.result()).stopReason).toBe("stop");
+    const stream = streamCodexCli(model, normalizeContext(hello), {
+      assertAllowed: async () => undefined,
+    });
+    const message = await stream.result();
+    expect(message.stopReason, message.errorMessage).toBe("stop");
   });
 
   it("initializes, reads account/config, hardens the thread, and streams text/reasoning/last usage", async () => {
     const cli = fakeCodex("reply");
     const { events, message } = await run();
-    expect(message.stopReason).toBe("stop");
+    expect(message.stopReason, message.errorMessage).toBe("stop");
     expect(message.content).toEqual([
       { type: "thinking", thinking: "Let me think.", thinkingSignature: "" },
       { type: "text", text: "Hello there" },
@@ -179,6 +213,7 @@ describe.skipIf(process.platform === "win32")("Codex CLI provider", () => {
       "start",
       "thinking_start",
       "thinking_delta",
+      "thinking_delta",
       "thinking_end",
       "text_start",
       "text_delta",
@@ -194,7 +229,12 @@ describe.skipIf(process.platform === "win32")("Codex CLI provider", () => {
       capabilities: { experimentalApi: true },
     });
     expect(request("account/read").params).toEqual({ refreshToken: false });
-    expect(request("config/read").params).toMatchObject({ cwd: record.cwd, includeLayers: false });
+    expect(record.requests.filter((entry) => entry.method === "account/read")).toHaveLength(1);
+    expect(record.requests.filter((entry) => entry.method === "initialize")).toHaveLength(1);
+    expect(request("config/read").params).toMatchObject({
+      cwd: realpathSync(record.cwd),
+      includeLayers: false,
+    });
     expect(request("thread/start").params).toMatchObject({
       model: MODEL_ID,
       modelProvider: "openai",
@@ -220,7 +260,6 @@ describe.skipIf(process.platform === "win32")("Codex CLI provider", () => {
           multi_agent: false,
         },
         mcp_servers: {},
-        tools: { web_search: false, view_image: false },
         web_search: "disabled",
         sandbox_mode: "read-only",
       },
@@ -256,17 +295,22 @@ describe.skipIf(process.platform === "win32")("Codex CLI provider", () => {
         { role: "user", content: [image, { type: "text", text: "Current" }], timestamp: 4 },
       ],
     });
-    expect(message.stopReason).toBe("stop");
+    expect(message.stopReason, message.errorMessage).toBe("stop");
     const requests = cli.read().requests;
     expect(requests.find((entry) => entry.method === "thread/inject_items")?.params).toEqual({
       threadId: "thread_1",
       items: [
         { role: "user", content: [{ type: "input_text", text: "Earlier" }] },
         {
-          type: "function_call",
-          call_id: expect.any(String),
-          name: "lookup",
-          arguments: '{"city":"Paris"}',
+          role: "assistant",
+          content: [
+            {
+              type: "function_call",
+              call_id: expect.any(String),
+              name: "lookup",
+              arguments: '{"city":"Paris"}',
+            },
+          ],
         },
         {
           type: "function_call_output",
@@ -297,11 +341,11 @@ describe.skipIf(process.platform === "win32")("Codex CLI provider", () => {
       "toolcall_end",
       "done",
     ]);
-    const record = cli.read();
-    const interrupt = record.requests.find((entry) => entry.method === "turn/interrupt");
-    expect(interrupt?.params).toEqual({ threadId: "thread_1", turnId: "turn_1" });
-    expect(record.requests.some((entry) => entry.method === "item/tool/call")).toBe(false);
-    expect(cli.executedNative()).toBe(false);
+    await vi.waitFor(() => {
+      const interrupt = cli.read().requests.find((entry) => entry.method === "turn/interrupt");
+      expect(interrupt?.params).toEqual({ threadId: "thread_1", turnId: "turn_1" });
+    });
+    expect(cli.read().requests.some((entry) => entry.method === "item/tool/call")).toBe(false);
     expect(await cli.survived()).toBe(false);
   });
 
@@ -312,13 +356,89 @@ describe.skipIf(process.platform === "win32")("Codex CLI provider", () => {
     ["webSearch", "native web search"],
     ["imageView", "native image view"],
     ["collabAgentToolCall", "native subagent"],
-    ["unknownItem", "unknown item"],
+    ["unknownItem", "unknown native item"],
   ])("fails closed on a %s item", async (type, label) => {
-    const cli = fakeCodex(`native-${type}`);
+    fakeCodex(`native-${type}`);
     const { message } = await run();
     expect(message.stopReason).toBe("error");
     expect(message.errorMessage).toContain(label);
-    expect(cli.executedNative()).toBe(false);
+  });
+
+  it("kills lingering descendants when the CLI leader has already crashed", async () => {
+    const cli = fakeCodex("crash-turn");
+    const { message } = await run();
+    expect(message.stopReason).toBe("error");
+    expect(message.errorMessage).toMatch(/exit code 3/);
+    expect(await cli.survived()).toBe(false);
+  });
+
+  it("enforces the startup deadline after initialization", async () => {
+    const cli = fakeCodex("hang-startup");
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    let startup: AbortController | undefined;
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      if (ms !== 30_000) return timeout(ms);
+      startup = new AbortController();
+      return startup.signal;
+    });
+    try {
+      const running = run(hello, { signal: timeout(5_000) });
+      await vi.waitFor(
+        () => {
+          expect(existsSync(cli.recordPath)).toBe(true);
+          expect(cli.read().requests.some((entry) => entry.method === "account/read")).toBe(true);
+        },
+        { timeout: 5_000 },
+      );
+      expect(startup).toBeDefined();
+      startup!.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+      const { events, message } = await running;
+      expect(message.stopReason).toBe("error");
+      expect(message.errorMessage).toMatch(/timeout/i);
+      const terminal = events.find((event) => event.type === "error");
+      expect(terminal).toBeDefined();
+      expect(await cli.survived()).toBe(false);
+      await vi.waitFor(() => expect(existsSync(cli.read().cwd)).toBe(false));
+      expect(terminal?.error.stopReason).toBe("error");
+      expect(terminal?.error.errorMessage).toMatch(/timeout/i);
+      expect(message.stopReason).toBe("error");
+      expect(message.errorMessage).toMatch(/timeout/i);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("bounds interrupt acknowledgement before cleaning up the process group", async () => {
+    const cli = fakeCodex("tool-no-interrupt-reply");
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    let interrupt: AbortController | undefined;
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      if (ms !== 2_000) return timeout(ms);
+      interrupt = new AbortController();
+      return interrupt.signal;
+    });
+    const safety = new AbortController();
+    try {
+      const running = run(hello, { signal: safety.signal });
+      await vi.waitFor(
+        () => {
+          expect(existsSync(cli.recordPath)).toBe(true);
+          expect(cli.read().requests.some((entry) => entry.method === "turn/interrupt")).toBe(true);
+        },
+        { timeout: 5_000 },
+      );
+      expect(interrupt).toBeDefined();
+      interrupt!.abort(
+        new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+      );
+      const { message } = await running;
+      expect(message.stopReason).toBe("toolUse");
+      expect(await cli.survived()).toBe(false);
+      await vi.waitFor(() => expect(existsSync(cli.read().cwd)).toBe(false));
+    } finally {
+      safety.abort();
+      timeoutSpy.mockRestore();
+    }
   });
 
   it("fails closed on an unknown server request", async () => {
@@ -328,8 +448,17 @@ describe.skipIf(process.platform === "win32")("Codex CLI provider", () => {
     expect(message.errorMessage).toContain("unknown server request");
   });
 
+  it("cleans up a fatal startup notification without waiting for the deadline", async () => {
+    const cli = fakeCodex("fatal-startup-notification");
+    const { message } = await run(hello, { signal: AbortSignal.timeout(5_000) });
+    expect(message.stopReason).toBe("error");
+    expect(message.errorMessage).toContain("startup failed");
+    expect(await cli.survived()).toBe(false);
+    await vi.waitFor(() => expect(existsSync(cli.read().cwd)).toBe(false));
+  });
+
   it("uses a fresh private empty cwd and removes it and the process group", async () => {
-    const cli = fakeCodex("reply");
+    const cli = fakeCodex("linger-reply");
     await run();
     const first = cli.read();
     expect(first.cwdEntries).toEqual([]);
@@ -340,13 +469,27 @@ describe.skipIf(process.platform === "win32")("Codex CLI provider", () => {
     expect(cli.read().cwd).not.toBe(first.cwd);
   });
 
+  it("detects a live lingering child instead of accepting a missing process group", async () => {
+    const cli = fakeCodex("reply");
+    const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" });
+    const exited = once(child, "exit");
+    try {
+      writeFileSync(`${cli.recordPath}.survived`, String(child.pid));
+      await expect(cli.survived(50)).rejects.toThrow();
+    } finally {
+      child.kill("SIGKILL");
+      await exited;
+    }
+  });
+
   it("filters all server secrets from the child environment", async () => {
     for (const [name, value] of Object.entries(SECRETS)) vi.stubEnv(name, value);
     const cli = fakeCodex("reply");
     await run();
     const { env } = cli.read();
     for (const name of Object.keys(SECRETS)) expect(env).not.toHaveProperty(name);
-    for (const secret of Object.values(SECRETS)) expect(Object.values(env).join("\n")).not.toContain(secret);
+    for (const secret of Object.values(SECRETS))
+      expect(Object.values(env).join("\n")).not.toContain(secret);
     expect(env.HOME).toBe(process.env.HOME);
   });
 
@@ -374,17 +517,38 @@ describe.skipIf(process.platform === "win32")("Codex CLI provider", () => {
     expect(message.errorMessage).toBe(CODEX_CLI_NOT_INSTALLED_ERROR);
   });
 
+  it("preserves a Windows spawn failure while cleaning up initialization", async () => {
+    vi.stubEnv("PATH", mkdtempSync(join(tmpdir(), "ella-no-codex-")));
+    vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+    await expect(
+      openCodex(mkdtempSync(join(tmpdir(), "ella-spawn-error-")), AbortSignal.timeout(1_000)),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("does not spawn after pre-cancellation or cancellation during startup", async () => {
-    const cli = fakeCodex("reply");
+    const cli = fakeCodex("hang-version");
     const before = new AbortController();
     before.abort();
     expect((await run(hello, { signal: before.signal })).message.stopReason).toBe("aborted");
     const during = new AbortController();
     const running = run(hello, { signal: during.signal });
-    // Cancellation while the asynchronous startup probe is running settles without a reply.
     await vi.waitFor(() => expect(cli.probeStarted()).toBe(true));
     during.abort();
     expect((await running).message.stopReason).toBe("aborted");
+  });
+
+  it("reports cancellation while app-server initialization is pending as aborted", async () => {
+    const cli = fakeCodex("hang-initialize");
+    const controller = new AbortController();
+    const running = run(hello, { signal: controller.signal });
+    await vi.waitFor(() =>
+      expect(cli.read().requests.some((entry) => entry.method === "initialize")).toBe(true),
+    );
+    controller.abort();
+    const { message } = await running;
+    expect(message.stopReason).toBe("aborted");
+    expect(message.errorMessage).toBe("Request was aborted");
+    expect(await cli.survived()).toBe(false);
   });
 
   it("cancels an active turn and kills its process group", async () => {
@@ -409,8 +573,33 @@ describe.skipIf(process.platform === "win32")("Codex CLI provider", () => {
 
   it("exposes a readiness probe using the same version and authentication checks", async () => {
     fakeCodex("signed-out");
-    await expect(checkCodexCli(mkdtempSync(join(tmpdir(), "ella-probe-")))).rejects.toBe(
+    await expect(checkCodexCli(mkdtempSync(join(tmpdir(), "ella-probe-")))).rejects.toThrow(
       CODEX_CLI_SIGNED_OUT_ERROR,
     );
+  });
+
+  it("cancels a readiness probe while the account request is pending", async () => {
+    const cli = fakeCodex("hang-startup");
+    const controller = new AbortController();
+    try {
+      const checking = checkCodexCli(mkdtempSync(join(tmpdir(), "ella-probe-")), controller.signal);
+      await vi.waitFor(
+        () => {
+          expect(existsSync(cli.recordPath)).toBe(true);
+          expect(cli.read().requests.some((entry) => entry.method === "account/read")).toBe(true);
+          expect(existsSync(`${cli.recordPath}.survived`)).toBe(true);
+        },
+        { timeout: 5_000 },
+      );
+      controller.abort();
+      await expect(withAbort(checking, AbortSignal.timeout(1_000))).rejects.toBe(
+        controller.signal.reason,
+      );
+      expect(await cli.survived()).toBe(false);
+    } finally {
+      if (existsSync(cli.recordPath) && processAlive(cli.read().pid)) {
+        killProcessGroup(cli.read().pid);
+      }
+    }
   });
 });

@@ -1,5 +1,8 @@
 import type { AppLocaleSchema } from "@ella/contracts";
 
+/** The product's starting language until someone picks another in Settings. */
+export const DEFAULT_UI_LOCALE = "zh-CN" satisfies (typeof AppLocaleSchema.options)[number];
+
 /** Each app language named in itself, for language pickers. */
 export const APP_LOCALE_LABELS: Record<(typeof AppLocaleSchema.options)[number], string> = {
   en: "English",

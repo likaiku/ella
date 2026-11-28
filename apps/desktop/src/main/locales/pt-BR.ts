@@ -61,6 +61,9 @@ export const PT_BR_MESSAGES: Record<string, string> = {
     "Não foi possível concluir a atualização. Tente novamente mais tarde.",
   "Could not reach the update server.": "Não foi possível acessar o servidor de atualizações.",
   "Allow local computer access?": "Permitir acesso ao computador local?",
+  "Allow local model access?": "Permitir acesso ao modelo local?",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host} pode enviar conversas da sua conta Ella ao servidor de modelos em {address}.",
   "Allow bots to use this computer?": "Permitir que os bots usem este computador?",
   Cancel: "Cancelar",
   Allow: "Permitir",

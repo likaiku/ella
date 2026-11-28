@@ -6,6 +6,8 @@ import { hostComputerRequest } from "./host-computer-protocol.js";
 export const userDeviceRevokeReason = z.enum(["session-ended"]);
 /** Carries the revoke reason on a refused connection, which has no message to put it in. */
 export const USER_DEVICE_REVOKED_HEADER = "x-ella-device-revoked";
+/** Advertised on the outbound socket so a server can refuse an old client immediately. */
+export const USER_DEVICE_LOCAL_MODELS_HEADER = "x-ella-device-local-models";
 export type UserDeviceRevokeReason = z.infer<typeof userDeviceRevokeReason>;
 
 export const userDeviceServerMessage = z.discriminatedUnion("type", [

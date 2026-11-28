@@ -319,6 +319,7 @@ export const fleetTools: ToolHandlers = {
     const live = await deps.prisma.bot.findUniqueOrThrow({
       where: { id: bot.id },
       select: {
+        id: true,
         name: true,
         description: true,
         instructions: true,
@@ -384,7 +385,7 @@ export const fleetTools: ToolHandlers = {
     );
     // The profile goes first, so a rejected field leaves everything else unchanged for a retry.
     const updated = Object.values(profile).some(argumentGiven)
-      ? await updateOwnBotFromTool(deps, run, thread.id, bot, profile, context)
+      ? await updateOwnBotFromTool(deps, run, thread.id, bot, profile)
       : undefined;
     if (updated && "error" in updated) return call.finish(updated);
     const settingsChanged = Object.entries(settings.data).some(

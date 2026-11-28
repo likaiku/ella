@@ -62,6 +62,9 @@ export const FR_MESSAGES: Record<string, string> = {
     "Impossible de terminer la mise à jour. Réessayez plus tard.",
   "Could not reach the update server.": "Impossible de joindre le serveur de mises à jour.",
   "Allow local computer access?": "Autoriser l’accès à l’ordinateur local ?",
+  "Allow local model access?": "Autoriser l’accès au modèle local ?",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host} peut envoyer les conversations de votre compte Ella au serveur de modèles à l’adresse {address}.",
   "Allow bots to use this computer?": "Autoriser les bots à utiliser cet ordinateur ?",
   Cancel: "Annuler",
   Allow: "Autoriser",

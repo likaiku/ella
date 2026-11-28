@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import {
   archiveBot,
   carriedBotModelPin,
@@ -58,6 +57,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import { managedAppCatalog } from "../account/onboarding.js";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { AgentImportServices } from "../bots/agent-import.js";
@@ -77,6 +77,7 @@ import {
 } from "../email/bot-email-address.js";
 import type { RouterDeps } from "../router.js";
 import { resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
+import { sandboxPolicySnapshotForBot } from "../sandbox/run-policy.js";
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
@@ -326,6 +327,11 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
         userId: actor.userId,
         status: "queued",
         trigger: "created",
+        sandboxPolicySnapshot: await sandboxPolicySnapshotForBot(
+          tx,
+          bot.id,
+          deps.env.sandboxProvider,
+        ),
       },
       select: { id: true },
     });

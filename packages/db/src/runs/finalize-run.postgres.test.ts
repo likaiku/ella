@@ -75,6 +75,33 @@ describePostgres("finalizing a run (PostgreSQL)", () => {
     const attempt = await system.attempt.create({
       data: { runId: run.id, fence: 1, status: "running" },
     });
+    const steering = await createThreadMessage(system, {
+      threadId,
+      role: "user",
+      blocks: [{ kind: "text", text: `continue after timeout ${randomUUID()}` }],
+    });
+    await system.steeringMessage.create({
+      data: { messageId: steering.id, botId, userId, runId: run.id },
+    });
+    const computer = await system.computer.create({
+      data: {
+        spaceId,
+        userId,
+        scopeKey: `timeout-${randomUUID()}`,
+        homeKey: `timeout-home-${randomUUID()}`,
+        kind: "fake",
+        providerRef: `sandbox-${randomUUID()}`,
+      },
+    });
+    await system.computerExecutionLease.create({
+      data: {
+        computerId: computer.id,
+        botId,
+        runId: run.id,
+        fence: 1,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
     const finalized = await runAsTenant({ spaceId, userId }, () =>
       finalizeRun(prisma, {
         spaceId,
@@ -95,7 +122,34 @@ describePostgres("finalizing a run (PostgreSQL)", () => {
         },
       }),
     );
-    expect(finalized).toEqual({ continuationRunId: null });
+    expect(finalized).toEqual({
+      continuationRunId: null,
+      cleanupControlRequestId: expect.any(String),
+    });
+    if (finalized === false || !finalized.cleanupControlRequestId)
+      throw new Error("Timeout cleanup was not recorded");
+    const controlRequest = await system.runControlRequest.findUniqueOrThrow({
+      where: { id: finalized.cleanupControlRequestId },
+    });
+    expect(controlRequest).toMatchObject({
+      runId: run.id,
+      action: "timeout",
+      cleanupCompletedAt: null,
+      result: { runId: run.id, status: "failed" },
+    });
+    expect(controlRequest.cleanup).toMatchObject({
+      runIds: [run.id],
+      leases: [{ computerId: computer.id, botId, runId: run.id, fence: 1 }],
+    });
+    expect(
+      await system.run.findMany({ where: { threadId, status: "queued" }, select: { id: true } }),
+    ).toEqual([]);
+    const [cleanupIndex] = await system.$queryRaw<Array<{ indexdef: string }>>`
+      SELECT indexdef FROM pg_indexes
+      WHERE indexname = 'run_control_requests_pending_cleanup_idx'
+    `;
+    expect(cleanupIndex?.indexdef).toContain("'timeout'::text");
+    expect(cleanupIndex?.indexdef).toContain("'cancel'::text");
     const event = await system.event.findFirstOrThrow({
       where: { runId: run.id, type: "run.failed" },
     });

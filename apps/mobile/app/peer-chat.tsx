@@ -8,6 +8,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef } from "react";
 import type { ScrollViewInstance } from "react-native";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ChatBackground } from "../components/media/chat-background";
 import { InlineImageAttachment } from "../components/media/inline-image-attachment";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -21,7 +22,7 @@ import { isInlineImageBlock } from "../lib/messages/inline-image";
 import { native, useResolvedAppearance, useThemedStyles } from "../lib/native/native";
 import { NewestPageCards, PageCard } from "../lib/pages/page-card";
 import { useChatOnScreen } from "../lib/pages/page-card-detail";
-import { queryClient, rpcQuery } from "../lib/query/query";
+import { accountRpcQuery, queryClient, rpcQuery } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 /** View-only bot-to-bot exchange, opened from a Messaged / Message from chip in a bot's chat. */
@@ -33,6 +34,7 @@ export default function PeerChat() {
   const styles = useThemedStyles(createStyles);
   const colorScheme = useResolvedAppearance();
   const tokens = mobileTokens();
+  const me = useScreenQuery(accountRpcQuery("me"), { onForeground: false }).data;
   const params = useLocalSearchParams<{
     botId?: string;
     botName?: string;
@@ -100,6 +102,7 @@ export default function PeerChat() {
   const peerName = displayName(chat?.peerBotName ?? params.peerBotName, t`Bot`);
   return (
     <View style={[styles.screen, sideInsets]}>
+      <ChatBackground userId={me?.userId} />
       <Stack.Screen
         options={{
           ...glassHeaderOptions(""),

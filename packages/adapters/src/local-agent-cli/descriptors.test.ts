@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { modelProviders } from "../models/model-provider-registry.js";
+import { modelProviderDefinition } from "../models/model-provider-registry.js";
 import { localAgentCliDescriptors } from "./registry.js";
 
 /** The version line each tool prints, as documented by the tool itself. */
@@ -18,8 +18,9 @@ function descriptor(provider: string) {
 describe("local agent CLI descriptors", () => {
   it("names the host-credential model provider each detected tool can run", () => {
     for (const entry of localAgentCliDescriptors) {
-      expect(modelProviders[entry.modelProvider as keyof typeof modelProviders]?.hostCredentials)
-        .toMatchObject({ resolvedAtRequest: true });
+      expect(modelProviderDefinition(entry.modelProvider)?.hostCredentials).toMatchObject({
+        resolvedAtRequest: true,
+      });
     }
   });
 

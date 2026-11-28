@@ -1,5 +1,5 @@
 import { setImmediate } from "node:timers/promises";
-import type { JobPublisher, NotificationProvider } from "@ella/adapter-kit";
+import type { JobPublisher, NotificationProvider, SandboxProvider } from "@ella/adapter-kit";
 import { routineWakeupJob, runContinueJob } from "@ella/adapter-kit";
 import {
   BACKGROUND_HELPER_TRIGGER,
@@ -118,6 +118,7 @@ export function createJobReconciler(
   deps: {
     prisma: PrismaClient;
     jobs: JobPublisher;
+    sandbox: SandboxProvider;
     events?: ThreadEvents;
     notifications?: NotificationProvider;
     /** Immutable product lifetime from Run.createdAt, independent of recoverable leases. */
@@ -220,6 +221,7 @@ export function createJobReconciler(
         await reconcileRunDeadlines({
           prisma: deps.prisma,
           jobs: deps.jobs,
+          sandbox: deps.sandbox,
           events: deps.events,
           now,
           lifetimeMs: deps.runLifetimeTimeoutMs ?? RUN_LIFETIME_TIMEOUT_MS,

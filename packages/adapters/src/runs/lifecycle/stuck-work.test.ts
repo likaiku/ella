@@ -1,4 +1,4 @@
-import type { JobPublisher, NotificationProvider } from "@ella/adapter-kit";
+import type { JobPublisher, NotificationProvider, SandboxProvider } from "@ella/adapter-kit";
 import { STUCK_WORK_NOTICE, stuckWorkStatusMessage } from "@ella/core";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -619,7 +619,7 @@ describe("reconcileStuckWork", () => {
     } as unknown as PrismaClient;
     const { jobs } = publisher();
 
-    await createJobReconciler({ prisma, jobs }).reconcileOnce();
+    await createJobReconciler({ prisma, jobs, sandbox: {} as SandboxProvider }).reconcileOnce();
 
     expect(prisma.routine.findMany).toHaveBeenCalled();
   });

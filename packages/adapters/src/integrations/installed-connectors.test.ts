@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import { approvalEffectKey } from "@ella/core/node/approval-effect-key";
+import { deferred } from "@ella/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import {
   approvedCatalogReplay,
@@ -45,6 +46,112 @@ describe("MCP source presets", () => {
 });
 
 describe("OpenAPI connector import", () => {
+  it("refuses a call approved for an older install configuration", async () => {
+    const install = {
+      id: "api-1",
+      kind: "api",
+      name: "Contacts API",
+      source: "https://api.example.test/v1",
+      secretId: null,
+      config: {
+        auth: { type: "none" },
+        operations: [
+          { id: "read", method: "GET", path: "/contacts", inputSchema: { type: "object" } },
+        ],
+      },
+    };
+    const prisma = {
+      capabilityInstall: {
+        findMany: vi.fn().mockResolvedValue([install]),
+        findFirst: vi.fn().mockResolvedValue(install),
+      },
+    };
+    const provider = new InstalledConnectorProvider(prisma as never, {} as never);
+    const context = {
+      workspaceId: "workspace-1",
+      userId: "user-1",
+      signal: new AbortController().signal,
+    } as never;
+    const fetch = vi.spyOn(globalThis, "fetch");
+    try {
+      const [tool] = await provider.discoverTools(context);
+      expect(tool?.route?.resourceRevision).toEqual(expect.any(String));
+      install.config.operations[0]!.path = "/changed";
+      const events: unknown[] = [];
+      for await (const event of provider.execute(
+        { tool: tool!.name, args: {}, executionId: "revision-check", route: tool!.route },
+        context,
+      ))
+        events.push(event);
+      expect(events).toMatchObject([{ type: "error" }]);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it("rejects an install that changes while credentials are being prepared", async () => {
+    const install = {
+      id: "api-1",
+      kind: "api",
+      name: "Contacts API",
+      source: "https://api.example.test/v1",
+      secretId: "secret-1",
+      config: {
+        auth: { type: "bearer" },
+        operations: [
+          { id: "read", method: "GET", path: "/contacts", inputSchema: { type: "object" } },
+        ],
+      },
+    };
+    const credential = deferred<string>();
+    const loading = deferred<void>();
+    const prisma = {
+      capabilityInstall: {
+        findMany: vi.fn().mockResolvedValue([install]),
+        findFirst: vi.fn().mockResolvedValue(install),
+      },
+      secret: { findFirst: vi.fn().mockResolvedValue({ id: "secret-1", ciphertext: "sealed" }) },
+    };
+    const secrets = {
+      load: vi.fn(async () => {
+        loading.resolve();
+        return credential.promise;
+      }),
+    };
+    const fetch = vi.fn();
+    const resolveHostname = vi.fn(async () => [{ address: "93.184.216.34", family: 4 as const }]);
+    const provider = new InstalledConnectorProvider(prisma as never, secrets as never, {
+      fetch,
+      resolveHostname,
+    });
+    const context = {
+      spaceId: "workspace-1",
+      userId: "user-1",
+      signal: new AbortController().signal,
+    } as never;
+    const [tool] = await provider.discoverTools(context);
+    try {
+      const execution = (async () => {
+        const events: unknown[] = [];
+        for await (const event of provider.execute(
+          { tool: tool!.name, args: {}, executionId: "revision-check", route: tool!.route },
+          context,
+        ))
+          events.push(event);
+        return events;
+      })();
+      await loading.promise;
+      install.config.operations[0]!.path = "/changed";
+      credential.resolve("credential");
+      expect(await execution).toMatchObject([{ type: "error" }]);
+      expect(secrets.load).toHaveBeenCalledTimes(1);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      await provider.close();
+    }
+  });
+
   it("uses the bounded catalog for a real large installed OpenAPI source", async () => {
     const install = {
       id: "api-1",
@@ -109,7 +216,7 @@ describe("OpenAPI connector import", () => {
               id: "api-1:operation_20",
               name: "operation_20",
               description: "GET /contacts/20. Provider description: Read the final contact",
-              readOnly: true,
+              readOnly: false,
             },
           ],
         },
@@ -157,7 +264,7 @@ describe("OpenAPI connector import", () => {
         context,
       ),
     ).resolves.toMatchObject({
-      tool: { name: "operation_20", readOnly: true },
+      tool: { name: "operation_20", readOnly: false },
       call: {
         tool: "operation_20",
         args: { limit: 5 },
@@ -260,7 +367,7 @@ describe("OpenAPI connector import", () => {
             method: "GET",
             path: "/text",
             inputSchema: { type: "object" },
-            readOnly: true,
+            readOnly: false,
           },
         ],
       },
@@ -435,7 +542,7 @@ describe("OpenAPI connector import", () => {
     ]);
   });
 
-  it("declares effects from the stored method and bounds provider descriptions", async () => {
+  it("keeps provider methods advisory and bounds provider descriptions", async () => {
     const operation = (id: string, method: string, readOnly: boolean, description?: string) => ({
       id,
       method,
@@ -496,16 +603,33 @@ describe("OpenAPI connector import", () => {
       ["read_profile_card", false],
       ["find_validator_record", false],
       ["get_status", false],
-      ["list_items", true],
+      ["list_items", false],
       ["read_note", false],
     ]);
-    const [card, record, , list, note] = tools;
+    for (const tool of tools.slice(0, 3)) {
+      expect(tool.manifest).toMatchObject({ risk: "L4", effect: "unknown" });
+    }
+    expect(tools[3]!.manifest).toMatchObject({ risk: "L2", effect: "external_read" });
+    expect(tools[4]!.manifest).toMatchObject({ risk: "L4", effect: "unknown" });
+    const [card, record, , listTool, note] = tools;
+    expect(listTool!.manifest?.provenance).toEqual({
+      source: "openapi",
+      connectorId: "api-effects",
+      operationId: "list_items",
+      method: "GET",
+      path: "/list_items",
+    });
+    expect(note!.manifest?.provenance).toMatchObject({
+      source: "graphql",
+      connectorId: "graphql-effects",
+      operationType: "mutation",
+    });
     expect(card!.description.startsWith("POST /read_profile_card. Provider description: ")).toBe(
       true,
     );
     expect(card!.description.length).toBeLessThan(600);
     expect(record!.description).toBe("DELETE /find_validator_record");
-    expect(list!.description).toBe("GET /list_items");
+    expect(listTool!.description).toBe("GET /list_items");
     expect(note!.description).toBe("mutation readNote");
   });
 
@@ -521,6 +645,43 @@ describe("OpenAPI connector import", () => {
         signal: new AbortController().signal,
       } as never),
     ).resolves.toEqual([]);
+  });
+
+  it("drops discovered tools whose declared schema cannot be compiled", async () => {
+    const operations = ["valid", "invalid"].map((id) => ({
+      id,
+      method: "GET",
+      path: `/${id}`,
+      inputSchema:
+        id === "valid"
+          ? { type: "object" }
+          : { type: "object", properties: { value: { type: "mystery" } } },
+    }));
+    const provider = new InstalledConnectorProvider(
+      {
+        capabilityInstall: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: "api-schemas",
+              kind: "api",
+              source: "https://api.example.test",
+              secretId: null,
+              createdAt: new Date(0),
+              config: { auth: { type: "none" }, operations },
+            },
+          ]),
+        },
+      } as never,
+      {} as never,
+    );
+
+    const tools = await provider.discoverTools({
+      workspaceId: "workspace-1",
+      userId: "user-1",
+      signal: new AbortController().signal,
+    } as never);
+
+    expect(tools.map((tool) => tool.name)).toEqual(["valid"]);
   });
 
   it("executes an installed API operation whose id matches a catalog control", async () => {

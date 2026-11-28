@@ -25,6 +25,7 @@ import {
 } from "../computer-provider-registry.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
 import { sandboxNotFoundError } from "./sandbox-errors.js";
+import { innerSandbox } from "./sandbox-inner.js";
 import { createSandboxProvider } from "./sandbox-factory.js";
 
 export const COMPUTER_PROVIDER_SECRET_KIND = "computer-provider";
@@ -166,7 +167,8 @@ export async function loadComputerOwnerSettings(
     : null;
 }
 export async function refreshComputerProvider(sandbox: SandboxProvider) {
-  if (sandbox instanceof ConfiguredSandbox) await sandbox.refresh();
+  const provider = innerSandbox(sandbox);
+  if (provider instanceof ConfiguredSandbox) await provider.refresh();
 }
 
 /** Resolve settings per operation; retain only the adapter for each current ciphertext. */

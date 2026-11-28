@@ -62,6 +62,9 @@ export const JA_MESSAGES: Record<string, string> = {
     "アップデートを完了できませんでした。しばらくしてからもう一度お試しください。",
   "Could not reach the update server.": "アップデートサーバに接続できませんでした。",
   "Allow local computer access?": "ローカルコンピュータへのアクセスを許可しますか？",
+  "Allow local model access?": "ローカルモデルへのアクセスを許可しますか？",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host} は Ella アカウントの会話を {address} のモデルサーバーに送信できます。",
   "Allow bots to use this computer?": "ボットにこのコンピュータの使用を許可しますか？",
   Cancel: "キャンセル",
   Allow: "許可",

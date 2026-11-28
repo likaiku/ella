@@ -358,9 +358,9 @@ function Study() {
           <BotAvatar color={portrait} avatarSet="ella" size={38} />
           <BotAvatar color="#8B5CF6::shape_3" avatarSet="ella" size={38} />
           <span className="text-caption text-muted-foreground">
-            Custom avatars
+            Legacy values
             <br />
-            kept intact
+            use fixed shapes
           </span>
         </div>
       </section>

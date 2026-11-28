@@ -2,6 +2,7 @@ import type { AdapterContext, SecretStore } from "@ella/adapter-kit";
 import { VoiceAccountError } from "@ella/adapter-kit";
 import type { Actor, BotSettingsValues, VoiceInfo } from "@ella/contracts";
 import { ThinkingLevelSchema } from "@ella/contracts";
+import { fixedBotAvatarValue } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import { findDefaultVoiceCredential } from "@ella/db";
 import {
@@ -18,6 +19,7 @@ import { createVoiceProvider } from "../voice/voice-factory.js";
 import { resolveVoiceKey } from "../voice/voice-model-connection.js";
 
 export type OwnBotSettingsRow = {
+  id: string;
   name: string;
   description: string;
   instructions: string;
@@ -84,7 +86,7 @@ export async function readOwnBotSettings(
     name: bot.name,
     description: bot.description,
     instructions,
-    avatar: bot.color.startsWith("data:image/") ? "image" : bot.color,
+    avatar: fixedBotAvatarValue(bot.color, bot.id),
     notifyOnFinish: bot.notifyOnFinish,
     dailyCheckIns: bot.dailyCheckIns,
     model: botModelLabel(bot, effective),

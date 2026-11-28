@@ -8,6 +8,7 @@ import {
   installAuditEventStore,
   listAuditEvents,
   recordAuditEvent,
+  recordAuditEventInTransaction,
 } from "./audit-events.js";
 import { recordSecurityEvent, withSecurityRequest } from "./security-events.js";
 
@@ -15,6 +16,7 @@ function fakeStore() {
   const rows: Array<Record<string, unknown>> = [];
   return {
     rows,
+    $queryRaw: vi.fn(async () => [{ bypass: null, key: null, login: "ella_app" }]),
     auditEvent: {
       createMany: vi.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
         rows.push(...data);
@@ -46,6 +48,43 @@ beforeEach(() => {
 });
 
 afterEach(() => installAuditEventStore(undefined));
+
+describe("recordAuditEventInTransaction", () => {
+  const approval = {
+    action: "tool.approval",
+    actor: { type: "user", id: "user-1" },
+    spaceId: "space-1",
+    target: { type: "tool", id: "gmail_send" },
+    outcome: "success",
+    runId: "run-1",
+    threadId: "thread-1",
+    metadata: { decision: "allow", effectKey: "effect-key-1" },
+  } as const;
+
+  it("writes the event on the caller's transaction", async () => {
+    await recordAuditEventInTransaction(store as never, approval);
+
+    expect(store.rows).toEqual([
+      expect.objectContaining({
+        organizationId: "org-1",
+        action: "tool.approval",
+        outcome: "success",
+        targetType: "tool",
+        targetId: "gmail_send",
+        metadata: { decision: "allow", effectKey: "effect-key-1" },
+      }),
+    ]);
+  });
+
+  it("throws when the write fails so the caller's transaction rolls back", async () => {
+    store.auditEvent.createMany.mockRejectedValueOnce(new Error("connection reset"));
+
+    await expect(recordAuditEventInTransaction(store as never, approval)).rejects.toThrow(
+      "connection reset",
+    );
+    expect(store.rows).toEqual([]);
+  });
+});
 
 describe("recordAuditEvent", () => {
   it("copies labels so the row reads the same after its space and bot are gone", async () => {
@@ -165,7 +204,7 @@ describe("recordAuditEvent", () => {
     });
   });
 
-  it("never throws, and logs the event it could not store", async () => {
+  it("never throws, reports the failed write, and logs the event it could not store", async () => {
     store.auditEvent.createMany.mockRejectedValueOnce(new Error("connection reset"));
     await expect(
       recordAuditEvent({
@@ -174,7 +213,7 @@ describe("recordAuditEvent", () => {
         organizationId: "org-1",
         target: { type: "space", id: "space-9", label: "Old" },
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe("failed");
     expect(sink.events.find((event) => event.message === "audit.event.write_failed")).toMatchObject(
       {
         level: "error",

@@ -1,4 +1,6 @@
-import { approvalEffectKey } from "@ella/core/node/approval-effect-key";
+import type { ToolApprovalRequestBinding } from "@ella/adapter-kit";
+import { APPROVAL_EXECUTION_TTL_MS } from "@ella/core";
+import { approvalEffectKey, approvalRequestHash } from "@ella/core/node/approval-effect-key";
 import { APPROVAL_EXPIRED_RESULT } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -29,7 +31,59 @@ import {
   settleUncertainEffect,
   terminatingToolResult,
   uncertainEffectResult,
+  validateApprovedEffectBinding,
 } from "./approval-effect.js";
+
+const approvedRequest = { body: "approved" };
+const approvalBinding: ToolApprovalRequestBinding = {
+  actorUserId: "user-1",
+  botId: "bot-1",
+  toolName: "destination.write",
+  manifestVersion: 1,
+  requestedToolName: "destination.write",
+  requestedManifestVersion: 1,
+  requestHash: approvalRequestHash({
+    actorUserId: "user-1",
+    botId: "bot-1",
+    runId: "run-1",
+    toolName: "destination.write",
+    manifestVersion: 1,
+    requestedToolName: "destination.write",
+    requestedManifestVersion: 1,
+    destination: "external_service/example",
+    request: approvedRequest,
+  }),
+  destination: "external_service/example",
+};
+
+function storedApproval(now = Date.parse("2026-11-28T00:00:00.000Z")) {
+  const approvedAt = new Date(now);
+  const request = { body: "approved" };
+  return {
+    runId: "run-1",
+    request,
+    approvalBotId: approvalBinding.botId,
+    approvalToolName: approvalBinding.toolName,
+    approvalManifestVersion: approvalBinding.manifestVersion,
+    approvalRequestedToolName: approvalBinding.requestedToolName,
+    approvalRequestedManifestVersion: approvalBinding.requestedManifestVersion,
+    approvalRequestHash: approvalRequestHash({
+      actorUserId: approvalBinding.actorUserId,
+      botId: approvalBinding.botId,
+      runId: "run-1",
+      toolName: approvalBinding.toolName,
+      manifestVersion: approvalBinding.manifestVersion,
+      requestedToolName: approvalBinding.requestedToolName,
+      requestedManifestVersion: approvalBinding.requestedManifestVersion,
+      destination: approvalBinding.destination,
+      request,
+    }),
+    approvalDestination: approvalBinding.destination,
+    approvedByUserId: "approver-1",
+    approvedAt,
+    expiresAt: new Date(now + APPROVAL_EXECUTION_TTL_MS),
+  };
+}
 
 describe("approved effect replay", () => {
   it("binds direct and catalog approvals to the selected account", () => {
@@ -410,6 +464,106 @@ describe("uncertainEffectResult", () => {
   });
 });
 
+describe("validateApprovedEffectBinding", () => {
+  const now = Date.parse("2026-11-28T00:00:00.000Z");
+
+  it("accepts the exact actor-bound request until its execution expiry", () => {
+    expect(
+      validateApprovedEffectBinding(storedApproval(now), approvalBinding, now),
+    ).toBeUndefined();
+    expect(
+      validateApprovedEffectBinding(
+        storedApproval(now),
+        approvalBinding,
+        now + APPROVAL_EXECUTION_TTL_MS - 1,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("refuses missing approver metadata and incomplete bindings", () => {
+    expect(
+      validateApprovedEffectBinding(
+        { ...storedApproval(now), approvedByUserId: null },
+        approvalBinding,
+        now,
+      ),
+    ).toBe("missing_binding");
+    expect(
+      validateApprovedEffectBinding(
+        { ...storedApproval(now), approvalRequestHash: null },
+        approvalBinding,
+        now,
+      ),
+    ).toBe("missing_binding");
+  });
+
+  it("refuses an approval at or after its execution expiry", () => {
+    expect(
+      validateApprovedEffectBinding(
+        storedApproval(now),
+        approvalBinding,
+        now + APPROVAL_EXECUTION_TTL_MS,
+      ),
+    ).toBe("expired");
+    expect(
+      validateApprovedEffectBinding(
+        storedApproval(now),
+        approvalBinding,
+        now + APPROVAL_EXECUTION_TTL_MS + 1,
+      ),
+    ).toBe("expired");
+  });
+
+  it("refuses future approval chronology and expired intervals", () => {
+    expect(
+      validateApprovedEffectBinding(
+        { ...storedApproval(now), approvedAt: new Date(now + 1) },
+        approvalBinding,
+        now,
+      ),
+    ).toBe("missing_binding");
+    expect(
+      validateApprovedEffectBinding(
+        { ...storedApproval(now), expiresAt: new Date(now) },
+        approvalBinding,
+        now,
+      ),
+    ).toBe("expired");
+  });
+
+  it.each([
+    ["bot", { botId: "bot-2" }],
+    ["tool", { toolName: "destination.delete" }],
+    ["manifest version", { manifestVersion: 2 }],
+    ["requested tool", { requestedToolName: "installed_execute_tool" }],
+    ["requested manifest version", { requestedManifestVersion: 2 }],
+    ["request hash", { requestHash: "b".repeat(64) }],
+    ["destination", { destination: "external_service/other" }],
+    ["actor", { actorUserId: "user-2" }],
+  ] as const)("refuses a changed %s", (_label, changed) => {
+    expect(
+      validateApprovedEffectBinding(storedApproval(now), { ...approvalBinding, ...changed }, now),
+    ).toBe("binding_mismatch");
+  });
+
+  it("refuses a stored request moved to another run or changed after approval", () => {
+    expect(
+      validateApprovedEffectBinding(
+        { ...storedApproval(now), runId: "run-2" },
+        approvalBinding,
+        now,
+      ),
+    ).toBe("binding_mismatch");
+    expect(
+      validateApprovedEffectBinding(
+        { ...storedApproval(now), request: { body: "tampered" } },
+        approvalBinding,
+        now,
+      ),
+    ).toBe("binding_mismatch");
+  });
+});
+
 describe("claimApprovedEffect", () => {
   it("claims approved effects exactly once", async () => {
     const store = {
@@ -418,10 +572,23 @@ describe("claimApprovedEffect", () => {
       },
     };
 
-    await expect(claimApprovedEffect(store, "effect-1")).resolves.toBe(true);
-    await expect(claimApprovedEffect(store, "effect-1")).resolves.toBe(false);
+    await expect(claimApprovedEffect(store, "effect-1", approvalBinding)).resolves.toBe(true);
+    await expect(claimApprovedEffect(store, "effect-1", approvalBinding)).resolves.toBe(false);
     expect(store.externalEffect.updateMany).toHaveBeenCalledWith({
-      where: { id: "effect-1", status: "approved" },
+      where: {
+        id: "effect-1",
+        status: "approved",
+        approvalBotId: approvalBinding.botId,
+        approvalToolName: approvalBinding.toolName,
+        approvalManifestVersion: approvalBinding.manifestVersion,
+        approvalRequestedToolName: approvalBinding.requestedToolName,
+        approvalRequestedManifestVersion: approvalBinding.requestedManifestVersion,
+        approvalRequestHash: approvalBinding.requestHash,
+        approvalDestination: approvalBinding.destination,
+        approvedByUserId: { not: null },
+        approvedAt: { not: null },
+        expiresAt: { gt: expect.any(Date) },
+      },
       data: { status: "executing" },
     });
   });
@@ -524,7 +691,7 @@ describe("approved effect resume", () => {
           result: await settleUncertainEffect(store, effectId, toolName),
         };
       }
-      if (!(await claimApprovedEffect(store, effectId))) {
+      if (!(await claimApprovedEffect(store, effectId, approvalBinding))) {
         const current = await store.externalEffect.findUnique({ where: { id: effectId } });
         if (!current) {
           throw new Error(`tool ${toolName} has an earlier execution with an uncertain outcome`);

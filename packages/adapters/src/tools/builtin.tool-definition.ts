@@ -7,6 +7,7 @@ import { conversationTools } from "./builtin-conversation.tool-definition.js";
 import { fleetTools } from "./builtin-fleet.tool-definition.js";
 import { memoryTools } from "./builtin-memory.tool-definition.js";
 import { serviceTools } from "./builtin-services.tool-definition.js";
+import { withBuiltinManifest, withBuiltinManifests } from "./builtin-tool-manifest.js";
 import { workTools } from "./builtin-work.tool-definition.js";
 
 export const DELEGATION_TOOL_NAMES = new Set<string>([
@@ -18,7 +19,7 @@ export const DELEGATION_TOOL_NAMES = new Set<string>([
   ...FLEET_TOOL_NAMES,
 ]);
 
-export const builtinAgentTools: ConnectorTool[] = [
+export const builtinAgentTools: ConnectorTool[] = withBuiltinManifests([
   ...computerTools,
   ...conversationTools,
   meetingTranscriptTool,
@@ -27,14 +28,14 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...workTools,
   ...personalCalendarTools,
   ...fleetTools,
-];
+]);
 
 export const FIND_TOOL = "find_tool";
 export const USE_TOOL = "use_tool";
 
 /** The two tools that reach built-ins left out of the tool list; `nameIndex` lists those by area. */
 export function bridgeToolDefinitions(nameIndex: string): ConnectorTool[] {
-  return [
+  return withBuiltinManifests([
     {
       name: FIND_TOOL,
       description: `Find deferred tool parameters by name or query before calling use_tool.\n${nameIndex}`,
@@ -59,13 +60,13 @@ export function bridgeToolDefinitions(nameIndex: string): ConnectorTool[] {
         required: ["name", "arguments"],
       },
     },
-  ];
+  ]);
 }
 
 /** The switch into computer mode for the main model, or back out of it for the computer model. */
 export function computerModeToolDefinition(entering: boolean): ConnectorTool {
   const field = entering ? "goal" : "summary";
-  return {
+  return withBuiltinManifest({
     name: entering ? "enter_computer_mode" : "leave_computer_mode",
     description: entering
       ? "Hand off a concrete GUI goal to computer mode before any browser or desktop action. Call this alone; computer mode continues in the same run."
@@ -77,11 +78,11 @@ export function computerModeToolDefinition(entering: boolean): ConnectorTool {
       additionalProperties: false,
     },
     readOnly: true,
-  };
+  });
 }
 
 /** Agent-connection tools, exposed only when the messaging surface is enabled. */
-export const agentConnectionTools: ConnectorTool[] = [
+export const agentConnectionTools: ConnectorTool[] = withBuiltinManifests([
   {
     name: "connect_agent",
     description:
@@ -127,7 +128,7 @@ export const agentConnectionTools: ConnectorTool[] = [
       required: ["address", "message"],
     },
   },
-];
+]);
 
 /** Shared documents are read by every bot, so a single save stays bounded. */
 export const MAX_SHARED_MEMORY_CHARS = 4_000;

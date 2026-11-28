@@ -1,14 +1,24 @@
-import type { JobPublisher } from "@ella/adapter-kit";
+import type { JobPublisher, SandboxProvider } from "@ella/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
-import { expireRunDeadline, THREAD_LOCK_TRANSACTION_OPTIONS, withTransactionRetry } from "@ella/db";
+import {
+  expireRunDeadline,
+  readJsonColumn,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
+} from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { wakeRun } from "../wakeups/wake-run.js";
+import {
+  finishRunCancellation,
+  StoredRunCancellationCleanupSchema,
+} from "./run-cancellation-cleanup.js";
 
 /** Durable createdAt-based expiry for rows that have no live attempt timer. */
 export async function reconcileRunDeadlines(deps: {
   prisma: PrismaClient;
   jobs: JobPublisher;
-  events?: ThreadEvents;
+  sandbox: SandboxProvider;
+  events?: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
   now: Date;
   lifetimeMs: number;
   batchSize: number;
@@ -58,11 +68,24 @@ export async function reconcileRunDeadlines(deps: {
           ),
         );
         if (!expired) continue;
-        await deps.events?.notify(run.threadId, expired.seq).catch((error) => {
-          getLogger().error("run deadline realtime notification", error);
-        });
-        await deps.events?.publishSpaceChange?.(run.spaceId, "runs");
-        if (expired.continuationRunId) await wakeRun(deps.jobs, expired.continuationRunId);
+        const stored = readJsonColumn(
+          StoredRunCancellationCleanupSchema,
+          expired.cleanup,
+          { table: "run_control_requests", column: "cleanup", id: expired.controlRequestId },
+          "reject",
+        );
+        const continuationRunId = await finishRunCancellation(
+          { prisma: deps.prisma, jobs: deps.jobs, sandbox: deps.sandbox, events: deps.events },
+          { spaceId: stored.spaceId, userId: stored.userId },
+          {
+            ...stored,
+            eventSeqByThread: new Map(
+              stored.eventSeqByThread.map((entry) => [entry.threadId, entry.eventSeq]),
+            ),
+          },
+          expired.controlRequestId,
+        );
+        if (continuationRunId) await wakeRun(deps.jobs, continuationRunId);
       } catch (error) {
         getLogger().error("run deadline reconciliation", error);
       }

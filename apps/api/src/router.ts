@@ -33,6 +33,7 @@ import type {
   RemoteConnectorDependencies,
   TicketChangeNotifier,
   UserCloudAgents,
+  UserDeviceGateway,
   verifyModelServesAgents,
   WorkActivities,
 } from "@ella/adapters";
@@ -109,6 +110,7 @@ export interface RouterDeps {
   planLimits?: PlanLimitsReader;
   /** HTTP transport for model connection checks and catalog probes. */
   modelConnectionFetch?: typeof fetch;
+  userDevices?: UserDeviceGateway;
   /** One real request proving a newly keyed model can serve agents; absent skips it. */
   modelConnectionCheck?: typeof verifyModelServesAgents;
   /** Site icons for links; defaults to the per-process cache that fetches them. */

@@ -44,6 +44,7 @@ function deps(): FleetPrepareDeps {
 }
 
 const bot = {
+  id: "bot-1",
   name: "Scout",
   description: "Finds papers",
   instructions: "Cite sources.",
@@ -85,7 +86,7 @@ describe("readOwnBotSettings", () => {
     expect(settings).toMatchObject({
       name: "Scout",
       instructions: "Cite sources.",
-      avatar: "#8B5CF6",
+      avatar: "#A97EFE::shape_0",
       notifyOnFinish: true,
       dailyCheckIns: true,
       model: "Google: Gemini 3.8 Flash (default)",
@@ -347,7 +348,7 @@ describe("prepareOwnBotSettings voice", () => {
 });
 
 it("update_bot persists a daily check-in opt-out and returns the saved value", async () => {
-  const update = vi.fn(async ({ data }) => ({ id: "bot-1", ...bot, ...data }));
+  const update = vi.fn(async ({ data }) => ({ ...bot, ...data }));
   const append = vi.fn();
   const result = await updateOwnBotFromTool(
     { prisma: { bot: { update } }, events: { append } } as never,
@@ -355,7 +356,6 @@ it("update_bot persists a daily check-in opt-out and returns the saved value", a
     "thread-1",
     { id: "bot-1", name: "Scout" },
     { dailyCheckIns: false },
-    {} as never,
   );
   expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { dailyCheckIns: false } }));
   expect(result).toMatchObject({ ok: true, dailyCheckIns: false });

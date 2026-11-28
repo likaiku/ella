@@ -43,6 +43,7 @@ export function RoleModelPicker({
   disabled,
   onPick,
   onConnect,
+  onConnectLocal,
   reopen,
   onReopened,
 }: {
@@ -55,6 +56,7 @@ export function RoleModelPicker({
   disabled?: boolean;
   onPick: (option: RoleModelOption | null) => void;
   onConnect: (provider: ConnectableProvider) => void;
+  onConnectLocal?: () => void;
   /** Opens the picker searching for `query`, e.g. a provider that just connected. */
   reopen?: { query: string; key: number };
   /**
@@ -66,12 +68,34 @@ export function RoleModelPicker({
   const { t } = useLingui();
   const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
+  const localName = t`Connect local model…`;
   const rows = [
-    ...options.map((option) => ({ option, provider: undefined })),
-    ...providers.map((provider) => ({ option: undefined, provider })),
+    ...options.map((option) => ({ option, connection: undefined })),
+    ...(onConnectLocal
+      ? [
+          {
+            option: undefined,
+            connection: {
+              value: "connect-local",
+              label: localName,
+              select: onConnectLocal,
+              local: true,
+            },
+          },
+        ]
+      : []),
+    ...providers.map((provider) => ({
+      option: undefined,
+      connection: {
+        value: `connect:${provider.id}:${provider.baseUrl ?? ""}`,
+        label: provider.name,
+        select: () => onConnect(provider),
+        local: false,
+      },
+    })),
   ];
   const { query, setQuery, showSearch, visible } = useListSearch(rows, {
-    text: (row) => (row.option ? modelCatalogSearchText(row.option) : row.provider!.name),
+    text: (row) => (row.option ? modelCatalogSearchText(row.option) : row.connection!.label),
   });
   const groups = useMemo(() => {
     const grouped = new Map<string, RoleModelOption[]>();
@@ -84,11 +108,11 @@ export function RoleModelPicker({
     return [...grouped].map(([name, entries]) => [name, newestModelsFirst(entries)] as const);
   }, [visible]);
   const needle = query.trim();
-  const matchingProviders = visible.flatMap((row) => (row.provider ? [row.provider] : []));
+  const connections = visible.flatMap((row) => (row.connection ? [row.connection] : []));
   const values = [
     ...(defaultOption && !needle ? ["default"] : []),
     ...groups.flatMap(([, entries]) => entries.map(optionValue)),
-    ...matchingProviders.map((provider) => `connect:${provider.id}:${provider.baseUrl ?? ""}`),
+    ...connections.map(({ value }) => value),
   ];
   // The first row is active whenever the list changes, so Enter always picks something.
   const [activeValue, setActiveValue] = useState("");
@@ -195,22 +219,24 @@ export function RoleModelPicker({
                 ))}
               </CommandGroup>
             ))}
-            {matchingProviders.length && groups.length ? <CommandSeparator /> : null}
-            {matchingProviders.length ? (
+            {connections.length && groups.length ? <CommandSeparator /> : null}
+            {connections.length ? (
               <CommandGroup>
-                {matchingProviders.map((provider) => (
+                {connections.map((connection) => (
                   <CommandItem
-                    key={`${provider.id}:${provider.baseUrl ?? ""}`}
-                    value={`connect:${provider.id}:${provider.baseUrl ?? ""}`}
+                    key={connection.value}
+                    value={connection.value}
                     onSelect={() => {
                       close();
-                      onConnect(provider);
+                      connection.select();
                     }}
                   >
-                    <span className="min-w-0 truncate">{provider.name}</span>
-                    <CommandShortcut className="text-body-sm tracking-normal">
-                      <Trans>Connect</Trans>
-                    </CommandShortcut>
+                    <span className="min-w-0 truncate">{connection.label}</span>
+                    {connection.local ? null : (
+                      <CommandShortcut className="text-body-sm tracking-normal">
+                        <Trans>Connect</Trans>
+                      </CommandShortcut>
+                    )}
                   </CommandItem>
                 ))}
               </CommandGroup>

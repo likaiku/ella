@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import { useCompatibleModelDiscovery } from "@ella/chat-ui/model-discovery";
 import type {
   ModelApiProtocol,
@@ -19,6 +18,7 @@ import {
   sanitizeModelConnectionError,
   savedCompatibleModelIds,
 } from "@ella/core";
+import { useLingui } from "@lingui/react/macro";
 import { useMemo, useRef, useState } from "react";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
 import type { RpcClient } from "../../lib/query/rpc";
@@ -141,10 +141,11 @@ export function useModelConnectionForm({
   }
 
   const endpointPresets = useMemo(() => compatibleEndpointPresets(catalog), [catalog]);
-  const endpointPreset = isOpenAiCompatible
+  const canMatchPreset = isOpenAiCompatible && !credential?.localDevice;
+  const endpointPreset = canMatchPreset
     ? matchCompatibleEndpointPreset(endpointPresets, presetBaseUrl ?? credential?.baseUrl)
     : undefined;
-  const matchedEndpoint = isOpenAiCompatible
+  const matchedEndpoint = canMatchPreset
     ? matchCompatibleEndpointPreset(endpointPresets, baseUrl)
     : undefined;
   const compatibleKeyRequired = Boolean(matchedEndpoint);

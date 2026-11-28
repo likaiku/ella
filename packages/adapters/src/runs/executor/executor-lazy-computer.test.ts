@@ -19,6 +19,11 @@ import { createRunExecutor } from "./executor.js";
 const sink = createTestSink();
 
 const provisionComputer = vi.hoisted(() => vi.fn());
+const settleTimeoutCleanup = vi.hoisted(() => vi.fn(async () => null));
+
+vi.mock("../lifecycle/run-cancellation-cleanup.js", () => ({
+  finishRunTimeoutCleanup: settleTimeoutCleanup,
+}));
 
 vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
   ...(await importOriginal<typeof ComputerLifecycleModule>()),
@@ -58,6 +63,7 @@ async function runRoutine(
     onRunStarted?: () => void;
     createdAt?: Date;
     runLifetimeTimeoutMs?: number;
+    timeoutCleanupControlRequestId?: string;
     waitForAbort?: boolean;
     onRuntimeStarted?: () => void;
   } = {},
@@ -139,7 +145,10 @@ async function runRoutine(
   });
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
-    $queryRaw: vi.fn(async () => []),
+    $queryRaw: vi.fn(async (query: { sql: string } | TemplateStringsArray) => {
+      const sql = "sql" in query ? query.sql : query.join("");
+      return [{ id: sql.includes("FROM threads") ? "thread-1" : "bot-1" }];
+    }),
     space: { findUnique: vi.fn(async () => null) },
     spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
     run: {
@@ -291,7 +300,12 @@ async function runRoutine(
   };
   if (options.copyFailureOnce)
     sandbox.writeFile.mockRejectedValueOnce(new Error("temporary copy failure"));
-  const finalizeRun = vi.fn(async () => ({ continuationRunId: null }));
+  const finalizeRun = vi.fn(async () => ({
+    continuationRunId: null,
+    ...(options.timeoutCleanupControlRequestId
+      ? { cleanupControlRequestId: options.timeoutCleanupControlRequestId }
+      : {}),
+  }));
   const enqueue = vi.fn(async () => undefined);
   const events = {
     append: vi.fn(async () => undefined),
@@ -405,6 +419,25 @@ describe("run computer provisioning", () => {
       }),
     );
     expect(JSON.stringify(finalizeRun.mock.calls)).not.toContain("private-diagnostic");
+  });
+
+  it("settles durable cleanup when the deadline expired before setup", async () => {
+    const { finalizeRun } = await runRoutine([], {
+      createdAt: new Date(Date.now() - 60_000),
+      runLifetimeTimeoutMs: 1_000,
+      timeoutCleanupControlRequestId: "timeout-cleanup",
+    });
+
+    expect(finalizeRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "failed",
+        failure: RUN_DEADLINE_FAILURE,
+      }),
+    );
+    expect(settleTimeoutCleanup).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ jobs: expect.any(Object) }),
+      "timeout-cleanup",
+    );
   });
 
   it("retries handed-off setup failures with durable attempt accounting and backoff", async () => {

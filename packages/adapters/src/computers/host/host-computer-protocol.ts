@@ -4,6 +4,8 @@ import { hostScreenMethods } from "../screens/host-screen.js";
 
 export const HOST_COMPUTER_MAX_BYTES = 12 * 1024 * 1024;
 export const HOST_COMPUTER_MAX_FILE_BYTES = 8 * 1024 * 1024;
+export const LOCAL_MODEL_MAX_REQUEST_BYTES = 8 * 1024 * 1024;
+export const LOCAL_MODEL_CHUNK_BYTES = 64 * 1024;
 /** Largest file that fits both the per-file cap and the base64 content cap of one frame. */
 export const HOST_COMPUTER_TRANSFER_MAX_FILE_BYTES = Math.min(
   HOST_COMPUTER_MAX_FILE_BYTES,
@@ -65,8 +67,17 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
   z.object({ ...base, method: z.literal("writeFile"), file }),
   z.object({ ...base, method: z.literal("screenObserve"), ...hostScreenMethods.screenObserve }),
   z.object({ ...base, method: z.literal("screenAct"), ...hostScreenMethods.screenAct }),
+  z.object({
+    ...base,
+    method: z.literal("localModelRequest"),
+    endpointId: z.string().uuid(),
+    operation: z.enum(["models", "chat"]),
+    body: z.string().max(LOCAL_MODEL_MAX_REQUEST_BYTES).optional(),
+  }),
 ]);
 export type HostComputerRequest = z.infer<typeof hostComputerRequest>;
+export type LocalModelRequest = Extract<HostComputerRequest, { method: "localModelRequest" }>;
+export type LocalModelValue = { status: number; contentType: string } | { chunk: string };
 export interface HostComputerEnvironment {
   platform: string;
   home: string;
@@ -95,5 +106,6 @@ export function hostComputerFileTooLargeLimit(message: string): number | undefin
 export function hostComputerDeadlineMs(request: HostComputerRequest) {
   if (request.method === "execute")
     return boundedSandboxCommandTimeoutMs(request.command.timeoutMs) + 30_000;
+  if (request.method === "localModelRequest" && request.operation === "models") return 8_000;
   return request.method.startsWith("screen") ? 2 * 60_000 : 10 * 60_000;
 }

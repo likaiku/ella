@@ -3,9 +3,10 @@ import type { BackgroundJob, JobPublisher } from "@ella/adapter-kit";
 import { RUN_DEADLINE_FAILURE } from "@ella/core";
 import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@ella/db";
 import { Pool } from "pg";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { FakeSandboxProvider } from "../../providers/computer/fake/fake-sandbox.js";
 import { recoverRunCancellationCleanups } from "../lifecycle/run-cancellation-cleanup.js";
+import { reconcileRunDeadlines } from "../lifecycle/run-deadlines.js";
 import { createJobReconciler, createPostgresReconciliationLeadership } from "./job-reconciler.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -92,7 +93,12 @@ describePostgres("product run deadlines (PostgreSQL contract)", () => {
       };
       await runAsSystem("expire product deadlines", () =>
         createJobReconciler(
-          { prisma: db.prisma, jobs, runLifetimeTimeoutMs: 60_000 },
+          {
+            prisma: db.prisma,
+            jobs,
+            sandbox: new FakeSandboxProvider(),
+            runLifetimeTimeoutMs: 60_000,
+          },
           { batchSize: 100 },
         ).reconcileOnce(),
       );
@@ -134,6 +140,166 @@ describePostgres("product run deadlines (PostgreSQL contract)", () => {
 });
 
 describePostgres("bounded routine reconciliation (PostgreSQL contract)", () => {
+  it("creates a pending steering continuation only after timeout teardown succeeds", async () => {
+    const db = createDb(databaseUrl!);
+    const system = asSystem(db.prisma);
+    const address = `continuation-${randomUUID()}@example.test`;
+    let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> | undefined;
+    try {
+      identity = await runAsSystem("continuation fixture", () =>
+        provisionMessagingIdentity(db.prisma, { provider: "email", address }),
+      );
+      const { spaceId, userId, botId, threadId } = identity;
+      const task = await system.task.create({
+        data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "queued" },
+      });
+      const run = await system.run.create({
+        data: {
+          spaceId,
+          botId,
+          threadId,
+          userId,
+          taskId: task.id,
+          trigger: "user",
+          status: "queued",
+          createdAt: new Date(Date.now() - 120_000),
+        },
+      });
+      const message = await system.message.create({
+        data: {
+          threadId,
+          seq: 1,
+          role: "user",
+          authorUserId: userId,
+          blocks: [{ kind: "text", text: "Keep going." }],
+        },
+      });
+      await system.steeringMessage.create({
+        data: { messageId: message.id, botId, userId },
+      });
+      const computer = await system.computer.create({
+        data: {
+          spaceId,
+          userId,
+          scopeKey: `continuation-${randomUUID()}`,
+          homeKey: `continuation-home-${randomUUID()}`,
+          kind: "fake",
+          providerRef: `sandbox-${randomUUID()}`,
+        },
+      });
+      const lease = await system.computerExecutionLease.create({
+        data: {
+          computerId: computer.id,
+          botId,
+          runId: run.id,
+          fence: 1,
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      class ToggleSandboxProvider extends FakeSandboxProvider {
+        fail = true;
+        async cancelRunWork() {
+          if (this.fail) throw new Error("provider unavailable");
+        }
+      }
+      const sandbox = new ToggleSandboxProvider();
+      const enqueued: string[] = [];
+      const jobs: JobPublisher = {
+        enqueue: async (job) => {
+          if (job.name === "run.continue" && "runId" in job.payload)
+            enqueued.push(job.payload.runId);
+        },
+        enqueueIn: async () => undefined,
+        enqueueManyIn: async () => undefined,
+        cancelIn: async () => undefined,
+        cancel: async () => undefined,
+        close: async () => undefined,
+      };
+      const events = { notify: async () => undefined, publishSpaceChange: async () => undefined };
+      const now = new Date();
+      await runAsSystem("reconcile timeout continuation", () =>
+        reconcileRunDeadlines({
+          prisma: db.prisma,
+          jobs,
+          sandbox,
+          events,
+          now,
+          lifetimeMs: 60_000,
+          batchSize: 100,
+          maxPagesPerPass: 1,
+        }),
+      );
+
+      expect(await system.run.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({
+        status: "failed",
+      });
+      const pending = await system.runControlRequest.findFirstOrThrow({
+        where: { runId: run.id, action: "timeout" },
+      });
+      expect(pending.cleanupCompletedAt).toBeNull();
+      expect(await system.run.count({ where: { threadId, id: { not: run.id } } })).toBe(0);
+      expect(enqueued).toEqual([]);
+      expect(
+        await system.computerExecutionLease.findUniqueOrThrow({
+          where: { computerId_botId: { computerId: computer.id, botId } },
+        }),
+      ).toMatchObject({ runId: run.id, fence: 1, expiresAt: lease.expiresAt });
+
+      sandbox.fail = false;
+      await expect(
+        runAsSystem("recover timeout cleanup", () =>
+          recoverRunCancellationCleanups({ prisma: db.prisma, jobs, sandbox, events }),
+        ),
+      ).resolves.toBe(1);
+      const completed = await system.runControlRequest.findUniqueOrThrow({
+        where: { id: pending.id },
+      });
+      const continuationRunId = (completed.result as { continuationRunId: string })
+        .continuationRunId;
+      expect(continuationRunId).toEqual(expect.any(String));
+      expect(completed.cleanupCompletedAt).toEqual(expect.any(Date));
+      expect(
+        await system.run.findUniqueOrThrow({ where: { id: continuationRunId } }),
+      ).toMatchObject({
+        threadId,
+        taskId: expect.not.stringMatching(`^${task.id}$`),
+        status: "queued",
+        trigger: "follow_up",
+      });
+      expect(await system.run.count({ where: { threadId, status: "queued" } })).toBe(1);
+      expect(
+        await system.steeringMessage.findUniqueOrThrow({
+          where: { messageId_botId: { messageId: message.id, botId } },
+        }),
+      ).toMatchObject({
+        runId: continuationRunId,
+        claimedAt: null,
+      });
+      expect(enqueued).toEqual([continuationRunId]);
+      expect(
+        await system.computerExecutionLease.findUniqueOrThrow({
+          where: { computerId_botId: { computerId: computer.id, botId } },
+        }),
+      ).toMatchObject({ runId: run.id, fence: 1, expiresAt: new Date(0) });
+
+      await expect(
+        runAsSystem("repeat timeout cleanup recovery", () =>
+          recoverRunCancellationCleanups({ prisma: db.prisma, jobs, sandbox, events }),
+        ),
+      ).resolves.toBe(0);
+      expect(await system.run.count({ where: { threadId, status: "queued" } })).toBe(1);
+      expect(enqueued).toEqual([continuationRunId]);
+    } finally {
+      if (identity) {
+        await system.messagingIdentity.deleteMany({ where: { address } });
+        await system.organization.deleteMany({ where: { id: identity.spaceId } });
+        await system.user.deleteMany({ where: { id: identity.userId } });
+      }
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    }
+  });
+
   it("reads stable routine pages from the current schema in one pass", async () => {
     const db = createDb(databaseUrl!);
     const system = asSystem(db.prisma);
@@ -172,7 +338,10 @@ describePostgres("bounded routine reconciliation (PostgreSQL contract)", () => {
       };
       const run = (maxPagesPerPass: number) =>
         runAsSystem("reconcile jobs", () =>
-          createJobReconciler({ prisma: db.prisma, jobs }, { maxPagesPerPass }).reconcileOnce(),
+          createJobReconciler(
+            { prisma: db.prisma, jobs, sandbox: new FakeSandboxProvider() },
+            { maxPagesPerPass },
+          ).reconcileOnce(),
         );
       // Other due routines in a shared database can join a page, so only one page's
       // size is asserted globally and the drained set is checked for this fixture.

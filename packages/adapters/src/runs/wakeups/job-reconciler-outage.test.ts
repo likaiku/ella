@@ -1,4 +1,4 @@
-import type { JobPublisher } from "@ella/adapter-kit";
+import type { JobPublisher, SandboxProvider } from "@ella/adapter-kit";
 import type { PrismaClient } from "@ella/db";
 import { DatabaseOutage } from "@ella/db";
 import type { LogEvent } from "@ella/logging";
@@ -77,6 +77,7 @@ describe("job reconciliation while the database is unavailable", () => {
         {
           prisma: fakeDatabase(state),
           jobs: { enqueue: vi.fn(async () => undefined) } as unknown as JobPublisher,
+          sandbox: {} as SandboxProvider,
           leadership: {
             tryAcquire: async () => {
               passes.push((Date.now() - started) / 1_000);

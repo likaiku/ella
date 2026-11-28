@@ -17,6 +17,15 @@ const tool = (name: string): ConnectorTool => ({
   name,
   description: "Fixture",
   inputSchema: { type: "object" },
+  manifest: {
+    manifestVersion: 1,
+    provenance: { source: "builtin", id: name },
+    risk: "L1",
+    effect: "workspace_write",
+    destinations: [{ kind: "workspace", argument: "path" }],
+    secretRequirements: [],
+    sandboxRequirements: [],
+  },
 });
 const model = { provider: "fixture", id: "main" };
 function checkpoint(name: string, mode?: "main" | "computer") {

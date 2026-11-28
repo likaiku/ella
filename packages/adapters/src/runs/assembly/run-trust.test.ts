@@ -2,6 +2,47 @@ import { describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { connectorTrustKeys, createRunTrustLoaders } from "./run-trust.js";
 
+describe("frozen approval policy", () => {
+  it("uses the Run snapshot without reading mutable settings", async () => {
+    const trust = createRunTrustLoaders(
+      { prisma: {} } as unknown as ExecutorDeps,
+      {
+        policySnapshot: {
+          policyVersion: 1,
+          actorUserId: "owner",
+          botId: "bot",
+          approvalMode: "never",
+          rules: [
+            {
+              id: "rule-1",
+              effect: "deny",
+              matchKind: "tool",
+              matchValue: "shell",
+              createdAt: "2026-11-28T00:00:00.000Z",
+            },
+          ],
+          capturedAt: "2026-11-28T00:00:00.000Z",
+        },
+        run: { userId: "owner", spaceId: "space", trigger: "user" },
+        runId: "run",
+        botId: "bot",
+        taskPrompt: "yes",
+        ownerStartedRun: true,
+        messagingChannelRun: false,
+        sourceMessage: null,
+        connectedPlugins: [],
+      },
+    );
+    expect(await trust.loadApprovalRules()).toEqual([
+      expect.objectContaining({ effect: "deny", matchValue: "shell" }),
+    ]);
+    expect(await trust.loadAutoReviewPreference()).toEqual({
+      enabled: false,
+      skipApprovals: true,
+    });
+  });
+});
+
 describe("connectorTrustKeys", () => {
   const providers = ["gmail", "slack"];
 

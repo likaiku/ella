@@ -394,6 +394,7 @@ export function createRunReconciler(
     ExecutorDeps,
     | "prisma"
     | "jobs"
+    | "sandbox"
     | "events"
     | "notifications"
     | "billingEnabled"
@@ -421,6 +422,7 @@ export function createRunReconciler(
   return createJobReconciler({
     prisma,
     jobs,
+    sandbox: deps.sandbox,
     events: deps.events,
     notifications: deps.notifications,
     runLifetimeTimeoutMs: deps.runLifetimeTimeoutMs,

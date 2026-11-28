@@ -61,6 +61,9 @@ export const NL_MESSAGES: Record<string, string> = {
     "De update kon niet worden voltooid. Probeer het later opnieuw.",
   "Could not reach the update server.": "De updateserver is niet bereikbaar.",
   "Allow local computer access?": "Toegang tot de lokale computer toestaan?",
+  "Allow local model access?": "Toegang tot het lokale model toestaan?",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host} kan gesprekken uit je Ella-account naar de modelserver op {address} sturen.",
   "Allow bots to use this computer?": "Bots toestaan deze computer te gebruiken?",
   Cancel: "Annuleer",
   Allow: "Sta toe",

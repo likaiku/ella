@@ -1,9 +1,5 @@
 import { BOT_COLORS } from "@ella/contracts";
-import {
-  fixedBotLook,
-  botLookWithShape,
-  SHIPPED_BOT_AVATAR_SHAPE_KEYS,
-} from "@ella/core";
+import { botLookWithShape, fixedBotLook, SHIPPED_BOT_AVATAR_SHAPE_KEYS } from "@ella/core";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";

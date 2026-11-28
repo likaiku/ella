@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { SecretStoreUnavailableError } from "@ella/adapter-kit";
 import type { CodexLiveCatalog } from "@ella/adapters";
 import {
@@ -16,6 +15,7 @@ import {
   modelCredentialDto,
   parseModelSecret,
   prepareAllowedThinkingLevels as prepareModelThinkingLevels,
+  probeLocalDeviceModels,
   providerCatalogCache,
   releaseRoutineBackoffs,
   resolveCodexOAuthDefaultModel,
@@ -41,6 +41,7 @@ import {
   usableModelId,
 } from "@ella/contracts";
 import {
+  ClientError,
   catalogEntryFor,
   clampCatalogThinkingLevel,
   modelSettingsDefaults,
@@ -59,6 +60,7 @@ import {
   writeModelRole,
 } from "@ella/db";
 import { bestEffort } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import { assertNoDanglingModelPins } from "../bots/model-pins.js";
 import { mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import type { RouterDeps } from "../router.js";
@@ -512,7 +514,23 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
       if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
         const saved = parseModelSecret(plaintext);
         if (saved.kind === "openai_compatible") {
-          await verifyOpenAiCompatibleApiKey(saved, deps.modelConnectionFetch, signal);
+          if (saved.localDevice) {
+            const models = await probeLocalDeviceModels(
+              deps.userDevices,
+              actor.userId,
+              { ...saved, localDevice: saved.localDevice },
+              signal,
+            );
+            const available = new Set(models);
+            if (
+              !available.has(input.modelId?.trim() ?? "") ||
+              input.enabledModelIds?.some((id) => !available.has(id))
+            ) {
+              throw new ClientError("BAD_REQUEST", "Choose a model available on this computer.");
+            }
+          } else {
+            await verifyOpenAiCompatibleApiKey(saved, deps.modelConnectionFetch, signal);
+          }
         }
       }
       const saved = parseModelSecret(plaintext);

@@ -115,8 +115,6 @@ function CreateShot() {
         return;
       }
       fill(name, "Inbox");
-      document.querySelector<HTMLButtonElement>('button[aria-label="Shape 1"]')?.click();
-      document.querySelector<HTMLButtonElement>('button[aria-label="Color #A97EFE"]')?.click();
       setReady(true);
     };
     fillWhenOpen();
@@ -125,7 +123,7 @@ function CreateShot() {
   return (
     <main data-ready={ready ? "true" : "false"} className="min-h-screen bg-background">
       <CreateBotDialog
-        avatarSet="organic"
+        bots={[inboxBot()]}
         onCreate={async () => undefined}
         onCancel={() => undefined}
       />

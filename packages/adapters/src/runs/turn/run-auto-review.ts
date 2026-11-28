@@ -166,6 +166,7 @@ export async function autoReviewCheckerProvider(
       baseUrl: judgeKey.baseUrl,
       headers: judgeKey.headers,
       allowPrivateEndpoint: judgeKey.allowPrivateEndpoint,
+      ...(judgeKey.localDeviceFetch ? { localDeviceFetch: judgeKey.localDeviceFetch } : {}),
       cacheCapabilities: judgeKey.cacheCapabilities,
       contextWindow: judgeKey.contextWindow,
       maxTokens: judgeKey.maxTokens,

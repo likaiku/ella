@@ -203,6 +203,28 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+it("refuses local model calls on older desktop sockets before sending a request", async () => {
+  const { hub, devices } = setup();
+  const socket = new FakeSocket();
+  await hub.attach(device, socket);
+  await expect(
+    collect(
+      devices.request(
+        device.userId,
+        {
+          method: "localModelRequest",
+          operation: "models",
+          botId: "model",
+          endpointId: "22802296-c193-4c37-8c12-947e64e3d41f",
+        },
+        new AbortController().signal,
+        device.id,
+      ),
+    ),
+  ).rejects.toThrow("Update the Ella desktop app");
+  expect(socket.sent).toEqual([]);
+});
+
 describe("device tokens", () => {
   it("are 32 random bytes, stored only as their sha256", () => {
     const token = createUserDeviceToken();

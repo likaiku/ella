@@ -53,6 +53,7 @@ import { getUiAppearancePreference, setUiAppearance } from "../../lib/preference
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
+import { ChatBackgroundSetting } from "./chat-background-setting";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -285,6 +286,7 @@ export function GeneralSettingsPanels({
             />
           }
         />
+        {queryUserId ? <ChatBackgroundSetting key={queryUserId} userId={queryUserId} /> : null}
         <SettingsRow
           label={
             <span id={sidebarDensityLabelId}>

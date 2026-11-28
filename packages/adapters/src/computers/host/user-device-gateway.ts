@@ -21,6 +21,7 @@ import type {
   UserDeviceRevokeReason,
 } from "./user-device-protocol.js";
 import {
+  USER_DEVICE_LOCAL_MODELS_HEADER,
   USER_DEVICE_REVOKED_HEADER,
   userDeviceClientMessage,
   userDeviceRevokeReason,
@@ -111,6 +112,7 @@ interface LiveDevice {
   device: AuthenticatedDevice;
   connectionId: string;
   socket: UserDeviceSocket;
+  supportsLocalModels: boolean;
   pending: Map<string, FrameQueue>;
   alive: boolean;
 }
@@ -277,7 +279,8 @@ export class UserDeviceHub {
         if (!device) return reject(401, "Unauthorized", reason);
         socket.off("error", onError);
         this.wss.handleUpgrade(request, socket, head, (ws) => {
-          void this.attach(device, ws).catch((error) => {
+          const supportsLocalModels = request.headers[USER_DEVICE_LOCAL_MODELS_HEADER] === "1";
+          void this.attach(device, ws, supportsLocalModels).catch((error) => {
             getLogger().error("user device attach failed", error);
             ws.close(1011, "Unavailable");
           });
@@ -290,9 +293,20 @@ export class UserDeviceHub {
   };
 
   /** Registers a connected device socket; a newer socket for the same device replaces the older. */
-  async attach(device: AuthenticatedDevice, socket: UserDeviceSocket): Promise<string> {
+  async attach(
+    device: AuthenticatedDevice,
+    socket: UserDeviceSocket,
+    supportsLocalModels = false,
+  ): Promise<string> {
     const connectionId = randomUUID();
-    const entry: LiveDevice = { device, connectionId, socket, pending: new Map(), alive: true };
+    const entry: LiveDevice = {
+      device,
+      connectionId,
+      socket,
+      supportsLocalModels,
+      pending: new Map(),
+      alive: true,
+    };
     const previous = this.live.get(device.id);
     this.live.set(device.id, entry);
     if (previous) this.drop(previous, DISCONNECTED_MESSAGE, [4000, "Replaced"]);
@@ -355,6 +369,8 @@ export class UserDeviceHub {
     const entry = this.live.get(route.deviceId);
     if (!entry || !this.holds(route)) throw new UserDeviceOfflineError();
     signal.throwIfAborted();
+    if (request.method === "localModelRequest" && !entry.supportsLocalModels)
+      throw new Error("Update the Ella desktop app on your computer to use local models.");
     const id = randomUUID();
     const queue = new FrameQueue();
     entry.pending.set(id, queue);

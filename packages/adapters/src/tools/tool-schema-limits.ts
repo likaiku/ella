@@ -1,0 +1,1 @@
+export const SELECTED_SCHEMA_MAX_BYTES = 100_000;

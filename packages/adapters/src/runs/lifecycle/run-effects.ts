@@ -1,3 +1,4 @@
+import type { ToolApprovalRequestBinding } from "@ella/adapter-kit";
 import { CATALOG_APPROVAL_TOOL } from "@ella/contracts";
 import {
   isToolEffectIdempotencyKey,
@@ -45,69 +46,73 @@ export function buildApprovalContinuation(
   options?: { exposedToolNames?: ReadonlySet<string> },
 ): string | undefined {
   if (approvedEffects.length === 0) return undefined;
-  return [
-    ...APPROVAL_CONTINUATION_LEAD,
-    ...approvedEffects.map((effect) => {
-      const catalog = catalogApprovalDetails(effect.request, CATALOG_APPROVAL_TOOL);
-      if (catalog) {
-        const exposed = options?.exposedToolNames;
-        const renamedMcpWrapper = catalogExecuteToolName("mcp");
-        const wrapper =
-          exposed &&
-          catalog.toolName === "mcp_execute_tool" &&
-          !exposed.has(catalog.toolName) &&
-          exposed.has(renamedMcpWrapper)
-            ? renamedMcpWrapper
-            : catalog.toolName;
-        if (!exposed || exposed.has(wrapper)) {
-          return `${wrapper}: ${formatRequest(catalog.args)}`;
-        }
-        // Catalog shrank: wrapper is gone — resume as the matching direct tool.
-        const innerArgs = catalogApprovalInnerArgs(catalog) ?? {};
-        if (exposed.has(effect.kind)) {
-          return `${effect.kind}: ${formatRequest(innerArgs)}`;
-        }
-        const target = parseCatalogApprovalTarget(catalog.args);
-        const connectorId = catalogApprovalConnectorId(catalog.toolName);
-        const uniquified =
-          target && connectorId === "installed"
-            ? uniquifyInstalledToolName(target.resourceId, target.toolName)
-            : undefined;
-        if (uniquified && exposed.has(uniquified)) {
-          return `${uniquified}: ${formatRequest(innerArgs)}`;
-        }
+  const calls = approvedEffects.map((effect) => {
+    const catalog = catalogApprovalDetails(effect.request, CATALOG_APPROVAL_TOOL);
+    if (catalog) {
+      const exposed = options?.exposedToolNames;
+      const renamedMcpWrapper = catalogExecuteToolName("mcp");
+      const wrapper =
+        exposed &&
+        catalog.toolName === "mcp_execute_tool" &&
+        !exposed.has(catalog.toolName) &&
+        exposed.has(renamedMcpWrapper)
+          ? renamedMcpWrapper
+          : catalog.toolName;
+      if (!exposed || exposed.has(wrapper)) {
+        return `${wrapper}: ${formatRequest(catalog.args)}`;
+      }
+      // Catalog shrank: wrapper is gone — resume as the matching direct tool.
+      const innerArgs = catalogApprovalInnerArgs(catalog) ?? {};
+      if (exposed.has(effect.kind)) {
         return `${effect.kind}: ${formatRequest(innerArgs)}`;
       }
-      const bound = boundDirectApprovalDetails(effect.request, CATALOG_APPROVAL_TOOL);
-      if (bound) {
-        const exposed = options?.exposedToolNames;
-        if (!exposed || exposed.has(effect.kind)) {
-          return `${effect.kind}: ${formatRequest(bound.args)}`;
-        }
-        // Name collision uniquify can rename the direct tool while the catalog is still
-        // small — prefer that exposed name over a catalog wrapper that does not exist yet.
-        const uniquified =
-          bound.route.connectorId === "installed"
-            ? uniquifyInstalledToolName(bound.route.resourceId, bound.route.toolName)
-            : undefined;
-        if (uniquified && exposed.has(uniquified)) {
-          return `${uniquified}: ${formatRequest(bound.args)}`;
-        }
-        const wrapper = catalogExecuteToolName(bound.route.connectorId);
-        if (exposed.has(wrapper)) {
-          return `${wrapper}: ${formatRequest({
-            id: catalogIdForRoute(bound.route),
-            arguments: bound.args,
-          })}`;
-        }
-        return `${uniquified ?? effect.kind}: ${formatRequest(bound.args)}`;
+      const target = parseCatalogApprovalTarget(catalog.args);
+      const connectorId = catalogApprovalConnectorId(catalog.toolName);
+      const uniquified =
+        target && connectorId === "installed"
+          ? uniquifyInstalledToolName(target.resourceId, target.toolName)
+          : undefined;
+      if (uniquified && exposed.has(uniquified)) {
+        return `${uniquified}: ${formatRequest(innerArgs)}`;
       }
+      return exposed ? undefined : `${effect.kind}: ${formatRequest(innerArgs)}`;
+    }
+    const bound = boundDirectApprovalDetails(effect.request, CATALOG_APPROVAL_TOOL);
+    if (bound) {
       const exposed = options?.exposedToolNames;
-      return exposed && !exposed.has(effect.kind) && exposed.has(USE_TOOL)
+      if (!exposed || exposed.has(effect.kind)) {
+        return `${effect.kind}: ${formatRequest(bound.args)}`;
+      }
+      // Name collision uniquify can rename the direct tool while the catalog is still
+      // small — prefer that exposed name over a catalog wrapper that does not exist yet.
+      const uniquified =
+        bound.route.connectorId === "installed"
+          ? uniquifyInstalledToolName(bound.route.resourceId, bound.route.toolName)
+          : undefined;
+      if (uniquified && exposed.has(uniquified)) {
+        return `${uniquified}: ${formatRequest(bound.args)}`;
+      }
+      const wrapper = catalogExecuteToolName(bound.route.connectorId);
+      if (exposed.has(wrapper)) {
+        return `${wrapper}: ${formatRequest({
+          id: catalogIdForRoute(bound.route),
+          arguments: bound.args,
+        })}`;
+      }
+      return exposed ? undefined : `${uniquified ?? effect.kind}: ${formatRequest(bound.args)}`;
+    }
+    const exposed = options?.exposedToolNames;
+    if (exposed && !exposed.has(effect.kind)) {
+      return exposed.has(USE_TOOL)
         ? `${USE_TOOL}: ${formatRequest({ name: effect.kind, arguments: effect.request })}`
-        : `${effect.kind}: ${formatRequest(effect.request)}`;
-    }),
-  ].join("\n");
+        : undefined;
+    }
+    return `${effect.kind}: ${formatRequest(effect.request)}`;
+  });
+  if (calls.some((call) => call === undefined)) {
+    return "A previously approved tool request cannot resume because its tool is no longer available. Do not substitute another tool or run any later approved request. Ask the user to approve the action again after the tool is available.";
+  }
+  return [...APPROVAL_CONTINUATION_LEAD, ...calls].join("\n");
 }
 
 /** Provider tool IDs are unique only within a run, never across users or workflows. */
@@ -154,6 +159,9 @@ export async function recordEffect(
   legacyIdempotencyKey?: string,
   consumedIds?: Set<string>,
   batchActions?: string[],
+  approvalBinding?: ToolApprovalRequestBinding,
+  /** Joins the effect's creation: a record that must commit with the request it describes. */
+  onRecorded?: (tx: Prisma.TransactionClient) => Promise<void>,
 ) {
   if (kind === RUN_TURN_CHECKPOINT_KIND) throw new Error("Unsupported tool effect kind");
   const existing = await deps.prisma.externalEffect.findUnique({
@@ -270,7 +278,7 @@ export async function recordEffect(
     return { duplicate: true, effect: legacy };
   }
 
-  const effect = await underRunLease(deps, run.id, (tx) =>
+  const create = (tx: Prisma.TransactionClient) =>
     tx.externalEffect.create({
       data: {
         spaceId: run.spaceId,
@@ -280,9 +288,26 @@ export async function recordEffect(
         status: "intended",
         request: request as never,
         ...(batchActions ? { batchActions } : {}),
+        ...(approvalBinding
+          ? {
+              approvalBotId: approvalBinding.botId,
+              approvalToolName: approvalBinding.toolName,
+              approvalManifestVersion: approvalBinding.manifestVersion,
+              approvalRequestedToolName: approvalBinding.requestedToolName,
+              approvalRequestedManifestVersion: approvalBinding.requestedManifestVersion,
+              approvalRequestHash: approvalBinding.requestHash,
+              approvalDestination: approvalBinding.destination,
+            }
+          : {}),
       },
-    }),
-  );
+    });
+  const effect = onRecorded
+    ? await inRunTransaction(deps, run.id, async (tx) => {
+        const created = await create(tx);
+        await onRecorded(tx);
+        return created;
+      })
+    : await underRunLease(deps, run.id, create);
   consumedIds?.add(effect.id);
   return { duplicate: false, effect };
 }
@@ -293,9 +318,21 @@ export function claimEffect(
   runId: string,
   effectId: string,
   from: "approved" | "intended",
+  approvalBinding?: ToolApprovalRequestBinding,
+  /** Joins the claim: a record that must commit before the tool it starts runs. */
+  onClaimed?: (tx: Prisma.TransactionClient) => Promise<void>,
 ) {
-  const claim = from === "approved" ? claimApprovedEffect : claimIntendedEffect;
-  return underRunLease(deps, runId, (tx) => claim(tx, effectId));
+  if (from === "approved" && !approvalBinding)
+    throw new Error("An approved effect requires its request binding.");
+  const claim = async (tx: Prisma.TransactionClient) => {
+    const claimed =
+      from === "approved"
+        ? await claimApprovedEffect(tx, effectId, approvalBinding!)
+        : await claimIntendedEffect(tx, effectId);
+    if (claimed && onClaimed) await onClaimed(tx);
+    return claimed;
+  };
+  return onClaimed ? inRunTransaction(deps, runId, claim) : underRunLease(deps, runId, claim);
 }
 
 /** Writes that let a tool's side effect go ahead check the attempt's lease in the same transaction. */
@@ -306,8 +343,21 @@ function underRunLease<T>(
 ): Promise<T> {
   const lease = runLeaseFor(deps, runId);
   if (!lease) return write(deps.prisma);
+  return inRunTransaction(deps, runId, write, lease);
+}
+
+/**
+ * Always a transaction: a record the caller attaches must commit with the state change it
+ * describes, so a write that cannot be recorded cannot happen either.
+ */
+function inRunTransaction<T>(
+  deps: ExecutorDeps,
+  runId: string,
+  write: (tx: Prisma.TransactionClient) => Promise<T>,
+  lease = runLeaseFor(deps, runId),
+): Promise<T> {
   return deps.prisma.$transaction(async (tx) => {
-    await assertRunCanWriteHistory(tx, runId, { lease });
+    if (lease) await assertRunCanWriteHistory(tx, runId, { lease });
     return write(tx);
   });
 }
@@ -317,6 +367,8 @@ export async function completeEffect(
   effectId: string,
   expectedStatus: "intended" | "executing",
   result: unknown,
+  /** Joins the completion: a record that must commit with the settled effect. */
+  settled?: (tx: Prisma.TransactionClient) => Promise<void>,
 ) {
   const storedResult =
     result &&
@@ -325,7 +377,18 @@ export async function completeEffect(
     "details" in result
       ? (result as { details: unknown }).details
       : result;
-  return completeExternalEffect(deps.prisma, effectId, expectedStatus, storedResult as never);
+  if (!settled)
+    return completeExternalEffect(deps.prisma, effectId, expectedStatus, storedResult as never);
+  return deps.prisma.$transaction(async (tx) => {
+    const completed = await completeExternalEffect(
+      tx,
+      effectId,
+      expectedStatus,
+      storedResult as never,
+    );
+    if (completed) await settled(tx);
+    return completed;
+  });
 }
 
 export function uncertainEffectError(toolName: string): Error {

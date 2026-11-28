@@ -24,7 +24,7 @@ import {
   useAvatarCueMotion,
   useAvatarPresenceNow,
 } from "./avatar-presence.js";
-import { EASE_OUT, SPRING_LAYOUT } from "./beui/ease.js";
+import { EASE_IN_OUT, EASE_OUT, SPRING_LAYOUT } from "./beui/ease.js";
 import { useBotAvatarLastActiveAt } from "./bot-avatar-activity.js";
 import { Button } from "./components/ui/button.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";

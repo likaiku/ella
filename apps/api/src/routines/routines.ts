@@ -20,6 +20,7 @@ import { IsolationError } from "@ella/db";
 import { ORPCError } from "@orpc/server";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
+import { sandboxPolicySnapshotForBot } from "../sandbox/run-policy.js";
 
 /** The fixer is another of the owner's bots. Assigning one wakes it as that owner. */
 export async function assertDeveloperBot(
@@ -270,6 +271,7 @@ export async function createRoutineTestRun(
   target: Awaited<ReturnType<typeof routineTestTarget>>,
   prompt: string,
   nonce: string | undefined,
+  sandboxProvider?: string,
 ) {
   const { routine, botId, threadId } = target;
   const task = await tx.task.create({
@@ -299,6 +301,7 @@ export async function createRoutineTestRun(
       routineId: routine.id,
       ...routineRunModelPin(currentModel),
       clientNonce: nonce,
+      sandboxPolicySnapshot: await sandboxPolicySnapshotForBot(tx, botId, sandboxProvider),
     },
     select: { id: true, status: true },
   });

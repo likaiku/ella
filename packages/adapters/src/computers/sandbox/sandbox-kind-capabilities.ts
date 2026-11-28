@@ -1,9 +1,26 @@
-import type { SandboxKindCapabilities } from "@ella/adapter-kit";
+import type { SandboxKindCapabilities, SandboxPolicyCapabilities } from "@ella/adapter-kit";
 import { DEFAULT_COMPUTER_SCREEN } from "@ella/core";
 import { computerProviders, isKnownSandboxKind, knownSandboxKinds } from "../computer-providers.js";
 
 export type { KnownSandboxKind } from "../computer-providers.js";
 export { isKnownSandboxKind, knownSandboxKinds };
+
+/**
+ * A provider that declares no policy support still runs the explicit weaker standard profile;
+ * it proves no boundary, so no strict profile can land on it.
+ */
+const UNPROVEN_SANDBOX_POLICY: SandboxPolicyCapabilities = {
+  contractVersion: 1,
+  profiles: ["standard"],
+  isolation: "persistent",
+  fileRoots: false,
+  networkEgressBoundary: false,
+  resourceLimits: false,
+  executionIdentity: false,
+  mountDenylist: false,
+  credentialBroker: false,
+  providerCapabilityVersion: 1,
+};
 
 /** A stored kind no provider declares anymore reads as a plain remote Linux computer. */
 const UNDECLARED_KIND_CAPABILITIES: SandboxKindCapabilities = {
@@ -31,4 +48,10 @@ export function sandboxKindsWhere(
   matches: (capabilities: SandboxKindCapabilities) => boolean,
 ): string[] {
   return knownSandboxKinds.filter((kind) => matches(computerProviders[kind].capabilities));
+}
+
+export function sandboxPolicyCapabilities(
+  kind: string | null | undefined,
+): SandboxPolicyCapabilities {
+  return sandboxKindCapabilities(kind).sandboxPolicy ?? UNPROVEN_SANDBOX_POLICY;
 }

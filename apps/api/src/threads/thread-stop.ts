@@ -1,5 +1,5 @@
-import type { SandboxProvider } from "@ella/adapter-kit";
-import { finishRunCancellation } from "@ella/adapters";
+import type { JobPublisher, SandboxProvider } from "@ella/adapter-kit";
+import { finishRunCancellation, storedRunCancellationCleanup } from "@ella/adapters";
 import type { Actor, MessageBlock } from "@ella/contracts";
 import { ACTIVE_RUN_STATUSES, BACKGROUND_HELPER_TRIGGER, parseMessagingCommand } from "@ella/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
@@ -8,6 +8,7 @@ import {
   cancelRunsInTransaction,
   conversationRunsWhere,
   createThreadMessageInTransaction,
+  lockRunBots,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   transientRunEventsWhere,
 } from "@ella/db";
@@ -29,6 +30,7 @@ export async function stopThreadRuns(
     prisma: PrismaClient;
     sandbox: SandboxProvider;
     events: ThreadEvents;
+    jobs: Pick<JobPublisher, "enqueue">;
   },
   actor: Actor,
   target: ThreadTarget,
@@ -39,7 +41,7 @@ export async function stopThreadRuns(
     cancelThreadRuns(actor, target, undefined, helperMessageId),
     THREAD_LOCK_TRANSACTION_OPTIONS,
   );
-  await finishThreadStop(deps, actor, target, stop);
+  await finishThreadStop(deps, actor, stop);
 }
 
 /**
@@ -83,6 +85,13 @@ export function cancelThreadRuns(
         routine: { select: { name: true } },
       },
     });
+    await lockRunBots(tx, {
+      spaceId: actor.spaceId,
+      botIds: candidates.map((candidate) => candidate.botId),
+    });
+    for (const runId of candidates.map((candidate) => candidate.id).sort()) {
+      await tx.$queryRaw`SELECT id FROM runs WHERE id = ${runId} FOR UPDATE`;
+    }
     const cancelled = await cancelRunsInTransaction(tx, candidates, new Date());
     const ids = cancelled.map((run) => run.id);
     if (!helperMessageId) {
@@ -174,12 +183,50 @@ export function cancelThreadRuns(
         },
       });
     }
+    const eventSeqByThread =
+      eventSeq === null ? new Map<string, number>() : new Map([[target.threadId, eventSeq]]);
+    const cleanupForRun = (runId: string) => {
+      const runLeases = leases.filter((lease) => lease.runId === runId);
+      const computerIds = new Set(runLeases.map((lease) => lease.computerId));
+      return {
+        runIds: [runId],
+        computers: computers.filter((computer) => computerIds.has(computer.id)),
+        leases: runLeases,
+        eventSeqByThread,
+        stoppedHelpers: cancelled.filter(
+          (run) => run.id === runId && run.trigger === BACKGROUND_HELPER_TRIGGER,
+        ),
+      };
+    };
+    const controlRequests: Array<{
+      controlRequestId: string;
+      cleanup: ReturnType<typeof cleanupForRun>;
+    }> = [];
+    for (const run of cancelled) {
+      const idempotencyKey = `thread-stop:${run.id}`;
+      const cleanup = cleanupForRun(run.id);
+      const request = await tx.runControlRequest.create({
+        data: {
+          spaceId: actor.spaceId,
+          runId: run.id,
+          actorId: actor.userId,
+          action: "cancel",
+          idempotencyKey,
+          requestHash: idempotencyKey,
+          result: { runId: run.id, status: "cancelled" },
+          cleanup: storedRunCancellationCleanup(actor, cleanup),
+        },
+        select: { id: true },
+      });
+      controlRequests.push({ controlRequestId: request.id, cleanup });
+    }
     return {
       runIds: ids,
       computers,
       leases,
       eventSeq,
       stoppedHelpers: cancelled.filter((run) => run.trigger === BACKGROUND_HELPER_TRIGGER),
+      controlRequests,
     };
   };
 }
@@ -190,22 +237,18 @@ export async function finishThreadStop(
     prisma: PrismaClient;
     sandbox: SandboxProvider;
     events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
+    jobs: Pick<JobPublisher, "enqueue">;
   },
   actor: Pick<Actor, "spaceId" | "userId">,
-  target: { threadId: string },
-  {
-    runIds,
-    computers,
-    leases,
-    eventSeq,
-    stoppedHelpers,
-  }: Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>,
+  { controlRequests }: Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>,
 ) {
-  await finishRunCancellation(deps, actor, {
-    runIds,
-    computers,
-    leases,
-    eventSeqByThread: eventSeq === null ? new Map() : new Map([[target.threadId, eventSeq]]),
-    stoppedHelpers,
-  });
+  const results = await Promise.allSettled(
+    controlRequests.map(({ controlRequestId, cleanup }) =>
+      finishRunCancellation(deps, actor, cleanup, controlRequestId),
+    ),
+  );
+  const failed = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (failed) throw failed.reason;
 }

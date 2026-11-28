@@ -1,6 +1,8 @@
+import type { RunToolPolicySnapshot } from "@ella/adapter-kit";
 import type { MessageBlock } from "@ella/contracts";
 import type { ActionApprovalRule } from "@ella/core";
 import {
+  approvalPreferenceFromMode,
   BACKGROUND_HELPER_TRIGGER,
   connectorKindFromToolName,
   HELPER_RESULT_TRIGGER,
@@ -89,6 +91,7 @@ export function createRunTrustLoaders(
     sourceMessage: { id: string; role: string; blocks: unknown } | null;
     /** The owner's own chat-app message that started a messaging run; absent for anyone else. */
     ownerChatMessageBlocks?: MessageBlock[];
+    policySnapshot?: RunToolPolicySnapshot;
     connectedPlugins: readonly { provider: string }[];
   },
 ) {
@@ -101,10 +104,12 @@ export function createRunTrustLoaders(
     messagingChannelRun,
     sourceMessage,
     ownerChatMessageBlocks,
+    policySnapshot,
     connectedPlugins,
   } = input;
   let approvalRulesPromise: Promise<ActionApprovalRule[]> | undefined;
   const loadApprovalRules = () => {
+    if (policySnapshot) return Promise.resolve(policySnapshot.rules as ActionApprovalRule[]);
     approvalRulesPromise ??= listApprovalRules(deps.prisma, {
       userId: run.userId,
       spaceId: run.spaceId,
@@ -122,6 +127,8 @@ export function createRunTrustLoaders(
     | Promise<{ enabled: boolean; skipApprovals: boolean }>
     | undefined;
   const loadAutoReviewPreference = () => {
+    if (policySnapshot)
+      return Promise.resolve(approvalPreferenceFromMode(policySnapshot.approvalMode));
     autoReviewPreferencePromise ??= findAutoReviewPreference(deps.prisma, {
       userId: run.userId,
       spaceId: run.spaceId,

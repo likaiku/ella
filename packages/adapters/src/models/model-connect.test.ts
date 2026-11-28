@@ -26,6 +26,31 @@ const connectAsOwner = (
   options?: Parameters<typeof buildModelConnectPlaintext>[2],
 ) => buildModelConnectPlaintext(input, previous, { allowPrivateEndpoint: true, ...options });
 
+describe("paired desktop model connections", () => {
+  const localDevice = { deviceId: "device", endpointId: "ec43e070-2354-4913-8e18-01aaaf4684d2" };
+  const input = {
+    provider: "openai-compatible",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    modelId: "chat",
+  };
+
+  it("keeps its device binding across ordinary edits without enabling server-local requests", () => {
+    expect(() => buildModelConnectPlaintext(input)).toThrow(/Private model endpoints/);
+    const saved = buildModelConnectPlaintext({ ...input, localDevice });
+    const edited = buildModelConnectPlaintext({ ...input, modelId: "chat-v2" }, saved);
+    expect(parseModelSecret(edited)).toMatchObject({ baseUrl: input.baseUrl, localDevice });
+  });
+
+  it("refuses a public address or credentials in a device-bound connection", () => {
+    expect(() =>
+      buildModelConnectPlaintext({ ...input, localDevice, baseUrl: "https://example.test/v1" }),
+    ).toThrow(/loopback/);
+    expect(() =>
+      buildModelConnectPlaintext({ ...input, localDevice, apiKey: "example-secret" }),
+    ).toThrow(/keyless/);
+  });
+});
+
 describe("stored OpenAI-compatible probe key", () => {
   const baseUrl = "https://example.invalid/v1";
   const stored = serializeModelSecret({

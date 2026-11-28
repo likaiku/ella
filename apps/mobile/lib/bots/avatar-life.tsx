@@ -202,17 +202,25 @@ export function useLife(
 export type AvatarLife = ReturnType<typeof useLife>;
 
 /** Plays the next tap reaction on a moving avatar. */
-export function usePoke(life: Pick<AvatarLife, "poke" | "pokeProgress">, enabled: boolean) {
+export function usePoke(
+  { poke, pokeProgress }: Pick<AvatarLife, "poke" | "pokeProgress">,
+  enabled: boolean,
+) {
   const next = useRef(0);
+  useEffect(() => {
+    if (enabled) return;
+    poke.value = null;
+    pokeProgress.value = 1;
+  }, [enabled, poke, pokeProgress]);
   return () => {
     if (!enabled) return;
     const kind = AVATAR_POKES[next.current % AVATAR_POKES.length]!;
     next.current += 1;
     // The reaction runs on its own 0–1 clock on the UI thread. Reading the clip clock here
     // could lag behind the frames, and the reaction would look already over.
-    life.poke.value = kind;
-    life.pokeProgress.value = 0;
-    life.pokeProgress.value = animateMotion(life.pokeProgress, 1, "timing", {
+    poke.value = kind;
+    pokeProgress.value = 0;
+    pokeProgress.value = animateMotion(pokeProgress, 1, "timing", {
       duration: AVATAR_POKE_SECONDS[kind] * 1000,
       easing: (value) => value,
     }) as never;

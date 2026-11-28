@@ -1,14 +1,6 @@
 // @vitest-environment jsdom
 
-import {
-  avatarIdentitySeed,
-  LOGO_BODY_PATH,
-  logoAvatarFrame,
-  logoAvatarTraits,
-  organicAvatarPath,
-  seededLogoAvatarColor,
-  shippedBotAvatarShapePath,
-} from "@ella/core";
+import { shippedBotAvatarShapePath } from "@ella/core";
 import type { ColorTokens } from "@ella/ui-tokens";
 import { tokensForAppearance } from "@ella/ui-tokens";
 import type { ReactNode } from "react";
@@ -17,7 +9,6 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AvatarScreenFocus } from "../../lib/bots/avatar-life";
-import { mobileLogoAvatarActivity } from "../../lib/bots/logo-avatar-activity";
 import type { BotAvatarProps } from "./bot-avatar";
 import { BotAvatar } from "./bot-avatar";
 
@@ -170,43 +161,6 @@ vi.mock("../../lib/native/native", () => ({
 }));
 
 describe("BotAvatar", () => {
-  it("renders the thinking pose only while the production mobile store has a genuine marker", () => {
-    mobileLogoAvatarActivity.hydrate("native-test", {
-      threadId: "native-thread",
-      cursor: 0,
-      botId: "bot-1",
-      run: { id: "native-run", botId: "bot-1", status: "running", trigger: "user" },
-    });
-    render("#10B981", "ella");
-    const latestEye = () =>
-      nativeProps
-        .map((sample) => sample())
-        .filter((props) => typeof props.cx === "number")
-        .slice(-2)[0]!;
-    const send = (seq: number, thinking: boolean) =>
-      act(() =>
-        mobileLogoAvatarActivity.apply("native-test", {
-          threadId: "native-thread",
-          seq,
-          botId: "bot-1",
-          runId: "native-run",
-          type: "thread.meta",
-          payload: { activity: { thinking } },
-        }),
-      );
-    send(1, true);
-    const frame = logoAvatarFrame("thinking", logoAvatarTraits("bot-1", "#10B981"), 0, true);
-    expect(latestEye()).toMatchObject({ cx: 40.5 + frame.eyeX, cy: 49 + frame.eyeY });
-    send(2, false);
-    expect(latestEye()).toMatchObject({ cx: 40.5, cy: 49 });
-  });
-
-  it("uses the same shared seed colour as SSR for a bot without a saved colour", () => {
-    const node = render("", "ella");
-    expect(
-      node.querySelector(`stop[data-stop-color="${seededLogoAvatarColor("bot-1").toLowerCase()}"]`),
-    ).not.toBeNull();
-  });
   let root: Root | undefined;
   let container: HTMLDivElement | undefined;
 
@@ -220,7 +174,6 @@ describe("BotAvatar", () => {
     nativeMotion.reduced = true;
     nativeMotion.styles.length = 0;
     nativeMotion.timings.length = 0;
-    mobileLogoAvatarActivity.clear();
     mobileTokens.current = undefined;
   });
 
@@ -259,7 +212,7 @@ describe("BotAvatar", () => {
       .map((sample) => sample().transform as Array<Record<string, unknown>> | undefined)
       .find((transform) => transform?.some((step) => "rotate" in step))!;
 
-  it("preserves the shared native tap reactions on the Ella set", () => {
+  it("keeps native tap reactions on a fixed shape", () => {
     nativeMotion.reduced = false;
     const view = render("#3EC5A8", "ella", { pokeable: true, motion: "running" });
     const button = view.querySelector("button");
@@ -269,11 +222,10 @@ describe("BotAvatar", () => {
       button!.closest('[data-important-for-accessibility="no-hide-descendants"]'),
     ).not.toBeNull();
     act(() => button!.click());
-    expect(nativeMotion.timings.filter((ms) => ms < 1000)).toEqual([800]);
-    expect(pokeTransform()).not.toEqual([{ translateY: 0 }, { rotate: "0deg" }, { scaleY: 1 }]);
+    expect(nativeMotion.timings.filter((ms) => ms >= 700 && ms < 1000)).toEqual([800]);
+    expect(pokeTransform()).not.toContainEqual({ rotate: "0deg" });
     act(() => button!.click());
-    expect(nativeMotion.timings.filter((ms) => ms < 1000)).toEqual([800, 700]);
-    expect(nativeMotion.timings.filter((ms) => ms >= 1000)).toEqual([24_000]);
+    expect(nativeMotion.timings.filter((ms) => ms >= 700 && ms < 1000)).toEqual([800, 700]);
   });
 
   it("settles an active tap when reduced motion becomes enabled", () => {
@@ -294,7 +246,7 @@ describe("BotAvatar", () => {
         />,
       ),
     );
-    expect(pokeTransform()).toEqual([{ translateY: 0 }, { rotate: "0deg" }, { scaleY: 1 }]);
+    expect(pokeTransform()).toContainEqual({ rotate: "0deg" });
   });
 
   it.each(["reduced", "offscreen", "static"])("keeps tap motion still when %s", (condition) => {
@@ -308,26 +260,18 @@ describe("BotAvatar", () => {
     const button = view.querySelector("button");
     expect(button).not.toBeNull();
     act(() => button!.click());
-    expect(nativeMotion.timings.filter((ms) => ms > 0 && ms < 1000)).toEqual([]);
+    expect(nativeMotion.timings.filter((ms) => ms >= 700 && ms < 1000)).toEqual([]);
   });
 
-  it("draws a plain-colour bot with the organic body for its identity", () => {
-    const view = render("#3EC5A8");
-    expect(bodies(view)).toEqual([organicAvatarPath(avatarIdentitySeed("bot-1"))]);
-    // A pale body keeps dark eyes on a light page, the same as a group title's still faces.
-    expect(Array.from(view.querySelectorAll("rect"), (eye) => eye.dataset.fill)).toEqual([
-      "#141414",
-      "#141414",
-    ]);
-    expect(view.querySelector("img")).toBeNull();
-    expect(view.querySelector("ellipse")).toBeNull();
-  });
-
-  it("keeps a picture", () => {
-    const view = render("data:image/png;base64,abc");
-    expect(view.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,abc");
-    expect(bodies(view)).toEqual([]);
-  });
+  it.each(["#3EC5A8", "data:image/png;base64,AAAA"])(
+    "uses the same fixed silhouette for a legacy %s avatar",
+    (color) => {
+      const view = render(color, "ella");
+      expect(bodies(view)).toEqual([shippedBotAvatarShapePath(0)]);
+      expect(view.querySelector("img, image, ellipse")).toBeNull();
+      expect(view.querySelectorAll("rect")).toHaveLength(2);
+    },
+  );
 
   it("keeps a shape picked in Avatar Studio", () => {
     const view = render("#8B5CF6::shape_3");
@@ -336,45 +280,13 @@ describe("BotAvatar", () => {
     expect(view.querySelectorAll("rect")).toHaveLength(2);
     expect(view.querySelector("ellipse")).toBeNull();
   });
-  it("draws the explicitly selected Ella set as paths and gradients without a raster image", () => {
-    const view = render("#3EC5A8", "ella");
-    expect(bodies(view)).toContain(LOGO_BODY_PATH);
-    expect(bodies(view)).not.toContain(organicAvatarPath(avatarIdentitySeed("bot-1")));
-    expect(view.querySelector("img, image")).toBeNull();
-    expect(view.querySelectorAll("ellipse")).toHaveLength(2);
-    expect(view.querySelector("radialGradient")).not.toBeNull();
-  });
-
-  it("keeps a custom picture when the stored set is Ella", () => {
-    const view = render("data:image/png;base64,abc", "ella");
-    expect(view.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,abc");
-    expect(bodies(view)).toEqual([]);
-  });
-
   it("keeps an explicitly selected original shape when the stored set is Ella", () => {
     const view = render("#8B5CF6::shape_3", "ella");
     expect(bodies(view)).toEqual([shippedBotAvatarShapePath(3)]);
   });
-  it("updates native SVG hosts with finite six-value matrices and numeric eye props", () => {
-    render("#3EC5A8", "ella");
-    const updates = nativeProps.map((sample) => sample());
-    const matrices = updates.flatMap((update) =>
-      Array.isArray(update.matrix) ? [update.matrix] : [],
-    );
-    expect(matrices).toHaveLength(5);
-    for (const matrix of matrices) {
-      expect(matrix).toHaveLength(6);
-      expect(matrix.every(Number.isFinite)).toBe(true);
-    }
-    expect(updates.filter((update) => "cx" in update)).toHaveLength(2);
-    expect(updates.every((update) => !("transform" in update))).toBe(true);
-  });
-
   it("keeps eyes legible on a saved dark body in the light theme", () => {
     const view = render("#101014", "ella");
-    expect(
-      Array.from(view.querySelectorAll("ellipse"), (eye) => eye.getAttribute("data-fill")),
-    ).toEqual(["#FFF", "#FFF"]);
+    expect(view.querySelector("g rect")?.parentElement?.getAttribute("data-fill")).toBe("#FFF");
   });
 
   it.each([

@@ -3,12 +3,16 @@ import { BOT_INSTRUCTIONS_MAX_LENGTH, BotSecretAuth, OneTimeCodeTarget } from "@
 import { redactSecrets } from "@ella/core";
 import { runLoginKind } from "@ella/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
-import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
+import type {
+  ApprovedEffectReplayBinding,
+  TerminatingToolResult,
+} from "../../approvals/approval-effect.js";
 import {
   approvalReplayPathError,
   approvalReplayResourceError,
   approvalRoutesMatch,
   approvedCatalogReplay,
+  approvedEffectReplayBinding,
   approvedReplayArgs,
   boundDirectApprovalDetails,
   boundDirectApprovalRequest,
@@ -56,6 +60,7 @@ import {
 import { assertConnectorToolArgs, CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
+import { assertAdvertisedTools } from "../../tools/tool-advertisement.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   markReadOutsideContent,
@@ -69,7 +74,11 @@ import {
 } from "../lifecycle/run-effects.js";
 import { fleetPrepareDeps } from "../turn/run-model.js";
 import { refusal } from "../turn/tool-refusal.js";
-import { BUILTIN_AGENT_TOOL_NAMES, FLEET_WRITE_TOOL_NAMES_SET } from "./run-tool-selection.js";
+import {
+  BUILTIN_AGENT_TOOL_NAMES,
+  FLEET_TOOL_NAMES_SET,
+  FLEET_WRITE_TOOL_NAMES_SET,
+} from "./run-tool-selection.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { scheduleCreateRefusal } from "./run-tools-tasks.js";
 import { USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
@@ -77,6 +86,8 @@ import { USER_COMPUTER_TOOLS } from "./run-tools-user-computer.js";
 /** A tool call resolved to the tool it runs and the exact request an approval covers. */
 export interface ToolRequest {
   name: string;
+  requestedName: string;
+  requestedManifestVersion: number;
   args: Record<string, unknown>;
   executionId: string;
   connectorCall: ConnectorCall;
@@ -88,6 +99,8 @@ export interface ToolRequest {
   /** The approved effect this attempt must replay next, if any. */
   nextApprovedTool: string | undefined;
   approvedEffectKey: string | undefined;
+  /** Stored approval identity restored only after the live path proves the same operation. */
+  approvalReplay?: ApprovedEffectReplayBinding & { pathRemapped: boolean };
   replayEffectToolName: string;
   fleetSummary: FleetCardSummary | undefined;
   /** Gated like a consequential action, even when the tool alone is not. */
@@ -121,6 +134,28 @@ export async function resolveToolRequest(
 ): Promise<ToolRequest | ToolError> {
   const { deps, context } = ctx;
   const approvedReplays = ctx.tools.approvedReplays;
+  const requestedName = name;
+  const offeredTool = ctx.tools.offered.find((tool) => tool.name === requestedName);
+  if (!offeredTool) {
+    // A fleet tool is dropped from runs that cannot manage bots, or from a resume after the
+    // owner turned the switch off; say why rather than that it was never offered, so the
+    // model can tell the user what would make it work.
+    if (FLEET_TOOL_NAMES_SET.has(requestedName))
+      return (await fleetPreconditionRefusal(ctx, executionId, false)) ?? notOffered(requestedName);
+    return notOffered(requestedName);
+  }
+  const validateExecution = async (tool: ConnectorTool, callArgs: Record<string, unknown>) => {
+    try {
+      assertAdvertisedTools([tool]);
+      assertConnectorToolArgs(tool.inputSchema, callArgs);
+      return undefined;
+    } catch (error) {
+      await markReadOutsideContent(ctx);
+      return { error: sanitizeConnectorError(error) };
+    }
+  };
+  const offeredError = await validateExecution(offeredTool, args);
+  if (offeredError) return offeredError;
   let connectorCall: ConnectorCall = {
     tool: name,
     args,
@@ -140,6 +175,7 @@ export async function resolveToolRequest(
   );
   if (approvedReplay.error) return { error: approvedReplay.error };
   if (approvedReplay.args) connectorCall.args = approvedReplay.args;
+  const requestedArgs = connectorCall.args;
   let catalogRemapped = false;
   let resolvedTool: ConnectorTool | undefined;
   if (name.startsWith("cloud_agent_") && !validCloudAgentArgs(name, args)) {
@@ -148,7 +184,6 @@ export async function resolveToolRequest(
       "Invalid cloud agent arguments. Raw environment variables are not supported.",
     );
   }
-  let effectRequest: unknown = name === "paid_request" ? paidRequestEffect(args) : args;
   if (connectorCall.route && deps.connector?.resolveCall) {
     try {
       const resolved = await deps.connector.resolveCall(connectorCall, context);
@@ -163,22 +198,8 @@ export async function resolveToolRequest(
         args = resolved.call.args;
         catalogRemapped = true;
         resolvedTool = resolved.tool;
-        effectRequest = catalogApprovalRequest(
-          connectorCall.tool,
-          connectorCall.args,
-          CATALOG_APPROVAL_TOOL,
-          resolved.tool.route?.resourceId &&
-            resolved.tool.route.connectorId &&
-            resolved.tool.route.toolName
-            ? {
-                connectorId: resolved.tool.route.connectorId,
-                resourceId: resolved.tool.route.resourceId,
-                resourceRevision: resolved.tool.route.resourceRevision,
-                connectionId: resolved.tool.route.connectionId,
-                toolName: resolved.tool.route.toolName,
-              }
-            : undefined,
-        );
+        const resolvedError = await validateExecution(resolvedTool, args);
+        if (resolvedError) return resolvedError;
         connectorCall = resolved.call;
       }
     } catch (error) {
@@ -192,29 +213,12 @@ export async function resolveToolRequest(
       "Approved catalog request could not be resolved to a tool. Deny and retry the direct tool call.",
     );
   }
-  if (
-    !catalogRemapped &&
-    connectorCall.route?.resourceId &&
-    connectorCall.route.connectorId &&
-    connectorCall.route.toolName
-  ) {
-    effectRequest = boundDirectApprovalRequest(
-      {
-        connectorId: connectorCall.route.connectorId,
-        resourceId: connectorCall.route.resourceId,
-        resourceRevision: connectorCall.route.resourceRevision,
-        connectionId: connectorCall.route.connectionId,
-        toolName: connectorCall.route.toolName,
-      },
-      args,
-      CATALOG_APPROVAL_TOOL,
-    );
-  }
   // Approval applies to the exact persisted request, never to a payload the model
   // reconstructs after the worker resumes. This also makes a changed reconstruction
   // hit the already-approved effect instead of creating a second approval card.
   const nextApprovedTool = approvedReplays.nextToolName();
   let approvedEffectKey: string | undefined;
+  let approvalReplay: ToolRequest["approvalReplay"];
   const nextApprovedRequest = approvedReplays.nextRequest();
   const liveRoute =
     connectorCall.route?.resourceId &&
@@ -269,7 +273,15 @@ export async function resolveToolRequest(
     );
     if (resourceError) return { error: resourceError };
     approvedEffectKey = approvedReplays.nextIdempotencyKey();
-    const approvedRequest = approvedReplays.take(nextApprovedTool)!;
+    const approvedEffect = approvedReplays.takeEffect(nextApprovedTool)!;
+    const approvedRequest = approvedEffect.request;
+    const storedBinding = approvedEffectReplayBinding(approvedEffect);
+    if (storedBinding) {
+      approvalReplay = {
+        ...storedBinding,
+        pathRemapped: sameBoundResource || sameCatalogTarget,
+      };
+    }
     const approvedCatalog = catalogApprovalDetails(approvedRequest, CATALOG_APPROVAL_TOOL);
     if (approvedCatalog && !catalogRemapped) {
       // Shrink-to-direct: restore approved inner arguments, not the wrapper envelope.
@@ -293,25 +305,30 @@ export async function resolveToolRequest(
         args = restored;
       }
     }
-    // Bound / shrink-direct approvals may skip catalog parse — reject before execute
-    // if they no longer match the live schema.
-    if (
-      boundDirectApprovalDetails(approvedRequest, CATALOG_APPROVAL_TOOL) ||
-      (approvedCatalog && !catalogRemapped)
-    ) {
-      const liveSchema = (resolvedTool ?? ctx.tools.connector.get(name))?.inputSchema;
-      if (liveSchema) {
-        try {
-          assertConnectorToolArgs(liveSchema, args);
-        } catch (error) {
-          await markReadOutsideContent(ctx);
-          return { error: sanitizeConnectorError(error) };
-        }
-      }
+    // The stored request must still fit the live tool, except where its storage form is
+    // deliberately not the tool's argument shape: a fleet approval keeps the canonical
+    // request its handler reads, and a paid request keeps its sealed envelope.
+    const envelopeReplay =
+      isFleetApprovalTool(name) || name === "update_bot" || name === "paid_request";
+    if (!envelopeReplay) {
+      const replayError = await validateExecution(resolvedTool ?? offeredTool, args);
+      if (replayError) return replayError;
     }
   }
+  connectorCall = { ...connectorCall, args };
+  const effectRequest = approvalReplay
+    ? approvalReplay.request
+    : catalogRemapped
+      ? catalogApprovalRequest(requestedName, requestedArgs, CATALOG_APPROVAL_TOOL, liveRoute)
+      : liveRoute
+        ? boundDirectApprovalRequest(liveRoute, args, CATALOG_APPROVAL_TOOL)
+        : name === "paid_request"
+          ? paidRequestEffect(args)
+          : args;
   return {
     name,
+    requestedName,
+    requestedManifestVersion: offeredTool.manifest!.manifestVersion,
     args,
     executionId,
     connectorCall,
@@ -320,6 +337,7 @@ export async function resolveToolRequest(
     catalogRemapped,
     nextApprovedTool,
     approvedEffectKey,
+    approvalReplay,
     replayEffectToolName,
     fleetSummary: undefined,
     heldForApproval: false,
@@ -390,6 +408,35 @@ async function askingLoginUse(
         "This signs in with a saved login the user has not approved for these fields, so nothing was typed. Call the tool again; that asks the user.",
     };
   return approved;
+}
+
+function notOffered(name: string): ToolError {
+  return { error: `Tool ${name} was not offered for this run.` };
+}
+
+/** Why this call may not manage bots here: a helper, the live switch, or the run's source. */
+async function fleetPreconditionRefusal(
+  ctx: RunContext,
+  executionId: string,
+  managedRoutines: boolean,
+): Promise<ToolError | undefined> {
+  if (isSubagentToolExecution(executionId))
+    return refusal("helper_bot_management", "Helpers cannot use bot management tools.");
+  // The run-start snapshot is not enough: the owner can turn the switch off mid-run.
+  const live = await ctx.deps.prisma.bot.findUnique({
+    where: { id: ctx.bot.id },
+    select: { fleetManagement: true },
+  });
+  if (!live?.fleetManagement)
+    return refusal(
+      "tool_disabled",
+      managedRoutines
+        ? "Bot management is off for this bot, so it reaches only its own routines."
+        : "This tool is disabled for this bot.",
+    );
+  if (!ctx.source?.ownerStartedRun)
+    return refusal("run_not_owner_started", "Bot management tools need a run you started.");
+  return undefined;
 }
 
 /**
@@ -470,22 +517,8 @@ export async function prepareToolRequest(
     (name === "update_bot" && argumentGiven(args.bot_id)) ||
     (managedRoutines && name !== "schedule_list");
   if (fleetWrite || name === "list_fleet" || managedRoutines) {
-    if (isSubagentToolExecution(executionId))
-      return refusal("helper_bot_management", "Helpers cannot use bot management tools.");
-    // The run-start snapshot is not enough: the owner can turn the switch off mid-run.
-    const live = await deps.prisma.bot.findUnique({
-      where: { id: bot.id },
-      select: { fleetManagement: true },
-    });
-    if (!live?.fleetManagement)
-      return refusal(
-        "tool_disabled",
-        managedRoutines
-          ? "Bot management is off for this bot, so it reaches only its own routines."
-          : "This tool is disabled for this bot.",
-      );
-    if (!ctx.source.ownerStartedRun)
-      return refusal("run_not_owner_started", "Bot management tools need a run you started.");
+    const refused = await fleetPreconditionRefusal(ctx, executionId, managedRoutines);
+    if (refused) return refused;
     // Text from a channel or webhook may have asked for it, so it goes through the approval mode,
     // and an Always allow rule saved for calls the owner asked for does not skip it.
     if (fleetWrite && (await ctx.trust.receivedOutsideMessage())) {

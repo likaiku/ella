@@ -1,4 +1,3 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelSignInCancelReason, SettingsScope } from "@ella/contracts";
 import {
   modelConnectionNames,
@@ -24,6 +23,7 @@ import {
   DropdownMenuItem,
   Spinner,
 } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -31,9 +31,11 @@ import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
 import type { ModelCredential } from "../../lib/models/model-auth";
+import { desktopBridge } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { CompatibleModelFields } from "./compatible-model-fields";
 import { CompatibleKeyInput, ConnectionControls } from "./connection-controls";
+import { LocalModelConnectionPage } from "./local-model-connection-page";
 import type { ModelRoleConnectIntent } from "./ModelRoleSettings";
 import { ModelRoleSettings, useModelRole } from "./ModelRoleSettings";
 import { ModelSettingsPanel } from "./model-settings-panel";
@@ -103,7 +105,16 @@ export function ModelSettingsOverlay({
     panelRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [connectionAt]);
   // A connection's or a model's own page, opened in place of the lists.
-  const [page, setPage] = useState<SettingsPage | null>(null);
+  const [page, setPage] = useState<SettingsPage | { kind: "local"; makeDefault: boolean } | null>(
+    null,
+  );
+  const desktop = desktopBridge();
+  const localModels = desktop?.platform === "darwin" ? desktop.localModels : undefined;
+  const canConnectLocal = Boolean(
+    localModels?.discover &&
+      localModels.authorize &&
+      groups.some((group) => group.id === OPENAI_COMPATIBLE_PROVIDER_ID),
+  );
   const pageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     pageRef.current?.scrollIntoView?.({ block: "start" });
@@ -208,6 +219,11 @@ export function ModelSettingsOverlay({
     setPage({ kind: "model", credentialId, modelId, back });
   }
 
+  function openLocalConnection(makeDefault = false) {
+    closeConnection("replaced");
+    setPage({ kind: "local", makeDefault });
+  }
+
   const providerModels = (entry: ModelCredential) => connectionModels(entry, catalog);
 
   const catalogEntry = (provider: string, modelId: string) =>
@@ -234,7 +250,10 @@ export function ModelSettingsOverlay({
   const connection = selected ? (
     isOpenAiCompatible ? (
       <>
-        <CompatibleModelFields {...model} keyField={<CompatibleKeyInput {...model} />} />
+        <CompatibleModelFields
+          {...model}
+          keyField={credential?.localDevice ? null : <CompatibleKeyInput {...model} />}
+        />
         <Button
           type="button"
           variant="secondary"
@@ -381,6 +400,9 @@ export function ModelSettingsOverlay({
             providers={providers}
             providerLabel={providerLabel}
             onConnect={(next, intent) => openConnection(next, intent, null, "main")}
+            onConnectLocal={
+              firstConnection && canConnectLocal ? () => openLocalConnection(true) : undefined
+            }
             onManage={(_id, credentialId) => openProvider(credentialId)}
             onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
             panel={connectionAt === "main" ? panelFor(true) : null}
@@ -449,6 +471,7 @@ export function ModelSettingsOverlay({
               name={connectionName}
               disabled={busy}
               onAdd={(next) => openConnection(next, null, null, "providers:add")}
+              onAddLocal={canConnectLocal ? () => openLocalConnection() : undefined}
               onOpen={(entry) => openProvider(entry.id)}
               panel={connectionAt === "providers:add" ? panelFor(true) : null}
             />
@@ -487,9 +510,10 @@ export function ModelSettingsOverlay({
     />
   );
 
-  const pageCredential = page
-    ? credentials.find((entry) => entry.id === page.credentialId)
-    : undefined;
+  const pageCredential =
+    page && page.kind !== "local"
+      ? credentials.find((entry) => entry.id === page.credentialId)
+      : undefined;
   const modelRemoved =
     page?.kind === "model" &&
     pageCredential &&
@@ -499,7 +523,18 @@ export function ModelSettingsOverlay({
     if (modelRemoved && page) setPage({ kind: "provider", credentialId: page.credentialId });
   }, [modelRemoved, page]);
   const body =
-    page && pageCredential ? (
+    page?.kind === "local" ? (
+      localModels?.discover && localModels.authorize ? (
+        <div ref={pageRef}>
+          <LocalModelConnectionPage
+            discover={localModels.discover}
+            authorize={localModels.authorize}
+            makeDefault={page.makeDefault}
+            onBack={() => setPage(null)}
+          />
+        </div>
+      ) : null
+    ) : page && pageCredential ? (
       <div ref={pageRef}>
         {page.kind === "provider" || modelRemoved ? (
           <ProviderPage

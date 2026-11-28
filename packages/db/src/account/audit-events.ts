@@ -15,7 +15,7 @@ import { getLogger } from "@ella/logging";
 import { GUEST_ROLE, ownedOrganizationId } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { JsonObject, readJsonColumn, warnJsonColumnOnce } from "../database/json-column.js";
-import { runAsSystem } from "../database/row-security.js";
+import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import { IsolationError } from "../database/scope.js";
 import { parseRetentionDays } from "../history/retention-days.js";
 import { organizationRole } from "../spaces/organization-members.js";
@@ -73,25 +73,28 @@ export function installAuditEventStore(db: AuditEventDb | undefined): void {
 }
 
 /**
+ * What became of one append. `unavailable` means no store is installed (tests, tooling);
+ * `failed` means an installed store refused the write, which a caller about to run a side
+ * effect must treat as a refusal to run it unrecorded.
+ */
+export type AuditEventWrite = "recorded" | "unavailable" | "failed";
+
+/**
  * Append one audit event. Never throws: the action it records already happened. A failed
  * write logs the whole event, so the record still reaches the log sink.
  */
-export async function recordAuditEvent(input: AuditEventInput): Promise<void> {
-  await tryRecordAuditEvent(input);
-}
-
-/** Whether the database accepted the event; lets callers retry without suppressing a use. */
-export async function tryRecordAuditEvent(input: AuditEventInput): Promise<boolean> {
+export async function recordAuditEvent(input: AuditEventInput): Promise<AuditEventWrite> {
   const db = store;
-  if (!db) return false;
+  if (!db) return "unavailable";
   const caller = input.actor.type === "user" ? securityRequestCaller() : undefined;
   try {
-    return await runAsSystem("append an audit event", async () => {
+    const recorded = await runAsSystem("append an audit event", async () => {
       const rows = await auditRows(db, input, caller);
       if (!rows.length) return false;
       await db.auditEvent.createMany({ data: rows });
       return true;
     });
+    return recorded ? "recorded" : "failed";
   } catch (error) {
     getLogger().error("audit.event.write_failed", error, {
       "audit.event.action": input.action,
@@ -104,8 +107,32 @@ export async function tryRecordAuditEvent(input: AuditEventInput): Promise<boole
       "audit.event.run_id": input.runId ?? undefined,
       "audit.event.metadata": securityEventMetadata(input.metadata),
     });
-    return false;
+    return "failed";
   }
+}
+
+/** Whether the database accepted the event; lets callers retry without suppressing a use. */
+export async function tryRecordAuditEvent(input: AuditEventInput): Promise<boolean> {
+  return (await recordAuditEvent(input)) === "recorded";
+}
+
+/**
+ * Append an event inside a transaction the caller already opened, so the work it describes and
+ * its record commit together. A refused write throws: the caller's transaction rolls back, which
+ * is how a side effect is refused rather than applied without a record.
+ */
+export async function recordAuditEventInTransaction(
+  tx: Prisma.TransactionClient,
+  input: AuditEventInput,
+): Promise<void> {
+  // Audit rows are writable as system only; the caller's transaction keeps its own settings
+  // otherwise, and the bypass is turned back off before it returns.
+  await runAsSystemInTransaction(tx, "append an audit event in its transaction", async () => {
+    const rows = await auditRows(tx, input, undefined);
+    if (!rows.length)
+      throw new Error(`The audit event ${input.action} found no organization to record in.`);
+    await tx.auditEvent.createMany({ data: rows });
+  });
 }
 
 async function auditRows(

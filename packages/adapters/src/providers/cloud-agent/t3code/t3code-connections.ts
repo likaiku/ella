@@ -220,6 +220,7 @@ export class T3CodeConnections implements UserCloudAgents {
     const result = listRemoteMcpTools({
       ...this.transport,
       endpoint: server.endpoint!,
+      serverId: server.id,
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(10_000),
     })

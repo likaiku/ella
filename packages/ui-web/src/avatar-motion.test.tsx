@@ -178,12 +178,6 @@ describe("canonical avatar motion", () => {
         .querySelector('.ella-bot-avatar[data-presence="failed"]')
         ?.getAttribute("data-paused"),
     ).toBe("true");
-    expect(container.querySelector(".ella-bot-avatar-picture")?.getAttribute("data-paused")).toBe(
-      "true",
-    );
-    expect(
-      container.querySelector(".ella-bot-avatar-ring-working")?.closest("[data-paused=true]"),
-    ).not.toBeNull();
     expect(
       container.querySelector(".ella-avatar-presence")?.closest("[data-paused=true]"),
     ).not.toBeNull();

@@ -1364,6 +1364,8 @@ model Run {
   groupReplyOptional   Boolean           @default(false)
   // The prompt and history replay version the run's latest attempt used, to compare outcomes across releases.
   promptVersion        String?
+  policySnapshot       Json?
+  sandboxPolicySnapshot Json?
   error                String?
   leaseOwner           String?
   leaseFence           Int               @default(0)
@@ -1643,6 +1645,16 @@ model ExternalEffect {
   reviewDecision String?
   reviewReason   String?
   reviewModel    String?
+  approvedByUserId String?
+  approvedAt     DateTime?
+  expiresAt      DateTime?
+  approvalBotId   String?
+  approvalToolName String?
+  approvalManifestVersion Int?
+  approvalRequestedToolName String?
+  approvalRequestedManifestVersion Int?
+  approvalRequestHash String?
+  approvalDestination String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 

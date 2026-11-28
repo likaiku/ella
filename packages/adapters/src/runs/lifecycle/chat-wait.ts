@@ -130,7 +130,7 @@ export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): P
 
 /** A run stopped working on its chat: runs waiting on it may start now. */
 export async function startRunsWaitingOnChat(
-  deps: ExecutorDeps,
+  deps: { prisma: ExecutorDeps["prisma"]; jobs: Pick<ExecutorDeps["jobs"], "enqueue"> },
   run: { id: string; botId: string; threadId: string },
 ): Promise<void> {
   const waiting = await deps.prisma.run.findMany({

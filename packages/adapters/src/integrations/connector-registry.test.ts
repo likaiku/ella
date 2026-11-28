@@ -120,6 +120,38 @@ describe("ConnectorRegistry", () => {
     expect(second.calls).toHaveLength(1);
   });
 
+  it("authors a conservative manifest for a provider tool that has none", async () => {
+    const registry = new ConnectorRegistry([new StubConnector("example", [tool("write")])]);
+    const [discovered] = await registry.discoverTools(context);
+    expect(discovered?.manifest).toEqual({
+      manifestVersion: 1,
+      provenance: { source: "integration", integrationId: "example", toolName: "write" },
+      risk: "L4",
+      effect: "unknown",
+      destinations: [],
+      secretRequirements: [],
+      sandboxRequirements: [],
+    });
+  });
+
+  it("keeps the manifest a provider authored", async () => {
+    const authored = {
+      manifestVersion: 1 as const,
+      provenance: { source: "integration" as const, integrationId: "example", toolName: "read" },
+      risk: "L2" as const,
+      effect: "external_read" as const,
+      destinations: [],
+      secretRequirements: [],
+      sandboxRequirements: [],
+    };
+    const registry = new ConnectorRegistry([
+      new StubConnector("example", [{ ...tool("read"), manifest: authored }]),
+    ]);
+    await expect(registry.discoverTools(context)).resolves.toEqual([
+      expect.objectContaining({ name: "read", manifest: authored }),
+    ]);
+  });
+
   it("registers only the providers it is given", async () => {
     const stack = createConnectorStack(undefined, [new StubConnector("first", [tool("a")])]);
 

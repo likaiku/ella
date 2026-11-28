@@ -13,6 +13,8 @@ import type {
   ToolQuestionAnswer,
   VoiceAccountErrorCode,
 } from "@ella/contracts";
+import type { SandboxPolicyCapabilities } from "./sandbox-policy.js";
+import type { ToolManifest } from "./tool-manifest.js";
 
 export interface AdapterContext {
   operationId: string;
@@ -312,6 +314,8 @@ export interface SandboxKindCapabilities {
   maxFileBytes?: number;
   /** The provider confirms machine size for size-based allowance accounting. */
   sizedUsage?: boolean;
+  /** Enforceable isolation boundaries. Absent means the provider proves none. */
+  sandboxPolicy?: SandboxPolicyCapabilities;
 }
 
 export interface SandboxCapabilities {
@@ -328,6 +332,8 @@ export interface ConnectorTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** Server-owned authorization metadata; every advertised or executed tool must provide it. */
+  manifest?: ToolManifest;
   /** Editable, fully previewable outgoing arguments selected by the adapter. */
   outgoingDraft?: OutgoingDraftDescriptor;
   /** Declared effect. `false` forces approval; `true` never relaxes the name-based gate. */
@@ -651,6 +657,8 @@ export interface AgentRunModel {
   headers?: Record<string, string>;
   /** The connection owner may reach a private or loopback `baseUrl`; absent means deny. */
   allowPrivateEndpoint?: boolean;
+  /** In-process transport bound to an authorized local model on a paired device. */
+  localDeviceFetch?: typeof fetch;
   /** Whether this custom connection accepts standard reasoning_effort. */
   reasoning?: boolean;
   /** Whether this custom connection accepts image input. */

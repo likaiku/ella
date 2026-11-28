@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { createAdapterContext, runJobKey } from "@ella/adapter-kit";
 import {
   claimNativeCalendar,
@@ -35,6 +34,7 @@ import {
   withTransactionRetry,
 } from "@ella/db";
 import { bestEffort, getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import { answerComputerRequest } from "../computers/computer-control.js";
@@ -44,6 +44,7 @@ import {
   routineTestRunNonce,
   routineTestTarget,
 } from "../routines/routines.js";
+import { sandboxPolicySnapshotForBot } from "../sandbox/run-policy.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
   isBackgroundRun,
@@ -169,6 +170,7 @@ export function threadsRoutes(ctx: RouterContext) {
       {
         ...deps,
         maxAttachmentsPerMessage: deps.env.maxAttachmentsPerMessage,
+        sandboxProvider: deps.env.sandboxProvider,
         imageAdmission: confirmingImages
           ? {
               secrets: deps.secrets,
@@ -303,7 +305,14 @@ export function threadsRoutes(ctx: RouterContext) {
           const runs = [];
           for (const routine of routines) {
             runs.push(
-              await createRoutineTestRun(tx, actor, routine.target, routine.prompt, routine.nonce),
+              await createRoutineTestRun(
+                tx,
+                actor,
+                routine.target,
+                routine.prompt,
+                routine.nonce,
+                deps.env.sandboxProvider,
+              ),
             );
           }
           return runs;
@@ -345,7 +354,7 @@ export function threadsRoutes(ctx: RouterContext) {
           (target.kind !== "bot" ||
             !(await getActiveTeachingSession(deps.prisma, context.actor.spaceId, target.botId)));
         const result = await reactToThreadMessage(
-          deps,
+          { ...deps, sandboxProvider: deps.env.sandboxProvider },
           context.actor,
           target,
           { ...input, mayStartTurn },
@@ -477,6 +486,11 @@ export function threadsRoutes(ctx: RouterContext) {
                 status: "queued",
                 trigger: "follow_up",
                 sourceMessageId: message.id,
+                sandboxPolicySnapshot: await sandboxPolicySnapshotForBot(
+                  tx,
+                  botId,
+                  deps.env.sandboxProvider,
+                ),
               },
               select: { id: true },
             });
@@ -615,6 +629,11 @@ export function threadsRoutes(ctx: RouterContext) {
                 status: "queued",
                 trigger: "call_end",
                 clientNonce: callClientNonce(input.callId),
+                sandboxPolicySnapshot: await sandboxPolicySnapshotForBot(
+                  tx,
+                  botId,
+                  deps.env.sandboxProvider,
+                ),
               },
               select: { id: true },
             });

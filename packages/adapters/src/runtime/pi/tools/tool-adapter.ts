@@ -34,6 +34,7 @@ import {
 import { FIND_TOOL, USE_TOOL } from "../../../tools/builtin.tool-definition.js";
 import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js";
 import { SCHEDULE_TOOL_NAMES } from "../../../tools/schedule-tools.js";
+import { assertAdvertisedTools } from "../../../tools/tool-advertisement.js";
 import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
 import { shortenToolResultText } from "../../context/context-selection.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
@@ -58,8 +59,15 @@ const MAX_AGENT_TOOL_NAME_LENGTH = 64;
 const FALLBACK_AGENT_TOOL_NAME = "connector_tool";
 const SANDBOX_COMMAND_TOOLS = new Set(["shell", "user_computer_shell"]);
 
+function snapshotAdvertisedTools(toolDefs: readonly ConnectorTool[]): ConnectorTool[] {
+  const snapshots = toolDefs.map(({ inputSchema, ...tool }) => ({ ...tool, inputSchema }));
+  assertAdvertisedTools(snapshots);
+  return snapshots;
+}
+
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
-  const { listed, deferred } = partitionTools(toolDefs);
+  const offered = snapshotAdvertisedTools(toolDefs);
+  const { listed, deferred } = partitionTools(offered);
   const tools = namedAgentTools(listed).map(({ tool, name }) =>
     toAgentTool(tool, host, name, { deferred }),
   );
@@ -130,7 +138,8 @@ function useToolAgentTool(
 
 /** Each tool's definition under the name the model calls it, as toAgentTools exposes it. */
 export function agentToolDefinitions(toolDefs: readonly ConnectorTool[]) {
-  const { listed, deferred } = partitionTools(toolDefs);
+  const offered = snapshotAdvertisedTools(toolDefs);
+  const { listed, deferred } = partitionTools(offered);
   return new Map([
     ...deferred.map((tool) => [tool.name, tool] as const),
     ...namedAgentTools(listed).map(({ tool, name }) => [name, tool] as const),
@@ -139,6 +148,7 @@ export function agentToolDefinitions(toolDefs: readonly ConnectorTool[]) {
 
 /** Shared canonical mapping for checkpoint validation and runtime exposure. */
 export function namedAgentTools(toolDefs: readonly ConnectorTool[]) {
+  const snapshots = snapshotAdvertisedTools(toolDefs);
   // Registration order is incidental. Canonicalize before allocating collision suffixes
   // so both provider-visible names and JSON schema serialization stay stable.
   const canonicalJson = (value: unknown): unknown => {
@@ -152,7 +162,7 @@ export function namedAgentTools(toolDefs: readonly ConnectorTool[]) {
     }
     return value;
   };
-  const ordered = toolDefs
+  const ordered = snapshots
     .map((tool) => ({
       tool: {
         ...tool,

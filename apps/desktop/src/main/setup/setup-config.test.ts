@@ -6,6 +6,7 @@ import {
   desktopStackImageTag,
   ELLA_CLOUD_URL,
   isEllaHealth,
+  isMacFirstLaunchTarget,
   managedLocalOpenUrl,
   maySendDesktopStackToken,
   normalizeServerUrl,
@@ -20,6 +21,7 @@ import {
   serverHeadersFor,
   servesBundledRenderer,
   sessionPartitionForServerUrl,
+  startupDocumentUrl,
 } from "./setup-config.js";
 
 describe("server address normalization", () => {
@@ -196,6 +198,28 @@ describe("server request headers", () => {
 });
 
 describe("startup target", () => {
+  it("handles both first-launch servers through Mac startup recovery", () => {
+    const defaultTarget = resolveStartupTarget({ defaultUrl: "https://example.test" });
+    const cloudTarget = resolveStartupTarget({});
+    const savedTarget = resolveStartupTarget({
+      saved: { mode: "existing", serverUrl: "https://example.test" },
+    });
+    const envTarget = resolveStartupTarget({ envUrl: "https://example.test" });
+
+    expect(isMacFirstLaunchTarget(defaultTarget, "darwin")).toBe(true);
+    expect(isMacFirstLaunchTarget(cloudTarget, "darwin")).toBe(true);
+    expect(isMacFirstLaunchTarget(savedTarget, "darwin")).toBe(false);
+    expect(isMacFirstLaunchTarget(envTarget, "darwin")).toBe(false);
+    expect(isMacFirstLaunchTarget(defaultTarget, "win32")).toBe(false);
+  });
+
+  it("opens the login route for a fresh Mac with a configured server", () => {
+    const target = resolveStartupTarget({ defaultUrl: "https://example.test" });
+    expect(target.kind === "app" && startupDocumentUrl(target, "darwin")).toBe(
+      "https://example.test/sign-in",
+    );
+  });
+
   const saved = { mode: "existing", serverUrl: "https://ella.example.com" } as const;
 
   it("opens Ella Cloud on a first launch", () => {

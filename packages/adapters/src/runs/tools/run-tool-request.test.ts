@@ -1,11 +1,20 @@
+import type { ConnectorTool } from "@ella/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { buildApprovalAskBlock } from "../../approvals/approval-ask.js";
+import {
+  boundDirectApprovalRequest,
+  catalogApprovalRequest,
+  createApprovedEffectReplayQueue,
+} from "../../approvals/approval-effect.js";
 import { relabelVaultItem, resolveLoginFill, storeBotSecret } from "../../secrets/bot-secrets.js";
 import { fakeDatabase } from "../../secrets/bot-secrets.test-support.js";
 import { EncryptedSecretStore } from "../../secrets/secrets.js";
 import { LOGIN_CODE_FIELD, vaultLoginUseOf } from "../../secrets/vault/vault-card-use.js";
+import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
+import { lazyCatalogTools } from "../../tools/lazy-tool-catalog.js";
+import { CATALOG_APPROVAL_TOOL } from "../lifecycle/run-effects.js";
 import type { ToolRequest } from "./run-tool-request.js";
-import { prepareToolRequest } from "./run-tool-request.js";
+import { prepareToolRequest, resolveToolRequest } from "./run-tool-request.js";
 
 // RFC 6238's test key, written in pieces so it never reads as a saved secret.
 const TEST_KEY = ("GEZDGNBV" + "GY3TQOJQ").repeat(2);
@@ -36,6 +45,8 @@ function ownBotUpdateCall() {
   };
   const request: ToolRequest = {
     name: "update_bot",
+    requestedName: "update_bot",
+    requestedManifestVersion: 1,
     args: { model: "test-model" },
     executionId: JSON.stringify(["pi-tool", "main", "call-1"]),
     connectorCall: {
@@ -60,6 +71,228 @@ function ownBotUpdateCall() {
   };
   return { ctx, request: () => structuredClone(request) };
 }
+
+function resolveContext(offered: ConnectorTool[] = []) {
+  return {
+    deps: {} as Record<string, unknown>,
+    context: {},
+    tools: {
+      offered,
+      connector: new Map<string, ConnectorTool>(),
+      approvedReplays: createApprovedEffectReplayQueue([]),
+    },
+    state: { tainted: false },
+  };
+}
+
+const readFile = builtinAgentTools.find((tool) => tool.name === "read_file")!;
+const catalogExecute = lazyCatalogTools("test", "mcp", "connected")[2]!;
+
+function catalogContext(tool: ConnectorTool, args: Record<string, unknown>) {
+  const ctx = resolveContext([catalogExecute]);
+  ctx.tools.connector.set(catalogExecute.name, catalogExecute);
+  ctx.deps = {
+    connector: {
+      resolveCall: vi.fn(async () => ({
+        tool,
+        call: {
+          tool: tool.name,
+          args,
+          executionId: "call-1",
+          route: tool.route,
+        },
+      })),
+    },
+  };
+  return ctx;
+}
+
+function connectorRead(overrides: Partial<ConnectorTool> = {}): ConnectorTool {
+  return {
+    ...readFile,
+    name: "connector_read",
+    manifest: {
+      ...readFile.manifest!,
+      provenance: { source: "integration", integrationId: "mcp", toolName: "read" },
+    },
+    route: {
+      connectorId: "mcp",
+      resourceId: "source-read",
+      toolName: "read",
+    },
+    ...overrides,
+  };
+}
+
+describe("resolveToolRequest execution boundary", () => {
+  it("refuses a tool that was not offered even when it has a connector route", async () => {
+    const ctx = resolveContext();
+    ctx.tools.connector.set(readFile.name, readFile);
+
+    await expect(
+      resolveToolRequest(ctx as never, readFile.name, { path: "README.md" }, "call-1"),
+    ).resolves.toMatchObject({ error: expect.stringMatching(/not offered/i) });
+  });
+
+  it("refuses an offered tool without a server-authored manifest", async () => {
+    const { manifest: _manifest, ...unclassified } = readFile;
+
+    await expect(
+      resolveToolRequest(
+        resolveContext([unclassified]) as never,
+        readFile.name,
+        { path: "README.md" },
+        "call-1",
+      ),
+    ).resolves.toMatchObject({ error: expect.stringMatching(/manifest/i) });
+  });
+
+  it("refuses invalid arguments before execution", async () => {
+    await expect(
+      resolveToolRequest(resolveContext([readFile]) as never, readFile.name, {}, "call-1"),
+    ).resolves.toMatchObject({ error: expect.stringMatching(/arguments.*invalid/i) });
+  });
+
+  it("resolves a valid offered tool", async () => {
+    await expect(
+      resolveToolRequest(
+        resolveContext([readFile]) as never,
+        readFile.name,
+        { path: "README.md" },
+        "call-1",
+      ),
+    ).resolves.toMatchObject({ name: "read_file", args: { path: "README.md" } });
+  });
+
+  it("resolves and validates the inner tool selected through a catalog wrapper", async () => {
+    const inner = connectorRead();
+    const wrapperArgs = { id: "source-read::read", arguments: { path: "README.md" } };
+
+    await expect(
+      resolveToolRequest(
+        catalogContext(inner, { path: "README.md" }) as never,
+        catalogExecute.name,
+        wrapperArgs,
+        "call-1",
+      ),
+    ).resolves.toMatchObject({
+      name: inner.name,
+      args: { path: "README.md" },
+      resolvedTool: inner,
+      catalogRemapped: true,
+      effectRequest: catalogApprovalRequest(
+        catalogExecute.name,
+        wrapperArgs,
+        CATALOG_APPROVAL_TOOL,
+        {
+          connectorId: inner.route!.connectorId,
+          resourceId: inner.route!.resourceId!,
+          resourceRevision: inner.route!.resourceRevision,
+          connectionId: inner.route!.connectionId,
+          toolName: inner.route!.toolName,
+        },
+      ),
+    });
+  });
+
+  it("refuses a catalog-resolved tool without a server-authored manifest", async () => {
+    const { manifest: _manifest, ...unclassified } = connectorRead();
+
+    await expect(
+      resolveToolRequest(
+        catalogContext(unclassified, { path: "README.md" }) as never,
+        catalogExecute.name,
+        { id: "source-read::read", arguments: { path: "README.md" } },
+        "call-1",
+      ),
+    ).resolves.toMatchObject({ error: expect.stringMatching(/manifest/i) });
+  });
+
+  it("refuses a catalog-resolved tool whose declared schema cannot compile", async () => {
+    const inner = connectorRead({
+      inputSchema: { type: "object", properties: { path: { type: "mystery" } } },
+    });
+
+    await expect(
+      resolveToolRequest(
+        catalogContext(inner, { path: "README.md" }) as never,
+        catalogExecute.name,
+        { id: "source-read::read", arguments: { path: "README.md" } },
+        "call-1",
+      ),
+    ).resolves.toMatchObject({ error: expect.stringMatching(/unsupported type/i) });
+  });
+
+  it("refuses invalid catalog-resolved arguments", async () => {
+    const inner = connectorRead();
+
+    await expect(
+      resolveToolRequest(
+        catalogContext(inner, {}) as never,
+        catalogExecute.name,
+        { id: "source-read::read", arguments: {} },
+        "call-1",
+      ),
+    ).resolves.toMatchObject({ error: expect.stringMatching(/arguments.*invalid/i) });
+  });
+
+  it("keeps bound connector replay fields on the approved request", async () => {
+    const tool = connectorRead();
+    const ctx = resolveContext([tool]);
+    ctx.tools.connector.set(tool.name, tool);
+    const approvedArgs = { path: "APPROVED.md" };
+    const route = {
+      connectorId: "mcp",
+      resourceId: "source-read",
+      resourceRevision: tool.route!.resourceRevision,
+      connectionId: tool.route!.connectionId,
+      toolName: "read",
+    };
+    ctx.tools.approvedReplays = createApprovedEffectReplayQueue([
+      {
+        kind: tool.name,
+        request: boundDirectApprovalRequest(route, approvedArgs, CATALOG_APPROVAL_TOOL),
+        idempotencyKey: "approved-key",
+      },
+    ]);
+
+    await expect(
+      resolveToolRequest(ctx as never, tool.name, { path: "MUTATED.md" }, "call-1"),
+    ).resolves.toMatchObject({
+      args: approvedArgs,
+      connectorCall: { args: approvedArgs, route: tool.route },
+      effectRequest: boundDirectApprovalRequest(route, approvedArgs, CATALOG_APPROVAL_TOOL),
+      approvedEffectKey: "approved-key",
+    });
+  });
+
+  it("restores approved arguments and rejects a restored request that no longer validates", async () => {
+    const valid = resolveContext([readFile]);
+    valid.tools.approvedReplays = createApprovedEffectReplayQueue([
+      {
+        kind: readFile.name,
+        request: { path: "APPROVED.md" },
+        idempotencyKey: "approved-key",
+      },
+    ]);
+    await expect(
+      resolveToolRequest(valid as never, readFile.name, { path: "MUTATED.md" }, "call-1"),
+    ).resolves.toMatchObject({
+      args: { path: "APPROVED.md" },
+      connectorCall: { args: { path: "APPROVED.md" } },
+      effectRequest: { path: "APPROVED.md" },
+      approvedEffectKey: "approved-key",
+    });
+
+    const invalid = resolveContext([readFile]);
+    invalid.tools.approvedReplays = createApprovedEffectReplayQueue([
+      { kind: readFile.name, request: { path: 42 }, idempotencyKey: "approved-key" },
+    ]);
+    await expect(
+      resolveToolRequest(invalid as never, readFile.name, { path: "MUTATED.md" }, "call-1"),
+    ).resolves.toMatchObject({ error: expect.stringMatching(/arguments.*invalid/i) });
+  });
+});
 
 describe("prepareToolRequest: update_bot owner settings after outside content", () => {
   it("prepares the change and marks it for the approval model to check", async () => {
@@ -265,6 +498,8 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       change: Partial<ToolRequest> = {},
     ): ToolRequest => ({
       name: "browser_act",
+      requestedName: "browser_act",
+      requestedManifestVersion: 1,
       args,
       executionId: main,
       connectorCall: { tool: "browser_act", args, executionId: main, route: undefined },

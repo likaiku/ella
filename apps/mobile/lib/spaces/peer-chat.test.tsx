@@ -47,6 +47,7 @@ vi.mock("../../components/native/native-action-button", () => ({
     createElement("button", { type: "button", onClick: onPress }, label),
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../../components/media/chat-background", () => ({ ChatBackground: () => null }));
 vi.mock("../../components/media/inline-image-attachment", () => ({
   InlineImageAttachment: () => null,
 }));
@@ -285,12 +286,12 @@ it("keeps rich replies visible using native pages and the chart text fallback", 
 it("cancels the page request once the history read is given up", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const signals: AbortSignal[] = [];
-  rpc.mockImplementation(
-    (_proc: string, _input: unknown, options: { signal: AbortSignal }) =>
-      new Promise(() => {
-        signals.push(options.signal);
-      }),
-  );
+  rpc.mockImplementation((proc: string, _input: unknown, options: { signal: AbortSignal }) => {
+    if (proc === "me") return Promise.resolve({ userId: "user-1" });
+    return new Promise(() => {
+      signals.push(options.signal);
+    });
+  });
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);

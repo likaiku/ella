@@ -14,8 +14,11 @@ import {
   cancelRunsInTransaction,
   createPendingSteeringRun,
   databaseOutage,
+  freezeRunToolPolicy,
   RunHistoryWriteError,
   readRunTimingFields,
+  readRunToolPolicy,
+  resolveRunToolPolicy,
   retryWhileDatabaseUnavailable,
   settleReleasedTakeoverCards,
 } from "@ella/db";
@@ -26,7 +29,7 @@ import {
   acquireDedicatedScreenLeaseFence,
   ComputerBusyError,
   EXECUTION_LEASE_MS,
-  releaseComputerExecutionLease,
+  releaseRunComputerExecutionLease,
   renewComputerExecutionLease,
 } from "../../computers/computer-lifecycle.js";
 import { lateRoutineRunDueAt } from "../../routines/routine-lateness.js";
@@ -98,8 +101,24 @@ export async function findContinuableRun(
 }
 
 type ContinuableRun = NonNullable<Awaited<ReturnType<typeof findContinuableRun>>>;
+type ClaimedRun = NonNullable<Awaited<ReturnType<typeof claimRun>>> & {
+  run: ContinuableRun;
+  runId: string;
+  workerId: string;
+  takeover: TakeoverContinuePlan;
+};
+type StartedAttempt = NonNullable<Awaited<ReturnType<typeof startClaimedAttempt>>>;
+type RunAttemptClaim = ClaimedRun &
+  StartedAttempt & {
+    setupFailure?: { error: unknown };
+    helperConversationThreadId?: string;
+  };
 
-export async function claimRunAttempt(deps: ExecutorDeps, run: ContinuableRun, workerId: string) {
+export async function claimRunAttempt(
+  deps: ExecutorDeps,
+  run: ContinuableRun,
+  workerId: string,
+): Promise<RunAttemptClaim | undefined> {
   const takeover = takeoverContinuePlan(run);
   // The run was looked up a moment ago; a process that began stopping since then claims nothing.
   if (deps.stoppingSignal?.aborted || deps.shutdownSignal?.aborted) return;
@@ -158,6 +177,20 @@ export async function claimRunAttempt(deps: ExecutorDeps, run: ContinuableRun, w
       firstLateSince: undefined,
     };
   }
+  const policySnapshot = run.policySnapshot
+    ? readRunToolPolicy(
+        run.policySnapshot,
+        { table: "runs", column: "policySnapshot", id: run.id },
+        run,
+        run.botId,
+      )
+    : await freezeRunToolPolicy(
+        deps.prisma,
+        { ...run, runId: run.id },
+        workerId,
+        claimed.fence,
+        await resolveRunToolPolicy(deps.prisma, run, run.botId),
+      );
   const helperConversation =
     run.trigger === BACKGROUND_HELPER_TRIGGER && run.sourceMessageId
       ? await deps.prisma.message.findFirst({
@@ -167,18 +200,12 @@ export async function claimRunAttempt(deps: ExecutorDeps, run: ContinuableRun, w
       : null;
   return {
     ...claim,
+    run: { ...run, policySnapshot },
     ...started,
     setupFailure,
     helperConversationThreadId: helperConversation?.threadId,
   };
 }
-
-type ClaimedRun = NonNullable<Awaited<ReturnType<typeof claimRun>>> & {
-  run: ContinuableRun;
-  runId: string;
-  workerId: string;
-  takeover: TakeoverContinuePlan;
-};
 
 /** Undefined when the run went back to waiting for its computer, or a newer claim owns it. */
 async function startClaimedAttempt(
@@ -290,7 +317,7 @@ async function startClaimedAttempt(
     if (executionStarted.count !== 1) {
       await bestEffort(
         "release computer execution lease",
-        releaseComputerExecutionLease(deps.prisma, computerLease),
+        releaseRunComputerExecutionLease(deps.prisma, computerLease, run.threadId),
       );
       return;
     }
@@ -303,7 +330,7 @@ async function startClaimedAttempt(
   } catch (error) {
     await bestEffort(
       "release computer execution lease",
-      releaseComputerExecutionLease(deps.prisma, computerLease),
+      releaseRunComputerExecutionLease(deps.prisma, computerLease, run.threadId),
     );
     throw error;
   }

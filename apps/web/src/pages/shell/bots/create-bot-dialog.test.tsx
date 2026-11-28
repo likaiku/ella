@@ -1,7 +1,5 @@
 // @vitest-environment jsdom
 
-import type { BotAvatarSet } from "@ella/contracts";
-import { ORGANIC_AVATAR_LOOKS } from "@ella/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -40,12 +38,10 @@ afterEach(() => {
 
 async function render(
   onCreate: (input: CreateBotDialogInput) => Promise<void>,
-  avatarSet: BotAvatarSet = "organic",
+  bots: readonly { id: string; color: string }[] = [],
 ) {
   await act(async () => {
-    root.render(
-      <CreateBotDialog avatarSet={avatarSet} onCancel={() => undefined} onCreate={onCreate} />,
-    );
+    root.render(<CreateBotDialog bots={bots} onCancel={() => undefined} onCreate={onCreate} />);
   });
 }
 
@@ -82,80 +78,35 @@ describe("CreateBotDialog", () => {
     expect(button("Create").disabled).toBe(false);
   });
 
-  it("draws the account's set without offering another, and leaves the set to the server", async () => {
+  it("sends the chosen silhouette and color", async () => {
     const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
     await render(onCreate);
     expect(document.querySelector('[role="tablist"]')).toBeNull();
-    const family = Number(
-      document.querySelector(".ella-organic-avatar")?.getAttribute("data-shape-family"),
-    );
-    await typeName("Scout");
-    await click(button("Create"));
-    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ name: "Scout", avatarFamily: family });
-    expect(onCreate.mock.lastCall?.[0]).not.toHaveProperty("avatarSet");
-    expect(onCreate.mock.lastCall?.[0]).not.toHaveProperty("id");
-  });
-
-  it("sends the Ella preview id without an organic family", async () => {
-    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
-    await render(onCreate, "ella");
-    await typeName("Scout");
-    await click(button("Create"));
-    const input = onCreate.mock.lastCall![0];
-    const preview = document.querySelector(".ella-logo-avatar")!;
-    expect(input).toMatchObject({ name: "Scout" });
-    expect(input).not.toHaveProperty("avatarFamily");
-    expect(input.id).toMatch(/^c[a-z0-9]{24}$/);
-    expect(input.color?.toUpperCase()).toBe(preview.getAttribute("data-color")?.toUpperCase());
-  });
-
-  it("preserves an explicitly chosen Ella colour through a failed create and retry", async () => {
-    const onCreate = vi
-      .fn(async (_input: CreateBotDialogInput) => undefined)
-      .mockRejectedValueOnce(new Error("Try again"));
-    await render(onCreate, "ella");
-    await click(button("Color #00C972"));
-    await typeName("Scout");
-    await click(button("Create"));
-    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ color: "#00C972" });
-    await click(button("Create"));
-    expect(onCreate.mock.lastCall?.[0]).toMatchObject({ color: "#00C972" });
-  });
-
-  it("sends the organic family the preview draws", async () => {
-    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
-    await render(onCreate);
-    await click(button("Shape 2"));
-    await click(button("Color #00C972"));
-    const preview = document.querySelector(".ella-organic-avatar");
-    const family = Number(preview?.getAttribute("data-shape-family"));
-    await typeName("Scout");
-    await click(button("Create"));
-    expect(onCreate).toHaveBeenCalledWith(
-      {
-        name: "Scout",
-        color: "#00C972",
-        avatarFamily: family,
-      },
-      expect.anything(),
-    );
-    expect(family).toBe(ORGANIC_AVATAR_LOOKS[1]);
-  });
-
-  it("sends a studio shape without an organic family", async () => {
-    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
-    await render(onCreate);
-    await click(button("Color #FF781C"));
     await click(button("wedge"));
+    await click(button("Color #00C972"));
     await typeName("Scout");
     await click(button("Create"));
-    expect(onCreate).toHaveBeenCalledWith(
-      {
-        name: "Scout",
-        color: "#FF781C::shape_1",
-      },
-      expect.anything(),
-    );
+    expect(onCreate.mock.lastCall?.[0]).toEqual({
+      name: "Scout",
+      id: expect.stringMatching(/^c[a-z0-9]{24}$/),
+      color: "#00C972::shape_1",
+    });
+  });
+
+  it("lets the server allocate the default when the user has not picked an avatar", async () => {
+    const onCreate = vi.fn(async (_input: CreateBotDialogInput) => undefined);
+    const bots = Array.from({ length: 7 }, (_, shape) => ({
+      id: `bot-${shape}`,
+      color: `#A97EFE::shape_${shape}`,
+    }));
+    await render(onCreate, bots);
+    expect(button("cloud").getAttribute("aria-pressed")).toBe("true");
+    await typeName("Scout");
+    await click(button("Create"));
+    expect(onCreate.mock.lastCall?.[0]).toEqual({
+      name: "Scout",
+      id: expect.stringMatching(/^c[a-z0-9]{24}$/),
+    });
   });
 
   it("shows the error and stays open when creating fails", async () => {
@@ -175,11 +126,12 @@ it("retains the preview identity and colour through rerenders and a retry", asyn
   const onCreate = vi
     .fn(async (_input: CreateBotDialogInput) => undefined)
     .mockRejectedValueOnce(new Error("Try again"));
-  await render(onCreate, "ella");
-  const colour = document.querySelector(".ella-logo-avatar")!.getAttribute("data-color");
+  await render(onCreate);
+  await click(button("Color #00C972"));
+  const colour = document.querySelector(".ella-shape-avatar path")!.getAttribute("fill");
   await typeName("First name");
-  await render(onCreate, "ella");
-  expect(document.querySelector(".ella-logo-avatar")!.getAttribute("data-color")).toBe(colour);
+  await render(onCreate);
+  expect(document.querySelector(".ella-shape-avatar path")!.getAttribute("fill")).toBe(colour);
   await click(button("Create"));
   const first = onCreate.mock.lastCall![0];
   await typeName("Retry name");
@@ -188,7 +140,7 @@ it("retains the preview identity and colour through rerenders and a retry", asyn
   expect(first.id).toMatch(/^c[a-z0-9]{24}$/);
   expect(second.id).toBe(first.id);
   expect(second.color).toBe(first.color);
-  expect(second.color?.toUpperCase()).toBe(colour?.toUpperCase());
+  expect(second.color?.split("::")[0]).toBe(colour);
 });
 
 /** Saves need a query client; each root gets its own. */

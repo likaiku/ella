@@ -1,20 +1,14 @@
-import type {
-  Actor,
-  Bot,
-  BotAvatarSet,
-  BotSection,
-  MessageBlock,
-  SpaceBot,
-} from "@ella/contracts";
+import type { Actor, Bot, BotAvatarSet, BotSection, MessageBlock, SpaceBot } from "@ella/contracts";
 import {
   canonicalPiProviderId,
   DEFAULT_NEW_BOT_AVATAR_SET,
   disabledBuiltinToolSet,
   InstructionVersionSchema,
   initialBotMemory,
+  parseBotAvatarValue,
   resolveBotAvatarSet,
 } from "@ella/contracts";
-import { displayName, phoneCallSettings, ringingCall } from "@ella/core";
+import { displayName, fixedBotAvatarValue, phoneCallSettings, ringingCall } from "@ella/core";
 import type { ComputerMode } from "../computers/computers.js";
 import {
   ensureComputerRecord,
@@ -124,7 +118,7 @@ function mapBot(
     description: bot.description,
     instructions: bot.instructions,
     instructionHistory: InstructionVersionSchema.array().parse(bot.instructionHistory ?? []),
-    color: bot.color,
+    color: fixedBotAvatarValue(bot.color, bot.id),
     avatarSet: resolveBotAvatarSet(bot.avatarSet),
     notifyOnFinish: bot.notifyOnFinish,
     pinned: bot.pinned,
@@ -214,7 +208,7 @@ export function createRepos(
         spaceId: bot.spaceId,
         name: bot.name,
         title: "",
-        color: bot.color,
+        color: fixedBotAvatarValue(bot.color, bot.id),
         avatarSet: resolveBotAvatarSet(bot.avatarSet),
         notifyOnFinish: bot.notifyOnFinish,
         pinned: bot.pinned,
@@ -508,16 +502,15 @@ export function createRepos(
             ? resolveBotAvatarSet(owner.botAvatarSet)
             : DEFAULT_NEW_BOT_AVATAR_SET;
           const avatarSet = input.avatarSet ?? defaultSet;
-          // Only Original balances existing looks; seeded logo colours need no roster read.
           const avatar = chooseBotAvatar(
-            avatarSet === "organic"
-              ? await tx.bot.findMany({
+            input.color && parseBotAvatarValue(input.color).kind === "shape"
+              ? []
+              : await tx.bot.findMany({
                   where: { spaceId: actor.spaceId, archivedAt: null },
                   select: { id: true, color: true },
-                })
-              : [],
+                }),
             input.color,
-            { family: input.avatarFamily, avatarSet, id: input.id },
+            { id: input.id },
           );
           const computer = await ensureComputerRecord(
             tx,

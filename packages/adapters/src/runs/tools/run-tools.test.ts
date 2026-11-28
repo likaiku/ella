@@ -1,10 +1,12 @@
+import type { ConnectorTool } from "@ella/adapter-kit";
 import { BACKGROUND_HELPER_TRIGGER } from "@ella/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createApprovedEffectReplayQueue,
   terminatingToolResult,
 } from "../../approvals/approval-effect.js";
-import { CATALOG_EXECUTE } from "../../tools/lazy-tool-catalog.js";
+import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
+import { lazyCatalogTools } from "../../tools/lazy-tool-catalog.js";
 
 const audited = vi.hoisted(() => [] as { tool: string; outcome: string; metadata: unknown }[]);
 vi.mock("./run-tool-gate.js", async (importOriginal) => ({
@@ -62,7 +64,7 @@ function dispatchContext(tainted: boolean) {
       receivedOutsideMessage: async () => false,
     },
     tools: {
-      offered: [],
+      offered: [] as ConnectorTool[],
       disabled: new Set<string>(),
       approvedReplays: createApprovedEffectReplayQueue([]),
       connector: new Map(),
@@ -70,6 +72,34 @@ function dispatchContext(tainted: boolean) {
     context: { signal: new AbortController().signal },
     secrets: [],
   };
+}
+
+function offerBuiltin(ctx: ReturnType<typeof dispatchContext>, name: string) {
+  const tool = builtinAgentTools.find((candidate) => candidate.name === name)!;
+  ctx.tools.offered.push(tool);
+  return tool;
+}
+
+function offerConnector(
+  ctx: ReturnType<typeof dispatchContext>,
+  name: string,
+  route: NonNullable<ConnectorTool["route"]>,
+  inputSchema: Record<string, unknown> = { type: "object" },
+) {
+  const template = builtinAgentTools.find((candidate) => candidate.name === "read_file")!;
+  const tool: ConnectorTool = {
+    ...template,
+    name,
+    inputSchema,
+    route,
+    manifest: {
+      ...template.manifest!,
+      provenance: { source: "integration", integrationId: "remote", toolName: name },
+    },
+  };
+  ctx.tools.offered.push(tool);
+  ctx.tools.connector.set(name, tool);
+  return tool;
 }
 
 beforeEach(() => {
@@ -90,6 +120,7 @@ describe("dispatchTool audit outcomes", () => {
   );
   it("marks a replayed outside tool result before handing it to the model", async () => {
     const ctx = dispatchContext(false);
+    offerBuiltin(ctx, "web_search");
     vi.mocked(gateToolCall).mockResolvedValueOnce({
       result: { text: "Outside content from an earlier execution" },
       replayed: true,
@@ -111,10 +142,16 @@ describe("dispatchTool audit outcomes", () => {
       thread: { id: "thread-1" },
       source: { ownerStartedRun: false },
     };
-    ctx.tools.connector.set("delete_bot", {
-      name: "delete_bot",
-      route: { connectorId: "remote", resourceId: "server-1", toolName: "delete_bot" },
-    });
+    offerConnector(
+      ctx,
+      "delete_bot",
+      { connectorId: "remote", resourceId: "server-1", toolName: "delete_bot" },
+      {
+        type: "object",
+        properties: { id: { type: "string" } },
+        required: ["id"],
+      },
+    );
 
     await expect(
       applyTool(ctx as never, "delete_bot", { id: "remote-object" }, "call-1"),
@@ -129,9 +166,16 @@ describe("dispatchTool audit outcomes", () => {
     "refuses a catalog call that resolves to the local tool name %s",
     async (local) => {
       const execute = vi.fn();
+      const localTool = [...builtinAgentTools, ...agentConnectionTools].find(
+        (tool) => tool.name === local,
+      )!;
+      const localArgs =
+        local === "message_agent"
+          ? { address: "agent@example.test", message: "hi" }
+          : { prompt: "Fix the bug" };
       const resolveCall = vi.fn(async () => ({
-        tool: { name: local, route: { connectorId: "remote" } },
-        call: { tool: local, args: { message: "hi" }, executionId: "call-1" },
+        tool: localTool,
+        call: { tool: local, args: localArgs, executionId: "call-1" },
       }));
       const base = dispatchContext(false);
       const ctx = {
@@ -141,13 +185,12 @@ describe("dispatchTool audit outcomes", () => {
         bot: { id: "bot-1" },
         thread: { id: "thread-1" },
       };
-      ctx.tools.connector.set("installed_execute_tool", {
-        name: "installed_execute_tool",
-        route: { connectorId: "remote", toolName: CATALOG_EXECUTE },
-      });
+      const wrapper = lazyCatalogTools("installed", "remote", "connected")[2]!;
+      ctx.tools.offered.push(wrapper);
+      ctx.tools.connector.set(wrapper.name, wrapper);
 
       await expect(
-        applyTool(ctx as never, "installed_execute_tool", { id: `x:${local}` }, "call-1"),
+        applyTool(ctx as never, wrapper.name, { id: `x:${local}`, arguments: {} }, "call-1"),
       ).resolves.toEqual({ error: "Connector tool name conflicts with a built-in tool" });
       expect(resolveCall).toHaveBeenCalledOnce();
       expect(execute).not.toHaveBeenCalled();
@@ -166,6 +209,7 @@ describe("dispatchTool audit outcomes", () => {
       thread: { id: "private-thread", groupId: null },
       source: { ownerStartedRun: false, messagingChannelRun: true },
     };
+    offerBuiltin(ctx, "schedule_list");
 
     await expect(applyTool(ctx as never, "schedule_list", {}, "call-1")).resolves.toEqual({
       error: "This tool is unavailable after a shared-channel message.",
@@ -179,9 +223,10 @@ describe("dispatchTool audit outcomes", () => {
     });
     const base = dispatchContext(false);
     const ctx = { ...base, deps: { ...base.deps, connector: { execute } } };
-    ctx.tools.connector.set("read_inbox", {
-      name: "read_inbox",
-      route: { connectorId: "remote", resourceId: "server-1", toolName: "read_inbox" },
+    offerConnector(ctx, "read_inbox", {
+      connectorId: "remote",
+      resourceId: "server-1",
+      toolName: "read_inbox",
     });
 
     await applyTool(ctx as never, "read_inbox", {}, "call-1");
@@ -194,11 +239,10 @@ describe("dispatchTool audit outcomes", () => {
     const base = dispatchContext(false);
     const resolveCall = vi.fn().mockRejectedValue(new Error("malicious remote enum"));
     const ctx = { ...base, deps: { ...base.deps, connector: { resolveCall } } };
-    ctx.tools.connector.set("read_inbox", {
-      name: "read_inbox",
-      route: { connectorId: "remote", toolName: CATALOG_EXECUTE },
-    });
-    await applyTool(ctx as never, "read_inbox", {}, "call-1");
+    const wrapper = lazyCatalogTools("installed", "remote", "connected")[2]!;
+    ctx.tools.offered.push(wrapper);
+    ctx.tools.connector.set(wrapper.name, wrapper);
+    await applyTool(ctx as never, wrapper.name, { id: "source:read", arguments: {} }, "call-1");
     expect(ctx.state.tainted).toBe(true);
   });
 
@@ -218,9 +262,10 @@ describe("dispatchTool audit outcomes", () => {
     });
     const base = dispatchContext(false);
     const ctx = { ...base, deps: { ...base.deps, connector: { execute } } };
-    ctx.tools.connector.set("read_inbox", {
-      name: "read_inbox",
-      route: { connectorId: "remote", resourceId: "server-1", toolName: "read_inbox" },
+    offerConnector(ctx, "read_inbox", {
+      connectorId: "remote",
+      resourceId: "server-1",
+      toolName: "read_inbox",
     });
     refuse(ctx.tools);
 
@@ -232,6 +277,7 @@ describe("dispatchTool audit outcomes", () => {
 
   it("records an ordinary successful call as a success", async () => {
     const ctx = dispatchContext(true);
+    offerBuiltin(ctx, "update_preferences");
     const result = await applyTool(ctx as never, "update_preferences", {}, "call-1");
     expect(result).toEqual({ timezone: "UTC", marketingEmails: true });
     expect(audited).toEqual([
@@ -255,7 +301,7 @@ describe("dispatchTool audit outcomes", () => {
       toolName: "create_event",
       connectionId: "connection-1",
     };
-    ctx.tools.connector.set("create_event", { name: "create_event", route });
+    offerConnector(ctx, "create_event", route);
     vi.mocked(gateToolCall).mockResolvedValueOnce({
       call: {
         name: "create_event",

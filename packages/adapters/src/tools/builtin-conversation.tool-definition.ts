@@ -175,6 +175,7 @@ export const conversationTools: ConnectorTool[] = [
       type: "object",
       properties: {
         charts: {
+          anyOf: [{ type: "boolean" }, { type: "string" }],
           description:
             'true lists all chart types with runnable example specs; a keyword string (e.g. "distribution", "share", "trend") searches them.',
         },
@@ -189,6 +190,7 @@ export const conversationTools: ConnectorTool[] = [
         },
         data: {
           type: "array",
+          items: { type: "object" },
           description: "Rows as objects, shared by marks without their own data.",
         },
         data_path: {

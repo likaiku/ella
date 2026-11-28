@@ -139,6 +139,11 @@ export async function shellCommandEnvironment(input: {
   scope: BotSecretScope;
   registerRedactions: (values: string[]) => void;
   keyOutage?: "throw" | "unset";
+  /**
+   * The Run's frozen credential mode. Only `legacy_env`, and a Run that predates the snapshot,
+   * may put a value in the sandbox environment; a broker-mode Run gets the names unset instead.
+   */
+  credentialsMode?: "none" | "broker" | "legacy_env";
 }): Promise<{ env: Record<string, string>; unsetEnv: string[]; used: VaultItemUse[] }> {
   const unsetVariables = new Set<string>();
   const { env, used, redactions } = await loadCommandVariables(
@@ -149,6 +154,15 @@ export async function shellCommandEnvironment(input: {
     input.keyOutage,
   );
   input.registerRedactions(redactions);
+  if (input.credentialsMode && input.credentialsMode !== "legacy_env") {
+    // No value reaches this Run's sandbox: unset every command variable so an inherited one
+    // cannot stand in for a value the policy does not allow here.
+    return {
+      env: {},
+      unsetEnv: [...new Set([...Object.keys(env), ...unsetVariables])],
+      used: [],
+    };
+  }
   return { env, unsetEnv: [...unsetVariables], used };
 }
 

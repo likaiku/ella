@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
   AdapterContext,
@@ -10,6 +11,7 @@ import type {
 import type { McpSourcePreset } from "@ella/contracts";
 import { ConnectionSetupError } from "@ella/contracts";
 import { cancelResponseBody } from "@ella/core";
+import { stableJsonValue } from "@ella/core/node/approval-effect-key";
 import type { PrismaClient } from "@ella/db";
 import { availableInSpace, itemSecretIn } from "@ella/db";
 import { parse as parseYaml } from "yaml";
@@ -26,6 +28,11 @@ import {
 } from "../mcp/remote-mcp.js";
 import { localSchemaReference } from "../models/endpoints/openai-tool-parameters.js";
 import {
+  graphqlToolManifest,
+  mcpToolManifest,
+  openapiToolManifest,
+} from "../tools/connector-tool-manifest.js";
+import {
   CATALOG_EXECUTE,
   catalogEntries,
   catalogGroupLabel,
@@ -38,6 +45,7 @@ import {
   resolveCatalogCall,
   SELECTED_SCHEMA_MAX_BYTES,
 } from "../tools/lazy-tool-catalog.js";
+import { isAdvertisedTool } from "../tools/tool-advertisement.js";
 import {
   AuthSchema,
   applyCredential,
@@ -139,9 +147,26 @@ type InstalledRow = {
   kind: string;
   name: string;
   source: string;
+  version?: string | null;
+  digest?: string | null;
   secretId: string | null;
   config: unknown;
 };
+
+function installRevision(install: InstalledRow): string {
+  return createHash("sha256")
+    .update(
+      stableJsonValue({
+        kind: install.kind,
+        source: install.source,
+        version: install.version ?? null,
+        digest: install.digest ?? null,
+        secretId: install.secretId,
+        config: install.config,
+      }),
+    )
+    .digest("hex");
+}
 
 export type RemoteConnectorDependencies = RemoteTransportDependencies;
 type RemoteRequestPolicy = RemoteConnectorDependencies & RemoteUrlPolicy;
@@ -245,7 +270,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       );
       tools.push(...groups.flat());
     }
-    return disambiguateInstalledToolNames(tools);
+    return disambiguateInstalledToolNames(tools).filter(isAdvertisedTool);
   }
 
   private async discoverInstall(
@@ -262,15 +287,22 @@ export class InstalledConnectorProvider implements ConnectorProvider {
         const tools = await listRemoteMcpTools({
           ...remote,
           endpoint: install.source,
+          serverId: install.id,
           headers: connectorHeaders(config, credential),
           signal: context.signal,
           ...this.mcpSessionOptions(context, install),
         });
         return tools.map((tool) => ({
           ...tool,
+          manifest: mcpToolManifest(
+            install.id,
+            tool.name,
+            tool.manifest?.provenance.source === "mcp" ? tool.manifest.provenance.annotations : {},
+          ),
           route: {
             connectorId: "installed",
             resourceId: install.id,
+            resourceRevision: installRevision(install),
             toolName: tool.name,
             catalogGroup,
             appResourceUri: tool.appResourceUri,
@@ -286,11 +318,18 @@ export class InstalledConnectorProvider implements ConnectorProvider {
             operation.description,
           ),
           inputSchema: operation.inputSchema,
-          // The stored method is authoritative: a read-only flag cannot make a write a read.
-          readOnly: operation.readOnly && operation.method === "GET",
+          readOnly: false,
+          manifest: openapiToolManifest(
+            install.id,
+            operation.id,
+            operation.method,
+            operation.path,
+            operation.readOnly,
+          ),
           route: {
             connectorId: "installed",
             resourceId: install.id,
+            resourceRevision: installRevision(install),
             toolName: operation.id,
             catalogGroup,
           },
@@ -306,9 +345,16 @@ export class InstalledConnectorProvider implements ConnectorProvider {
           ),
           inputSchema: operation.inputSchema,
           readOnly: operation.readOnly && operation.operationType === "query",
+          manifest: graphqlToolManifest(
+            install.id,
+            operation.id,
+            operation.operationType,
+            operation.readOnly,
+          ),
           route: {
             connectorId: "installed",
             resourceId: install.id,
+            resourceRevision: installRevision(install),
             toolName: operation.id,
             catalogGroup,
           },
@@ -321,6 +367,16 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       return installDiscoveryFailed(install, catalogGroup, error, credential);
     }
     return [];
+  }
+
+  private currentInstall(installId: string, context: AdapterContext) {
+    return this.prisma.capabilityInstall.findFirst({
+      where: {
+        id: installId,
+        ...availableInSpace(context),
+        kind: { in: ["mcp", "api", "graphql"] },
+      },
+    });
   }
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
@@ -341,13 +397,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       yield { type: "error", message: "Installed connector route is missing" };
       return;
     }
-    const install = await this.prisma.capabilityInstall.findFirst({
-      where: {
-        id: installId,
-        ...availableInSpace(context),
-        kind: { in: ["mcp", "api", "graphql"] },
-      },
-    });
+    let install = await this.currentInstall(installId, context);
     if (!install) {
       yield { type: "error", message: "Installed connector is unavailable" };
       return;
@@ -356,10 +406,29 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       yield unavailableInstallError(install);
       return;
     }
+    if (
+      call.route?.resourceRevision !== undefined &&
+      call.route.resourceRevision !== installRevision(install)
+    ) {
+      yield {
+        type: "error",
+        message: "Installed connector changed; approve the tool request again",
+      };
+      return;
+    }
     let credential: string | undefined;
     try {
       credential = await this.loadCredential(install, context);
       const remote = await this.remoteFor(context);
+      const current = await this.currentInstall(installId, context);
+      if (!current) throw new Error("Installed connector is unavailable");
+      install = current;
+      if (
+        call.route?.resourceRevision !== undefined &&
+        call.route.resourceRevision !== installRevision(install)
+      ) {
+        throw new Error("Installed connector changed; approve the tool request again");
+      }
       if (install.kind === "mcp") {
         const config = McpConfigSchema.parse(install.config);
         const session = {
@@ -471,6 +540,7 @@ export async function verifyMcpInstall(input: {
       listRemoteMcpTools({
         ...input.remote,
         endpoint: input.source,
+        serverId: "mcp-source-check",
         headers: connectorHeaders(config, input.credential),
         signal: input.signal,
         allowPrivateEndpoint: input.allowPrivateEndpoint,
@@ -765,7 +835,7 @@ export function importOpenApiDocument(
           properties,
           ...(required.length > 0 ? { required: [...new Set(required)] } : {}),
         },
-        readOnly: method === "get",
+        readOnly: false,
         queryParameters,
         ...(formObjectQueryParameters.length > 0 ? { formObjectQueryParameters } : {}),
         ...(commaSeparatedQueryParameters.length > 0 ? { commaSeparatedQueryParameters } : {}),

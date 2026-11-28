@@ -1,5 +1,48 @@
 import { readdir, stat } from "node:fs/promises";
+import { deferred } from "@ella/core/test-async";
+import type { Mock } from "vitest";
 import { vi } from "vitest";
+
+interface SdkMockShape {
+  authStatus: Mock;
+  modelsList: Mock;
+  create: Mock;
+}
+
+interface FakeOptions {
+  model: { id: string };
+  tools: string[];
+  systemPrompt: string;
+  local: { cwd: string; settingSources: string[]; customTools?: Record<string, unknown> };
+  apiKey?: string;
+  mcpServers?: Record<string, unknown>;
+  agents?: Record<string, unknown>;
+  cloud?: unknown;
+  env?: unknown;
+  envVars?: unknown;
+}
+
+interface FakeRun {
+  id: string;
+  status: string;
+  cancel: Mock;
+  stream: () => AsyncGenerator<unknown, void>;
+  wait: Mock;
+}
+
+interface FakeSdk {
+  send: Mock<
+    (
+      message: string,
+      options?: { onDelta?: (event: { update: FakeDelta }) => void },
+    ) => Promise<FakeRun>
+  >;
+  close: Mock;
+  dispose: Mock;
+  observed: { mode: number; entries: string[] }[];
+  agent: unknown;
+  options: (index?: number) => FakeOptions;
+}
 
 const sdkMock = vi.hoisted(() => ({
   authStatus: vi.fn(),
@@ -15,13 +58,14 @@ vi.mock("@cursor/sdk", () => ({
   Agent: { create: sdkMock.create },
 }));
 
-export function cursorSdkMock() {
+export function cursorSdkMock(): SdkMockShape {
   return sdkMock;
 }
 
 export interface FakeDelta {
   type: string;
   text?: string;
+  callId?: string;
   thinkingDurationMs?: number;
   usage?: {
     inputTokens: number;
@@ -47,12 +91,13 @@ export interface FakeScenario {
   waitForCancel?: boolean;
   hang?: boolean;
   nativeTool?: "message" | "delta" | "init";
+  resultOnly?: boolean;
   sendError?: string;
   createError?: string;
 }
 
-export function installFakeSdk(scenario: FakeScenario = {}) {
-  let finish: (() => void) | undefined;
+export function installFakeSdk(scenario: FakeScenario = {}): FakeSdk {
+  const finished = deferred<void>();
   const run = {
     id: "run-1",
     status: "running" as "running" | "finished" | "error" | "cancelled",
@@ -66,7 +111,7 @@ export function installFakeSdk(scenario: FakeScenario = {}) {
         status: "running",
         cancel: vi.fn(async () => {
           run.status = "cancelled";
-          finish?.();
+          finished.resolve();
         }),
         stream: async function* () {
           if (scenario.nativeTool === "init") {
@@ -90,10 +135,10 @@ export function installFakeSdk(scenario: FakeScenario = {}) {
               message: { content: [{ type: "text", text: scenario.text ?? "Hello" }] },
             };
           }
-          if (scenario.hang) await new Promise<void>((resolve) => (finish = resolve));
+          if (scenario.hang) await finished.promise;
         },
         wait: vi.fn(async () => {
-          if (scenario.waitForCancel) await new Promise<void>((resolve) => (finish = resolve));
+          if (scenario.waitForCancel) await finished.promise;
           return {
             id: "run-1",
             status: scenario.status ?? (scenario.error ? "error" : "finished"),
@@ -126,6 +171,6 @@ export function installFakeSdk(scenario: FakeScenario = {}) {
     dispose,
     observed,
     agent,
-    options: (index = 0) => sdkMock.create.mock.calls[index]?.[0] as Record<string, unknown>,
+    options: (index = 0) => sdkMock.create.mock.calls[index]?.[0] as FakeOptions,
   };
 }

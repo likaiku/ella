@@ -37,6 +37,7 @@ import {
 import type { RunContext, RunState } from "../assembly/run-context.js";
 import { runPromotesMidTurnNarration } from "../assembly/run-replies.prompt.js";
 import { scheduleRoutineRetry } from "../assembly/run-routines.js";
+import { finishRunTimeoutCleanup } from "./run-cancellation-cleanup.js";
 import {
   computerRetryDelay,
   enqueueSteeringContinuation,
@@ -158,6 +159,7 @@ export async function failRun(
       : [];
   await ctx.settleRunningHelpers();
   const failure = deadline ? RUN_DEADLINE_FAILURE : runFailureOf(message);
+  if (deadline) ctx.state.lease.retainComputer = true;
   const failed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
     threadId: thread.id,
@@ -206,7 +208,10 @@ export async function failRun(
       },
     );
   }
-  await enqueueSteeringContinuation(deps, failed.continuationRunId);
+  const continuationRunId = failed.cleanupControlRequestId
+    ? await finishRunTimeoutCleanup(deps, failed.cleanupControlRequestId)
+    : failed.continuationRunId;
+  await enqueueSteeringContinuation(deps, continuationRunId);
   if (run.trigger === "bot_message") {
     await returnBotMessageOutcome(
       deps,
@@ -242,12 +247,12 @@ export async function failRun(
     );
   }
   const retrying =
-    !deadline && !failed.continuationRunId && (await scheduleRoutineRetry(deps, run, error));
+    !deadline && !continuationRunId && (await scheduleRoutineRetry(deps, run, error));
   // Nobody asked for a check-in, so its failure is not news to the user.
   if (
     runSendsFinishNotification(run.trigger) &&
     !isStrategicInitiativeRun(run) &&
-    !failed.continuationRunId &&
+    !continuationRunId &&
     !retrying
   ) {
     await notifyRun(deps, run, {

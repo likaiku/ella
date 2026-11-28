@@ -9,6 +9,7 @@ import type {
 import { getLogger } from "@ella/logging";
 import type { ComposioProvider } from "../providers/integration/composio/composio-connector.js";
 import { sanitizeIntegrationError } from "../providers/integration/composio/composio-connector.js";
+import { integrationToolManifest } from "../tools/connector-tool-manifest.js";
 
 /**
  * The connector a request, card or tool call means when it names none. Stored cards and older
@@ -80,6 +81,9 @@ export class ConnectorRegistry implements ConnectorProvider {
           ...tool,
           name,
           route: tool.route ?? { connectorId, toolName: tool.name },
+          // A provider may author a precise manifest; one that does not still gets a conservative
+          // server-authored one, so the run can gate it instead of refusing an advertised tool.
+          manifest: tool.manifest ?? integrationToolManifest(connectorId, tool.name),
         });
       }
     }

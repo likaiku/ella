@@ -1,6 +1,22 @@
 import { ACTIVE_RUN_STATUSES, BACKGROUND_HELPER_TRIGGER } from "@ella/core";
 import type { Prisma } from "../database/client.js";
+import { IsolationError } from "../database/scope.js";
 import { clearEndedRunState } from "./run-secrets.js";
+
+export async function lockRunBots(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  input: { spaceId: string; botIds: ReadonlyArray<string> },
+): Promise<void> {
+  const botIds = [...new Set(input.botIds)].sort();
+  if (botIds.length === 0) return;
+  const locked = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM bots
+    WHERE id = ANY(${botIds}) AND "spaceId" = ${input.spaceId}
+    ORDER BY id
+    FOR UPDATE
+  `;
+  if (locked.length !== botIds.length) throw new IsolationError();
+}
 
 /**
  * The caller selects authorized runs and owns the surrounding transaction and cleanup. Returns

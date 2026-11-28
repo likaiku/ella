@@ -1,4 +1,3 @@
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { isUnlistedCompatibleModel, toggleEnabledModelId } from "@ella/core";
 import {
   Button,
@@ -9,6 +8,7 @@ import {
   ListSearchInput,
   OptionSelect,
 } from "@ella/ui-web";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { useListSearch } from "../../lib/use-list-search";
@@ -81,9 +81,15 @@ export function CompatibleModelFields({
     selectedIds: [modelId, ...enabledModelIds],
   });
   const hasSearchQuery = query.trim().length > 0;
+  const local = Boolean(credential?.localDevice);
   return (
     <div className="block text-body text-muted-foreground">
-      {endpointPreset ? null : (
+      {local ? (
+        <div>
+          <Trans>Server address</Trans>
+          <p className="mt-2 break-all text-foreground">{baseUrl}</p>
+        </div>
+      ) : endpointPreset ? null : (
         <label className="block" htmlFor="model-base-url">
           <Trans>Server URL</Trans>
           <Input
@@ -212,7 +218,7 @@ export function CompatibleModelFields({
           </Button>
         </div>
       ) : null}
-      {!endpointPreset || credential ? (
+      {!local && (!endpointPreset || credential) ? (
         <Disclosure className="mt-4 text-body text-muted-foreground" summary={t`Advanced`}>
           <div className="mt-4 block">
             <label className="block" htmlFor="model-protocol">

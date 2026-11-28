@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { AdapterContext, BackgroundJob, JobPublisher } from "@ella/adapter-kit";
+import type {
+  AdapterContext,
+  BackgroundJob,
+  JobPublisher,
+  SandboxProvider,
+} from "@ella/adapter-kit";
 import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import {
@@ -354,7 +359,11 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     h.enqueue.mockResolvedValue(undefined);
     h.enqueue.mockClear();
     await runAsSystem("job reconciler", () =>
-      createJobReconciler({ prisma, jobs: h.deps.jobs }).reconcileOnce(),
+      createJobReconciler({
+        prisma,
+        jobs: h.deps.jobs,
+        sandbox: {} as SandboxProvider,
+      }).reconcileOnce(),
     );
     expect(h.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ name: "run.continue", payload: { runId: wake!.id } }),

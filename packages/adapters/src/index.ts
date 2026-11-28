@@ -62,6 +62,9 @@ export * from "./computers/sandbox/agent-environment.js";
 export { formatAgentEnvironmentInstruction } from "./computers/sandbox/agent-environment.prompt.js";
 export * from "./computers/sandbox/configured-sandbox.js";
 export * from "./computers/sandbox/host-aware-sandbox.js";
+export * from "./computers/sandbox/policy-enforcing-sandbox.js";
+export * from "./computers/sandbox/run-sandbox-policy.js";
+export * from "./computers/sandbox/run-sandbox-policy-resolver.js";
 export * from "./computers/sandbox/sandbox-allowance.js";
 export * from "./computers/sandbox/sandbox-errors.js";
 export * from "./computers/sandbox/sandbox-factory.js";
@@ -135,6 +138,7 @@ export { hostedModelCreditObserver } from "./models/credits/model-credit-observe
 export * from "./models/credits/model-credit-reconciler.js";
 export * from "./models/deployment-model.js";
 export { dataRetentionForConnect } from "./models/endpoints/data-retention.js";
+export * from "./models/endpoints/local-device-model-fetch.js";
 export * from "./models/endpoints/openai-compatible-url.js";
 export * from "./models/endpoints/openrouter-usage.js";
 export * from "./models/model-connect.js";

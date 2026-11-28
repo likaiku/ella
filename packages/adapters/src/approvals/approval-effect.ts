@@ -1,7 +1,8 @@
-import type { AgentToolExecutionResult } from "@ella/adapter-kit";
+import type { AgentToolExecutionResult, ToolApprovalRequestBinding } from "@ella/adapter-kit";
 import { ModelOutputError } from "@ella/adapter-kit";
 import { FLEET_WRITE_TOOL_NAMES } from "@ella/contracts";
 import { APPROVED_ACTION_NOT_RUN_ERROR } from "@ella/core";
+import { approvalRequestHash } from "@ella/core/node/approval-effect-key";
 import { APPROVAL_EXPIRED_RESULT } from "@ella/db";
 import { argumentGiven } from "../bots/update-bot-patch.js";
 
@@ -38,6 +39,48 @@ export interface ApprovedEffectReplay {
   request: unknown;
   /** The approved row's key: a replay claims that row instead of deriving a new key. */
   idempotencyKey?: string;
+  approvalBotId?: string | null;
+  approvalToolName?: string | null;
+  approvalManifestVersion?: number | null;
+  approvalRequestedToolName?: string | null;
+  approvalRequestedManifestVersion?: number | null;
+  approvalRequestHash?: string | null;
+  approvalDestination?: string | null;
+}
+
+export type ApprovedEffectReplayBinding = Omit<
+  ToolApprovalRequestBinding,
+  "actorUserId" | "requestHash"
+> & {
+  request: unknown;
+  requestHash: string;
+};
+
+export function approvedEffectReplayBinding(
+  effect: ApprovedEffectReplay,
+): ApprovedEffectReplayBinding | undefined {
+  if (
+    !effect.approvalBotId ||
+    !effect.approvalToolName ||
+    effect.approvalManifestVersion === null ||
+    effect.approvalManifestVersion === undefined ||
+    !effect.approvalRequestedToolName ||
+    effect.approvalRequestedManifestVersion === null ||
+    effect.approvalRequestedManifestVersion === undefined ||
+    !effect.approvalRequestHash ||
+    !effect.approvalDestination
+  )
+    return undefined;
+  return {
+    request: effect.request,
+    botId: effect.approvalBotId,
+    toolName: effect.approvalToolName,
+    manifestVersion: effect.approvalManifestVersion,
+    requestedToolName: effect.approvalRequestedToolName,
+    requestedManifestVersion: effect.approvalRequestedManifestVersion,
+    requestHash: effect.approvalRequestHash,
+    destination: effect.approvalDestination,
+  };
 }
 
 export interface ApprovedEffectReplayQueue {
@@ -45,6 +88,7 @@ export interface ApprovedEffectReplayQueue {
   nextRequest(): unknown;
   nextIdempotencyKey(): string | undefined;
   take(toolName: string): unknown;
+  takeEffect(toolName: string): ApprovedEffectReplay | undefined;
   assertDrained(): void;
 }
 
@@ -68,6 +112,12 @@ export function createApprovedEffectReplayQueue(
       if (!next || next.kind !== toolName) return undefined;
       pending.shift();
       return next.request;
+    },
+    takeEffect(toolName) {
+      const next = pending[0];
+      if (!next || next.kind !== toolName) return undefined;
+      pending.shift();
+      return next;
     },
     assertDrained() {
       // Only reachable when no saved turn could be restored and the model, asked in text,
@@ -424,11 +474,88 @@ export type DuplicateEffectGate =
 export type ExternalEffectStore = {
   externalEffect: {
     updateMany: (args: {
-      where: { id: string; status: string };
+      where: {
+        id: string;
+        status: string;
+        approvalBotId?: string;
+        approvalToolName?: string;
+        approvalManifestVersion?: number;
+        approvalRequestedToolName?: string;
+        approvalRequestedManifestVersion?: number;
+        approvalRequestHash?: string;
+        approvalDestination?: string;
+        approvedByUserId?: { not: null };
+        approvedAt?: { not: null };
+        expiresAt?: { gt: Date };
+      };
       data: { status: string };
     }) => Promise<{ count: number }>;
   };
 };
+
+type StoredApprovalBinding = {
+  runId: string;
+  request: unknown;
+  approvalBotId: string | null;
+  approvalToolName: string | null;
+  approvalManifestVersion: number | null;
+  approvalRequestedToolName: string | null;
+  approvalRequestedManifestVersion: number | null;
+  approvalRequestHash: string | null;
+  approvalDestination: string | null;
+  approvedByUserId: string | null;
+  approvedAt: Date | null;
+  expiresAt: Date | null;
+};
+
+export function validateApprovedEffectBinding(
+  stored: StoredApprovalBinding,
+  expected: ToolApprovalRequestBinding,
+  now = Date.now(),
+): "missing_binding" | "expired" | "binding_mismatch" | undefined {
+  if (
+    !stored.runId ||
+    !stored.approvalBotId ||
+    !stored.approvalToolName ||
+    stored.approvalManifestVersion === null ||
+    !stored.approvalRequestedToolName ||
+    stored.approvalRequestedManifestVersion === null ||
+    !stored.approvalRequestHash ||
+    !stored.approvalDestination ||
+    !stored.approvedByUserId ||
+    !stored.approvedAt ||
+    !stored.expiresAt ||
+    !Number.isFinite(stored.approvedAt.getTime()) ||
+    !Number.isFinite(stored.expiresAt.getTime()) ||
+    stored.approvedAt.getTime() > now
+  )
+    return "missing_binding";
+  if (stored.expiresAt.getTime() <= now) return "expired";
+  if (stored.expiresAt.getTime() <= stored.approvedAt.getTime()) return "missing_binding";
+  if (
+    stored.approvalBotId !== expected.botId ||
+    stored.approvalToolName !== expected.toolName ||
+    stored.approvalManifestVersion !== expected.manifestVersion ||
+    stored.approvalRequestedToolName !== expected.requestedToolName ||
+    stored.approvalRequestedManifestVersion !== expected.requestedManifestVersion ||
+    stored.approvalDestination !== expected.destination ||
+    stored.approvalRequestHash !== expected.requestHash
+  )
+    return "binding_mismatch";
+  return approvalRequestHash({
+    actorUserId: expected.actorUserId,
+    botId: expected.botId,
+    runId: stored.runId,
+    toolName: expected.toolName,
+    manifestVersion: expected.manifestVersion,
+    requestedToolName: expected.requestedToolName,
+    requestedManifestVersion: expected.requestedManifestVersion,
+    destination: expected.destination,
+    request: stored.request,
+  }) === stored.approvalRequestHash
+    ? undefined
+    : "binding_mismatch";
+}
 
 function isExpiredResult(result: unknown): boolean {
   return (
@@ -525,9 +652,23 @@ export async function settleUncertainEffect(
 export async function claimApprovedEffect(
   store: ExternalEffectStore,
   effectId: string,
+  expected: ToolApprovalRequestBinding,
 ): Promise<boolean> {
   const claimed = await store.externalEffect.updateMany({
-    where: { id: effectId, status: "approved" },
+    where: {
+      id: effectId,
+      status: "approved",
+      approvalBotId: expected.botId,
+      approvalToolName: expected.toolName,
+      approvalManifestVersion: expected.manifestVersion,
+      approvalRequestedToolName: expected.requestedToolName,
+      approvalRequestedManifestVersion: expected.requestedManifestVersion,
+      approvalRequestHash: expected.requestHash,
+      approvalDestination: expected.destination,
+      approvedByUserId: { not: null },
+      approvedAt: { not: null },
+      expiresAt: { gt: new Date() },
+    },
     data: { status: "executing" },
   });
   return claimed.count === 1;

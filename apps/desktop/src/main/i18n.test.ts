@@ -81,6 +81,15 @@ describe("desktop language", () => {
     expect(resolveDesktopLocale(reported, system)).toBe(expected);
   });
 
+  it("starts in Simplified Chinese when no language was saved or supplied", () => {
+    expect(startDesktopLocale(null, undefined)).toBe("zh-CN");
+    expect(t("Welcome to Ella")).toBe("欢迎使用 Ella");
+  });
+
+  it("uses a saved English choice ahead of the product default", () => {
+    expect(startDesktopLocale("en", undefined)).toBe("en");
+  });
+
   it("starts in the saved language, ignoring a saved value that is not a language tag", () => {
     expect(startDesktopLocale("es-MX", "en-US")).toBe("es");
     expect(t("Check for Updates…")).toBe("Buscar actualizaciones…");

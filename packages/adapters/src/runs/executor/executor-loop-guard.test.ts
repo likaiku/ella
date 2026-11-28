@@ -184,6 +184,12 @@ async function runLoop(
     spaceMember: { findUnique: async () => ({ id: "member-1" }) },
     $transaction: async (work: unknown): Promise<unknown> =>
       typeof work === "function" ? work(proxied) : Promise.all(work as unknown[]),
+    $queryRaw: async (query: TemplateStringsArray | { sql: string }) => {
+      const sql = "sql" in query ? query.sql : query.join("");
+      return sql.includes("FROM threads") || sql.includes("FROM bots")
+        ? [{ id: sql.includes("FROM threads") ? run.threadId : run.botId }]
+        : [];
+    },
     run: {
       findUnique: vi.fn(async () => run),
       findUniqueOrThrow: vi.fn(async () => run),

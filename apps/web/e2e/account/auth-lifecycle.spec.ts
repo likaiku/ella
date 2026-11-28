@@ -181,10 +181,10 @@ test("a fresh Mac profile opens sign-in and goes straight to the existing chat",
   const password = "password12";
   await signup(page, email, password, "Mac First Launch");
   await completeOnboarding(page);
-  const botPath = new URL(page.url()).pathname;
   await expect(page.getByRole("combobox", { name: "Message Chief" })).toBeVisible();
+  const { origin, pathname: botPath } = new URL(page.url());
 
-  const desktop = await browser.newPage({ baseURL: testInfo.project.use.baseURL });
+  const desktop = await browser.newPage({ baseURL: origin });
   try {
     await desktop.addInitScript(() => {
       Object.defineProperty(window, "ellaDesktop", { value: { platform: "darwin" } });

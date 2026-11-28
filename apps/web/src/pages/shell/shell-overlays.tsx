@@ -1,11 +1,4 @@
-import type {
-  Bot,
-  BotAvatarSet,
-  LabFeature,
-  Me,
-  Space,
-  SpaceMemoryConfig,
-} from "@ella/contracts";
+import type { Bot, BotAvatarSet, LabFeature, Me, Space, SpaceMemoryConfig } from "@ella/contracts";
 import { parseLabs } from "@ella/contracts";
 import type { connectedAppMarks } from "@ella/core";
 import { writeSaved } from "@ella/core/query";

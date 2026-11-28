@@ -318,6 +318,28 @@ describe("executor approval replay", () => {
     ).toEqual({});
   });
 
+  it("stops instead of instructing an unavailable approved tool or later replay", () => {
+    const unavailable = boundDirectApprovalRequest(
+      { connectorId: "installed", resourceId: "install-A", toolName: "notes.write" },
+      { text: "approved exactly" },
+      "__ellaCatalogTool",
+    );
+    const continuation = buildApprovalContinuation(
+      [
+        { kind: "notes.write", request: unavailable },
+        { kind: "shell", request: { command: "echo later" } },
+      ],
+      JSON.stringify,
+      { exposedToolNames: new Set(["shell", "find_tool"]) },
+    );
+
+    expect(continuation).toContain("no longer available");
+    expect(continuation).toContain("approve the action again");
+    expect(continuation).not.toContain("notes.write:");
+    expect(continuation).not.toContain("shell:");
+    expect(continuation).not.toContain("echo later");
+  });
+
   it("renders a uniquified direct name when collision renames the tool under the direct limit", () => {
     const request = boundDirectApprovalRequest(
       { connectorId: "installed", resourceId: "install-A", toolName: "delete_item" },

@@ -44,12 +44,29 @@ export function stableJsonValue(value: unknown): string {
   return serialize(value);
 }
 
+export function approvalRequestHash(request: {
+  actorUserId: string;
+  botId: string;
+  runId: string;
+  toolName: string;
+  manifestVersion: number;
+  requestedToolName: string;
+  requestedManifestVersion: number;
+  destination: string;
+  request: unknown;
+}): string {
+  return createHash("sha256").update(stableJsonValue(request)).digest("hex");
+}
+
 export function approvalEffectKey(
   runId: string,
   toolName: string,
   args: Record<string, unknown>,
+  destination?: string,
 ): string {
-  const digest = createHash("sha256").update(stableJsonValue(args)).digest("hex");
+  const digest = createHash("sha256")
+    .update(stableJsonValue(destination === undefined ? args : { args, destination }))
+    .digest("hex");
   return `${runId}:${toolName}:${digest}`;
 }
 
@@ -64,8 +81,9 @@ export function toolEffectIdempotencyKey(
   toolName: string,
   args: Record<string, unknown>,
   occurrence = 0,
+  destination?: string,
 ): string {
-  const base = approvalEffectKey(runId, toolName, args);
+  const base = approvalEffectKey(runId, toolName, args, destination);
   return occurrence > 0 ? `${base}:${occurrence}` : base;
 }
 

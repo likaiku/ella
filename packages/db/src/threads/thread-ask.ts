@@ -15,6 +15,7 @@ import {
 } from "@ella/contracts";
 import {
   ACTIVE_RUN_STATUSES,
+  APPROVAL_EXECUTION_TTL_MS,
   BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
   instructionUpdateDiff,
@@ -26,7 +27,8 @@ import {
   SITE_SENDING_TOOLS,
 } from "@ella/core";
 import { urlSite } from "@ella/core/egress";
-import { approvalEffectKey } from "@ella/core/node/approval-effect-key";
+import { approvalEffectKey, approvalRequestHash } from "@ella/core/node/approval-effect-key";
+import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import { recordSecurityEvent } from "../account/security-events.js";
 import { saveApprovalRule, storedBatchActions } from "../bots/approval-settings.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
@@ -295,9 +297,17 @@ async function commitAnswerRunInput(
     throw new AnswerTooLongError();
   let approvalEffect: {
     id: string;
+    idempotencyKey: string;
     kind: string;
     request: Prisma.JsonValue;
     batchActions: Prisma.JsonValue;
+    approvalBotId: string | null;
+    approvalToolName: string | null;
+    approvalManifestVersion: number | null;
+    approvalRequestedToolName: string | null;
+    approvalRequestedManifestVersion: number | null;
+    approvalRequestHash: string | null;
+    approvalDestination: string | null;
   } | null = null;
   let editedInstructions: string | undefined;
   let editedDraft: ReturnType<typeof editOutgoingDraft>;
@@ -348,6 +358,18 @@ async function commitAnswerRunInput(
       if (run.userId !== input.answeredByUserId) return null;
       approvalUserId = input.answeredByUserId;
     }
+    if (
+      (approvalAnswer === "allow" || approvalAnswer === "always") &&
+      (!approvalEffect.approvalBotId ||
+        approvalEffect.approvalBotId !== run.botId ||
+        !approvalEffect.approvalToolName ||
+        approvalEffect.approvalManifestVersion === null ||
+        !approvalEffect.approvalRequestedToolName ||
+        approvalEffect.approvalRequestedManifestVersion === null ||
+        !approvalEffect.approvalRequestHash ||
+        !approvalEffect.approvalDestination)
+    )
+      return null;
   }
 
   // Answering the creation intro's or a daily check-in's question resumes as the user's
@@ -407,8 +429,15 @@ async function commitAnswerRunInput(
   }
 
   if (approvalAsk) {
-    if (pendingAsk.instructionUpdate) {
-      if (editedInstructions !== undefined) {
+    const allowed = approvalAnswer === "allow" || approvalAnswer === "always";
+    const approvedAt = allowed ? new Date() : undefined;
+    let approvedRequest: Prisma.InputJsonValue | undefined;
+    let approvedRequestHash = approvalEffect!.approvalRequestHash;
+    if (
+      allowed &&
+      (editedDraft || (pendingAsk.instructionUpdate && editedInstructions !== undefined))
+    ) {
+      if (pendingAsk.instructionUpdate) {
         const stored = await tx.externalEffect.findUniqueOrThrow({
           where: { id: approvalEffect!.id },
         });
@@ -419,26 +448,76 @@ async function commitAnswerRunInput(
           { table: "external_effects", column: "request", id: stored.id },
           "reject",
         );
-        await tx.externalEffect.update({
-          where: { id: approvalEffect!.id },
-          data: {
-            request: { ...request, instructions: editedInstructions } as Prisma.InputJsonObject,
-            idempotencyKey: approvalEffectKey(input.runId, approvalEffect!.kind, {
-              ...request,
-              instructions: editedInstructions,
-            }),
-          },
-        });
+        approvedRequest = {
+          ...request,
+          instructions: editedInstructions,
+        } as Prisma.InputJsonObject;
+      } else {
+        approvedRequest = editedDraft!.request as Prisma.InputJsonValue;
       }
+      approvedRequestHash = approvalRequestHash({
+        actorUserId: run.userId,
+        botId: approvalEffect!.approvalBotId!,
+        runId: input.runId,
+        toolName: approvalEffect!.approvalToolName!,
+        manifestVersion: approvalEffect!.approvalManifestVersion!,
+        requestedToolName: approvalEffect!.approvalRequestedToolName!,
+        requestedManifestVersion: approvalEffect!.approvalRequestedManifestVersion!,
+        destination: approvalEffect!.approvalDestination!,
+        request: approvedRequest,
+      });
     }
-    const allowed = approvalAnswer === "allow" || approvalAnswer === "always";
     await tx.externalEffect.update({
       where: { id: approvalEffect!.id },
       // An expired card carries a result, so a later call may ask again: nobody denied it.
       data: {
         status: allowed ? "approved" : "denied",
-        ...(editedDraft ? { request: editedDraft.request as Prisma.InputJsonValue } : {}),
+        ...(approvedRequest !== undefined
+          ? {
+              request: approvedRequest,
+              ...(pendingAsk.instructionUpdate
+                ? {
+                    idempotencyKey: approvalEffectKey(input.runId, approvalEffect!.kind, {
+                      ...(approvedRequest as Prisma.InputJsonObject),
+                    }),
+                  }
+                : {}),
+            }
+          : {}),
+        ...(allowed
+          ? {
+              approvedByUserId: input.answeredByUserId,
+              approvedAt,
+              expiresAt: new Date(approvedAt!.getTime() + APPROVAL_EXECUTION_TTL_MS),
+              ...(approvedRequestHash !== approvalEffect!.approvalRequestHash
+                ? { approvalRequestHash: approvedRequestHash }
+                : {}),
+            }
+          : {}),
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
+      },
+    });
+    // The card's answer and the effect's new state commit together: a card answered on a setup
+    // whose audit record cannot be stored leaves the effect waiting, never approved unrecorded.
+    await recordAuditEventInTransaction(tx, {
+      action: "tool.approval",
+      actor: expired
+        ? { type: "system", label: "approval expiry" }
+        : { type: "user", id: input.answeredByUserId },
+      spaceId: input.spaceId,
+      target: { type: "tool", id: approvalEffect!.kind },
+      outcome: expired ? "failure" : allowed ? "success" : "denied",
+      runId: input.runId,
+      threadId: input.threadId,
+      metadata: {
+        decision: expired ? "expired" : allowed ? "allow" : "deny",
+        effectId: approvalEffect!.id,
+        effectKey: approvalEffect!.idempotencyKey,
+        requestHash: approvedRequestHash,
+        destination: approvalEffect!.approvalDestination,
+        manifestVersion: approvalEffect!.approvalManifestVersion,
+        edited: approvedRequest !== undefined,
+        ...(approvalAnswer === "always" ? { remember: true } : {}),
       },
     });
     // "Always" on a card for a request to a site allows that site, never every site the tool can

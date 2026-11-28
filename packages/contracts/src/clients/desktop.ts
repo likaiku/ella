@@ -97,6 +97,17 @@ export interface EllaDesktopLocalModelSelection {
   model: "auto";
 }
 
+export interface EllaDesktopDiscoveredLocalModel {
+  name: string;
+  baseUrl: string;
+  models: string[];
+}
+
+export interface EllaDesktopLocalModelEndpoint {
+  deviceId: string;
+  endpointId: string;
+}
+
 export interface EllaDesktop {
   /** Optional for older desktop releases. Returns false when the native write is refused. */
   clipboard?: {
@@ -124,6 +135,10 @@ export interface EllaDesktop {
   localModels?: {
     /** Selects a detected host CLI model and restarts this app's native local stack. */
     use: (selection: EllaDesktopLocalModelSelection) => Promise<boolean>;
+    /** Discover local model servers, or check a specific loopback API address. */
+    discover?: (baseUrl?: string) => Promise<EllaDesktopDiscoveredLocalModel[]>;
+    /** Grants the active Ella account access to a local model endpoint through a native prompt. */
+    authorize?: (baseUrl: string) => Promise<EllaDesktopLocalModelEndpoint | null>;
   };
   /** Absent on older desktop releases, whose menus carry no app commands. */
   menu?: {

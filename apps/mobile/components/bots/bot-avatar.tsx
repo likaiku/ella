@@ -230,9 +230,7 @@ export const BotAvatar = memo(function BotAvatar({
         life={life}
         bodyStyle={bodyStyle}
       />
-      {clock !== "still" ? (
-        <ThinkingDots color={fillColor} size={size} life={life} />
-      ) : null}
+      {clock !== "still" ? <ThinkingDots color={fillColor} size={size} life={life} /> : null}
       {isWorking ? <WorkingDot size={size} muted={muted} /> : null}
       {muted ? <MutedBadge size={size} /> : null}
     </View>

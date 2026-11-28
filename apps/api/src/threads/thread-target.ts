@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type {
   JobPublisher,
   NotificationProvider,
@@ -48,12 +47,17 @@ import {
   withTransactionRetry,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import {
   buildSendPrompt,
   buildUserMessageBlocks,
   resolveGroupSendAttachments,
   resolveSendAttachments,
 } from "../content/artifacts.js";
+import {
+  sandboxPolicySnapshotForBot,
+  sandboxPolicySnapshotForComputer,
+} from "../sandbox/run-policy.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
 import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop.js";
@@ -495,6 +499,8 @@ export async function sendThreadMessage(
     maxAttachmentsPerMessage?: number;
     analytics?: ProductAnalytics;
     sandbox: SandboxProvider;
+    /** The provider a bot without its own computer will start on. */
+    sandboxProvider?: string;
     notifications?: NotificationProvider;
   },
   actor: Actor,
@@ -820,6 +826,10 @@ export async function sendThreadMessage(
             trigger: "user",
             clientNonce: sendRunClientNonce(input.clientNonce, message.id),
             sourceMessageId: message.id,
+            sandboxPolicySnapshot: sandboxPolicySnapshotForComputer(
+              target.bot.computer?.kind,
+              deps.sandboxProvider,
+            ),
           },
         });
         await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });
@@ -1070,6 +1080,11 @@ export async function sendThreadMessage(
             groupReplyOptional: namesNobody,
             clientNonce: sendRunClientNonce(input.clientNonce, message.id, botId),
             sourceMessageId: message.id,
+            sandboxPolicySnapshot: await sandboxPolicySnapshotForBot(
+              tx,
+              botId,
+              deps.sandboxProvider,
+            ),
           },
         });
         runs.push(run);
@@ -1135,7 +1150,7 @@ export async function sendThreadMessage(
     { id: committed.message.id, at: committed.message.createdAt },
   );
   if ("stop" in committed && committed.stop) {
-    await finishThreadStop(deps, actor, target, committed.stop);
+    await finishThreadStop(deps, actor, committed.stop);
     return sendResult(committed.message, committed.runs);
   }
   await deps.events.notify(target.threadId, committed.eventSeq).catch((error) => {

@@ -1,7 +1,7 @@
 import type { TextDirection } from "@ella/core/text-direction";
 import { textDirectionForLocale } from "@ella/core/text-direction";
 import { translate } from "@ella/core/translate";
-import { matchUiLocale } from "@ella/core/ui-locale";
+import { DEFAULT_UI_LOCALE, matchUiLocale } from "@ella/core/ui-locale";
 import { DE_MESSAGES } from "./locales/de.js";
 import { ES_MESSAGES } from "./locales/es.js";
 import { FR_MESSAGES } from "./locales/fr.js";
@@ -87,14 +87,14 @@ export function resolveDesktopLocale(
   return matchUiLocale(reported ?? systemLanguage, DESKTOP_LOCALES);
 }
 
-/** Before any server page loads: the last language the app reported, else the system's. */
+/** Before any server page loads, use the last app language or the launch default. */
 export function startDesktopLocale(
   saved: string | null,
-  systemLanguage: string | undefined,
+  fallbackLanguage: string = DEFAULT_UI_LOCALE,
 ): DesktopLocale {
   reportedLocale = isLanguageTag(saved) ? saved : null;
   writtenLocale = reportedLocale;
-  activeLocale = resolveDesktopLocale(reportedLocale, systemLanguage);
+  activeLocale = resolveDesktopLocale(reportedLocale, fallbackLanguage);
   return activeLocale;
 }
 

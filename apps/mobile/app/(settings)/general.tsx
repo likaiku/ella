@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { Alert, AppState, Platform, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeSegmentedControl } from "../../components/native/native-segmented-control";
+import { ChatBackgroundSetting } from "../../components/settings/chat-background-setting";
 import {
   SettingsGroup,
   SettingsLabel,
@@ -14,7 +15,6 @@ import {
   useStackedSettings,
 } from "../../components/settings/settings-group";
 import { currentApiBase, selectedSpaceId } from "../../lib/api/api";
-import type { MobileMe } from "../../lib/api/mobile-types";
 import { loadSessionToken } from "../../lib/api/session";
 import { errorText } from "../../lib/api/user-error";
 import {
@@ -56,7 +56,7 @@ import {
   setResponseStreamingPreference,
   subscribeResponseStreaming,
 } from "../../lib/preferences/response-streaming";
-import { accountRpcQuery, queryClient, useSave } from "../../lib/query/query";
+import { targetRpcQuery } from "../../lib/query/query";
 import { createQueuedSave } from "../../lib/query/queued-save";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
@@ -71,10 +71,8 @@ export default function General() {
   const router = useRouter();
   const styles = useThemedStyles(createSettingsPageStyles);
   const stacked = useStackedSettings();
-  // Read on every visit, so a failed read retries when the page is shown again.
-  const meRead = accountRpcQuery("me");
-  const me = useScreenQuery(meRead).data;
   const appearance = getCachedAppearancePreference();
+  const userId = useScreenQuery(targetRpcQuery(ACCOUNT_SETTINGS, "me")).data?.userId;
   const streamReplies = useSyncExternalStore(
     subscribeResponseStreaming,
     getCachedResponseStreamingEnabled,
@@ -189,8 +187,6 @@ export default function General() {
     notificationQueue.current.update(next);
   }
 
-
-
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
       <ScrollView
@@ -213,6 +209,7 @@ export default function General() {
         </View>
 
         <SettingsGroup>
+          {userId ? <ChatBackgroundSetting key={userId} userId={userId} /> : null}
           <SettingsRow
             accessibilityRole="button"
             accessibilityLabel={t`Language`}

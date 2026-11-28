@@ -205,8 +205,10 @@ projectRunView(persistedRun, durableRunEvents, childSummaries) -> RunView
 
 - Thread Stop 负责选择“会话 Run + 它启动的 helper”的产品策略。
 - 单 Run 取消负责选择“该 Run + 它的 active helper”，不能取消无关会话 Run。
-- 两者都复用 `cancelRunsInTransaction`、Computer lease 快照、`finishThreadStop` 的提交后拆除/结算能力和 `expireComputerExecutionLeases`。
-- `run.cancelled` 与状态取消同事务；取消获胜时同时保存仅含稳定引用的严格 cleanup snapshot，提交后才执行拆除。重复请求返回已有终态，不重复副作用；提交后进程崩溃由 API/worker reconciler 重放 pending cleanup，只有 Computer teardown 和 lease expiry 都成功才写 `cleanupCompletedAt`。外部清理保持 at-least-once，必须幂等；通知/publish/card/screen 失败不得跳过 teardown。
+- 两者都复用 `cancelRunsInTransaction`、Computer lease 快照、`finishRunCancellation` 的提交后拆除/结算能力和 `expireComputerExecutionLeases`。
+- Thread Stop 在取消事务内为每个被取消 Run 写入独立 `RunControlRequest` 和 cleanup snapshot；某个 Run 的 provider 清理失败不会丢失其他 Run 的持久清理依据。
+- `run.cancelled` 与状态取消同事务；取消获胜时同时保存仅含稳定引用的严格 cleanup snapshot，提交后才执行拆除。终态 Thread 通知和 Space 信号先于清理工作，provider 失败不得抑制终态通知。重复请求返回已有终态，不重复副作用；提交后进程崩溃由 API/worker reconciler 重放 pending cleanup，只有所有 Computer teardown、必要 screen release 和 lease expiry 都成功才写 `cleanupCompletedAt`；任一 provider teardown 或必要 screen release 失败时保留 Computer execution lease，防止后续 Run 抢占 screen。即使 `expiresAt` 已过，Team 与 dedicated-screen acquisition 也拒绝回收仍有 pending cancel/timeout cleanup 的租约，直到 `cleanupCompletedAt` 成功写入。外部清理保持 at-least-once，必须幂等；通知/publish/card 失败不得跳过 teardown。
+- Run claim 与 worker 释放 Computer lease 均按 Thread → Bot → Run 加锁；Computer lease acquisition 先锁 Bot，再检查当前 lease 与 pending cleanup。取消与 timeout cleanup 创建也先锁全部受影响 Thread，再按确定性顺序锁全部 Bot，最后才做终态 Run 更新、lease 快照和持久 cleanup row，避免检查 pending cleanup 与写入 cleanup row 之间被 lease acquisition 插入。cleanup 未完成时，即使租约自然过期也拒绝回收，worker 释放路径保留租约且不唤醒下一 Computer Run 或该 Thread 的等待 Run。
 - 取消获胜后，迟到的 checkpoint/event 写入由 fence 拒绝。
 
 这是控制能力重构，不改变已有父停止向 helper 传播的策略。
@@ -227,7 +229,9 @@ projectRunView(persistedRun, durableRunEvents, childSummaries) -> RunView
 - 不增加持久 `timed_out` 枚举；持久终态仍为 `failed`，API 按严格失败 payload 的 `kind: "timeout"` 投影为 `timed_out`。
 - 结构化 timeout payload 的持久化、生产失败分类接线和投影已实现；active attempt 使用从 `Run.createdAt` 计算的 abort timer，恢复扫描通过 fenced 事务终结已过期的 queued、confirmed paused、takeover 和 expired-lease 行。
 - `RUN_LIFETIME_TIMEOUT_MS` 默认六小时，最低一分钟，非法值回退默认值；API、worker 和 reconciler 使用同一配置。暂停、恢复、重试和 takeover 都不重置 origin。现有 lease expiry 仍是崩溃恢复，不是产品超时。
-- lifetime deadline 复用失败终结、Computer 清理和副作用对账路径；严格 `run_deadline_exceeded` 事件投影为 `timed_out`，持久状态仍为 `failed`。
+- lifetime deadline 复用失败终结、Computer 清理和副作用对账路径；严格 `run_deadline_exceeded` 事件投影为 `timed_out`，持久状态仍为 `failed`。durable reconciliation、active model turn 和 setup/runtime assembly 三条超时路径都先提交 pending timeout cleanup；worker 保留 Computer，缺少 settlement callback 时 fail closed，不得提前唤醒 continuation。
+- expiry 事务只提交失败终态和 pending timeout cleanup request，不创建 steering continuation，避免同一轮 queued recovery 在 provider teardown 前启动新工作。拆除成功后，`completeRunCancellationCleanup` 在 Thread → Bot → RunControlRequest 锁顺序下创建至多一个 continuation，并与 `cleanupCompletedAt`、`result.continuationRunId` 原子提交；重复/并发完成返回已存 ID。Bot 已归档时只完成清理，不启动新工作。提交后才由 settling caller `wakeRun`，通用下一 Computer 唤醒排除该 continuation，避免重复入队；丢 wake 由持久 queued row 恢复；拆除失败则 request 保持 pending、Computer execution lease 保持有效且不存在 continuation。
+- 取消或超时清理成功后，在 Thread → Bot → Run/ControlRequest 锁序之外按已提交结果唤醒下一台 Computer 的 due Run 和等待该 Bot 聊天的 routine/bot-message Run；timeout continuation 仍只由 settling caller 唤醒一次。pending cleanup 的恢复索引同时覆盖 cancel 与 timeout。
 
 ### 6.4 暂停/恢复
 
@@ -236,7 +240,7 @@ projectRunView(persistedRun, durableRunEvents, childSummaries) -> RunView
 - 新增 `Run.pausedAt DateTime?`、`Run.pauseGeneration Int @default(0)`。
 - API 暂停事务只持久化暂停请求：保持 `running` 或 `leased` 和现有 lease/fence，设置 `pausedAt` 并递增 generation。queued Run 不提供暂停，只提供取消。
 - worker 在现有 lease 检查和 runtime 安全点观察该请求。暂停不 Abort 正在发出的模型/工具调用；quiet watchdog 只 abort pause controller，Pi 在完整 model-only turn 且无 pending join/shell 等未完成工作时交出 checkpoint。
-- 收到完整 checkpoint 后，先锁 Run 并校验 Space/Thread/Bot、`running`、owner、fence 和非空 pause marker，再在同一事务保存加密 checkpoint、转 `waiting_input`、释放 lease、完成 Attempt、等待 Task 并写 v1 `run.paused`。旧 worker 被替换后返回 null，不得写 checkpoint 或事件。
+- 收到完整 checkpoint 后，先锁 Thread 再锁 Run 并校验 Space/Thread/Bot、`running`、owner、fence 和非空 pause marker，再在同一事务保存加密 checkpoint、转 `waiting_input`、释放 lease、完成 Attempt、等待 Task 并写 v1 `run.paused`。旧 worker 被替换后返回 null，不得写 checkpoint 或事件。
 - checkpoint 未提交时不得提前显示已暂停；重复请求返回同一请求结果，worker 完成后由 `runs.get` 校准。drain 中 live worker 继续续租直到确认暂停。
 - 恢复要求 `waiting_input`、非空 `pausedAt` 且 generation 完全匹配；清空 marker、按现有 `waiting_input -> queued` 路径写 v1 `run.resumed` 并唤醒。generation 不重置，下一次暂停继续递增；旧 generation 因状态/marker 已变化而失效。
 - claim、recovery lane 和 publisher 均排除带非空 `pausedAt` 的 Run。setup 为下一次 attempt 重排队或释放 takeover hold 时必须清空未确认 marker，放弃该次暂停请求，避免留下无法 resume 也无法恢复的 queued/takeover 行；只有 `leased/running` 且租约已过期的未确认暂停 marker 会被恢复流程清除，confirmed `waiting_input` 和 live 请求不变。
@@ -667,6 +671,8 @@ Workflow UI：
 - `pnpm checks`，不得修改 baseline 来掩盖新增违规。
 
 当前 B0 的全量 Type Check、仓库规则和 Build 已通过，但全仓 Lint 仍有既存诊断。首轮全量 Test 的 13 个失败已按测试夹具、环境隔离和并发超时分类并修复；第二轮 11 个失败进一步定位到 Compose 预算键漏配、Node 启动代理捕获和 smoke 单体超时，三项均已修复并定向通过。第三轮 10 个失败已分类并定向通过；第四轮剩 2 个失败，两个文件的隔离复验均已通过。P1-01 已实现严格 v1 写入校验、初始 planning writer、纯投影、Space 授权详情/事件/子 Run API 与可靠通知，修复后 8 个相关测试文件共 251 个测试通过。最新全量 Type Check 24/24、Build 7/7 和 PostgreSQL/HTTP 集成 3/3 均通过；第五轮全量 Test 仅发现 activity 测试未纳入新增可空元数据这一确定性断言失败（1 file / 1 test failed，1,856 files / 32,390 tests passed）；该测试已修正并定向 8/8 通过；第六轮全量 Test 已通过，本切片完成。
+
+P1-02 已补齐 Run 级幂等控制、取消与 child 清理、严格 v1 事件、手动重试安全、结构化失败、pause/resume fencing、产品 lifetime deadline、durable timeout cleanup 和崩溃恢复。最终证据为 24 个文件、569 个聚焦单元测试与 15 个文件、180 个串行 PostgreSQL 测试通过，44 个范围文件 Biome 无诊断；2026-11-28 全量 Type Check 24/24、仓库规则 171/171、Build 7/7 均通过。终审发现 retained Computer 在 timeout teardown 完成前仍会唤醒 chat waiter，已用失败回归复现并修正 `finishRunAttempt` 的释放判定；专项独立复审确认无新增问题。全范围独立复审确认 `run-deadlines.ts` 的 `jobs` 修复有效，除 retained-Computer 唤醒外无其他可执行回归；该唯一问题已修复，随后唤醒守卫专项复审也无新增问题。全量门禁收尾另修复了范围外 fixture/类型/共享原语阻断，并以先失败后通过的回归覆盖 Codex startup deadline、interrupt acknowledgement、终态不可变性、存活子进程检测、初始化期间取消优先级、fatal startup handler 清理、readiness 取消、CLI leader 崩溃后遗留子进程清理和 Windows 无 PID spawn 错误保留；最新 Codex 36/36、shared process-tree 9/9，合并复验 45/45，Codex 单独二次复验 36/36；local-model 3/3、desktop command 14/14 通过，两个负载敏感文件分别 2/2 与 12/12 通过。最终独立复审确认原 Windows 无 PID 清理问题已修复，并发现、修复了 readiness 测试在孙进程创建前取消的竞态；专项复审确认无剩余可执行问题，P1-02 已关闭。全仓 Lint 既存诊断、原生 Windows Job 执行、真实 provider、设备和 E2E 未验证边界保持不变。
 
 ## 13. 安全与隐私
 

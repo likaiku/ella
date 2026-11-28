@@ -20,6 +20,7 @@ import {
   holdRun,
   releaseRunHold,
 } from "../lifecycle/run-attempt.js";
+import { finishRunTimeoutCleanup } from "../lifecycle/run-cancellation-cleanup.js";
 import {
   failRunBeforeTurn,
   retryRunSetup,
@@ -108,6 +109,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
       } catch (setupError) {
         const caughtError = hold.deadlineError ?? setupError;
         if (caughtError instanceof RunDeadlineExceededError) {
+          hold.lease.retainComputer = true;
           await failRunBeforeTurn(
             hold.deps,
             run,
@@ -115,6 +117,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             { attemptId: hold.attempt.id, workerId, fence: hold.fence },
             RUN_DEADLINE_FAILURE.userSummary,
             RUN_DEADLINE_FAILURE,
+            (controlRequestId) => finishRunTimeoutCleanup(hold.deps, controlRequestId),
           );
           return;
         }

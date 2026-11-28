@@ -22,6 +22,7 @@ import {
   resolveLoginFill,
   resolveVaultCardFill,
   revealBotSecret,
+  shellCommandEnvironment,
   storeBotSecret,
 } from "../bot-secrets.js";
 import { fakeDatabase } from "../bot-secrets.test-support.js";
@@ -1454,5 +1455,40 @@ describe("moving vault values to the envelope keys", () => {
         rotate: "concurrent: newest key, the save",
       },
     });
+  });
+});
+
+describe("shellCommandEnvironment credential modes", () => {
+  const token = { name: "token", origin: "", auth: { type: "command" } } as BotSecretDestination;
+
+  it("exports a command variable for the legacy environment mode", async () => {
+    const db = encryptedDatabase();
+    await save(db, token, "fake-command-value");
+    const commandEnvironment = await shellCommandEnvironment({
+      prisma: db.prisma,
+      secretStore,
+      scope,
+      registerRedactions: vi.fn(),
+    });
+    expect(commandEnvironment).toMatchObject({
+      env: { TOKEN: "fake-command-value" },
+      used: [{ kind: "command" }],
+    });
+  });
+
+  it("keeps a broker-mode Run's value out of the sandbox and unsets its name", async () => {
+    const db = encryptedDatabase();
+    await save(db, token, "fake-command-value");
+    const registerRedactions = vi.fn();
+    const commandEnvironment = await shellCommandEnvironment({
+      prisma: db.prisma,
+      secretStore,
+      scope,
+      registerRedactions,
+      credentialsMode: "broker",
+    });
+    expect(commandEnvironment).toEqual({ env: {}, unsetEnv: ["TOKEN"], used: [] });
+    // The value still can't reach output through a file an earlier run wrote.
+    expect(registerRedactions).toHaveBeenCalledWith(expect.arrayContaining(["fake-command-value"]));
   });
 });

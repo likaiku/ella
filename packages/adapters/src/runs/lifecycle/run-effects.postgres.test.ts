@@ -3,7 +3,7 @@ import { createDb, createThreadEvents, RunHistoryWriteError, runAsSystem } from 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { withRunLease } from "../assembly/run-messages.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { claimEffect, recordEffect } from "./run-effects.js";
+import { claimEffect, completeEffect, recordEffect } from "./run-effects.js";
 
 const postgres =
   process.env.VERIFY_DATABASE === "1" && process.env.DATABASE_URL ? describe : describe.skip;
@@ -126,5 +126,113 @@ postgres("tool effects under the run lease (PostgreSQL)", () => {
 
     await sendTool(attempt("worker-2", 2), `${id}-takeover`);
     expect(send).toHaveBeenCalledWith(`${id}-takeover`);
+  });
+
+  it("commits each lifecycle record with the state change it describes", async () => {
+    const deps = attempt("worker-2", 2);
+    const seen: [string, string][] = [];
+    const recorded = await runAsSystem("agent run tool call", () =>
+      recordEffect(
+        deps,
+        run,
+        "send_fixture",
+        `${id}-staged`,
+        { to: "stage" },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        async (tx) => {
+          const effect = await tx.externalEffect.findFirstOrThrow({
+            where: { idempotencyKey: `${id}-staged` },
+          });
+          seen.push(["recorded", effect.status]);
+        },
+      ),
+    );
+
+    expect(
+      await runAsSystem("agent run tool call", () =>
+        claimEffect(deps, run.id, recorded.effect.id, "intended", undefined, async (tx) => {
+          const effect = await tx.externalEffect.findUniqueOrThrow({
+            where: { id: recorded.effect.id },
+          });
+          seen.push(["claimed", effect.status]);
+        }),
+      ),
+    ).toBe(true);
+
+    await runAsSystem("agent run tool call", async () => {
+      await completeEffect(deps, recorded.effect.id, "executing", { ok: true }, async (tx) => {
+        const effect = await tx.externalEffect.findUniqueOrThrow({
+          where: { id: recorded.effect.id },
+        });
+        seen.push(["completed", effect.status]);
+      });
+    });
+
+    expect(seen).toEqual([
+      ["recorded", "intended"],
+      ["claimed", "executing"],
+      ["completed", "completed"],
+    ]);
+  });
+
+  it("rolls the effect back when its record cannot be written", async () => {
+    const deps = attempt("worker-2", 2);
+    const unrecordable = () => Promise.reject(new Error("record store down"));
+    send.mockClear();
+
+    await expect(
+      runAsSystem("agent run tool call", () =>
+        recordEffect(
+          deps,
+          run,
+          "send_fixture",
+          `${id}-unrecorded`,
+          { to: "unrecorded" },
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          unrecordable,
+        ),
+      ),
+    ).rejects.toThrow("record store down");
+    expect(send).not.toHaveBeenCalled();
+    expect(await effectCount(`${id}-unrecorded`)).toBe(0);
+
+    const pending = await sendTool(deps, `${id}-unclaimed`);
+    await expect(
+      runAsSystem("agent run tool call", () =>
+        claimEffect(deps, run.id, pending.effect.id, "intended", undefined, unrecordable),
+      ),
+    ).rejects.toThrow("record store down");
+    expect(
+      (
+        await fixture(() =>
+          prisma.externalEffect.findUniqueOrThrow({ where: { id: pending.effect.id } }),
+        )
+      ).status,
+    ).toBe("intended");
+
+    const started = await sendTool(deps, `${id}-unsettled`);
+    expect(
+      await runAsSystem("agent run tool call", () =>
+        claimEffect(deps, run.id, started.effect.id, "intended"),
+      ),
+    ).toBe(true);
+    await expect(
+      runAsSystem("agent run tool call", () =>
+        completeEffect(deps, started.effect.id, "executing", { ok: true }, unrecordable),
+      ),
+    ).rejects.toThrow("record store down");
+    expect(
+      (
+        await fixture(() =>
+          prisma.externalEffect.findUniqueOrThrow({ where: { id: started.effect.id } }),
+        )
+      ).status,
+    ).toBe("executing");
   });
 });

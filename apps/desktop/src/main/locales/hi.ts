@@ -60,6 +60,9 @@ export const HI_MESSAGES: Record<string, string> = {
     "अपडेट पूरा नहीं हो सका। बाद में फिर से कोशिश करें।",
   "Could not reach the update server.": "अपडेट सर्वर तक नहीं पहुँच सके।",
   "Allow local computer access?": "लोकल कंप्यूटर एक्सेस की अनुमति दें?",
+  "Allow local model access?": "स्थानीय मॉडल तक पहुँच की अनुमति दें?",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host} आपके Ella खाते की बातचीत {address} पर मौजूद मॉडल सर्वर को भेज सकता है।",
   "Allow bots to use this computer?": "बॉट को इस कंप्यूटर का इस्तेमाल करने दें?",
   Cancel: "रद्द करें",
   Allow: "अनुमति दें",

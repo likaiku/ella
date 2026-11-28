@@ -37,13 +37,6 @@
   bottom: 0;
   left: 0;
 }
-.ella-bot-avatar-picture {
-  box-shadow: 0 2px 5px rgb(0 0 0 / 0.5);
-}
-.ella-bot-avatar-ring-working {
-  filter: drop-shadow(0 0 4px var(--status-working));
-}
-
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* Web type: the system font and one type scale, so sizes stay consistent and a theme can change

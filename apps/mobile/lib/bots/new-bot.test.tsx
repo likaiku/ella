@@ -137,7 +137,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   root = createRoot(container);
-  rpc.mockResolvedValue({ botAvatarSet: "organic" });
+  rpc.mockResolvedValue([]);
   askForModelBeforeFirstBot.mockResolvedValue(false);
   creating = deferred<string>();
   createInboxBot.mockImplementation(() => creating.promise);
@@ -172,7 +172,15 @@ it("creates once on a double tap, through the save's send, and holds the form me
     { input: { name: string }; send: SaveSend; spaceId?: string },
   ];
   expect(input.name).toBe("Scout");
+  expect(input).not.toHaveProperty("color");
   expect(spaceId).toBe("space-work");
+  expect(rpc).toHaveBeenCalledWith(
+    "bots/list",
+    undefined,
+    expect.objectContaining({
+      requestContext: expect.objectContaining({ headers: { "x-ella-space-id": "space-work" } }),
+    }),
+  );
   expect(button("Creating…")?.disabled).toBe(true);
   expect(container.querySelector("input")!.disabled).toBe(true);
   // The bot's requests go to the Space the screen was opened for.

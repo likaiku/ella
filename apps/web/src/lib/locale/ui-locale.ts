@@ -1,5 +1,5 @@
 import { AppLocaleSchema } from "@ella/contracts";
-import { matchUiLocale } from "@ella/core";
+import { DEFAULT_UI_LOCALE, matchUiLocale } from "@ella/core/ui-locale";
 import { readableLocalStorage } from "../preferences/stored-preference";
 
 export const UI_LOCALES = AppLocaleSchema.options;
@@ -27,8 +27,7 @@ function readEnvDefault(env: { VITE_DEFAULT_UI_LOCALE?: string } | undefined): s
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-/** The product's starting language until someone picks another in Settings. */
-export const DEFAULT_UI_LOCALE: UiLocale = "zh-CN";
+export { DEFAULT_UI_LOCALE };
 
 export type ResolveUiLocaleOptions = {
   stored?: string | null;

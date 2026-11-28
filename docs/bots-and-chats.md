@@ -57,7 +57,7 @@ can answer later.
 On web and desktop, click the bot's name at the top of the chat to open its settings. On mobile,
 tap the bot's name to open its profile, then tap **Edit** to open **Chat settings**.
 
-- **Name** and avatar: pick a shape and color, or upload an image.
+- **Name** and avatar: pick one of the eight shapes and a color.
 - **Notifications**: **When it finishes or needs input**.
 - **Open work**: the to-do list the bot keeps for itself. You can add, complete or remove items.
 - **Memory**: what the bot has written down. See [Memory](./memory.md).

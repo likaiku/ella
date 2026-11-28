@@ -1,4 +1,4 @@
-import type { BackgroundJob, JobPublisher } from "@ella/adapter-kit";
+import type { BackgroundJob, JobPublisher, SandboxProvider } from "@ella/adapter-kit";
 import { stuckWorkStatusMessages } from "@ella/core";
 import { deferred, flush } from "@ella/core/test-async";
 import type { Pool, PrismaClient, ThreadEvents } from "@ella/db";
@@ -66,6 +66,7 @@ describe("createJobReconciler", () => {
     await createJobReconciler({
       prisma,
       jobs,
+      sandbox: {} as SandboxProvider,
       reconcileRoutineRetryNotices,
       reconcileCloudAgents,
       reconcileComputerUpdates,
@@ -83,7 +84,12 @@ describe("createJobReconciler", () => {
     const { jobs, enqueue } = publisher();
     const storage = deferred();
     const reconcileHomeStorage = vi.fn(() => storage.promise);
-    const reconciler = createJobReconciler({ prisma, jobs, reconcileHomeStorage });
+    const reconciler = createJobReconciler({
+      prisma,
+      jobs,
+      sandbox: {} as SandboxProvider,
+      reconcileHomeStorage,
+    });
 
     await reconciler.reconcileOnce();
     await reconciler.reconcileOnce();
@@ -117,6 +123,7 @@ describe("createJobReconciler", () => {
     const reconciler = createJobReconciler({
       prisma: fakePrisma(),
       jobs,
+      sandbox: {} as SandboxProvider,
       leadership,
       reconcileHomeStorage,
     });
@@ -142,7 +149,12 @@ describe("createJobReconciler", () => {
     const prisma = fakePrisma([], [{ id: "routine-due", nextRunAt: new Date() }]);
     const { jobs, enqueue } = publisher();
     const reconcileChatDelivery = vi.fn(async () => undefined);
-    const reconciler = createJobReconciler({ prisma, jobs, reconcileChatDelivery });
+    const reconciler = createJobReconciler({
+      prisma,
+      jobs,
+      sandbox: {} as SandboxProvider,
+      reconcileChatDelivery,
+    });
 
     await reconciler.reconcileOnce();
     await reconciler.reconcileOnce();
@@ -168,7 +180,7 @@ describe("createJobReconciler", () => {
       ],
     );
     const { jobs, enqueue } = publisher();
-    const reconciler = createJobReconciler({ prisma, jobs });
+    const reconciler = createJobReconciler({ prisma, jobs, sandbox: {} as SandboxProvider });
 
     await reconciler.reconcileOnce();
 
@@ -228,7 +240,7 @@ describe("createJobReconciler", () => {
       },
     ] as never);
     const { jobs, enqueue } = publisher();
-    const reconciler = createJobReconciler({ prisma, jobs });
+    const reconciler = createJobReconciler({ prisma, jobs, sandbox: {} as SandboxProvider });
 
     await reconciler.reconcileOnce();
 
@@ -270,7 +282,7 @@ describe("createJobReconciler", () => {
     ] as never);
     const { jobs, enqueue } = publisher();
 
-    await createJobReconciler({ prisma, jobs }).reconcileOnce();
+    await createJobReconciler({ prisma, jobs, sandbox: {} as SandboxProvider }).reconcileOnce();
 
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -309,7 +321,7 @@ describe("createJobReconciler", () => {
     Object.assign(prisma.computerExecutionLease, { updateMany });
     const { jobs, enqueue } = publisher();
 
-    await createJobReconciler({ prisma, jobs }).reconcileOnce();
+    await createJobReconciler({ prisma, jobs, sandbox: {} as SandboxProvider }).reconcileOnce();
 
     const recovered = expect.objectContaining({
       name: "run.continue",
@@ -335,7 +347,7 @@ describe("createJobReconciler", () => {
     const { jobs, enqueue } = publisher();
     const before = Date.now();
 
-    await createJobReconciler({ prisma, jobs }).reconcileOnce();
+    await createJobReconciler({ prisma, jobs, sandbox: {} as SandboxProvider }).reconcileOnce();
 
     const cutoff = (runId: string) => {
       const job = enqueue.mock.calls
@@ -365,7 +377,7 @@ describe("createJobReconciler", () => {
     );
     const { jobs, enqueue } = publisher();
 
-    await createJobReconciler({ prisma, jobs }).reconcileOnce();
+    await createJobReconciler({ prisma, jobs, sandbox: {} as SandboxProvider }).reconcileOnce();
 
     expect(enqueue).toHaveBeenCalledWith({
       name: "computer.control-expire",
@@ -416,7 +428,10 @@ describe("createJobReconciler", () => {
       computer: { findMany: computerFindMany },
     } as unknown as PrismaClient;
     const { jobs, enqueue } = publisher();
-    const reconciler = createJobReconciler({ prisma, jobs }, { batchSize: 2, maxPagesPerPass: 1 });
+    const reconciler = createJobReconciler(
+      { prisma, jobs, sandbox: {} as SandboxProvider },
+      { batchSize: 2, maxPagesPerPass: 1 },
+    );
 
     await reconciler.reconcileOnce();
     await reconciler.reconcileOnce();
@@ -491,7 +506,10 @@ describe("createJobReconciler", () => {
       computer: { findMany: vi.fn(async () => []) },
     } as unknown as PrismaClient;
     const { jobs, enqueue } = publisher();
-    const reconciler = createJobReconciler({ prisma, jobs }, { batchSize: 2, maxPagesPerPass: 1 });
+    const reconciler = createJobReconciler(
+      { prisma, jobs, sandbox: {} as SandboxProvider },
+      { batchSize: 2, maxPagesPerPass: 1 },
+    );
 
     await reconciler.reconcileOnce();
     await reconciler.reconcileOnce();
@@ -558,7 +576,12 @@ describe("createJobReconciler", () => {
     }) as typeof prisma.routine.findMany);
     const { jobs, enqueue } = publisher();
     const auxiliary = vi.fn(async () => undefined);
-    await createJobReconciler({ prisma, jobs, reconcileCloudAgents: auxiliary }).reconcileOnce();
+    await createJobReconciler({
+      prisma,
+      jobs,
+      sandbox: {} as SandboxProvider,
+      reconcileCloudAgents: auxiliary,
+    }).reconcileOnce();
     expect(enqueue).toHaveBeenCalledTimes(1_000);
     expect(new Set(enqueue.mock.calls.map(([job]) => job.replaceKey)).size).toBe(1_000);
     expect(findMany).toHaveBeenCalledTimes(10);
@@ -579,7 +602,10 @@ describe("createJobReconciler", () => {
       return Promise.resolve(rows.filter((row) => !after || row.id > after).slice(0, 2));
     }) as typeof prisma.routine.findMany);
     const { jobs, enqueue } = publisher();
-    const reconciler = createJobReconciler({ prisma, jobs }, { batchSize: 2, maxPagesPerPass: 2 });
+    const reconciler = createJobReconciler(
+      { prisma, jobs, sandbox: {} as SandboxProvider },
+      { batchSize: 2, maxPagesPerPass: 2 },
+    );
     await reconciler.reconcileOnce();
     expect(enqueue).toHaveBeenCalledTimes(4);
     expect(prisma.computer.findMany).toHaveBeenCalledOnce();
@@ -604,7 +630,10 @@ describe("createJobReconciler", () => {
     enqueue
       .mockRejectedValueOnce(new Error("queue unavailable"))
       .mockImplementationOnce(() => pending.promise);
-    const reconciler = createJobReconciler({ prisma, jobs }, { batchSize: 2, maxPagesPerPass: 1 });
+    const reconciler = createJobReconciler(
+      { prisma, jobs, sandbox: {} as SandboxProvider },
+      { batchSize: 2, maxPagesPerPass: 1 },
+    );
     let settled = false;
     const first = reconciler.reconcileOnce().catch((error) => {
       settled = true;
@@ -631,7 +660,10 @@ describe("createJobReconciler", () => {
       tryAcquire: vi.fn(async () => true),
       release: vi.fn(async () => undefined),
     };
-    const reconciler = createJobReconciler({ prisma, jobs, leadership }, { batchSize: 1 });
+    const reconciler = createJobReconciler(
+      { prisma, jobs, sandbox: {} as SandboxProvider, leadership },
+      { batchSize: 1 },
+    );
     const first = reconciler.reconcileOnce();
     const overlap = reconciler.reconcileOnce();
     await vi.waitFor(() => expect(enqueue).toHaveBeenCalledOnce());
@@ -651,7 +683,10 @@ describe("createJobReconciler", () => {
       tryAcquire: vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false),
       release: vi.fn(),
     };
-    await createJobReconciler({ prisma, jobs, leadership }, { batchSize: 1 }).reconcileOnce();
+    await createJobReconciler(
+      { prisma, jobs, sandbox: {} as SandboxProvider, leadership },
+      { batchSize: 1 },
+    ).reconcileOnce();
     expect(enqueue).toHaveBeenCalledOnce();
     expect(leadership.tryAcquire).toHaveBeenCalledTimes(2);
   });
@@ -663,7 +698,12 @@ describe("createJobReconciler", () => {
       release: vi.fn(async () => undefined),
     };
     const { jobs, enqueue } = publisher();
-    const reconciler = createJobReconciler({ prisma, jobs, leadership });
+    const reconciler = createJobReconciler({
+      prisma,
+      jobs,
+      sandbox: {} as SandboxProvider,
+      leadership,
+    });
 
     await reconciler.reconcileOnce();
     await reconciler.stop();
@@ -709,7 +749,10 @@ describe("createJobReconciler", () => {
     const events = { notify: vi.fn() } as unknown as ThreadEvents;
     vi.mocked(returnBotMessageOutcome).mockResolvedValue(true).mockResolvedValueOnce(false);
 
-    const reconciler = createJobReconciler({ prisma, jobs, events }, { batchSize: 1 });
+    const reconciler = createJobReconciler(
+      { prisma, jobs, sandbox: {} as SandboxProvider, events },
+      { batchSize: 1 },
+    );
 
     await reconciler.reconcileOnce();
     await reconciler.reconcileOnce();
@@ -761,7 +804,12 @@ describe("createJobReconciler", () => {
     const events = { notify: vi.fn() } as unknown as ThreadEvents;
     vi.mocked(returnHelperOutcome).mockRejectedValueOnce(new Error("deadlock"));
 
-    await createJobReconciler({ prisma, jobs, events }).reconcileOnce();
+    await createJobReconciler({
+      prisma,
+      jobs,
+      sandbox: {} as SandboxProvider,
+      events,
+    }).reconcileOnce();
 
     expect(returnHelperOutcome).toHaveBeenCalledOnce();
     expect(prisma.run.updateMany).toHaveBeenCalledWith({
@@ -807,7 +855,10 @@ describe("createJobReconciler", () => {
     const events = { notify: vi.fn() } as unknown as ThreadEvents;
     vi.mocked(returnBotMessageOutcome).mockResolvedValue(true);
 
-    const reconciler = createJobReconciler({ prisma, jobs, events }, { batchSize: 1 });
+    const reconciler = createJobReconciler(
+      { prisma, jobs, sandbox: {} as SandboxProvider, events },
+      { batchSize: 1 },
+    );
     await reconciler.reconcileOnce();
 
     expect(returnBotMessageOutcome).toHaveBeenCalledWith(
@@ -853,7 +904,12 @@ describe("createJobReconciler", () => {
     const events = { notify: vi.fn() } as unknown as ThreadEvents;
     vi.mocked(returnBotMessageOutcome).mockResolvedValue(true);
 
-    await createJobReconciler({ prisma, jobs, events }).reconcileOnce();
+    await createJobReconciler({
+      prisma,
+      jobs,
+      sandbox: {} as SandboxProvider,
+      events,
+    }).reconcileOnce();
 
     expect(returnBotMessageOutcome).toHaveBeenCalledWith(
       { prisma, jobs, events },
@@ -902,7 +958,10 @@ describe("createJobReconciler", () => {
     const events = { notify: vi.fn() } as unknown as ThreadEvents;
     vi.mocked(returnBotMessageOutcome).mockResolvedValue(true);
 
-    const reconciler = createJobReconciler({ prisma, jobs, events }, { batchSize: 1 });
+    const reconciler = createJobReconciler(
+      { prisma, jobs, sandbox: {} as SandboxProvider, events },
+      { batchSize: 1 },
+    );
     await reconciler.reconcileOnce();
 
     expect(returnBotMessageOutcome).toHaveBeenCalledWith(
@@ -948,7 +1007,10 @@ describe("createJobReconciler", () => {
     const events = { notify: vi.fn() } as unknown as ThreadEvents;
     vi.mocked(returnBotMessageOutcome).mockResolvedValue(true);
 
-    const reconciler = createJobReconciler({ prisma, jobs, events }, { batchSize: 1 });
+    const reconciler = createJobReconciler(
+      { prisma, jobs, sandbox: {} as SandboxProvider, events },
+      { batchSize: 1 },
+    );
     await reconciler.reconcileOnce();
 
     expect(returnBotMessageOutcome).toHaveBeenCalledWith(
@@ -987,7 +1049,12 @@ describe("createJobReconciler", () => {
     const events = { notify: vi.fn() } as unknown as ThreadEvents;
     vi.mocked(returnBotMessageOutcome).mockResolvedValue(true);
 
-    await createJobReconciler({ prisma, jobs, events }).reconcileOnce();
+    await createJobReconciler({
+      prisma,
+      jobs,
+      sandbox: {} as SandboxProvider,
+      events,
+    }).reconcileOnce();
 
     expect(returnBotMessageOutcome).toHaveBeenCalledWith(
       { prisma, jobs, events },

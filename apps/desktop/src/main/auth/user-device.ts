@@ -9,14 +9,14 @@ import type {
   UserDevicePairRequest,
   UserDevicePairResponse,
 } from "@ella/contracts";
-import {
-  USER_DEVICE_PAIR_PATH,
-  USER_DEVICE_PATH,
-  USER_DEVICE_SESSION_PATH,
-} from "@ella/contracts";
+import { USER_DEVICE_PAIR_PATH, USER_DEVICE_PATH, USER_DEVICE_SESSION_PATH } from "@ella/contracts";
 import { secureHttpOrigin } from "@ella/contracts/network-host";
 import { bestEffort } from "@ella/logging";
 import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
+import type {
+  LocalModelDevice,
+  LocalModelDeviceScope,
+} from "../this-computer/local-model-access.js";
 
 export interface DeviceTokenCipher {
   available(): Promise<boolean>;
@@ -149,18 +149,23 @@ export function createUserDeviceAccess(deps: {
   /** Optional screen setup follows the persisted consent, including consent asked by a bot. */
   prepareAccess?: (valid: () => boolean) => Promise<void>;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
+  resolveLocalModelEndpoint?: (
+    device: LocalModelDeviceScope,
+    endpointId: string,
+  ) => Promise<string | null>;
   connect: (
     origin: string,
     token: string,
     events: {
       onRevoked: UserDeviceClientOptions["onRevoked"];
       authorize: () => Promise<boolean>;
+      resolveLocalModelEndpoint?: UserDeviceClientOptions["resolveLocalModelEndpoint"];
     },
   ) => { close(): void; cancelAll(): void };
 }) {
   let current: string | null = null;
   let generation = 0;
-  let client: { origin: string; close(): void; cancelAll(): void } | undefined;
+  let client: { origin: string; token: string; close(): void; cancelAll(): void } | undefined;
   const paired = new Map<string, Omit<PairedDevice, "token">>();
   const consent = new Map<string, SavedConsent | null>();
   /** Bumped on every consent change, so a prompt answered after one is ignored. */
@@ -184,6 +189,7 @@ export function createUserDeviceAccess(deps: {
     disconnect();
     const active = {
       origin,
+      token,
       close: () => connection.close(),
       cancelAll: () => connection.cancelAll(),
     };
@@ -208,6 +214,24 @@ export function createUserDeviceAccess(deps: {
         if (current === origin) void pair();
       },
       authorize: () => authorize(origin),
+      resolveLocalModelEndpoint: deps.resolveLocalModelEndpoint
+        ? async (endpointId) => {
+            const device = paired.get(origin);
+            if (!device?.deviceId || !device.userId || client !== active || current !== origin)
+              return null;
+            const baseUrl = await deps.resolveLocalModelEndpoint?.(
+              {
+                origin,
+                deviceId: device.deviceId,
+                userId: device.userId,
+              },
+              endpointId,
+            );
+            return client === active && current === origin && paired.get(origin) === device
+              ? (baseUrl ?? null)
+              : null;
+          }
+        : undefined,
     });
     client = active;
   }
@@ -427,6 +451,23 @@ export function createUserDeviceAccess(deps: {
     },
     /** Pairs the current server when it is not paired yet, e.g. once the person signs in. */
     pair,
+    async localModelDevice(origin: string): Promise<LocalModelDevice | null> {
+      if (current !== origin) return null;
+      await pairOnce(origin);
+      const active = client;
+      const device = paired.get(origin);
+      if (active?.origin !== origin || !device?.deviceId || !device.userId) return null;
+      const isCurrent = () =>
+        current === origin && client === active && paired.get(origin) === device;
+      const verify = async () =>
+        isCurrent() && (await requestTie(origin, active.token)) && isCurrent();
+      if (!(await verify())) return null;
+      return {
+        scope: { origin, deviceId: device.deviceId, userId: device.userId },
+        isCurrent,
+        verify,
+      };
+    },
     state(origin: string): Omit<EllaDesktopDevice, "name"> | null {
       if (origin !== current) return null;
       return { deviceId: paired.get(origin)?.deviceId ?? null, allowed: isAllowed(origin) };

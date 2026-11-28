@@ -18,26 +18,17 @@ const avatars = new Map<string, { key: string; avatar: Promise<RenderedAvatar | 
 
 async function renderAvatar(bot: { id: string; color: string; avatarSet?: string | null }) {
   const source = notificationAvatarSource(bot);
-  const comma = source.indexOf(",");
-  const drawn = source.startsWith("data:image/svg+xml,");
-  const bytes = drawn
-    ? Buffer.from(decodeURIComponent(source.slice(comma + 1)))
-    : Buffer.from(source.slice(comma + 1), "base64");
+  const bytes = Buffer.from(decodeURIComponent(source.slice(source.indexOf(",") + 1)));
   const { default: sharp } = await import("sharp");
-  const image = sharp(bytes, { limitInputPixels: 16_777_216 }).rotate();
-  // A drawn avatar is two-tone art, which JPEG quality 30 softens around every edge. A small
-  // palette PNG stays sharp within the same payload budget; saved photos keep JPEG.
-  const encode = (size: number) => {
-    const resized = image
+  const image = sharp(bytes);
+  // A small palette keeps the two-tone art sharp within the payload budget.
+  const encode = (size: number) =>
+    image
       .clone()
       .resize(size, size, { fit: "cover" })
-      .flatten({ background: "white" });
-    return (
-      drawn
-        ? resized.png({ palette: true, colours: 16, effort: 10 })
-        : resized.jpeg({ quality: 30, mozjpeg: true })
-    ).toBuffer();
-  };
+      .flatten({ background: "white" })
+      .png({ palette: true, colours: 16, effort: 10 })
+      .toBuffer();
   const fits = async (sizes: number[]) => {
     for (const size of sizes) {
       const avatar = await encode(size);
@@ -46,10 +37,6 @@ async function renderAvatar(bot: { id: string; color: string; avatarSet?: string
     return undefined;
   };
   const avatar = await fits(AVATAR_SIZES);
-  // Only the 120px candidate can differ from `avatar`; a smaller fallback would repeat it
-  // byte for byte, and the identity below omits an equal one. A photo reaches the 120px
-  // candidate as JPEG when one fits the budget; a detailed photo that cannot keeps the
-  // thumbnail, since no harder encoding fits the budget at that detail.
   const avatarLarge = await fits([LARGE_AVATAR_SIDE]);
   return { avatar, avatarLarge };
 }
@@ -61,9 +48,7 @@ export async function notificationIdentity(bot: {
   color: string;
   avatarSet?: string | null;
 }) {
-  const key = createHash("sha256")
-    .update(`${bot.avatarSet ?? ""}\n${bot.color}`)
-    .digest("base64url");
+  const key = createHash("sha256").update(bot.color).digest("base64url");
   let cached = avatars.get(bot.id);
   if (cached?.key !== key) {
     cached = {

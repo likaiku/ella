@@ -31,6 +31,7 @@ import {
   cloudflareModelConfigMessage,
   cloudflareProviderEnv,
 } from "../../models/endpoints/cloudflare-ai-gateway.js";
+import { createLocalDeviceModelFetch } from "../../models/endpoints/local-device-model-fetch.js";
 import { assertAllowedOpenAiCompatibleUrl } from "../../models/endpoints/openai-compatible-url.js";
 import {
   kickModelCredentialRefresh,
@@ -272,6 +273,7 @@ async function resolveModelKeyMaterial(
   apiProtocol?: AgentRunRequest["model"]["apiProtocol"];
   headers?: Record<string, string>;
   allowPrivateEndpoint?: boolean;
+  localDeviceFetch?: typeof fetch;
   cacheCapabilities?: AgentRunRequest["model"]["cacheCapabilities"];
   contextWindow?: number;
   reasoning?: boolean;
@@ -359,14 +361,32 @@ async function resolveModelKeyMaterial(
       const oauth = resolved.secret.kind === "oauth" ? resolved.secret.credential : undefined;
       const baseUrl =
         resolved.secret.kind === "openai_compatible" ? resolved.secret.baseUrl : undefined;
+      const localDevice =
+        resolved.secret.kind === "openai_compatible" ? resolved.secret.localDevice : undefined;
+      let localDeviceFetch: typeof fetch | undefined;
+      if (localDevice) {
+        if (!deps.userDevices || !baseUrl) {
+          throw new UnavailableModelForAuthError(
+            "Open the paired desktop app to use this local model.",
+          );
+        }
+        localDeviceFetch = createLocalDeviceModelFetch(
+          deps.userDevices,
+          userId,
+          localDevice,
+          baseUrl,
+        );
+      }
       // Recheck operator configuration for saved private connections on every run.
-      const allowPrivateEndpoint = baseUrl ? deps.mcpAllowPrivateEndpoint === true : undefined;
+      const allowPrivateEndpoint = baseUrl
+        ? !localDevice && deps.mcpAllowPrivateEndpoint === true
+        : undefined;
       if (baseUrl) {
         try {
           // The public gate stays with the request-time fetch guard.
           assertAllowedOpenAiCompatibleUrl(baseUrl, {
             allowPublic: true,
-            allowPrivate: allowPrivateEndpoint,
+            allowPrivate: Boolean(localDeviceFetch) || allowPrivateEndpoint,
           });
         } catch (error) {
           throw new UnavailableModelForAuthError((error as Error).message);
@@ -397,6 +417,7 @@ async function resolveModelKeyMaterial(
           resolved.secret.kind === "openai_compatible" ? resolved.secret.apiProtocol : undefined,
         headers: resolved.secret.kind === "openai_compatible" ? resolved.secret.headers : undefined,
         allowPrivateEndpoint,
+        localDeviceFetch,
         cacheCapabilities:
           resolved.secret.kind !== "oauth" ? resolved.secret.cacheCapabilities : undefined,
         contextWindow: settings.contextWindow ?? liveCodex?.contextWindow,
@@ -470,6 +491,7 @@ export function resolvedModelRunFields(
     apiProtocol: resolved.apiProtocol,
     headers: resolved.headers,
     allowPrivateEndpoint: resolved.allowPrivateEndpoint,
+    ...(resolved.localDeviceFetch ? { localDeviceFetch: resolved.localDeviceFetch } : {}),
     cacheCapabilities: resolved.cacheCapabilities,
     contextWindow: resolved.contextWindow,
     reasoning: resolved.reasoning,

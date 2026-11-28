@@ -61,7 +61,8 @@ afterEach(() => {
 });
 
 it("uses a ready local agent through the desktop bridge and restarts the stack", async () => {
-  vi.stubGlobal("ellaDesktop", { localModels: { use: vi.fn(async () => true) } });
+  const useModel = vi.fn(async () => true);
+  vi.stubGlobal("ellaDesktop", { localModels: { use: useModel } });
   client.localAgents.list.mockResolvedValue(report([codexReady]));
   const container = await render();
   await until(() => expect(container.textContent).toContain("Codex"));
@@ -73,7 +74,7 @@ it("uses a ready local agent through the desktop bridge and restarts the stack",
   await act(async () => use?.click());
 
   await until(() =>
-    expect(globalThis.ellaDesktop?.localModels?.use).toHaveBeenCalledWith({
+    expect(useModel).toHaveBeenCalledWith({
       provider: "codex-cli",
       model: "auto",
     }),

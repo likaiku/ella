@@ -1,5 +1,11 @@
-import type { AgentToolExecutionObserver, ConnectorCall } from "@ella/adapter-kit";
+import type {
+  AgentToolExecutionObserver,
+  ConnectorCall,
+  RunToolPolicySnapshot,
+  ToolApprovalRequestBinding,
+} from "@ella/adapter-kit";
 import {
+  APPROVED_ACTION_NOT_RUN_ERROR,
   approvalModeFromPreference,
   batchActions,
   clicksBeforeTyping,
@@ -21,8 +27,19 @@ import {
   toolRequiresExplicitApproval,
 } from "@ella/core";
 import { normalizedHttpUrl, urlSite } from "@ella/core/egress";
-import { approvalEffectKey, toolEffectIdempotencyKey } from "@ella/core/node/approval-effect-key";
-import { runSecretKind } from "@ella/db";
+import {
+  approvalEffectKey,
+  approvalRequestHash,
+  toolEffectIdempotencyKey,
+} from "@ella/core/node/approval-effect-key";
+import type { AuditEventInput, Prisma } from "@ella/db";
+import {
+  APPROVAL_EXPIRED_RESULT,
+  RunToolPolicyError,
+  readRunToolPolicy,
+  recordAuditEventInTransaction,
+  runSecretKind,
+} from "@ella/db";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
   approvalActionName,
@@ -32,9 +49,11 @@ import {
 import {
   boundDirectApprovalDetails,
   DENIED_ACTION_ERROR,
+  isTerminatingReplyResult,
   resolveDuplicateEffectGate,
   settleUncertainEffect,
   uncertainEffectResult,
+  validateApprovedEffectBinding,
 } from "../../approvals/approval-effect.js";
 import { scheduleApprovalExpiry } from "../../approvals/approval-expiry.js";
 import {
@@ -72,13 +91,21 @@ import {
 import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { refusal } from "../turn/tool-refusal.js";
-import { auditToolCall } from "./run-tool-audit.js";
+import type { ToolAuditContext } from "./run-tool-audit.js";
+import {
+  AuditUnavailableError,
+  auditToolCall,
+  auditToolDecision,
+  isAuditUnavailable,
+  toolAuditEventInput,
+} from "./run-tool-audit.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import { USER_COMPUTER_TOOLS, userComputerGate } from "./run-tools-user-computer.js";
+import { evaluateToolPolicy } from "./tool-policy.js";
 
 export type AppliedEffect = Awaited<ReturnType<typeof recordEffect>>;
 
@@ -93,6 +120,9 @@ export interface ToolCall {
   readonly effectKey: string;
   /** The effect recorded for this call. Read-only tools that need no approval have none. */
   readonly applied: AppliedEffect | undefined;
+  readonly approvalBinding: ToolApprovalRequestBinding | undefined;
+  /** Identity of the policy decision behind this call, for its decision and completion rows. */
+  readonly audit?: ToolAuditContext;
   readonly nextApprovedTool: string | undefined;
   /** A gated call that policy or the reviewer allowed without asking. */
   readonly bypassApproval: boolean;
@@ -126,10 +156,9 @@ export async function gateToolCall(
   observer: AgentToolExecutionObserver | undefined,
 ): Promise<GateOutcome> {
   const { deps, run, runId, context } = ctx;
-  const { name, executionId, connectorCall, resolvedTool, nextApprovedTool, approvedEffectKey } =
-    request;
+  const { name, executionId, resolvedTool, nextApprovedTool, approvedEffectKey } = request;
   const { replayEffectToolName } = request;
-  let { args, effectRequest } = request;
+  let { args, effectRequest, connectorCall } = request;
   const viaConnector = !BUILTIN_AGENT_TOOL_NAMES.has(name);
   // Declared effect of the operation this call dispatches (installed API method and
   // flag). Install config is immutable per route resource, so it cannot drift before
@@ -177,7 +206,137 @@ export async function gateToolCall(
   if (fetchUrl) {
     args = httpWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
+    connectorCall = { ...connectorCall, args };
   }
+  const policyTool = resolvedTool ?? ctx.tools.offered.find((tool) => tool.name === name);
+  const manifest = policyTool?.manifest;
+  if (!manifest)
+    return { result: refusal("tool_policy_denied", `${name} has no valid tool policy manifest.`) };
+  let snapshot: RunToolPolicySnapshot;
+  try {
+    snapshot = readRunToolPolicy(
+      run.policySnapshot,
+      { table: "runs", column: "policySnapshot", id: runId },
+      run,
+      ctx.bot.id,
+    );
+  } catch (error) {
+    if (!(error instanceof RunToolPolicyError)) throw error;
+    await auditToolCall(
+      ctx,
+      name,
+      "denied",
+      { reason: "tool_policy_snapshot_invalid" },
+      undefined,
+      { manifestVersion: manifest.manifestVersion, decision: "deny" },
+    );
+    return {
+      result: refusal(
+        "tool_policy_denied",
+        `${name} is not permitted because this run's tool policy snapshot is invalid. Don't retry; tell the user.`,
+      ),
+    };
+  }
+  const policy = evaluateToolPolicy(snapshot, {
+    toolName: name,
+    manifestVersion: manifest.manifestVersion,
+    provenance: manifest.provenance,
+    risk: manifest.risk,
+    effect: manifest.effect,
+    destinations: manifest.destinations,
+    destinationAlternatives: manifest.destinationAlternatives,
+    args,
+    route: connectorCall.route,
+    connectorKind,
+    site: fetchSite,
+    control: catalogControlRead ? "catalog_read" : undefined,
+  });
+  // The canonical digest of what the model asked for, before any approval binds it: it names the
+  // request in every audit row without repeating its arguments.
+  const requestHash = approvalRequestHash({
+    actorUserId: run.userId,
+    botId: ctx.bot.id,
+    runId,
+    toolName: name,
+    manifestVersion: manifest.manifestVersion,
+    requestedToolName: request.requestedName,
+    requestedManifestVersion: request.requestedManifestVersion,
+    destination: policy.destination,
+    request: effectRequest,
+  });
+  const policyAudit: ToolAuditContext = {
+    policyVersion: snapshot.policyVersion,
+    manifestVersion: manifest.manifestVersion,
+    requestHash,
+    destination: policy.destination,
+  };
+  if (policy.decision === "deny") {
+    await auditToolCall(ctx, name, "denied", { reason: policy.reasonCode }, undefined, {
+      ...policyAudit,
+      decision: "deny",
+    });
+    return {
+      result: refusal(
+        "tool_policy_denied",
+        policy.reasonCode === "approval_rule"
+          ? `${name} is blocked in this space. Don't try it another way; tell the user it's blocked.`
+          : `${name} is not permitted by this run's tool policy (${policy.reasonCode}). Don't retry; tell the user.`,
+      ),
+    };
+  }
+  const policyAsk = policy.decision === "ask";
+  const replay = request.approvalReplay;
+  if (
+    replay &&
+    (replay.botId !== ctx.bot.id ||
+      replay.manifestVersion !== manifest.manifestVersion ||
+      replay.destination !== policy.destination ||
+      (!replay.pathRemapped &&
+        (replay.toolName !== name ||
+          replay.requestedToolName !== request.requestedName ||
+          replay.requestedManifestVersion !== request.requestedManifestVersion)))
+  ) {
+    await auditToolCall(ctx, name, "denied", { reason: "approval_binding_mismatch" }, undefined, {
+      ...policyAudit,
+      decision: "deny",
+    });
+    return {
+      result: { error: `${APPROVED_ACTION_NOT_RUN_ERROR} Approval binding mismatch.` },
+      replayed: true,
+    };
+  }
+  const boundToolName = replay?.toolName ?? name;
+  const boundManifestVersion = replay?.manifestVersion ?? manifest.manifestVersion;
+  const boundRequestedToolName = replay?.requestedToolName ?? request.requestedName;
+  const boundRequestedManifestVersion =
+    replay?.requestedManifestVersion ?? request.requestedManifestVersion;
+  const approvalBinding = {
+    actorUserId: run.userId,
+    botId: ctx.bot.id,
+    toolName: boundToolName,
+    manifestVersion: boundManifestVersion,
+    requestedToolName: boundRequestedToolName,
+    requestedManifestVersion: boundRequestedManifestVersion,
+    requestHash: replay
+      ? approvalRequestHash({
+          actorUserId: run.userId,
+          botId: ctx.bot.id,
+          runId,
+          toolName: boundToolName,
+          manifestVersion: boundManifestVersion,
+          requestedToolName: boundRequestedToolName,
+          requestedManifestVersion: boundRequestedManifestVersion,
+          destination: policy.destination,
+          request: effectRequest,
+        })
+      : requestHash,
+    destination: policy.destination,
+  };
+  const boundAudit: ToolAuditContext = {
+    ...policyAudit,
+    manifestVersion: boundManifestVersion,
+    requestHash: approvalBinding.requestHash,
+  };
   const connectorTrusts = connectorTrustKeys(
     batch?.actions,
     connectorCall.route,
@@ -295,6 +454,7 @@ export async function gateToolCall(
   // Saved logins that ask first require the owner on every use, like saved cards.
   const paying = Boolean(purchase) || Boolean(cardUse) || Boolean(loginUse);
   const requiresApprovalByDefault =
+    policyAsk ||
     request.heldForApproval ||
     paying ||
     unattendedWatch ||
@@ -310,12 +470,14 @@ export async function gateToolCall(
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
   const gated = requiresApprovalByDefault || reviewOnly;
   // In Ask and Auto these ask a person every time, whatever started the run.
-  const mandatoryInAnyRun = paying || unattendedWatch || toolRequiresExplicitApproval(name);
+  const mandatoryInAnyRun =
+    policyAsk || paying || unattendedWatch || toolRequiresExplicitApproval(name);
   // Outside text may have asked for these, so an Always allow rule saved for calls the owner asked
   // for does not skip them; they still go through the approval mode.
   const ignoresAllowRules = routineWrittenAfterOutside || request.ignoresAllowRules;
   // No allow rule skips these, and without them the tool needs no approval, so "Always allow"
-  // on their card would save a rule that never takes effect.
+  // on their card would save a rule that never takes effect. A policy ask is itself a saved
+  // require_approval rule, which "Always allow" replaces.
   const asksEveryTime =
     (unattendedWatch || scheduleNamesNewSite || routineAddsEvents || ignoresAllowRules) &&
     !toolRequiresApproval(name, viaConnector);
@@ -391,9 +553,14 @@ export async function gateToolCall(
         purchase: paying,
       });
   if (plan === "deny") {
-    await auditToolCall(ctx, name, "denied", {
-      reason: approvalResolved.decision === "deny" ? "rule" : "never_asks",
-    });
+    await auditToolCall(
+      ctx,
+      name,
+      "denied",
+      { reason: approvalResolved.decision === "deny" ? "rule" : "never_asks" },
+      undefined,
+      { ...boundAudit, decision: "deny" },
+    );
     return {
       result: refusal(
         "approval_denied",
@@ -416,7 +583,10 @@ export async function gateToolCall(
     };
     const refused = await pagePaymentPrecheck(deps.prisma, spender, spends);
     if (refused) {
-      await auditToolCall(ctx, name, "denied", { reason: "spending_limit" });
+      await auditToolCall(ctx, name, "denied", { reason: "spending_limit" }, undefined, {
+        ...boundAudit,
+        decision: "deny",
+      });
       return { result: refusal("spending_limit", refused) };
     }
   }
@@ -442,18 +612,27 @@ export async function gateToolCall(
           args,
           executionId,
           approvedEffectKey,
+          policy.destination,
         );
   // An approved replay claims the row the user approved. A derived key can differ
   // (another call's occurrence count), which would ask again and strand the approval.
   const effectKey =
     approvedEffectKey ??
     (usesApprovalKey && occurrence === 0
-      ? approvalEffectKey(runId, replayEffectToolName, args)
-      : toolEffectIdempotencyKey(runId, replayEffectToolName, args, occurrence));
+      ? approvalEffectKey(runId, replayEffectToolName, args, policy.destination)
+      : toolEffectIdempotencyKey(
+          runId,
+          replayEffectToolName,
+          args,
+          occurrence,
+          policy.destination,
+        ));
   // Connector read-only hints must not bypass approval, review, or replay decisions.
   // A fetch to a new site is gated like any action, so it needs an effect to approve.
+  const writeStage = toolStageWriter(ctx, name, boundAudit, effectKey);
   const applied =
     READ_ONLY_AGENT_TOOLS.has(name) &&
+    !policyAsk &&
     plan === "allow" &&
     siteGate !== "new" &&
     nextApprovedTool !== name &&
@@ -468,6 +647,8 @@ export async function gateToolCall(
           executionId,
           ctx.state.effects.consumedIds,
           batch && (batch.complete ? batch.actions : []),
+          approvalBinding,
+          (tx) => writeStage(tx, "tool.requested"),
         );
 
   // Refuse a repeat of a tool the user denied earlier in this run. Refusals carry a result,
@@ -557,6 +738,25 @@ export async function gateToolCall(
     gateDecision = "ask";
   }
   if (context.signal.aborted) return { result: pauseForApproval(ctx) };
+  if (policyAsk) gateDecision = "ask";
+  // The frozen policy decided this call; record it before the card or the handler sees it. An
+  // installed audit store that refuses the write refuses the call: a side effect must not run
+  // while its decision could not be recorded.
+  if (applied) {
+    const audited = await auditToolDecision(ctx, name, {
+      ...boundAudit,
+      effectKey,
+      decision: gateDecision,
+      effectId: applied.effect.id,
+    });
+    if (audited === "failed")
+      return {
+        result: refusal(
+          "audit_unavailable",
+          `${name} was not run because its audit record could not be stored. Don't retry; tell the user.`,
+        ),
+      };
+  }
 
   const needsApproval = gateDecision === "ask";
   const call = createToolCall(ctx, {
@@ -567,6 +767,8 @@ export async function gateToolCall(
     connectorCall,
     effectKey,
     applied,
+    approvalBinding,
+    audit: boundAudit,
     nextApprovedTool,
     bypassApproval: gateDecision === "allow" && gated,
     spend: spends,
@@ -585,6 +787,24 @@ export async function gateToolCall(
   };
 
   if (applied?.duplicate) {
+    if (applied.effect.status === "approved") {
+      const invalid = validateApprovedEffectBinding(applied.effect, approvalBinding);
+      if (invalid) {
+        await auditToolCall(ctx, name, "denied", { reason: `approval_${invalid}` }, undefined, {
+          ...boundAudit,
+          decision: "deny",
+        });
+        return {
+          result:
+            invalid === "expired"
+              ? APPROVAL_EXPIRED_RESULT
+              : {
+                  error: `${APPROVED_ACTION_NOT_RUN_ERROR} Approval ${invalid.replaceAll("_", " ")}.`,
+                },
+          replayed: true,
+        };
+      }
+    }
     const gate = resolveDuplicateEffectGate(applied.effect, name);
     if (gate.action === "return") {
       if (name === "request_secret") {
@@ -679,35 +899,117 @@ function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalFor
   return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;
 }
 
+/**
+ * The writer of one call's lifecycle stages. Every stage commits in the transaction that moves
+ * the call's effect, so a stage that cannot be recorded rolls that move back with it.
+ */
+function toolStageWriter(
+  ctx: RunContext,
+  name: string,
+  details: ToolAuditContext | undefined,
+  effectKey: string,
+  effectId?: string,
+): (
+  tx: Prisma.TransactionClient,
+  action: string,
+  outcome?: "success" | "failure",
+  extra?: AuditEventInput["metadata"],
+) => Promise<void> {
+  return async (tx, action, outcome = "success", extra = {}) => {
+    try {
+      await recordAuditEventInTransaction(
+        tx,
+        toolAuditEventInput(
+          ctx,
+          action,
+          name,
+          outcome,
+          {
+            ...details,
+            effectKey,
+            effectId,
+          },
+          extra,
+        ),
+      );
+    } catch (error) {
+      throw new AuditUnavailableError(`${name}: ${action} could not be recorded`, { cause: error });
+    }
+  };
+}
+
 function createToolCall(
   ctx: RunContext,
   fields: Omit<ToolCall, "claimedEffect" | "persistEffectResult" | "finish" | "claimOrReturn">,
 ): ToolCall {
   const { deps } = ctx;
-  const { name, args, applied } = fields;
+  const { name, args, applied, approvalBinding } = fields;
+  const writeStage = toolStageWriter(ctx, name, fields.audit, fields.effectKey, applied?.effect.id);
+  let startedAt: number | undefined;
   const call: ToolCall = {
     ...fields,
     claimedEffect: false,
-    persistEffectResult: (result) =>
-      applied
-        ? completeEffect(
-            deps,
-            applied.effect.id,
-            call.claimedEffect ? "executing" : "intended",
-            result,
-          )
-        : Promise.resolve(true),
+    persistEffectResult: (result) => {
+      if (!applied) return Promise.resolve(true);
+      // A handler's error result settles the effect too, but as a failure.
+      const failed =
+        (typeof result === "object" && result !== null && "error" in result) ||
+        isTerminatingReplyResult(result);
+      return completeEffect(
+        deps,
+        applied.effect.id,
+        call.claimedEffect ? "executing" : "intended",
+        result,
+        (tx) =>
+          writeStage(
+            tx,
+            failed ? "tool.failed" : "tool.completed",
+            failed ? "failure" : "success",
+            startedAt === undefined
+              ? undefined
+              : { durationMs: Math.max(0, Date.now() - startedAt) },
+          ),
+      );
+    },
     finish: async (result) =>
       (await call.persistEffectResult(result)) ? result : uncertainEffectResult(name, args),
     claimOrReturn: async (from) => {
-      if (await claimEffect(deps, ctx.runId, applied!.effect.id, from)) {
+      let claimed = false;
+      try {
+        claimed = await claimEffect(
+          deps,
+          ctx.runId,
+          applied!.effect.id,
+          from,
+          approvalBinding,
+          (tx) => writeStage(tx, "tool.started"),
+        );
+      } catch (error) {
+        if (isAuditUnavailable(error))
+          return refusal(
+            "audit_unavailable",
+            `${name} was not run because its audit record could not be stored. Don't retry; tell the user.`,
+          );
+        throw error;
+      }
+      if (claimed) {
         call.claimedEffect = true;
+        startedAt = Date.now();
         return undefined;
       }
       const current = await deps.prisma.externalEffect.findUnique({
         where: { id: applied!.effect.id },
       });
       if (current) {
+        if (from === "approved" && current.status === "approved") {
+          const invalid = validateApprovedEffectBinding(current, approvalBinding!);
+          if (invalid)
+            return invalid === "expired"
+              ? APPROVAL_EXPIRED_RESULT
+              : {
+                  error: `${APPROVED_ACTION_NOT_RUN_ERROR} Approval ${invalid.replaceAll("_", " ")}.`,
+                };
+        }
         const retryGate = resolveDuplicateEffectGate(current, name);
         if (retryGate.action === "return") return retryGate.result;
         if (retryGate.action === "uncertain") {

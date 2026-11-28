@@ -404,7 +404,17 @@ export function routinesRoutes(ctx: RouterContext) {
                   select: { id: true },
                 })
               : null;
-            return existing ?? createRoutineTestRun(tx, context.actor, target, prompt, nonce);
+            return (
+              existing ??
+              createRoutineTestRun(
+                tx,
+                context.actor,
+                target,
+                prompt,
+                nonce,
+                deps.env.sandboxProvider,
+              )
+            );
           });
         } catch (error) {
           const existing = await findExisting();

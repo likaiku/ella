@@ -32,6 +32,7 @@ import {
   holdComputerExecutionLeaseForTakeover,
   provisionComputer,
   releaseComputerExecutionLease,
+  releaseRunComputerExecutionLease,
   renewComputerExecutionLease,
   replaceComputer,
   screenLeaseIdForRun,
@@ -2559,6 +2560,36 @@ describe("Team Computer wake", () => {
 });
 
 describe("computer execution leases", () => {
+  it.each([true, false])(
+    "keeps a run lease when cancellation cleanup is pending: %s",
+    async (pending) => {
+      const queries: string[] = [];
+      const updateMany = vi.fn(async () => ({ count: 1 }));
+      const prisma = transactional({
+        $queryRaw: vi.fn(async (query: TemplateStringsArray) => {
+          const sql = query.join("");
+          queries.push(sql);
+          return [{ id: sql.includes("FROM threads") ? "thread-1" : "row-1" }];
+        }),
+        runControlRequest: {
+          findFirst: vi.fn(async () => (pending ? { id: "control-1" } : null)),
+        },
+        computerExecutionLease: { updateMany },
+      });
+      const lease = { computerId: "computer-1", botId: "bot-1", runId: "run-1", fence: 1 };
+
+      await expect(releaseRunComputerExecutionLease(prisma, lease, "thread-1")).resolves.toBe(
+        !pending,
+      );
+      expect(queries).toEqual([
+        expect.stringContaining("FROM threads"),
+        expect.stringContaining("FROM bots"),
+        expect.stringContaining("FROM runs"),
+      ]);
+      expect(updateMany).toHaveBeenCalledTimes(pending ? 0 : 1);
+    },
+  );
+
   it("leaves dedicated serialization to the screen lease", async () => {
     const prisma = leasePrisma({ scope: "dedicated" });
 
@@ -2647,7 +2678,13 @@ describe("computer execution leases", () => {
       computer: {
         findUniqueOrThrow: vi.fn().mockResolvedValue({ scope: "team", state: "running" }),
       },
-      computerExecutionLease: { create, updateMany, updateManyAndReturn },
+      computerExecutionLease: {
+        findUnique: vi.fn().mockResolvedValue({ runId: "run-1" }),
+        create,
+        updateMany,
+        updateManyAndReturn,
+      },
+      runControlRequest: { findFirst: vi.fn().mockResolvedValue(null) },
     };
     const prisma = {
       ...client,
@@ -2787,6 +2824,7 @@ describe("computer execution leases", () => {
       task: { updateMany: vi.fn() },
       secret: { deleteMany: vi.fn() },
       computerExecutionLease: {
+        findUnique: vi.fn().mockResolvedValue({ runId: lease.runId }),
         updateMany: vi.fn().mockImplementation(async ({ data }) => {
           lease.expiresAt = data.expiresAt;
           return { count: 1 };
@@ -2800,6 +2838,7 @@ describe("computer execution leases", () => {
         }),
         create,
       },
+      runControlRequest: { findFirst: vi.fn().mockResolvedValue(null) },
       computer: {
         findUniqueOrThrow: vi.fn().mockResolvedValue({ scope: "team", state: "running" }),
         updateMany: vi.fn(),
@@ -2956,6 +2995,7 @@ describe("computer execution leases", () => {
         updateManyAndReturn,
         create: vi.fn(),
       },
+      runControlRequest: { findFirst: vi.fn().mockResolvedValue(null) },
       run: {
         update: vi.fn().mockResolvedValue({}),
         aggregate: vi.fn(),
@@ -2996,11 +3036,13 @@ describe("computer execution leases", () => {
           .mockResolvedValueOnce([{ id: "computer-1", scope: "dedicated" }])
           .mockResolvedValueOnce([{ id: "run-resumed-card" }]),
         computerExecutionLease: {
+          findUnique: vi.fn().mockResolvedValue(null),
           updateManyAndReturn: vi.fn().mockResolvedValue(live ? [] : [{ fence: 8 }]),
           create: vi
             .fn()
             .mockRejectedValue(Object.assign(new Error("lease exists"), { code: "P2002" })),
         },
+        runControlRequest: { findFirst: vi.fn().mockResolvedValue(null) },
         run: {
           update: vi.fn().mockResolvedValue({}),
           aggregate: vi.fn().mockResolvedValue({ _max: { leaseFence: 2 } }),
@@ -3042,9 +3084,11 @@ describe("computer execution leases", () => {
         .mockResolvedValueOnce([{ id: "run-1" }])
         .mockResolvedValueOnce([]),
       computerExecutionLease: {
+        findUnique: vi.fn().mockResolvedValue(null),
         updateManyAndReturn: vi.fn().mockResolvedValue([{ fence: 3 }]),
         create: vi.fn(),
       },
+      runControlRequest: { findFirst: vi.fn().mockResolvedValue(null) },
       run: { aggregate: vi.fn(), update: vi.fn(async () => ({})) },
     };
     const conflict = Object.assign(new Error("write conflict"), { code: "P2034" });
@@ -3157,11 +3201,20 @@ function leasePrisma(options: {
     state: "running",
   });
   const queryRaw = vi.fn().mockResolvedValue([{ id: "run-1" }]);
+  const findLease = vi.fn().mockResolvedValue(options.reclaim ? { runId: "run-1" } : null);
+  const findPendingCleanup = vi.fn().mockResolvedValue(null);
   const client = {
     $queryRaw: queryRaw,
     run: { update: vi.fn().mockResolvedValue({}) },
     computer: { findUniqueOrThrow },
-    computerExecutionLease: { updateManyAndReturn, create, updateMany, deleteMany },
+    computerExecutionLease: {
+      findUnique: findLease,
+      updateManyAndReturn,
+      create,
+      updateMany,
+      deleteMany,
+    },
+    runControlRequest: { findFirst: findPendingCleanup },
   };
   return {
     client: {
@@ -3174,6 +3227,8 @@ function leasePrisma(options: {
     create,
     deleteMany,
     findUniqueOrThrow,
+    findLease,
+    findPendingCleanup,
   };
 }
 

@@ -4846,16 +4846,42 @@ describe("stopThreadRuns", () => {
       yield { type: "exit", code: 0 };
     });
     let nextEventSeq = 0;
+    const lockOrder: string[] = [];
     const transaction = {
       externalEffect: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       user: { findMany: vi.fn().mockResolvedValue([]) },
       spaceMember: { count: vi.fn().mockResolvedValue(1) },
       $executeRaw: vi.fn(async () => 0),
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async (query: TemplateStringsArray | { sql: string }) => {
+        const sql = "sql" in query ? query.sql : query.join("");
+        lockOrder.push(sql);
+        return sql.includes("FROM bots")
+          ? [
+              { id: "bot-a", archivedAt: null },
+              { id: "bot-b", archivedAt: null },
+            ]
+          : [];
+      }),
       thread: {
         update: vi.fn(async () => ({ nextEventSeq: ++nextEventSeq })),
       },
       message: { findMany: vi.fn(async () => []) },
+      runControlRequest: {
+        create: vi.fn(async ({ data }: { data: { runId: string } }) => ({ id: data.runId })),
+        findFirst: vi.fn(async ({ where }: { where: { id: string } }) => ({
+          id: where.id,
+          runId: where.id,
+          action: "cancel",
+          result: { runId: where.id, status: "cancelled" },
+          cleanupCompletedAt: null,
+          run: {
+            botId: where.id === "run-a" ? "bot-a" : "bot-b",
+            threadId: "thread-1",
+            spaceId: "workspace-1",
+          },
+        })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
       run: {
         findMany: vi.fn().mockResolvedValue([
           {
@@ -4883,10 +4909,13 @@ describe("stopThreadRuns", () => {
             routine: null,
           },
         ]),
-        updateManyAndReturn: vi.fn().mockResolvedValue([
-          { id: "run-a", botId: "bot-a", threadId: "thread-1" },
-          { id: "run-b", botId: "bot-b", threadId: "thread-1" },
-        ]),
+        updateManyAndReturn: vi.fn().mockImplementation(async () => {
+          lockOrder.push("terminal run update");
+          return [
+            { id: "run-a", botId: "bot-a", threadId: "thread-1" },
+            { id: "run-b", botId: "bot-b", threadId: "thread-1" },
+          ];
+        }),
         findUnique: vi.fn().mockResolvedValue({ status: "cancelled" }),
       },
       attempt: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
@@ -4927,6 +4956,7 @@ describe("stopThreadRuns", () => {
       computerExecutionLease: {
         updateMany: vi.fn().mockResolvedValue({ count: 2 }),
       },
+      run: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null) },
     } as unknown as PrismaClient;
     const actor = {
       spaceId: "workspace-1",
@@ -4946,11 +4976,22 @@ describe("stopThreadRuns", () => {
         prisma,
         sandbox: { releaseScreen, execute } as unknown as SandboxProvider,
         events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
+        jobs: { enqueue: vi.fn().mockResolvedValue(undefined) },
       },
       actor,
       target,
     );
 
+    expect(transaction.runControlRequest.create).toHaveBeenCalledTimes(2);
+    expect(transaction.runControlRequest.updateMany).toHaveBeenCalledTimes(2);
+    const terminalUpdate = lockOrder.indexOf("terminal run update");
+    const botLock = lockOrder
+      .slice(0, terminalUpdate)
+      .findIndex((query) => query.includes("FROM bots"));
+    expect(botLock).toBeGreaterThan(
+      lockOrder.slice(0, terminalUpdate).findIndex((query) => query.includes("FROM threads")),
+    );
+    expect(botLock).toBeLessThan(terminalUpdate);
     expect(transaction.computerExecutionLease.findMany).toHaveBeenCalledWith({
       where: { runId: { in: ["run-a", "run-b"] } },
       select: { computerId: true, botId: true, runId: true, fence: true },
@@ -4994,10 +5035,13 @@ describe("stopThreadRuns", () => {
       }),
     );
     expect(prisma.computer.findMany).not.toHaveBeenCalled();
-    expect(prisma.computerExecutionLease.updateMany).toHaveBeenCalledWith({
-      where: { runId: { in: ["run-a", "run-b"] } },
-      data: { expiresAt: new Date(0) },
-    });
+    expect(prisma.computerExecutionLease.updateMany).toHaveBeenCalledTimes(2);
+    for (const runId of ["run-a", "run-b"]) {
+      expect(prisma.computerExecutionLease.updateMany).toHaveBeenCalledWith({
+        where: { runId: { in: [runId] } },
+        data: { expiresAt: new Date(0) },
+      });
+    }
   });
 
   it("writes a run.cancelled event per cancelled run ahead of the progress purge", async () => {
@@ -5011,11 +5055,35 @@ describe("stopThreadRuns", () => {
       user: { findMany: vi.fn().mockResolvedValue([]) },
       spaceMember: { count: vi.fn().mockResolvedValue(1) },
       $executeRaw: vi.fn(async () => 0),
-      $queryRaw: vi.fn(),
+      $queryRaw: vi.fn(async (query: TemplateStringsArray | { sql: string }) => {
+        const sql = "sql" in query ? query.sql : query.join("");
+        return sql.includes("FROM bots")
+          ? [
+              { id: "bot-a", archivedAt: null },
+              { id: "bot-b", archivedAt: null },
+            ]
+          : [];
+      }),
       thread: {
         update: vi.fn(async () => ({ nextEventSeq: ++nextEventSeq })),
       },
       message: { findMany: vi.fn(async () => []) },
+      runControlRequest: {
+        create: vi.fn(async ({ data }: { data: { runId: string } }) => ({ id: data.runId })),
+        findFirst: vi.fn(async ({ where }: { where: { id: string } }) => ({
+          id: where.id,
+          runId: where.id,
+          action: "cancel",
+          result: { runId: where.id, status: "cancelled" },
+          cleanupCompletedAt: null,
+          run: {
+            botId: where.id === "run-a" ? "bot-a" : "bot-b",
+            threadId: "thread-1",
+            spaceId: "workspace-1",
+          },
+        })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
       run: {
         findMany: vi.fn().mockResolvedValue([
           {
@@ -5086,6 +5154,7 @@ describe("stopThreadRuns", () => {
       ),
       computer: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
       computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
+      run: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null) },
       // No event delegate: a post-commit progress delete would throw here.
     } as unknown as PrismaClient;
     const notify = vi.fn().mockResolvedValue(undefined);
@@ -5107,6 +5176,7 @@ describe("stopThreadRuns", () => {
         prisma,
         sandbox: {} as SandboxProvider,
         events: { notify } as never,
+        jobs: { enqueue: vi.fn().mockResolvedValue(undefined) },
       },
       actor,
       target,
@@ -5154,6 +5224,8 @@ describe("stopThreadRuns", () => {
         runId: { in: ["run-a", "run-b"] },
       },
     });
+    expect(transaction.runControlRequest.create).toHaveBeenCalledTimes(2);
+    expect(transaction.runControlRequest.updateMany).toHaveBeenCalledTimes(2);
     expect(notify).toHaveBeenCalledWith("thread-1", 3);
     // A stopped run never resumes to read a waiting secret answer.
     expect(transaction.secret.deleteMany).toHaveBeenCalledWith({
@@ -5215,6 +5287,7 @@ describe("stopThreadRuns", () => {
         prisma,
         sandbox: {} as SandboxProvider,
         events: { notify } as never,
+        jobs: { enqueue: vi.fn().mockResolvedValue(undefined) },
       },
       actor,
       target,
@@ -5251,6 +5324,7 @@ describe("stopThreadRuns", () => {
         prisma,
         sandbox: {} as SandboxProvider,
         events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
+        jobs: { enqueue: vi.fn().mockResolvedValue(undefined) },
       },
       { spaceId: "workspace-1", userId: "user-1" } as Actor,
       {

@@ -178,6 +178,28 @@ export function resolveStartupTarget(input: {
   return { kind: "app", url: ELLA_CLOUD_URL, source: "cloud" };
 }
 
+export function isMacFirstLaunchTarget(
+  target: StartupTarget,
+  platform: NodeJS.Platform,
+): target is Extract<StartupTarget, { kind: "app" }> & { source: "cloud" | "default" } {
+  return (
+    platform === "darwin" &&
+    target.kind === "app" &&
+    (target.source === "cloud" || target.source === "default")
+  );
+}
+
+/** Start on sign-in even when the deployed web root sends a new visitor to registration. */
+export function startupDocumentUrl(
+  target: Extract<StartupTarget, { kind: "app" }>,
+  platform: NodeJS.Platform,
+): string {
+  if (isMacFirstLaunchTarget(target, platform)) {
+    return new URL("/sign-in", target.url).href;
+  }
+  return target.url;
+}
+
 /** Turns a network failure into something a person can act on. */
 export function probeFailureMessage(error: unknown): string {
   const name = error instanceof Error ? error.name : "";

@@ -31,6 +31,8 @@ import {
   loadComputerOwnerSettings,
   loadComputerProviderSelection,
 } from "./configured-sandbox.js";
+import { withSandboxPolicy } from "./policy-enforcing-sandbox.js";
+import { createRunSandboxPolicyResolver } from "./run-sandbox-policy-resolver.js";
 import type { SandboxProviderOptions } from "./sandbox-factory.js";
 import { createSandboxProvider } from "./sandbox-factory.js";
 
@@ -47,9 +49,16 @@ export async function createRunSandbox(
   },
 ): Promise<SandboxProvider> {
   const base = await createBaseRunSandbox(kind, opts);
+  const enforce = (provider: SandboxProvider) =>
+    opts.prisma && kind !== "fake"
+      ? withSandboxPolicy(
+          provider,
+          createRunSandboxPolicyResolver(opts.prisma, kind),
+        )
+      : provider;
   // With the database at hand, Settings can send computers elsewhere: an admin's choice for
   // everyone, or an account's own provider.
-  if (!opts.prisma || !opts.secrets || kind === "desktop" || kind === "fake") return base;
+  if (!opts.prisma || !opts.secrets || kind === "desktop" || kind === "fake") return enforce(base);
   const { prisma, secrets } = opts;
   const configured = new ConfiguredSandbox(
     base,
@@ -68,7 +77,7 @@ export async function createRunSandbox(
   await configured
     .refresh()
     .catch((error) => getLogger().warn("computer_provider.load_failed", { error }));
-  return configured;
+  return enforce(configured);
 }
 
 async function createBaseRunSandbox(

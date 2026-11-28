@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
 import { BOT_COLORS } from "@ella/contracts";
+import { expect, test } from "@playwright/test";
 import { captureScreenshot } from "../helpers/helpers";
 
 test.use({ viewport: { width: 1260, height: 1000 } });
@@ -33,8 +33,8 @@ test("renders the real logo in every requested pose in both themes", async ({ pa
         ),
       );
     expect(smallAnimations).toEqual([]);
-    await expect(page.locator(".ella-bot-avatar-picture img")).toBeVisible();
-    await expect(page.locator(".ella-shape-avatar")).toBeVisible();
+    await expect(page.locator(".ella-bot-avatar img")).toHaveCount(0);
+    await expect(page.locator(".ella-shape-avatar").first()).toBeVisible();
     await captureScreenshot(page, testInfo, `logo-avatar-study-${theme}`);
   }
   expect(errors).toEqual([]);

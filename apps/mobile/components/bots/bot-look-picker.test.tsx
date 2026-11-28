@@ -105,7 +105,6 @@ function render(props: Partial<Parameters<typeof BotLookPicker>[0]> = {}) {
       createElement(BotLookPicker, {
         value: "#F97316::shape_2",
         identity: "bot-1",
-        avatarSet: "organic",
         onChange: vi.fn(),
         ...props,
       }),

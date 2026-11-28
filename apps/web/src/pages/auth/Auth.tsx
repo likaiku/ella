@@ -7,13 +7,13 @@ import {
   suggestEmailCorrection,
 } from "@ella/core";
 import {
+  BotAvatar,
   Button,
   Input,
   InputOTP,
   InputOTPGroup,
   InputOTPSlot,
   Label,
-  LogoAvatar,
 } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ChevronLeft } from "lucide-react";
@@ -708,10 +708,9 @@ export function AuthFrame({
         >
           {leading ? <div className="mb-4 self-start">{leading}</div> : null}
           <div className={surface ? "flex w-full flex-col items-center" : "contents"}>
-            <LogoAvatar
+            <BotAvatar
               size={74}
-              avatarValue={BOT_COLOR_LIST.find((color) => color.id === "orange")?.hex}
-              motion={false}
+              color={`${BOT_COLOR_LIST.find((color) => color.id === "orange")?.hex}::shape_0`}
             />
             <h1
               aria-live="polite"

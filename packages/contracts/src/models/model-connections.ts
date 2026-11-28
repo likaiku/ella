@@ -112,6 +112,13 @@ export const ModelApiProtocolSchema = z.enum([
 ]);
 export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
 
+/** An endpoint the owner approved on a specific paired desktop. */
+export const LocalModelDeviceSchema = z.object({
+  deviceId: Id.max(128),
+  endpointId: z.uuid(),
+});
+export type LocalModelDevice = z.infer<typeof LocalModelDeviceSchema>;
+
 export const ModelCredentialSchema = z.object({
   preserveModelOrder: z.boolean().optional(),
   /** Computed space preference order; credentials themselves remain newest first. */
@@ -124,6 +131,7 @@ export const ModelCredentialSchema = z.object({
   isDefault: z.boolean(),
   headerNames: z.array(z.string()).optional(),
   baseUrl: z.string().optional(),
+  localDevice: LocalModelDeviceSchema.optional(),
   /** The hosted service at `baseUrl`, when it is one the catalog offers by name. */
   endpointName: z.string().optional(),
   apiProtocol: ModelApiProtocolSchema.optional(),
@@ -298,6 +306,7 @@ export const ModelConnectInputSchema = z
     zeroDataRetention: z.boolean().optional(),
     headers: ModelHeadersSchema.optional(),
     baseUrl: z.string().optional(),
+    localDevice: LocalModelDeviceSchema.optional(),
     apiProtocol: ModelApiProtocolSchema.optional(),
     label: z.string().optional(),
     /**
@@ -351,6 +360,13 @@ export const ModelConnectInputSchema = z
         });
       }
       return;
+    }
+    if (value.localDevice) {
+      ctx.addIssue({
+        code: "custom",
+        message: "A paired device requires a compatible model connection",
+        path: ["localDevice"],
+      });
     }
     const apiKey = value.apiKey?.trim() ?? "";
     if (apiKey.length > 0 && apiKey.length < 8) {

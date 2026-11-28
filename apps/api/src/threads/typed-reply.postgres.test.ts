@@ -114,6 +114,30 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
       ),
     );
   }
+  it("freezes the server-resolved sandbox policy when it starts the run", async () => {
+    const result = await runAsTenant(actor, () =>
+      sendThreadMessage(
+        {
+          prisma,
+          sandbox: {} as never,
+          events: { notify } as never,
+          jobs: { enqueue } as never,
+          sandboxProvider: "docker",
+        },
+        actor,
+        privateTarget(),
+        { text: "Hello", mentions: [], clientNonce: randomUUID() },
+      ),
+    );
+    const run = await system.run.findUniqueOrThrow({ where: { id: result.runId! } });
+    expect(run.sandboxPolicySnapshot).toMatchObject({
+      policyVersion: 1,
+      profile: "standard",
+      providerKind: "docker",
+      isolation: "persistent",
+      capturedAt: expect.any(String),
+    });
+  });
   it.each(["bot", "group"] as const)(
     "refuses a %s chat message in a Space that is being deleted",
     async (kind) => {
@@ -588,6 +612,13 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           kind: "send_email",
           status: "intended",
           request: originalRequest,
+          approvalBotId: botId,
+          approvalToolName: "send_email",
+          approvalManifestVersion: 1,
+          approvalRequestedToolName: "send_email",
+          approvalRequestedManifestVersion: 1,
+          approvalRequestHash: "fixture-request-hash",
+          approvalDestination: "sam@example.test",
         },
       });
       const answer = (value: string) =>

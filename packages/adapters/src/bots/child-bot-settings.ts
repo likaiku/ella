@@ -95,11 +95,7 @@ export async function prepareChildBotUpdate(
   if (child.id === run.botId) return { error: "Change your own settings without bot_id." };
   let color: string | undefined;
   if (argumentGiven(args.color)) {
-    const avatar = await resolveUpdateBotAvatar({
-      color: args.color,
-      sourceImageArtifactIds: [],
-      loadArtifact: async () => null,
-    });
+    const avatar = resolveUpdateBotAvatar(args.color);
     if ("error" in avatar) return avatar;
     color = avatar.color;
   }
@@ -247,11 +243,7 @@ export async function updateChildBot(
     patch = parsed.patch;
   }
   if (argumentGiven(args.color)) {
-    const avatar = await resolveUpdateBotAvatar({
-      color: args.color,
-      sourceImageArtifactIds: [],
-      loadArtifact: async () => null,
-    });
+    const avatar = resolveUpdateBotAvatar(args.color);
     if ("error" in avatar) return avatar;
     patch.color = avatar.color;
   }

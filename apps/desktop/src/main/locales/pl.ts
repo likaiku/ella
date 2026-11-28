@@ -67,6 +67,9 @@ export const PL_MESSAGES: Record<string, string> = {
 
   // Computer access
   "Allow local computer access?": "Zezwolić na dostęp do lokalnego komputera?",
+  "Allow local model access?": "Zezwolić na dostęp do lokalnego modelu?",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host} może wysyłać rozmowy z Twojego konta Ella na serwer modeli pod adresem {address}.",
   "Allow bots to use this computer?": "Zezwolić botom na korzystanie z tego komputera?",
   Cancel: "Anuluj",
   Allow: "Zezwól",

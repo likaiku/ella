@@ -1,5 +1,6 @@
 import type { ConnectorTool } from "@ella/adapter-kit";
 import { UNAVAILABLE_TOOL } from "../mcp/mcp-connector.tool-definition.js";
+import { integrationToolManifest } from "../tools/connector-tool-manifest.js";
 
 /** Stand-in for an installed source whose tools could not be listed, so the model can say
  * why instead of concluding the source is not installed. */
@@ -23,6 +24,7 @@ export function unavailableInstalledTool(
     description: `The installed source "${catalogGroup}" is available to you but could not be reached right now, so none of its tools can be used on this turn. Reason: ${brief}. Tell the user it is temporarily unavailable rather than saying it is not installed. Calling this tool only returns an error.`,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     readOnly: true,
+    manifest: integrationToolManifest(install.id, UNAVAILABLE_TOOL),
     route: {
       connectorId: "installed",
       resourceId: install.id,

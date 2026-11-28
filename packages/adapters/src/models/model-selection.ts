@@ -51,6 +51,7 @@ import {
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
 } from "./endpoints/openai-compatible-url.js";
+import { normalizeLocalModelBaseUrl } from "./local-model-endpoint.js";
 import type { modelCredentialDto } from "./model-connect.js";
 import { compatibleModelThinkingLevels } from "./model-connect.js";
 import {
@@ -717,7 +718,9 @@ export async function hasReadyModelCredential(
     reads,
   );
   if (!secret || (secret.kind === "oauth" && secret.reconnectRequired)) return false;
-  if (secret.kind === "openai_compatible") {
+  if (secret.kind === "openai_compatible" && secret.localDevice) {
+    if (!normalizeLocalModelBaseUrl(secret.baseUrl)) return false;
+  } else if (secret.kind === "openai_compatible") {
     try {
       const url = assertAllowedOpenAiCompatibleUrl(secret.baseUrl, {
         allowPrivate: resolution.allowPrivateEndpoint === true,

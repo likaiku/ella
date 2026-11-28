@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   approvalEffectKey,
+  approvalRequestHash,
   isToolEffectIdempotencyKey,
   legacyScopedToolEffectIdempotencyKey,
   stableJsonValue,
@@ -46,6 +47,41 @@ describe("approvalEffectKey", () => {
   });
 });
 
+describe("approvalRequestHash", () => {
+  it("binds the canonical request to its owner, bot, run, tool version and destination", () => {
+    const request = {
+      actorUserId: "user-1",
+      botId: "bot-1",
+      runId: "run-1",
+      toolName: "write_file",
+      manifestVersion: 1,
+      requestedToolName: "write_file",
+      requestedManifestVersion: 1,
+      destination: "workspace/notes.md",
+      request: { path: "notes.md", content: "private draft" },
+    };
+    const hash = approvalRequestHash(request);
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(hash).not.toContain("private draft");
+    expect(
+      approvalRequestHash({ ...request, request: { content: "private draft", path: "notes.md" } }),
+    ).toBe(hash);
+    for (const changed of [
+      { ...request, actorUserId: "user-2" },
+      { ...request, botId: "bot-2" },
+      { ...request, runId: "run-2" },
+      { ...request, toolName: "shell" },
+      { ...request, manifestVersion: 2 },
+      { ...request, requestedToolName: "installed_execute_tool" },
+      { ...request, requestedManifestVersion: 2 },
+      { ...request, destination: "workspace/other.md" },
+      { ...request, request: { path: "notes.md", content: "changed" } },
+    ]) {
+      expect(approvalRequestHash(changed)).not.toBe(hash);
+    }
+  });
+});
+
 describe("toolEffectIdempotencyKey", () => {
   it("scopes effects to run, tool, and args without the model tool-call id", () => {
     const write = { path: "a.txt", content: "one" };
@@ -68,6 +104,31 @@ describe("toolEffectIdempotencyKey", () => {
       }),
     );
     expect(toolEffectIdempotencyKey("run-1", "write_file", write)).not.toContain("call_0");
+  });
+
+  it("separates identical calls to different resolved destinations and revisions", () => {
+    const args = { query: "same" };
+    const first = toolEffectIdempotencyKey("run-1", "installed_execute_tool", args, 0, "api/a@1");
+    const otherResource = toolEffectIdempotencyKey(
+      "run-1",
+      "installed_execute_tool",
+      args,
+      0,
+      "api/b@1",
+    );
+    const changedRevision = toolEffectIdempotencyKey(
+      "run-1",
+      "installed_execute_tool",
+      args,
+      0,
+      "api/a@2",
+    );
+    expect(first).not.toBe(otherResource);
+    expect(first).not.toBe(changedRevision);
+    expect(first).toBe(
+      toolEffectIdempotencyKey("run-1", "installed_execute_tool", args, 0, "api/a@1"),
+    );
+    expect(isToolEffectIdempotencyKey(`${first}:1`, "run-1", "installed_execute_tool")).toBe(true);
   });
 
   it("is stable across replay when the model assigns a new tool-call id", () => {

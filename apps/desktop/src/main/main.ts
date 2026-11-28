@@ -34,19 +34,23 @@ import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js"
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import type { IpcCaller } from "./ipc/ipc.js";
 import { handleIpc, sentFrom } from "./ipc/ipc.js";
+import { openServerOnFirstLaunch } from "./setup/cloud-startup.js";
 import { installServerHeaders } from "./setup/server-request-headers.js";
+import type { StartupTarget } from "./setup/setup-config.js";
 import {
   buildDefaultServerUrl,
   configuredServerOrigin,
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
   isEllaHealth,
+  isMacFirstLaunchTarget,
   managedLocalOpenUrl,
   maySendDesktopStackToken,
   normalizeServerUrl,
   probeFailureMessage,
   readProbeJson,
   resolveStartupTarget,
+  startupDocumentUrl,
 } from "./setup/setup-config.js";
 import {
   clearSetup,
@@ -90,6 +94,7 @@ import {
   screenDriverInstaller,
   screenDriverRelease,
 } from "./this-computer/host-screen.js";
+import { registerLocalModelIpc } from "./this-computer/local-model-ipc.js";
 import {
   createLocalComputerChoice,
   saveLocalComputerHost,
@@ -372,17 +377,21 @@ function restoreLocalSignup(window: BrowserWindow) {
     allowLocalSignupIn(window.webContents.session, true),
   );
 }
-async function openAppOnce(targetUrl: string, switching: boolean) {
+async function openAppOnce(
+  targetUrl: string,
+  switching: boolean,
+  onFailure?: (message: string) => void,
+) {
   const managedLocal =
     desktop.currentSetup?.mode === "new" && targetUrl === desktop.localStack.webUrl();
   desktop.hostComputer?.activate(managedLocal);
-  const target = await resolveSessionForTarget(targetUrl);
-  configureHeaderSession(target.value);
-  // A failed switch must leave telemetry with the window that remains selected.
-  if (desktop.mainWindow === null) activateDesktopMonitoring(targetUrl, target.value);
   const previous = desktop.mainWindow;
   let win: BrowserWindow | null = null;
   try {
+    const target = await resolveSessionForTarget(targetUrl);
+    configureHeaderSession(target.value);
+    // A failed switch must leave telemetry with the window that remains selected.
+    if (previous === null) activateDesktopMonitoring(targetUrl, target.value);
     await allowLocalSignupIn(target.value, managedLocal);
     const documentError = await probeDocument(targetUrl);
     if (documentError !== null) throw documentError;
@@ -434,12 +443,52 @@ async function openAppOnce(targetUrl: string, switching: boolean) {
     // Show the setup window BEFORE destroying the failed one: on Windows/Linux,
     // destroying the last window fires "window-all-closed" -> app.quit() before
     // showSetupWindow() runs, so the app silently exits instead of showing this error.
-    showSetupWindow(
-      t("Could not open that server. {detail}", { detail: openFailureDetail(error) }),
-    );
+    const detail = openFailureDetail(error);
+    if (onFailure) onFailure(detail);
+    else showSetupWindow(t("Could not open that server. {detail}", { detail }));
     if (win !== null && !win.isDestroyed()) win.destroy();
     return false;
   }
+}
+async function openMacFirstLaunch(target: Extract<StartupTarget, { kind: "app" }>) {
+  const action = await openServerOnFirstLaunch(
+    async () => {
+      const reachability = await probeServer(
+        target.url,
+        undefined,
+        undefined,
+        target.source === "default",
+      );
+      if (!reachability.ok) return reachability;
+      if (desktop.quitting || desktop.setupWindow !== null) return { ok: false };
+
+      let error: string | undefined;
+      const opened = await appOpener.open(startupDocumentUrl(target, process.platform), {
+        onFailure: (detail) => {
+          error = detail;
+        },
+      });
+      if (opened) commitPendingAppSwitch();
+      return { ok: opened, error };
+    },
+    async (detail) => {
+      const { response } = await dialog.showMessageBox({
+        type: "warning",
+        message: target.source === "cloud" ? "Ella Cloud" : new URL(target.url).host,
+        detail,
+        buttons: [t("Retry"), t("Change Ella Server…"), t("Quit")],
+        defaultId: 0,
+        cancelId: 2,
+        noLink: true,
+      });
+      if (response === 0) return "retry";
+      return response === 1 ? "change-server" : "quit";
+    },
+    () => desktop.quitting || desktop.setupWindow !== null,
+  );
+  if (desktop.quitting) return;
+  if (action === "change-server") showSetupWindow();
+  if (action === "quit") app.quit();
 }
 function syncHostComputerAccess() {
   desktop.hostComputer?.activate(
@@ -589,7 +638,9 @@ app.whenReady().then(async () => {
   const userDataDir = app.getPath("userData");
   startDesktopLocale(
     await readUiLocale(userDataDir),
-    app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
+    process.platform === "darwin"
+      ? undefined
+      : (app.getPreferredSystemLanguages()[0] ?? app.getLocale()),
   );
   desktop.desktopUpdater = new DesktopUpdateController(
     updaterEnvironment,
@@ -679,6 +730,7 @@ app.whenReady().then(async () => {
   } catch {
     /* Local access fails closed; Docker remains available. */
   }
+  const resolveLocalModelEndpoint = registerLocalModelIpc(userDataDir, () => desktop.userDevices);
   desktop.userDevices = createUserDeviceAccess({
     userDataDir,
     cipher: deviceTokenCipher(),
@@ -688,6 +740,7 @@ app.whenReady().then(async () => {
         process.platform === "win32" || process.platform === "linux" ? process.platform : "darwin",
     }),
     confirm: (host) => confirmRemoteComputerAccess(host),
+    resolveLocalModelEndpoint,
     prepareAccess: prepareComputerAccess,
     // The app window's session carries the sign-in for that server; the token never reaches it.
     fetch: (url, init) =>
@@ -1040,6 +1093,14 @@ app.whenReady().then(async () => {
   });
 
   // Register before startup awaits so macOS dock clicks during probe/open are handled.
+  const firstLaunchTarget = isMacFirstLaunchTarget(target, process.platform) ? target : undefined;
+  let firstLaunch: Promise<void> | undefined;
+  function openFirstLaunch(target: Extract<StartupTarget, { kind: "app" }>) {
+    firstLaunch ??= openMacFirstLaunch(target).finally(() => {
+      firstLaunch = undefined;
+    });
+    return firstLaunch;
+  }
   app.on("activate", () => {
     if (desktop.setupWindow !== null && !desktop.setupWindow.isDestroyed()) {
       desktop.setupWindow.show();
@@ -1052,9 +1113,12 @@ app.whenReady().then(async () => {
       desktop.mainWindow.focus();
       return;
     }
-    if (appOpener.busy()) return;
-    if (desktop.currentTargetUrl === null) showSetupWindow(desktop.setupError);
-    else
+    if (appOpener.busy() || firstLaunch) return;
+    if (desktop.currentTargetUrl === null) {
+      if (firstLaunchTarget)
+        void bestEffort("open first-launch server", openFirstLaunch(firstLaunchTarget));
+      else showSetupWindow(desktop.setupError);
+    } else
       void appOpener.open(desktop.currentTargetUrl).then((opened) => {
         if (opened) commitPendingAppSwitch();
       });
@@ -1062,6 +1126,8 @@ app.whenReady().then(async () => {
 
   if (target.kind === "setup") {
     showSetupWindow();
+  } else if (firstLaunchTarget) {
+    await openFirstLaunch(firstLaunchTarget);
   } else if (target.source === "saved" && desktop.currentSetup?.mode === "new") {
     const managedUrl = managedLocalOpenUrl(target.url, desktop.localStack.webUrl());
     const managedStackReady =
@@ -1090,7 +1156,6 @@ app.whenReady().then(async () => {
         destroySetupWindow();
       }
     } else {
-      // An unreachable first-launch Cloud lands in setup, where the other servers are.
       showSetupWindow(
         target.source === "saved"
           ? t("Could not reconnect to the saved server. {detail}", {

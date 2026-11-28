@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type { Me, SettingsScope, ThinkingLevel } from "@ella/contracts";
 import {
   modelConnectionNames,
@@ -19,6 +18,7 @@ import {
 } from "@ella/core";
 import { fetchFresh } from "@ella/core/query";
 import { localizeModelEntry } from "@ella/i18n/model-provider";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
@@ -370,7 +370,11 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     const form = formRevisionRef.current;
     const stillSelected = () => form === formRevisionRef.current;
     try {
-      const saved = await rpc.models.connect({ ...input, surface: analyticsSurface() });
+      const saved = await rpc.models.connect({
+        ...input,
+        ...(credential?.localDevice ? { localDevice: credential.localDevice } : {}),
+        surface: analyticsSurface(),
+      });
       if (!stillSelected()) {
         await refresh({ keepForm: true });
         return;

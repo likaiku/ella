@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CLAUDE_CODE_PROVIDER_ID } from "../providers/cli-model/claude-code/provider.js";
+import { CODEX_CLI_PROVIDER_ID } from "../providers/cli-model/codex/provider.js";
+import { CURSOR_AGENT_PROVIDER_ID } from "../providers/cli-model/cursor/provider.js";
 import { listAvailablePiCatalog } from "../runtime/pi/models/pi-catalog-availability.js";
 import type { CodexCatalogSpaceAuth } from "../runtime/pi/models/pi-codex-catalog.js";
 import { applyCodexLiveCatalog, parseCodexCatalog } from "../runtime/pi/models/pi-codex-catalog.js";
@@ -40,12 +42,18 @@ describe("model vision gating for computer tools", () => {
     expect(modelAcceptsImageInput("openai-codex", "gpt-6.1-sol")).toBe(true);
   });
 
-  it("uses the CLI model lookup consistently for image capabilities", () => {
-    const provider = CLAUDE_CODE_PROVIDER_ID;
-    const id = "claude-sonnet-5-5";
-    expect(catalogKnowsModel(provider, id)).toBe(true);
-    expect(knownModelImageInput(provider, id)).toBe(true);
-    expect(modelAcceptsImageInput(provider, id)).toBe(true);
+  it("uses local CLI model lookups consistently for image capabilities", () => {
+    const cases = [
+      { provider: CLAUDE_CODE_PROVIDER_ID, id: "claude-sonnet-5-5", images: true },
+      { provider: CODEX_CLI_PROVIDER_ID, id: "auto", images: true },
+      { provider: CURSOR_AGENT_PROVIDER_ID, id: "auto", images: false },
+    ];
+    for (const { provider, id, images } of cases) {
+      expect(catalogKnowsModel(provider, id)).toBe(true);
+      expect(knownModelImageInput(provider, id)).toBe(images);
+      expect(modelAcceptsImageInput(provider, id)).toBe(images);
+    }
+    expect(modelAcceptsImageInput(CURSOR_AGENT_PROVIDER_ID, "auto", true)).toBe(false);
   });
 
   it.each([

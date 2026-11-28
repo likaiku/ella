@@ -1371,7 +1371,7 @@ describe("updateChildBot", () => {
     });
     expect(
       await updateChildBot(writeDeps(prisma), run, { bot_id: "bot-child", color: "red" }),
-    ).toMatchObject({ error: expect.stringMatching(/^color must be/) });
+    ).toMatchObject({ error: expect.stringMatching(/^Choose a hex color/) });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

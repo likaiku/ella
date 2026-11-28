@@ -613,6 +613,7 @@ export function createRouterContext(deps: RouterDeps) {
     sandbox: deps.sandbox,
     home: deps.home,
     dataDir: deps.dataDir,
+    sandboxProvider: deps.env.sandboxProvider,
   });
   const agentSkills = createAgentSkillsService(deps.prisma, deps.events);
 

@@ -32,6 +32,7 @@ import {
   lazyCatalogTools,
   resolveCatalogCall,
 } from "../../../tools/lazy-tool-catalog.js";
+import { isAdvertisedTool } from "../../../tools/tool-advertisement.js";
 import { readBodyCapped, withAbort } from "../../../web/web-ssrf.js";
 
 const API_BASE = "https://api.pipedream.com";
@@ -186,6 +187,7 @@ export class PipedreamConnector implements ManagedConnectorProvider {
                 try {
                   const tools = await listRemoteMcpTools({
                     endpoint: MCP_ENDPOINT,
+                    serverId: account.connectionId,
                     headers: this.mcpHeaders(context, app, account.id, token),
                     signal: context.signal,
                     fetch: this.dependencies.fetch,
@@ -219,7 +221,7 @@ export class PipedreamConnector implements ManagedConnectorProvider {
         }
       }),
     );
-    return groups.flat();
+    return groups.flat().filter(isAdvertisedTool);
   }
 
   async discoverTools(context: AdapterContext): Promise<ConnectorTool[]> {

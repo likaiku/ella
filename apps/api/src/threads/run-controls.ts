@@ -10,11 +10,14 @@ import {
   cancelRunsInTransaction,
   IsolationError,
   isUniqueViolation,
+  lockRunBots,
   readJsonColumn,
+  readRunSandboxPolicy,
   spaceTakesWork,
   transientRunEventsWhere,
 } from "@ella/db";
 import * as z from "zod";
+import { sandboxPolicySnapshotForBot } from "../sandbox/run-policy.js";
 
 const RunCancellationResultSchema = z.object({
   runId: z.string(),
@@ -72,10 +75,18 @@ async function lockRunAfterThread(
       bot: { spaceId: actor.spaceId, ...(activeBot ? { archivedAt: null } : {}) },
       thread: { spaceId: actor.spaceId },
     },
-    select: { threadId: true },
+    select: { threadId: true, botId: true },
   });
   if (!run) throw new IsolationError();
   await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
+  if (activeBot) {
+    const bots = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM bots
+      WHERE id = ${run.botId} AND "spaceId" = ${actor.spaceId} AND "archivedAt" IS NULL
+      FOR UPDATE
+    `;
+    if (bots.length === 0) throw new IsolationError();
+  }
   await tx.$queryRaw`SELECT id FROM runs WHERE id = ${runId} FOR UPDATE`;
 }
 
@@ -365,6 +376,7 @@ export async function retrySpaceRun(
         sourceMessageId: true,
         status: true,
         retryOfRunId: true,
+        sandboxPolicySnapshot: true,
         modelProvider: true,
         modelId: true,
         thinkingLevel: true,
@@ -398,6 +410,10 @@ export async function retrySpaceRun(
       run.status !== "failed" ||
       run.retryOfRunId ||
       (await tx.run.count({ where: { retryOfRunId: run.id } })) > 0 ||
+      (await tx.runControlRequest.findFirst({
+        where: { runId: run.id, action: "timeout", cleanupCompletedAt: null },
+        select: { id: true },
+      })) ||
       !(await spaceTakesWork(tx, run.spaceId))
     )
       throw retryRefusal();
@@ -442,6 +458,13 @@ export async function retrySpaceRun(
         trigger: run.trigger,
         sourceMessageId: run.sourceMessageId,
         retryOfRunId: run.id,
+        sandboxPolicySnapshot: run.sandboxPolicySnapshot
+          ? readRunSandboxPolicy(run.sandboxPolicySnapshot, {
+              table: "runs",
+              column: "sandboxPolicySnapshot",
+              id: run.id,
+            })
+          : await sandboxPolicySnapshotForBot(tx, run.botId),
         ...(run.modelPinned
           ? {
               modelProvider: run.modelProvider,
@@ -503,7 +526,7 @@ export async function cancelSpaceRun(
   prisma: PrismaClient,
   actor: Actor,
   input: { runId: string; idempotencyKey: string; reasonCode?: string },
-  onCommitted?: (cleanup: RunCancellationCleanup, controlRequestId: string) => Promise<void>,
+  onCommitted?: (cleanup: RunCancellationCleanup, controlRequestId: string) => Promise<unknown>,
 ): Promise<RunCancellationResult> {
   const action = "cancel";
   const reasonCode = input.reasonCode ?? "user_stop";
@@ -526,7 +549,7 @@ export async function cancelSpaceRun(
         bot: { spaceId: actor.spaceId },
         thread: { spaceId: actor.spaceId },
       },
-      select: { threadId: true },
+      select: { threadId: true, botId: true },
     });
     if (!root) throw new IsolationError();
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${root.threadId} FOR UPDATE`;
@@ -543,6 +566,19 @@ export async function cancelSpaceRun(
     for (const threadId of threadIds.sort()) {
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
     }
+    const delegatedBots = await tx.run.findMany({
+      where: {
+        spaceId: actor.spaceId,
+        delegatedFromRunId: input.runId,
+        status: { in: [...ACTIVE_RUN_STATUSES] },
+      },
+      select: { botId: true },
+      distinct: ["botId"],
+    });
+    await lockRunBots(tx, {
+      spaceId: actor.spaceId,
+      botIds: [root.botId, ...delegatedBots.map((child) => child.botId)],
+    });
     await tx.$queryRaw`SELECT id FROM runs WHERE id = ${input.runId} FOR UPDATE`;
     const run = await tx.run.findFirst({
       where: {

@@ -13,10 +13,13 @@ import { LocalAgentHomeStore } from "../storage/home.js";
 import { sleepComputerIfIdle } from "./computer-idle.js";
 import {
   acquireComputerExecutionLease,
+  acquireDedicatedScreenLeaseFence,
   ComputerBusyError,
+  EXECUTION_LEASE_MS,
   holdComputerExecutionLeaseForTakeover,
   provisionComputer,
   releaseComputerExecutionLease,
+  releaseRunComputerExecutionLease,
   renewComputerExecutionLease,
   replaceComputer,
 } from "./computer-lifecycle.js";
@@ -1030,6 +1033,159 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
     await expect(renewComputerExecutionLease(prisma, first)).resolves.toBe(false);
     await releaseComputerExecutionLease(prisma, next);
   });
+
+  it("retains a worker lease until its cancellation cleanup completes", async () => {
+    const { spaceId, botId, threadId, userId } = identity;
+    const task = await prisma.task.create({
+      data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "cancelled" },
+    });
+    const run = await prisma.run.create({
+      data: {
+        spaceId,
+        botId,
+        threadId,
+        taskId: task.id,
+        userId,
+        status: "cancelled",
+        trigger: "user",
+      },
+    });
+    await prisma.computerExecutionLease.deleteMany({ where: { computerId, botId } });
+    const expiresAt = new Date(Date.now() + 60_000);
+    const lease = await prisma.computerExecutionLease.create({
+      data: { computerId, botId, runId: run.id, fence: 1, expiresAt },
+    });
+    const request = await prisma.runControlRequest.create({
+      data: {
+        spaceId,
+        runId: run.id,
+        actorId: userId,
+        action: "cancel",
+        idempotencyKey: `pending-cleanup:${run.id}`,
+        requestHash: `pending-cleanup:${run.id}`,
+        result: { runId: run.id, status: "cancelled" },
+        cleanup: { runIds: [run.id] },
+      },
+    });
+
+    await expect(releaseRunComputerExecutionLease(prisma, lease, threadId)).resolves.toBe(false);
+    await expect(
+      prisma.computerExecutionLease.findUniqueOrThrow({
+        where: { computerId_botId: { computerId, botId } },
+      }),
+    ).resolves.toMatchObject({ runId: run.id, fence: 1, expiresAt });
+
+    await prisma.runControlRequest.update({
+      where: { id: request.id },
+      data: { cleanupCompletedAt: new Date() },
+    });
+    await expect(releaseRunComputerExecutionLease(prisma, lease, threadId)).resolves.toBe(true);
+    await expect(
+      prisma.computerExecutionLease.findUniqueOrThrow({
+        where: { computerId_botId: { computerId, botId } },
+      }),
+    ).resolves.toMatchObject({ expiresAt: new Date(0) });
+  });
+
+  it.each(["team", "dedicated"] as const)(
+    "does not reclaim an expired %s computer lease while cancellation cleanup is pending",
+    async (scope) => {
+      const { spaceId, botId, threadId, userId } = identity;
+      const previousScope = (await prisma.computer.findUniqueOrThrow({ where: { id: computerId } }))
+        .scope;
+      await prisma.computer.update({ where: { id: computerId }, data: { scope } });
+      const task = await prisma.task.create({
+        data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "cancelled" },
+      });
+      const run = await prisma.run.create({
+        data: {
+          spaceId,
+          botId,
+          threadId,
+          taskId: task.id,
+          userId,
+          status: "cancelled",
+          trigger: "user",
+        },
+      });
+      await prisma.computerExecutionLease.deleteMany({ where: { computerId, botId } });
+      const lease = await prisma.computerExecutionLease.create({
+        data: {
+          computerId,
+          botId,
+          runId: run.id,
+          fence: 1,
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      const request = await prisma.runControlRequest.create({
+        data: {
+          spaceId,
+          runId: run.id,
+          actorId: userId,
+          action: "cancel",
+          idempotencyKey: `expired-cleanup:${run.id}`,
+          requestHash: `expired-cleanup:${run.id}`,
+          result: { runId: run.id, status: "cancelled" },
+          cleanup: { runIds: [run.id] },
+        },
+      });
+      const nextTask = await prisma.task.create({
+        data: { spaceId, botId, threadId, userId, prompt: "next", status: "running" },
+      });
+      const nextRun = await prisma.run.create({
+        data: {
+          spaceId,
+          botId,
+          threadId,
+          taskId: nextTask.id,
+          userId,
+          status: "running",
+          trigger: "user",
+          leaseOwner: "worker-next",
+          leaseFence: 1,
+          leaseExpiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      const input = {
+        computerId,
+        botId,
+        runId: nextRun.id,
+        workerId: "worker-next",
+        runFence: 1,
+      };
+      const acquire = () =>
+        scope === "team"
+          ? acquireComputerExecutionLease(prisma, input)
+          : acquireDedicatedScreenLeaseFence(prisma, input);
+      try {
+        await prisma.computerExecutionLease.update({
+          where: { id: lease.id },
+          data: { expiresAt: new Date(Date.now() - EXECUTION_LEASE_MS) },
+        });
+
+        await expect(acquire()).rejects.toBeInstanceOf(ComputerBusyError);
+        await expect(
+          prisma.computerExecutionLease.findUniqueOrThrow({
+            where: { computerId_botId: { computerId, botId } },
+          }),
+        ).resolves.toMatchObject({ runId: run.id, fence: 1 });
+
+        await prisma.runControlRequest.update({
+          where: { id: request.id },
+          data: { cleanupCompletedAt: new Date() },
+        });
+        await expect(acquire()).resolves.toMatchObject({ runId: nextRun.id, fence: 2 });
+      } finally {
+        await prisma.runControlRequest.updateMany({
+          where: { id: request.id },
+          data: { cleanupCompletedAt: new Date() },
+        });
+        await prisma.computerExecutionLease.deleteMany({ where: { computerId, botId } });
+        await prisma.computer.update({ where: { id: computerId }, data: { scope: previousScope } });
+      }
+    },
+  );
 
   it("recovers a hold written before waiting_takeover without letting another run steal it", async () => {
     const { spaceId, botId, threadId, userId } = identity;

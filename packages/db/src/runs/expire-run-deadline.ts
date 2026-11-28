@@ -1,10 +1,11 @@
 import type { RunFailurePayload } from "@ella/contracts";
 import { ACTIVE_RUN_STATUSES, RUN_DEADLINE_FAILURE } from "@ella/core";
-import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma } from "../database/client.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "../threads/events.js";
-import { createPendingSteeringRun, discardAnsweredSteering } from "../threads/thread-steering.js";
+import { discardAnsweredSteering } from "../threads/thread-steering.js";
+import { lockRunBots } from "./cancel-runs.js";
 import { clearEndedRunState } from "./run-secrets.js";
+import { createRunTimeoutCleanup } from "./run-timeout-cleanup.js";
 
 export type RunDeadlineStatus =
   | "queued"
@@ -25,7 +26,8 @@ export interface ExpireRunDeadlineInput {
 
 export interface ExpireRunDeadlineResult {
   seq: number;
-  continuationRunId: string | null;
+  cleanup: Prisma.JsonValue;
+  controlRequestId: string;
 }
 
 /**
@@ -45,9 +47,13 @@ export async function expireRunDeadline(
       createdAt: true,
       leaseOwner: true,
       leaseExpiresAt: true,
+      spaceId: true,
+      threadId: true,
+      botId: true,
     },
   });
-  if (!current || current.status !== input.status) return null;
+  if (!current || current.status !== input.status || current.threadId !== input.threadId)
+    return null;
   if (current.createdAt.getTime() !== input.createdAt.getTime()) return null;
   const leased = input.status === "leased" || input.status === "running";
   if (leased) {
@@ -56,6 +62,7 @@ export async function expireRunDeadline(
   } else if (current.leaseOwner !== null) {
     return null;
   }
+  await lockRunBots(tx, { spaceId: current.spaceId, botIds: [current.botId] });
   const failure = input.failure ?? RUN_DEADLINE_FAILURE;
   const failed = await tx.run.updateMany({
     where: {
@@ -89,6 +96,7 @@ export async function expireRunDeadline(
       spaceId: true,
       threadId: true,
       botId: true,
+      userId: true,
       id: true,
       taskId: true,
       sourceMessage: { select: { seq: true } },
@@ -131,7 +139,9 @@ export async function expireRunDeadline(
   await tx.event.deleteMany({
     where: { runId: input.runId, ...transientRunEventsWhere() },
   });
-  await expireComputerExecutionLeases(tx, { runId: input.runId });
-  const continuationRunId = await createPendingSteeringRun(tx, run);
-  return { seq: event.seq, continuationRunId };
+  const { cleanup, controlRequestId } = await createRunTimeoutCleanup(tx, {
+    runId: input.runId,
+    eventSeq: event.seq,
+  });
+  return { seq: event.seq, cleanup, controlRequestId };
 }

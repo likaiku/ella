@@ -553,6 +553,7 @@ export const computerTools: ToolHandlers = {
       registerRedactions: (values) => addRunSecrets(ctx, values),
       // The run hid the values it loaded at its start, which refused to start without them.
       keyOutage: "unset",
+      credentialsMode: ctx.sandboxPolicy?.credentials.mode,
     });
     ctx.computer.checkpoint.markDirty();
     const commandEvent = {

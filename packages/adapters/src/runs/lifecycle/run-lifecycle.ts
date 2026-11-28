@@ -23,7 +23,7 @@ import { sleepDeferReason } from "../../computers/computer-idle.js";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
 import {
   ComputerBusyError,
-  releaseComputerExecutionLease,
+  releaseRunComputerExecutionLease,
 } from "../../computers/computer-lifecycle.js";
 import { withComputerScreenAvailability } from "../../computers/screens/computer-screens.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
@@ -107,6 +107,7 @@ export async function failRunBeforeTurn(
   lease: { attemptId: string; workerId: string; fence: number },
   message: string,
   failure: RunFailurePayload | undefined = runFailureOf(message),
+  settleTimeoutCleanup?: (controlRequestId: string) => Promise<string | null>,
 ): Promise<boolean> {
   const failed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
@@ -122,7 +123,13 @@ export async function failRunBeforeTurn(
     ...(failure ? { failure } : {}),
   });
   if (!failed) return false;
-  await enqueueSteeringContinuation(deps, failed.continuationRunId);
+  if (failed.cleanupControlRequestId && !settleTimeoutCleanup) {
+    throw new Error("Timeout cleanup requires a settlement callback");
+  }
+  const continuationRunId = failed.cleanupControlRequestId
+    ? await settleTimeoutCleanup!(failed.cleanupControlRequestId)
+    : failed.continuationRunId;
+  await enqueueSteeringContinuation(deps, continuationRunId ?? null);
   if (run.trigger === "bot_message") {
     await returnBotMessageOutcome(
       deps,
@@ -138,7 +145,7 @@ export async function failRunBeforeTurn(
     await returnHelperOutcome(deps, run, { status: "failed", text: message }).catch((error) =>
       getLogger().error("background helper failure return", error),
     );
-  } else if (!failed.continuationRunId) {
+  } else if (!continuationRunId) {
     await notifyRun(deps, run, {
       kind: "failure",
       title: `${displayName(botName, "Bot")} failed`,
@@ -243,15 +250,17 @@ export function providerOutageRetryDelay(priorFailures: number): number {
  * failure keep their delay.
  */
 export async function startNextWaitingRun(
-  deps: ExecutorDeps,
+  deps: { prisma: ExecutorDeps["prisma"]; jobs: Pick<ExecutorDeps["jobs"], "enqueue"> },
   botId: string,
   releasedBy: string,
+  exceptRunId?: string | null,
 ): Promise<void> {
   const next = await deps.prisma.run.findFirst({
     where: {
       botId,
       status: "queued",
       id: { not: releasedBy },
+      ...(exceptRunId ? { AND: [{ id: { not: exceptRunId } }] } : {}),
       OR: [{ wakeAt: null }, { wakeAt: { lte: new Date() } }],
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -406,6 +415,7 @@ export async function claimRun(
   deps: ExecutorDeps,
   run: {
     id: string;
+    threadId: string;
     spaceId: string;
     botId: string;
     trigger: string;
@@ -421,37 +431,43 @@ export async function claimRun(
   const now = new Date();
   // A Space being deleted starts nothing; its runs wait for the deletion to end or be called
   // off. Its lock comes before the run row, so a claim committing meanwhile is seen.
-  const leased = await deps.prisma.$transaction(async (tx) =>
-    !(await spaceTakesWork(tx, run.spaceId))
-      ? { count: 0 }
-      : tx.run.updateMany({
-          where: {
-            id: run.id,
-            pausedAt: null,
-            ...continueRunClaimFence(run),
-            AND: [
-              { OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
-              claimWaitsForChat(run, now),
-            ],
-            OR: [
-              { status: { in: ["queued", "waiting_input", "waiting_takeover"] } },
-              {
-                status: { in: ["leased", "running"] },
-                leaseExpiresAt: { lte: now },
-              },
-            ],
+  const leased = await deps.prisma.$transaction(async (tx) => {
+    if (!(await spaceTakesWork(tx, run.spaceId))) return { count: 0 };
+    const threads = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE
+    `;
+    if (threads.length === 0) return { count: 0 };
+    const bots = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM bots
+      WHERE id = ${run.botId} AND "spaceId" = ${run.spaceId} AND "archivedAt" IS NULL
+      FOR UPDATE
+    `;
+    if (bots.length === 0) return { count: 0 };
+    return tx.run.updateMany({
+      where: {
+        id: run.id,
+        pausedAt: null,
+        ...continueRunClaimFence(run),
+        AND: [{ OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] }, claimWaitsForChat(run, now)],
+        OR: [
+          { status: { in: ["queued", "waiting_input", "waiting_takeover"] } },
+          {
+            status: { in: ["leased", "running"] },
+            leaseExpiresAt: { lte: now },
           },
-          data: {
-            status: "leased",
-            leaseOwner: workerId,
-            leaseFence: fence,
-            leaseExpiresAt: new Date(Date.now() + 5 * 60_000),
-            error: null,
-            checkpoint: null,
-            wakeAt: null,
-          },
-        }),
-  );
+        ],
+      },
+      data: {
+        status: "leased",
+        leaseOwner: workerId,
+        leaseFence: fence,
+        leaseExpiresAt: new Date(Date.now() + 5 * 60_000),
+        error: null,
+        checkpoint: null,
+        wakeAt: null,
+      },
+    });
+  });
   if (leased.count !== 1) return undefined;
 
   const current = await deps.prisma.run.findUniqueOrThrow({
@@ -629,6 +645,7 @@ export async function finishRunAttempt(
   if (await runEndedForThisWorker(deps.prisma, { runId, leaseOwner: workerId })) {
     endRunConnectorState(runId);
   }
+  let computerReleased = !lease.retainComputer;
   if (!lease.retainComputer) {
     if (computerUse.screenRelease) {
       const releaseContext = computerUse.screenRelease.keepWarm
@@ -638,19 +655,20 @@ export async function finishRunAttempt(
         .releaseScreen?.(computerUse.screenRelease.computer, releaseContext)
         .catch(() => undefined);
     }
-    await bestEffort(
-      "release computer execution lease",
-      releaseComputerExecutionLease(deps.prisma, computerLease),
-    );
+    computerReleased =
+      (await bestEffort(
+        "release computer execution lease",
+        releaseRunComputerExecutionLease(deps.prisma, computerLease, run.threadId),
+      )) ?? false;
     // A stopping process requeues this run instead, and a run handed back after a database
     // outage resumes here; either must keep its turn.
-    if (!deps.shutdownSignal?.aborted && !lease.handedBack) {
+    if (computerReleased && !deps.shutdownSignal?.aborted && !lease.handedBack) {
       await startNextWaitingRun(deps, run.botId, runId).catch((error) =>
         getLogger().error("start next waiting run", error),
       );
     }
   }
-  if (!deps.shutdownSignal?.aborted && !lease.handedBack) {
+  if (computerReleased && !deps.shutdownSignal?.aborted && !lease.handedBack) {
     await bestEffort("start runs waiting on the chat", startRunsWaitingOnChat(deps, run));
   }
   if (deps.shutdownSignal?.aborted) {

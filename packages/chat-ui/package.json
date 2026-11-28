@@ -4,6 +4,9 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./chat-background": "./src/chat-background/chat-background.ts",
+    "./chat-particles": "./src/chat-background/particles.ts",
+    "./default-chat-background.png": "./src/chat-background/default-chat-background.png",
     "./hooks": "./src/hooks.ts",
     "./mermaid": "./src/mermaid.ts",
     "./model-discovery": "./src/use-compatible-model-discovery.ts",

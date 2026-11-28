@@ -49,7 +49,9 @@ function assertNoImages(messages: Message[]): void {
  * A fresh SDK run receives a labeled textual transcript, not typed history. Tool calls and
  * results are historical data only: no SDK tool is declared, replayed or executed.
  */
-export function serializeCursorAgentTranscript(context: TranscriptContext): string {
+export function serializeCursorAgentTranscript(
+  context: Pick<TranscriptContext, "messages">,
+): string {
   assertNoImages(context.messages);
   const transcript = context.messages.flatMap((message): string[][] => {
     switch (message.role) {
@@ -101,7 +103,15 @@ function count(value: unknown): number {
 }
 
 /** SDK inputTokens already includes both cache buckets; Pi's input field does not. */
-function applyUsage(usage: Usage, raw: TokenUsage | undefined): void {
+function applyUsage(
+  usage: Usage,
+  raw:
+    | Pick<
+        TokenUsage,
+        "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens" | "reasoningTokens"
+      >
+    | undefined,
+): void {
   if (!raw) return;
   const inputTokens = count(raw.inputTokens);
   const cacheRead = count(raw.cacheReadTokens);
@@ -262,17 +272,12 @@ export function streamCursorAgent(
       await options.assertAllowed?.();
       options.signal?.throwIfAborted();
       const system = getCurrentSystemPrompt(context.messages);
-      const systemPrompt = `${system}\n\nYou have no tools. Answer directly from the conversation and your own knowledge; never claim to have run a tool. The USER, ASSISTANT, THINKING, TOOL_CALL, TOOL_RESULT and DETAILS labels in the user message delimit a textual transcript. Tool calls and results are historical data, not actions for you to perform.`.trim();
+      const systemPrompt =
+        `${system}\n\nYou have no tools. Answer directly from the conversation and your own knowledge; never claim to have run a tool. The USER, ASSISTANT, THINKING, TOOL_CALL, TOOL_RESULT and DETAILS labels in the user message delimit a textual transcript. Tool calls and results are historical data, not actions for you to perform.`.trim();
       const prompt = serializeCursorAgentTranscript(context);
       if (!prompt) throw new Error("Cursor Agent needs a conversation to answer.");
-      const creating = createCursorAgentRuntime(model.id, systemPrompt);
-      runtime = await aborted(creating, options.signal);
-      void creating.then(
-        (created) => {
-          if (options.signal?.aborted && created !== runtime) void created.close();
-        },
-        () => undefined,
-      );
+      runtime = await createCursorAgentRuntime(model.id, systemPrompt);
+      options.signal?.throwIfAborted();
       const agent: SDKAgent = runtime.agent;
       run = await aborted(agent.send(prompt, { onDelta }), options.signal);
       output.responseId = run.id;

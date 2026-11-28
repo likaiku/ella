@@ -1,16 +1,6 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
-import { SseError } from "@modelcontextprotocol/sdk/client/sse.js";
-import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import {
-  OAuthError,
-  ServerError,
-  TemporarilyUnavailableError,
-  TooManyRequestsError,
-} from "@modelcontextprotocol/sdk/server/auth/errors.js";
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type {
   AdapterContext,
   ConnectorCall,
@@ -31,6 +21,16 @@ import type { McpServer, PrismaClient, ThreadEvents } from "@ella/db";
 import { availableInSpace, itemSecretIn } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { sanitizedError } from "@ella/logging/monitoring";
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import { SseError } from "@modelcontextprotocol/sdk/client/sse.js";
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  OAuthError,
+  ServerError,
+  TemporarilyUnavailableError,
+  TooManyRequestsError,
+} from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
 import {
   combineSignals,
@@ -52,6 +52,7 @@ import {
   resolveCatalogCall,
   UnknownCatalogToolError,
 } from "../tools/lazy-tool-catalog.js";
+import { isAdvertisedTool } from "../tools/tool-advertisement.js";
 import { mcpToolAppResourceUri, readMcpApp } from "./mcp-app.js";
 import { closeMcpResource } from "./mcp-close.js";
 import { UNAVAILABLE_TOOL, unavailableTool } from "./mcp-connector.tool-definition.js";
@@ -567,7 +568,11 @@ export class McpConnector implements ConnectorProvider {
             .map((tool) => ({
               name: `mcp__${assignment.server.slug}__${tool.name}`,
               description: tool.description ?? tool.name,
-              ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint),
+              ...mcpToolFields(
+                tool,
+                server.transport === "stdio" ? undefined : server.endpoint,
+                assignment.serverId,
+              ),
               route: {
                 connectorId: "mcp",
                 resourceId: assignment.serverId,
@@ -641,7 +646,7 @@ export class McpConnector implements ConnectorProvider {
         }
       }),
     );
-    return groups.flat();
+    return groups.flat().filter(isAdvertisedTool);
   }
 
   /**
@@ -682,6 +687,40 @@ export class McpConnector implements ConnectorProvider {
     );
   }
 
+  private async currentAssignment(serverId: string, context: AdapterContext) {
+    const usable = { enabled: true, ...availableInSpace(context) };
+    return (
+      (await this.prisma.botMcpServer.findFirst({
+        where: {
+          botId: context.botId,
+          serverId,
+          spaceId: context.spaceId,
+          userId: context.userId,
+          server: usable,
+        },
+        include: { server: true },
+      })) ??
+      (await this.prisma.mcpServer
+        .findFirst({ where: { ...usable, id: serverId, allBots: true } })
+        .then((server) => (server ? sharedAssignment(server) : null)))
+    );
+  }
+
+  private async assertCurrentAssignment(
+    serverId: string,
+    toolName: string,
+    expectedRevision: string | number | undefined,
+    context: AdapterContext,
+  ) {
+    const live = await this.currentAssignment(serverId, context);
+    if (!live || !mcpToolAllowed(live, toolName)) {
+      throw new Error("MCP tool is not assigned to this bot");
+    }
+    if (expectedRevision !== undefined && expectedRevision !== live.server.revision) {
+      throw new Error("MCP server changed; approve the tool request again");
+    }
+  }
+
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
     if (call.route?.connectorId !== "mcp") {
       yield { type: "error", message: `MCP route required for ${call.tool}` };
@@ -710,21 +749,9 @@ export class McpConnector implements ConnectorProvider {
       yield { type: "error", message: "MCP tools require a bot context" };
       return;
     }
-    const usable = { enabled: true, ...availableInSpace(context) };
-    const assignment =
-      (await this.prisma.botMcpServer.findFirst({
-        where: {
-          botId: context.botId,
-          serverId: call.route.resourceId,
-          spaceId: context.spaceId,
-          userId: context.userId,
-          server: usable,
-        },
-        include: { server: true },
-      })) ??
-      (await this.prisma.mcpServer
-        .findFirst({ where: { ...usable, id: call.route.resourceId, allBots: true } })
-        .then((server) => (server ? sharedAssignment(server) : null)));
+    const resourceId = call.route.resourceId;
+    const expectedRevision = call.route.resourceRevision;
+    const assignment = await this.currentAssignment(resourceId, context);
     if (assignment && call.route.toolName === UNAVAILABLE_TOOL) {
       const reason =
         this.unavailable.get(this.sessionKey(assignment.server, context)) ??
@@ -739,6 +766,13 @@ export class McpConnector implements ConnectorProvider {
       yield { type: "error", message: "MCP tool is not assigned to this bot" };
       return;
     }
+    if (
+      call.route.resourceRevision !== undefined &&
+      call.route.resourceRevision !== assignment.server.revision
+    ) {
+      yield { type: "error", message: "MCP server changed; approve the tool request again" };
+      return;
+    }
     // Capture material before callTool so a concurrent eviction/replace cannot
     // drop this call's OAuth secrets from model-visible redaction. Recompute via
     // oauthMaterialSecrets(material) so in-place token refresh stays covered.
@@ -748,10 +782,11 @@ export class McpConnector implements ConnectorProvider {
     let used: McpSession | undefined;
     try {
       const toolName = call.route.toolName;
-      const result = await this.withSession(assignment.server, context, (session) => {
+      const result = await this.withSession(assignment.server, context, async (session) => {
         used = session;
         material = this.sessions.get(sessionKey)?.material;
         launchSecrets = this.sessions.get(sessionKey)?.launchSecrets ?? [];
+        await this.assertCurrentAssignment(resourceId, toolName, expectedRevision, context);
         return session.callTool(toolName, call.args, {
           signal: context.signal,
           asker: {
@@ -768,9 +803,10 @@ export class McpConnector implements ConnectorProvider {
         call.withApp ? call.route.appResourceUri : undefined,
         result,
         (uri) =>
-          this.withSession(assignment.server, context, (session) =>
-            session.readResource(uri, { signal: context.signal }),
-          ),
+          this.withSession(assignment.server, context, async (session) => {
+            await this.assertCurrentAssignment(resourceId, toolName, expectedRevision, context);
+            return session.readResource(uri, { signal: context.signal });
+          }),
         secrets,
       );
       if (app) yield { type: "app", app };

@@ -43,9 +43,14 @@ import {
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 import { contentEncryptionOf, loadSpaceContentKeys } from "../encryption/content-encryption.js";
-import { cancelRunsInTransaction, conversationRunsWhere } from "../runs/cancel-runs.js";
+import {
+  cancelRunsInTransaction,
+  conversationRunsWhere,
+  lockRunBots,
+} from "../runs/cancel-runs.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
+import { createRunTimeoutCleanup } from "../runs/run-timeout-cleanup.js";
 import { isRunResponse, readRunTimingFields } from "../runs/run-timing.js";
 import { RUN_TURN_CHECKPOINT_KIND } from "../runs/run-turn-checkpoint.js";
 import {
@@ -179,6 +184,7 @@ export interface ClearThreadResult {
 
 export interface FinalizeRunResult {
   continuationRunId: string | null;
+  cleanupControlRequestId?: string;
 }
 
 interface FinalizeRunBase {
@@ -808,7 +814,12 @@ export async function finalizeRun(
     "bot.id": input.botId,
   });
   void captureRunAnalytics(prisma, analytics, input.runId, `run.${input.outcome}`);
-  return { continuationRunId: committed.continuationRunId };
+  return {
+    continuationRunId: committed.continuationRunId,
+    ...(committed.cleanupControlRequestId
+      ? { cleanupControlRequestId: committed.cleanupControlRequestId }
+      : {}),
+  };
 }
 
 /** Stamps one turn-level wall-clock duration on the final tool block. */
@@ -840,11 +851,14 @@ async function finalizeRunOnce(
   threadId: string;
   seq: number;
   continuationRunId: string | null;
+  cleanupControlRequestId?: string;
   firstResponse: boolean;
 } | null> {
   await loadSpaceContentKeys(prisma, input.spaceId);
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    const timeout = input.outcome === "failed" && input.failure?.code === "run_deadline_exceeded";
+    if (timeout) await lockRunBots(tx, { spaceId: input.spaceId, botIds: [input.botId] });
     let writableRun: { startedAt: Date | null; userId: string } | undefined;
     try {
       writableRun = await assertRunCanWriteHistory(tx, input.runId);
@@ -992,9 +1006,18 @@ async function finalizeRunOnce(
     } else {
       await releaseUnreadHandovers(tx, input.runId);
     }
-    const continuationRunId = await createPendingSteeringRun(tx, input);
+    const timeoutCleanup = timeout
+      ? await createRunTimeoutCleanup(tx, { runId: input.runId, eventSeq: lastEvent.seq })
+      : null;
+    const continuationRunId = timeoutCleanup ? null : await createPendingSteeringRun(tx, input);
     await tx.bot.update({ where: { id: input.botId }, data: { updatedAt: now } });
-    return { threadId: lastEvent.threadId, seq: lastEvent.seq, continuationRunId, firstResponse };
+    return {
+      threadId: lastEvent.threadId,
+      seq: lastEvent.seq,
+      continuationRunId,
+      ...(timeoutCleanup ? { cleanupControlRequestId: timeoutCleanup.controlRequestId } : {}),
+      firstResponse,
+    };
   }, FINALIZE_TRANSACTION_OPTIONS);
 }
 

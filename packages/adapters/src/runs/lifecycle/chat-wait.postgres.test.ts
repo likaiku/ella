@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob } from "@ella/adapter-kit";
+import { deferred } from "@ella/core/test-async";
 import type { Prisma, PrismaClient } from "@ella/db";
 import {
   asSystem,
@@ -11,7 +12,7 @@ import {
   provisionMessagingIdentity,
   runAsSystem,
 } from "@ella/db";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROUTINE_WATCH_NOTE_START } from "../../routines/routine-watch.prompt.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { CHAT_WAIT_MS, holdRunForChat, startRunsWaitingOnChat } from "./chat-wait.js";
@@ -105,6 +106,45 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       expect(await claimRun(deps, waiting, "worker-2")).toBeDefined();
     },
   );
+
+  it("waits for the thread lock without taking the bot lock first", async () => {
+    const waiting = await createRun({ trigger: "user", status: "queued" });
+    const threadLocked = deferred();
+    const releaseThread = deferred();
+    const finalizing = system.$transaction(async (tx) => {
+      await tx.$queryRaw`SET LOCAL lock_timeout = '3s'`;
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${identity.threadId} FOR UPDATE`;
+      threadLocked.resolve();
+      await releaseThread.promise;
+      await tx.$queryRaw`SELECT id FROM bots WHERE id = ${identity.botId} FOR UPDATE`;
+    });
+    await threadLocked.promise;
+    const claiming = claimRun(deps, waiting, "worker-2");
+    try {
+      await vi.waitFor(async () => {
+        const locks = await system.$queryRaw<{ relname: string | null }[]>`
+          SELECT relation.relname
+          FROM pg_locks
+          JOIN pg_stat_activity ON pg_stat_activity.pid = pg_locks.pid
+          LEFT JOIN pg_class AS relation ON relation.oid = pg_locks.relation
+          WHERE pg_stat_activity.datname = current_database()
+            AND pg_stat_activity.pid <> pg_backend_pid()
+            AND pg_stat_activity.state = 'active'
+            AND pg_stat_activity.wait_event_type = 'Lock'
+            AND pg_stat_activity.query LIKE '%FOR UPDATE%'
+            AND pg_locks.granted
+        `;
+        expect(locks.length).toBeGreaterThan(0);
+        expect(locks.map((lock) => lock.relname)).not.toContain("bots");
+      });
+      releaseThread.resolve();
+      await expect(finalizing).resolves.toBeUndefined();
+      await expect(claiming).resolves.toBeDefined();
+    } finally {
+      releaseThread.resolve();
+      await Promise.allSettled([finalizing, claiming]);
+    }
+  });
 
   it("starts a routine that runs alongside its chat while the chat is busy", async () => {
     await createRun({ trigger: "user", status: "running", startedAt: new Date() });

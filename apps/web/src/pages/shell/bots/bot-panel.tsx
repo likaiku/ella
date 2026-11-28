@@ -1,9 +1,4 @@
-import type {
-  Bot,
-  ComputerMode,
-  ModelCatalogEntry,
-  ThinkingLevel,
-} from "@ella/contracts";
+import type { Bot, ComputerMode, ModelCatalogEntry, ThinkingLevel } from "@ella/contracts";
 import { BOT_NAME_MAX_LENGTH, isBuiltinToolName } from "@ella/contracts";
 import { botModelState, modelOptionKey } from "@ella/core";
 import { localizeModelEntry } from "@ella/i18n/model-provider";

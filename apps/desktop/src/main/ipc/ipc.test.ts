@@ -283,6 +283,8 @@ describe("handleIpc", () => {
     await expect(page.badge!.set(3)).resolves.toBe(false);
     await expect(page.clipboard!.writeText("text")).resolves.toBe(false);
     await expect(page.device!.setAllowed(true)).resolves.toBeNull();
+    await expect(page.localModels?.discover?.()).resolves.toEqual([]);
+    await expect(page.localModels?.authorize?.("http://localhost:11434")).resolves.toBeNull();
     await expect(page.update.state()).resolves.toBe(LIVE_ANSWER);
     // A sign-in that did not open is a failure its caller handles.
     await expect(page.oauth.open!("https://sign-in.invalid")).rejects.toThrow("may not call");

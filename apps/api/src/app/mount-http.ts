@@ -214,6 +214,7 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
   const { mcpOAuth, mcp, secondaryConnector, integrationSettings, stack, userCloudAgents } =
     connectors;
   const router = createRouter({
+    userDevices,
     pageRevisions,
     meetings,
     meetingCalendar,

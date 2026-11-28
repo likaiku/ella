@@ -4,6 +4,7 @@ import type { BillingAccount, PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import { IsolationError } from "../database/scope.js";
+import { GUEST_ROLE, isOwnerRole } from "../spaces/roles.js";
 
 const ACCESS_STATUSES = new Set(["trialing", "active"]);
 
@@ -374,7 +375,7 @@ export const LIVE_ORGANIZATION: Prisma.OrganizationWhereInput = {
 };
 
 /** The org role of someone who belongs to an organization only through Spaces they were invited to. */
-export const GUEST_ROLE = "guest";
+export { GUEST_ROLE };
 
 /** The oldest organization the user owns that is not being deleted, where their own Spaces live. */
 export async function ownedOrganizationId(
@@ -506,9 +507,4 @@ export async function organizationOwnerHadTrial(
 }
 
 /** Better Auth stores roles as a comma-separated list. */
-export function isOwnerRole(role: string): boolean {
-  return role
-    .split(",")
-    .map((value) => value.trim())
-    .includes("owner");
-}
+export { isOwnerRole };

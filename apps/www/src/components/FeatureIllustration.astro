@@ -1,5 +1,6 @@
 ---
 import type { HomeCopy } from "../i18n/home";
+import RosterBotAvatar from "./RosterBotAvatar.astro";
 
 interface Props {
   kind: "model" | "schedule" | "approval";
@@ -7,15 +8,14 @@ interface Props {
 }
 
 const { kind, labels } = Astro.props;
-const avatar = (name: string) => `/brand/job-bots/${name}.webp`;
 ---
 
 <div class:list={["feature-illustration", `feature-illustration--${kind}`]} aria-hidden="true">
   <div class="fi-card">
     {kind === "model" ? (
-      [["coding-agent", "Claude Sonnet 5.5"], ["account-manager", "GPT-6.1 Sol"]].map(([bot, model]) => (
+      [["Coding Agent", "Claude Sonnet 5.5"], ["Account Manager", "GPT-6.1 Sol"]].map(([bot, model]) => (
         <div class="fi-row">
-          <img class="fi-avatar" src={avatar(bot)} alt="" width="28" height="28" loading="lazy" />
+          <RosterBotAvatar class="fi-avatar" name={bot} size={28} />
           <span class="fi-select">
             <span class="fi-text">{model}</span>
             <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
@@ -25,7 +25,7 @@ const avatar = (name: string) => `/brand/job-bots/${name}.webp`;
     ) : kind === "schedule" ? (
       <>
         <div class="fi-row">
-          <img class="fi-avatar" src={avatar("paid-media")} alt="" width="28" height="28" loading="lazy" />
+          <RosterBotAvatar class="fi-avatar" name="Paid Media" size={28} />
           <svg class="fi-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
           <span class="fi-text fi-when">{labels.weekdays}</span>
           <span class="fi-switch fi-switch--on"><i /></span>
@@ -39,7 +39,7 @@ const avatar = (name: string) => `/brand/job-bots/${name}.webp`;
     ) : (
       <>
         <div class="fi-row">
-          <img class="fi-avatar" src={avatar("expense-manager")} alt="" width="28" height="28" loading="lazy" />
+          <RosterBotAvatar class="fi-avatar" name="Expense Manager" size={28} />
           <span class="fi-text fi-title">{labels.approval}</span>
         </div>
         <div class="fi-actions">

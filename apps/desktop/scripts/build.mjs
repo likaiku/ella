@@ -44,6 +44,8 @@ await build({
   format: "esm",
   target: "node24",
   sourcemap: true,
+  // Trim generated formatting from startup code while preserving names and source maps.
+  minifyWhitespace: true,
   banner: {
     js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
   },

@@ -11,6 +11,7 @@ import {
 const work = {
   id: "org-work",
   name: "Work",
+  kind: "enterprise" as const,
   defaultSpaceId: "a1",
   spaceIds: ["a1", "a2"],
   canManage: true,
@@ -20,6 +21,7 @@ const work = {
 const home = {
   id: "org-home",
   name: "Home",
+  kind: "personal" as const,
   defaultSpaceId: "b1",
   spaceIds: ["b1", "b2"],
   canManage: true,

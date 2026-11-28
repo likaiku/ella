@@ -3,9 +3,9 @@ import type { Server } from "node:http";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { EllaDesktop } from "@ella/contracts";
 import type { ElectronApplication } from "@playwright/test";
 import { _electron as electron, expect, test } from "@playwright/test";
-import type { EllaDesktop } from "@ella/contracts";
 import { shownWindow } from "./shown-window.js";
 
 const fixture = `<!doctype html>
@@ -78,6 +78,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
       computerKeys: desktop?.computer ? Object.keys(desktop.computer).sort() : [],
       deviceKeys: desktop?.device ? Object.keys(desktop.device).sort() : [],
       bridgeKeys: desktop ? Object.keys(desktop).sort() : [],
+      localModelKeys: desktop?.localModels ? Object.keys(desktop.localModels).sort() : [],
       windowKeys: desktop ? Object.keys(desktop.window).sort() : [],
       updateKeys: desktop ? Object.keys(desktop.update).sort() : [],
       badgeKeys: desktop?.badge ? Object.keys(desktop.badge) : [],
@@ -101,6 +102,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     "computer",
     "device",
     "locale",
+    "localModels",
     "mcpBrowser",
     "menu",
     "monitoring",
@@ -122,6 +124,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     "revokeAccess",
   ]);
   expect(renderer.deviceKeys).toEqual(["setAllowed", "state"]);
+  expect(renderer.localModelKeys).toEqual(["authorize", "discover", "use"]);
   expect(renderer.windowKeys).toEqual(["close", "minimize", "state", "toggleMaximize"]);
   expect(renderer.updateKeys).toEqual(["check", "download", "install", "state"]);
   expect(renderer.badgeKeys).toEqual(["set"]);

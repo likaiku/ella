@@ -68,6 +68,7 @@ type Props = {
   /** Connection-aware names, such as "Claude subscription" or a compatible server's host. */
   providerLabel: (provider: string) => string;
   onConnect: (provider: ConnectableProvider, intent: ModelRoleConnectIntent) => void;
+  onConnectLocal?: () => void;
   /** Opens one connection's dialog. */
   onManage: (provider: string, credentialId: string) => void;
   /** Opens one model's settings on the connection that runs it. */
@@ -131,6 +132,7 @@ export function ModelRoleSettings({
   providers,
   providerLabel,
   onConnect,
+  onConnectLocal,
   onManage,
   onManageModel,
   thinking,
@@ -364,6 +366,7 @@ export function ModelRoleSettings({
               disabled={pickerLocked}
               onPick={(option) => (option ? void setPrimary(choiceOf(option)) : null)}
               onConnect={connectFor("primary")}
+              onConnectLocal={onConnectLocal}
               reopen={reopenFor("primary")}
               onReopened={() => setReopen(null)}
             />

@@ -11,8 +11,9 @@ import { deferred } from "@ella/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
-import type { UserDeviceClient } from "./user-device-client.js";
+import type { UserDeviceClient, UserDeviceClientOptions } from "./user-device-client.js";
 import { startUserDeviceClient, USER_DEVICE_MAX_MESSAGE_BYTES } from "./user-device-client.js";
+import { USER_DEVICE_LOCAL_MODELS_HEADER } from "./user-device-protocol.js";
 
 const token = "device-token";
 const nodeEnv: Record<string, string> = process.versions.electron
@@ -75,13 +76,17 @@ describe("user device client", () => {
     await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   });
 
-  function start(authorize: () => Promise<boolean> = async () => true) {
+  function start(
+    authorize: () => Promise<boolean> = async () => true,
+    resolveLocalModelEndpoint?: UserDeviceClientOptions["resolveLocalModelEndpoint"],
+  ) {
     client = startUserDeviceClient({
       serverUrl,
       token,
       root,
       onRevoked: revoked,
       authorize,
+      resolveLocalModelEndpoint,
       retryMs: { min: 20, max: 40 },
     });
   }
@@ -105,6 +110,73 @@ describe("user device client", () => {
     serverUrl = remote.href;
     expect(() => start()).toThrow("Local computer access requires HTTPS or loopback");
     expect(upgrades).toHaveLength(0);
+  });
+
+  it("streams only approved model endpoints without asking for computer access", async () => {
+    const endpointId = "79f7aa1c-173d-4cbe-a3d8-7fc1456a72fc";
+    const modelReply = '{"data":[{"id":"example"}]}';
+    const requests: string[] = [];
+    http.on("request", (req, res) => {
+      requests.push(req.url ?? "");
+      res.writeHead(200, { "content-type": "application/json" }).end(modelReply);
+    });
+    const authorize = vi.fn(async () => false);
+    start(authorize, async (id) => (id === endpointId ? `${serverUrl}/v1` : null));
+    const ws = await connection();
+    expect(upgrades[0]?.headers[USER_DEVICE_LOCAL_MODELS_HEADER]).toBe("1");
+    const received = frames(ws);
+    const request = { method: "localModelRequest", botId: "bot", operation: "models" };
+    ws.send(JSON.stringify({ type: "request", id: "models", request: { ...request, endpointId } }));
+    ws.send(
+      JSON.stringify({
+        type: "request",
+        id: "unknown",
+        request: { ...request, endpointId: "514f3e32-f51f-4a50-ae7e-1653e8c09b2b" },
+      }),
+    );
+    await until(() => received.some((entry) => entry.id === "models" && "done" in entry.frame));
+    expect(received.filter((entry) => entry.id === "models").map((entry) => entry.frame)).toEqual([
+      { value: { status: 200, contentType: "application/json" } },
+      { value: { chunk: Buffer.from(modelReply).toString("base64") } },
+      { done: true },
+    ]);
+    expect(received.find((entry) => entry.id === "unknown")?.frame).toEqual({
+      error: "Local model endpoint is not approved on this computer",
+    });
+    expect(requests).toEqual(["/v1/models"]);
+    expect(authorize).not.toHaveBeenCalled();
+  });
+
+  it("aborts the loopback response when a model request is cancelled", async () => {
+    const closed = deferred<void>();
+    http.on("request", (_req, res) => {
+      res.on("close", () => closed.resolve());
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("data: {}\n\n");
+    });
+    start(
+      async () => false,
+      async () => `${serverUrl}/v1`,
+    );
+    const ws = await connection();
+    const received = frames(ws);
+    ws.send(
+      JSON.stringify({
+        type: "request",
+        id: "chat",
+        request: {
+          method: "localModelRequest",
+          botId: "bot",
+          endpointId: "79f7aa1c-173d-4cbe-a3d8-7fc1456a72fc",
+          operation: "chat",
+          body: "{}",
+        },
+      }),
+    );
+    await until(() => received.some((entry) => entry.id === "chat" && "value" in entry.frame));
+    ws.send(JSON.stringify({ type: "cancel", id: "chat" }));
+    await closed.promise;
+    expect(received.every(({ frame }) => "value" in frame)).toBe(true);
   });
 
   it("authenticates outbound and streams request frames back by id", async () => {

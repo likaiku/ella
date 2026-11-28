@@ -359,6 +359,7 @@ async function main() {
       prisma,
       secretStore: secrets,
       jobs,
+      sandbox,
       events,
       notifications,
       runLifetimeTimeoutMs: env.runLifetimeTimeoutMs,
@@ -370,7 +371,7 @@ async function main() {
     {
       leadership: createPostgresReconciliationLeadership(pool),
       reconcileRunCancellationCleanups: async () => {
-        await recoverRunCancellationCleanups({ prisma, sandbox, events });
+        await recoverRunCancellationCleanups({ prisma, sandbox, events, jobs });
       },
       reconcileRoutineRetryNotices: inMemoryJobs
         ? undefined

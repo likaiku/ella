@@ -26,15 +26,17 @@ import {
   pollUntil,
 } from "@ella/core";
 import { parseScreenLeaseId, screenLeaseId } from "@ella/core/node/screen-lease";
-import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
+import type { PrismaClient, ThreadEvents } from "@ella/db";
 import {
   expireComputerExecutionLeases,
   isUniqueViolation,
+  Prisma,
   parseComputerMode,
   planComputerSize,
   recordComputerRunEnd,
   recordComputerRunStart,
   spaceTakesWork,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@ella/db";
 import { bestEffort, getLogger } from "@ella/logging";
@@ -863,6 +865,32 @@ export interface ComputerExecutionLease {
   fence: number;
 }
 
+function pendingRunCleanupWhere(runId: string): Prisma.RunControlRequestWhereInput {
+  return {
+    runId,
+    action: { in: ["cancel", "timeout"] },
+    cleanup: { not: Prisma.DbNull },
+    cleanupCompletedAt: null,
+  };
+}
+
+async function assertComputerLeaseCleanupComplete(
+  tx: Prisma.TransactionClient,
+  computerId: string,
+  botId: string,
+): Promise<void> {
+  const lease = await tx.computerExecutionLease.findUnique({
+    where: { computerId_botId: { computerId, botId } },
+    select: { runId: true },
+  });
+  if (!lease) return;
+  const pendingCleanup = await tx.runControlRequest.findFirst({
+    where: pendingRunCleanupWhere(lease.runId),
+    select: { id: true },
+  });
+  if (pendingCleanup) throw new ComputerBusyError();
+}
+
 export function screenLeaseIdForRun(
   lease: Pick<ComputerExecutionLease, "runId" | "fence"> | null,
   runId: string,
@@ -900,6 +928,7 @@ export async function acquireDedicatedScreenLeaseFence(
       }
 
       await lockOwnedRun(tx, input);
+      await assertComputerLeaseCleanupComplete(tx, input.computerId, input.botId);
       await tx.run.update({
         where: { id: input.runId },
         data: { computerUseStartedAt: new Date() },
@@ -992,18 +1021,19 @@ export async function acquireComputerExecutionLease(
       // Only the locked current worker claim may reclaim a live same-run lease.
       // API operations have no worker claim and may acquire only new or expired leases.
       const ownsRun = input.workerId !== undefined;
+      const assigned = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM bots WHERE id = ${input.botId}
+        AND "computerId" = ${input.computerId} AND "computerSwitching" = false
+      FOR UPDATE SKIP LOCKED`;
+      if (assigned.length !== 1) throw new ComputerBusyError();
       if (ownsRun) {
-        const assigned = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM bots WHERE id = ${input.botId}
-          AND "computerId" = ${input.computerId} AND "computerSwitching" = false
-        FOR UPDATE SKIP LOCKED`;
-        if (assigned.length !== 1) throw new ComputerBusyError();
         await lockOwnedRun(tx, input);
         await tx.run.update({
           where: { id: input.runId },
           data: { computerUseStartedAt: new Date() },
         });
       }
+      await assertComputerLeaseCleanupComplete(tx, input.computerId, input.botId);
       const now = new Date();
       const expiresAt = new Date(now.getTime() + EXECUTION_LEASE_MS);
       const [reclaimed] = await tx.computerExecutionLease.updateManyAndReturn({
@@ -1143,7 +1173,7 @@ export async function holdComputerExecutionLeaseForTakeover(
 }
 
 export async function releaseComputerExecutionLease(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "computerExecutionLease">,
   lease: ComputerExecutionLease | null,
 ): Promise<void> {
   if (!lease) return;
@@ -1156,6 +1186,37 @@ export async function releaseComputerExecutionLease(
     runId: lease.runId,
     fence: lease.fence,
   });
+}
+
+export async function releaseRunComputerExecutionLease(
+  prisma: PrismaClient,
+  lease: ComputerExecutionLease | null,
+  threadId: string,
+): Promise<boolean> {
+  if (!lease) return true;
+  return withTransactionRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const threads = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE
+      `;
+      if (threads.length === 0) return false;
+      const bots = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM bots WHERE id = ${lease.botId} FOR UPDATE
+      `;
+      if (bots.length === 0) return false;
+      const runs = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM runs WHERE id = ${lease.runId} FOR UPDATE
+      `;
+      if (runs.length === 0) return false;
+      const pendingCleanup = await tx.runControlRequest.findFirst({
+        where: pendingRunCleanupWhere(lease.runId),
+        select: { id: true },
+      });
+      if (pendingCleanup) return false;
+      await releaseComputerExecutionLease(tx, lease);
+      return true;
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
 }
 
 export type ComputerReplaceMode = "recover" | "reset" | "update";

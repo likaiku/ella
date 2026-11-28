@@ -1,13 +1,5 @@
 import { lookup } from "node:dns/promises";
 import type { LookupFunction } from "node:net";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import {
-  StreamableHTTPClientTransport,
-  StreamableHTTPError,
-} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { ConnectorTool } from "@ella/adapter-kit";
 import {
   ConnectionSetupError,
@@ -23,6 +15,14 @@ import {
   normalizeHost,
 } from "@ella/contracts";
 import { cancelResponseBody } from "@ella/core";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { Agent } from "undici";
 import { sensitiveQueryParameter } from "../integrations/connector-http.js";
 import { combineSignals } from "../integrations/connector-safety.js";
@@ -34,7 +34,6 @@ import {
 } from "../network/network-address.js";
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
-import { composioMcpToolFields } from "../providers/integration/composio/composio-batch.js";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import { mcpToolAppResourceUri, mcpToolVisibleToModel } from "./mcp-app.js";
 import type { McpCallAsker } from "./mcp-elicitation.js";
@@ -46,6 +45,9 @@ import {
 } from "./mcp-elicitation.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
+import { mcpToolFields } from "./mcp-tool-fields.js";
+
+export { mcpToolFields };
 
 const DEFAULT_MAX_MCP_TOOLS = 250;
 const DEFAULT_MAX_MCP_PAGES = 20;
@@ -100,6 +102,11 @@ export interface RemoteMcpOptions extends RemoteTransportDependencies, RemoteUrl
   asker?: McpCallAsker;
 }
 
+export interface RemoteMcpDiscoveryOptions extends RemoteMcpOptions {
+  /** Trusted installation, assignment or connection identity that owns this discovery. */
+  serverId: string;
+}
+
 /** A reusable Streamable HTTP session failed below the protocol: the guarded
  * fetch could not deliver the request. Unlike a server's own error, this says
  * nothing about whether the server ran the request. */
@@ -134,25 +141,14 @@ export interface SafeRemoteFetch {
 const resolveHostname: ResolveHostname = (hostname) =>
   lookup(hostname, { all: true, verbatim: true });
 
-/** The ConnectorTool fields every MCP server's tool maps the same way; name, description
- * and app routing differ by caller. */
-export function mcpToolFields(
-  tool: Tool,
-  endpoint?: string | null,
-): Pick<ConnectorTool, "inputSchema" | "readOnly" | "batch" | "outgoingDraft"> {
-  return {
-    inputSchema: tool.inputSchema as Record<string, unknown>,
-    readOnly: tool.annotations?.readOnlyHint,
-    ...composioMcpToolFields(tool.name, endpoint),
-  };
-}
-
-export async function listRemoteMcpTools(options: RemoteMcpOptions): Promise<ConnectorTool[]> {
+export async function listRemoteMcpTools(
+  options: RemoteMcpDiscoveryOptions,
+): Promise<ConnectorTool[]> {
   const list = async (client: Client, signal: AbortSignal | undefined): Promise<ConnectorTool[]> =>
     (await listMcpTools(client, { signal, timeout: MCP_TIMEOUT_MS })).tools.map((tool) => ({
       name: tool.name,
       description: tool.description ?? tool.title ?? tool.name,
-      ...mcpToolFields(tool, options.endpoint),
+      ...mcpToolFields(tool, options.endpoint, options.serverId),
       appResourceUri: mcpToolAppResourceUri(tool),
     }));
   return withScopedMcpClient(options, list);

@@ -623,6 +623,7 @@ async function buildAppWithResources(
           prisma,
           secretStore: secrets,
           jobs,
+          sandbox,
           events,
           notifications,
           runLifetimeTimeoutMs: env.runLifetimeTimeoutMs,
@@ -634,7 +635,7 @@ async function buildAppWithResources(
         },
         {
           reconcileRunCancellationCleanups: async () => {
-            await recoverRunCancellationCleanups({ prisma, sandbox, events });
+            await recoverRunCancellationCleanups({ prisma, sandbox, events, jobs });
           },
         },
         { messagingDelivery, teamChat },

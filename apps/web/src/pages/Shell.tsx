@@ -77,6 +77,7 @@ import { routineNeedsOneShotArm } from "../lib/routines/routine-draft";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
 import type { ImportSetupTarget } from "./shell/bots/import-setup-card";
 import { useTeaching } from "./shell/bots/use-teaching";
+import { ChatBackground } from "./shell/chat/chat-background";
 import type { ChatMenuState, ChatMenuTarget } from "./shell/chat/chat-context-menu";
 import { ChatContextMenu } from "./shell/chat/chat-context-menu";
 import { ChatFindBar } from "./shell/chat/chat-find-bar";
@@ -1141,8 +1142,14 @@ function SpaceShell() {
         data-space-switch="main"
         aria-hidden={mobileSidebarOpen || undefined}
         inert={mobileSidebarOpen || panelCoversChat}
-        className="isolate flex min-w-0 flex-1 flex-col bg-background"
+        className="relative isolate flex min-w-0 flex-1 flex-col bg-background"
       >
+        {userId && (active || activeGroup) ? (
+          <ChatBackground
+            userId={userId}
+            visible={!mobileSidebarOpen && !panelCoversChat && !overlay}
+          />
+        ) : null}
         {/* Inside main so the composer and its menus stay above it. */}
         {!mobileSidebarOpen ? (
           <div

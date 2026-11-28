@@ -2,6 +2,7 @@ import dns from "node:dns";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createServer as createNetServer } from "node:net";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { fetch as undiciFetch } from "undici";
 import { describe, expect, it, vi } from "vitest";
 import { toolCompletionAuditPayload } from "../runs/turn/tool-completion-audit.js";
@@ -17,10 +18,21 @@ import {
   MCP_HTTP_TIMEOUTS,
   MCP_TOOL_MAX_TOTAL_MS,
   MCP_TOOL_TIMEOUT_MS,
+  mcpToolFields,
   RemoteRequestSentError,
 } from "./remote-mcp.js";
 
 const publicResolver = async () => [{ address: "203.0.113.10", family: 4 as const }];
+
+describe("remote MCP tool provenance", () => {
+  const tool: Tool = { name: "read", inputSchema: { type: "object" } };
+
+  it("requires a caller-owned server identity instead of a shared remote identity", () => {
+    expect(() => mcpToolFields(tool, undefined, undefined as never)).toThrow(
+      "MCP tool discovery requires a server identity",
+    );
+  });
+});
 
 describe("remote MCP URL policy", () => {
   it("accepts public HTTPS endpoints", async () => {

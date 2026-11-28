@@ -1,30 +1,16 @@
 import {
   avatarEyeRects,
-  avatarIdentitySeed,
   botEyeInk,
-  ORGANIC_AVATAR_EYES,
-  ORGANIC_AVATAR_VIEWBOX,
-  organicAvatarEyeTilt,
-  organicAvatarPath,
+  fixedBotLook,
   SHIPPED_BOT_AVATAR_EYES,
   SHIPPED_BOT_AVATAR_VIEWBOX,
+  shippedBotAvatarShapePath,
 } from "@ella/core";
 import type { ReactNode } from "react";
 import { memo, useId } from "react";
 import type { ColorValue } from "react-native";
 import { View } from "react-native";
-import Svg, {
-  Circle,
-  ClipPath,
-  Defs,
-  G,
-  Image,
-  Mask,
-  Path,
-  Rect,
-  Text as SvgText,
-} from "react-native-svg";
-import { mobileBotAvatarPresentation } from "../../../lib/bots/bot-avatar";
+import Svg, { Defs, G, Mask, Path, Rect, Text as SvgText } from "react-native-svg";
 import type { GroupSeat } from "../../../lib/bots/group-seats";
 import {
   GROUP_SEAT_SIZE,
@@ -65,9 +51,9 @@ export const GroupSeats = memo(function GroupSeats({
   const step = groupSeatStep(size);
   const gap = groupSeatGap(size);
   const width = groupSeatsWidth(seats.length, size);
-  const arts = seats.map((seat, index) =>
+  const arts = seats.map((seat) =>
     seat.kind === "member"
-      ? seatArt(seat.member, size, `${id}-${index}`, page)
+      ? seatArt(seat.member, page)
       : markArt(seat, size, native.systemTertiaryLabel),
   );
   const placed = (index: number, art: SeatArt) => {
@@ -151,70 +137,22 @@ function markArt(
 }
 
 /** A still face in the member's shape: the same drawing as their avatar at rest. */
-function seatArt(
-  member: SeatMember,
-  size: number,
-  key: string,
-  page: { background: string; foreground: string },
-): SeatArt {
-  const parsed = mobileBotAvatarPresentation(member.color);
-  const r = size / 2;
-  if (parsed.kind === "image" && parsed.imageUrl) {
-    // Drawn in points, so the photo keeps its full resolution.
-    return {
-      box: [0, 0, size],
-      outline: (paint) => <Circle cx={r} cy={r} r={r} {...paint} />,
-      face: (
-        <>
-          <ClipPath id={`${key}-photo`}>
-            <Circle cx={r} cy={r} r={r} />
-          </ClipPath>
-          {/* A plain circle holds the photo's place while it loads, as on the avatar. */}
-          <Circle cx={r} cy={r} r={r} fill={native.fill} />
-          <Image
-            href={{ uri: parsed.imageUrl }}
-            width={size}
-            height={size}
-            preserveAspectRatio="xMidYMid slice"
-            clipPath={`url(#${key}-photo)`}
-          />
-        </>
-      ),
-    };
-  }
-  if (parsed.kind === "shape") {
-    const [x, y, units] = SHIPPED_BOT_AVATAR_VIEWBOX.split(" ").map(Number) as [
-      number,
-      number,
-      number,
-    ];
-    return {
-      box: [x, y, units],
-      outline: (paint) => <Path d={parsed.shapePath} {...paint} />,
-      face: (
-        <>
-          <Path d={parsed.shapePath} fill={parsed.color} />
-          <G fill={botEyeInk(parsed.color, page)}>
-            {avatarEyeRects(SHIPPED_BOT_AVATAR_EYES).map((rect) => (
-              <Rect key={rect.x} {...rect} />
-            ))}
-          </G>
-        </>
-      ),
-    };
-  }
-  const color = parsed.kind === "color" ? parsed.color : member.color;
-  const seed = avatarIdentitySeed(member.botId ?? member.name ?? color);
-  const outline = organicAvatarPath(seed);
-  const [x, y, units] = ORGANIC_AVATAR_VIEWBOX.split(" ").map(Number) as [number, number, number];
+function seatArt(member: SeatMember, page: { background: string; foreground: string }): SeatArt {
+  const { color, shapeIndex } = fixedBotLook(member.color, member.botId ?? member.name);
+  const outline = shippedBotAvatarShapePath(shapeIndex);
+  const [x, y, units] = SHIPPED_BOT_AVATAR_VIEWBOX.split(" ").map(Number) as [
+    number,
+    number,
+    number,
+  ];
   return {
     box: [x, y, units],
     outline: (paint) => <Path d={outline} {...paint} />,
     face: (
       <>
         <Path d={outline} fill={color} />
-        <G transform={`rotate(${organicAvatarEyeTilt(seed)})`} fill={botEyeInk(color, page)}>
-          {avatarEyeRects(ORGANIC_AVATAR_EYES).map((rect) => (
+        <G fill={botEyeInk(color, page)}>
+          {avatarEyeRects(SHIPPED_BOT_AVATAR_EYES).map((rect) => (
             <Rect key={rect.x} {...rect} />
           ))}
         </G>

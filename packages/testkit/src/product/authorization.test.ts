@@ -299,6 +299,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["organizations/create", { name: "Nope" }],
       ["organizations/rename", { organizationId: "missing-organization", name: "Nope" }],
       ["organizations/remove", { organizationId: "missing-organization" }],
+      ["organizations/leave", { organizationId: "missing-organization" }],
       ["organizations/members/list", { organizationId: "missing-organization" }],
       [
         "organizations/members/setRole",

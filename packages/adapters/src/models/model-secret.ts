@@ -1,12 +1,14 @@
 import type { OAuthCredential } from "@earendil-works/pi-ai";
 import type { ModelBilling } from "@ella/adapter-kit";
 import type {
+  LocalModelDevice,
   ModelApiProtocol,
   ModelContextLimits,
   ModelSettings,
   ThinkingLevel,
 } from "@ella/contracts";
 import {
+  LocalModelDeviceSchema,
   MAX_MODEL_CONTEXT_WINDOW,
   MAX_MODEL_MAX_TOKENS,
   ModelApiProtocolSchema,
@@ -81,6 +83,7 @@ export type StoredModelSecret =
   | ({
       kind: "openai_compatible";
       baseUrl: string;
+      localDevice?: LocalModelDevice;
       apiProtocol?: ModelApiProtocol;
       headers?: Record<string, string>;
       apiKey?: string;
@@ -173,6 +176,9 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
     return {
       kind: "openai_compatible",
       baseUrl: parsed.baseUrl.trim(),
+      ...(parsed.localDevice !== undefined
+        ? { localDevice: LocalModelDeviceSchema.parse(parsed.localDevice) }
+        : {}),
       ...(apiProtocol !== undefined ? { apiProtocol } : {}),
       ...(headers !== undefined ? { headers } : {}),
       ...(apiKey ? { apiKey } : {}),
@@ -261,6 +267,9 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       kind: "openai_compatible",
       ...modelLimits(secret as unknown as Record<string, unknown>),
       baseUrl: secret.baseUrl,
+      ...(secret.localDevice
+        ? { localDevice: LocalModelDeviceSchema.parse(secret.localDevice) }
+        : {}),
       ...(secret.apiProtocol !== undefined
         ? { apiProtocol: ModelApiProtocolSchema.parse(secret.apiProtocol) }
         : {}),

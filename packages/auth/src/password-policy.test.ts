@@ -1,4 +1,5 @@
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@ella/core";
+import type * as Db from "@ella/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAuth } from "./index.js";
 
@@ -10,7 +11,8 @@ vi.mock("better-auth/adapters/prisma", async () => {
       memoryAdapter(prisma.authData),
   };
 });
-vi.mock("@ella/db", () => ({
+vi.mock("@ella/db", async (original) => ({
+  ...(await original<typeof Db>()),
   bootstrapUserSpace: vi.fn(async () => ({ spaceId: "space-1" })),
   leaveInvitedSpaces: vi.fn(async () => ({ ownedOrganizationIds: [] })),
   recordSecurityEvent: vi.fn(async () => undefined),

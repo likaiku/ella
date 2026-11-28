@@ -13,6 +13,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@ella/db";
+import { sandboxPolicySnapshotForBot } from "../sandbox/run-policy.js";
 import type { ThreadTarget } from "./thread-target.js";
 import {
   cancelSupersededQueuedRuns,
@@ -31,7 +32,7 @@ const REACTION_TURN_COOLDOWN_MS = 30_000;
  * Approval and secret asks remain on their cards. Reactions are append-only.
  */
 export async function reactToThreadMessage(
-  deps: { prisma: PrismaClient; jobs: JobPublisher },
+  deps: { prisma: PrismaClient; jobs: JobPublisher; sandboxProvider?: string },
   actor: Actor,
   target: ThreadTarget,
   input: {
@@ -94,6 +95,7 @@ export async function reactToThreadMessage(
       ? await startReactionTurn(tx, actor, target.threadId, replyBotId, parent, message, {
           ...input,
           canReleaseTakeover: Boolean(releaseTakeover),
+          sandboxProvider: deps.sandboxProvider,
         })
       : [];
     if (target.kind === "group") await touchGroupUpdatedAt(tx, target.groupId);
@@ -156,7 +158,12 @@ async function startReactionTurn(
   botId: string,
   parent: { id: string; runId: string | null },
   message: { id: string; seq: number },
-  input: { reaction: MessageReaction; clientNonce: string; canReleaseTakeover: boolean },
+  input: {
+    reaction: MessageReaction;
+    clientNonce: string;
+    canReleaseTakeover: boolean;
+    sandboxProvider?: string;
+  },
 ): Promise<Array<{ id: string; taskId: string; status: string }>> {
   const activeRuns = await tx.run.findMany({
     where: { threadId, botId, status: { in: [...ACTIVE_RUN_STATUSES] } },
@@ -250,6 +257,7 @@ async function startReactionTurn(
       trigger: "reaction",
       clientNonce: sendRunClientNonce(input.clientNonce, message.id),
       sourceMessageId: message.id,
+      sandboxPolicySnapshot: await sandboxPolicySnapshotForBot(tx, botId, input.sandboxProvider),
     },
   });
   await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });

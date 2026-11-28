@@ -305,7 +305,7 @@ export async function archiveBot(
   bot: LifecycleBot,
   context: AdapterContext,
 ) {
-  const [dedicated, activeRuns, activeRoutines] = await Promise.all([
+  const [dedicated, activeRoutines] = await Promise.all([
     deps.prisma.computer.findUnique({
       where: {
         scopeKey: computerScopeKey({
@@ -316,10 +316,6 @@ export async function archiveBot(
         }),
       },
     }),
-    deps.prisma.run.findMany({
-      where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
-      select: { id: true, taskId: true, userId: true, spaceId: true },
-    }),
     deps.prisma.routine.findMany({
       where: { botId: bot.id, active: true },
       select: { id: true },
@@ -327,6 +323,11 @@ export async function archiveBot(
   ]);
   const now = new Date();
   const cancelledRuns = await deps.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM bots WHERE id = ${bot.id} FOR UPDATE`;
+    const activeRuns = await tx.run.findMany({
+      where: { botId: bot.id, status: { in: [...ACTIVE_RUN_STATUSES] } },
+      select: { id: true, taskId: true, userId: true, spaceId: true },
+    });
     const cancelled = await cancelRunsInTransaction(tx, activeRuns, now);
     // The routines that were on are marked, so restoring the bot turns the same ones back on.
     await tx.routine.updateMany({

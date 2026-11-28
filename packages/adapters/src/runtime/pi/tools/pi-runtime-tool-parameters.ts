@@ -6,7 +6,6 @@ import {
   ReplyModeSchema,
   ThinkingLevelSchema,
 } from "@ella/contracts";
-import { getLogger } from "@ella/logging";
 import { Type } from "typebox";
 import { MAX_APPROVAL_DETAIL_LENGTH } from "../../../approvals/approval-ask.js";
 import { argumentGiven } from "../../../bots/update-bot-patch.js";
@@ -15,13 +14,17 @@ import {
   normalizeOpenAiToolParameters,
   openAiToolParametersNeedNormalization,
 } from "../../../models/endpoints/openai-tool-parameters.js";
-import { SELECTED_SCHEMA_MAX_BYTES } from "../../../tools/lazy-tool-catalog.js";
+import { SELECTED_SCHEMA_MAX_BYTES } from "../../../tools/tool-schema-limits.js";
+
+export function validateDeclaredToolSchema(tool: ConnectorTool): void {
+  jsonSchemaParameters(inlineLocalReferences(tool.inputSchema));
+}
 
 export function parametersFor(tool: ConnectorTool) {
   const builtin = builtinParameters(tool);
   const schema = builtin
     ? withDeclaredDescriptions(builtin, tool.inputSchema)
-    : safeJsonSchemaParameters(tool);
+    : jsonSchemaParameters(inlineLocalReferences(tool.inputSchema));
   // Type.Union (top-level oneOf/anyOf) serializes without type/properties, and
   // Anthropic rejects a root union, so it is flattened into one object schema.
   // Re-wrap only when needed so Type.Object schemas keep TypeBox Kind metadata.
@@ -53,17 +56,6 @@ function withDeclaredDescriptions<T>(schema: T, declared: unknown): T {
     }
   }
   return schema;
-}
-
-/** A remote MCP server controls its own schemas, so a shape TypeBox cannot express must
- * degrade to a permissive object instead of failing every turn for the whole bot. */
-function safeJsonSchemaParameters(tool: ConnectorTool) {
-  try {
-    return jsonSchemaParameters(inlineLocalReferences(tool.inputSchema));
-  } catch (error) {
-    getLogger().error(`unsupported input schema for tool ${tool.name}`, error);
-    return Type.Object({});
-  }
 }
 
 function builtinParameters(tool: ConnectorTool) {
@@ -202,37 +194,35 @@ const SCHEMA_MAPS = new Set(["properties", "patternProperties", "$defs", "defini
 const DATA_KEYWORDS = new Set(["enum", "const", "default", "examples", "example"]);
 
 /** Replace every same-document `$ref` with a copy of its target, because jsonField cannot read
- * references and would turn each one into a string. A reference already being expanded (a
- * recursive schema) or past the expansion cap becomes a free-form object. Definitions stay only
- * while a reference that cannot be resolved (remote, missing) still points at them. Copies that
- * would grow the schema past the size a selected tool's own schema may have throw, as an
- * oversized schema does, so the caller degrades the tool. */
+ * references and would turn each one into a string. Recursive, remote, missing and oversized
+ * references are rejected rather than weakening the schema the model sees. */
 function inlineLocalReferences(schema: Record<string, unknown>): Record<string, unknown> {
   let budget = MAX_INLINED_REFERENCES;
   let bytes = Buffer.byteLength(JSON.stringify(schema), "utf8");
   const targetBytes = new Map<unknown, number>();
-  let unresolved = false;
   const walk = (node: unknown, active: readonly string[]): unknown => {
     if (Array.isArray(node)) return node.map((item) => walk(item, active));
     if (node == null || typeof node !== "object") return node;
     const record = node as Record<string, unknown>;
     const ref = record.$ref;
     if (typeof ref === "string") {
+      if (!ref.startsWith("#/")) throw new Error(`Unsupported remote reference: ${ref}`);
       const target = localSchemaReference(schema, ref);
       const { $ref: _ref, ...siblings } = record;
-      if (target !== null && typeof target === "object" && !Array.isArray(target)) {
-        if (active.includes(ref) || budget <= 0) {
-          return { type: "object", ...walkEntries(siblings, active) };
-        }
-        budget -= 1;
-        if (!targetBytes.has(target)) {
-          targetBytes.set(target, Buffer.byteLength(JSON.stringify(target), "utf8"));
-        }
-        bytes += targetBytes.get(target) ?? 0;
-        if (bytes > SELECTED_SCHEMA_MAX_BYTES) throw new Error("Tool schema is too large");
-        return { ...(walk(target, [...active, ref]) as object), ...walkEntries(siblings, active) };
+      if (target === null || typeof target !== "object" || Array.isArray(target)) {
+        throw new Error(`Unresolved local reference: ${ref}`);
       }
-      unresolved = true;
+      if (active.includes(ref)) throw new Error(`Recursive local reference: ${ref}`);
+      if (budget <= 0) throw new Error("Tool schema exceeded reference expansion size limit");
+      budget -= 1;
+      if (!targetBytes.has(target)) {
+        targetBytes.set(target, Buffer.byteLength(JSON.stringify(target), "utf8"));
+      }
+      bytes += targetBytes.get(target) ?? 0;
+      if (bytes > SELECTED_SCHEMA_MAX_BYTES) {
+        throw new Error("Tool schema exceeded size limit");
+      }
+      return { ...(walk(target, [...active, ref]) as object), ...walkEntries(siblings, active) };
     }
     return walkEntries(record, active);
   };
@@ -251,10 +241,8 @@ function inlineLocalReferences(schema: Record<string, unknown>): Record<string, 
   const walkSchemaMap = (map: Record<string, unknown>, active: readonly string[]) =>
     Object.fromEntries(Object.entries(map).map(([name, child]) => [name, walk(child, active)]));
   const inlined = walkEntries(schema, []);
-  if (!unresolved) {
-    delete inlined.$defs;
-    delete inlined.definitions;
-  }
+  delete inlined.$defs;
+  delete inlined.definitions;
   return inlined;
 }
 
@@ -525,6 +513,7 @@ export function jsonField(spec: unknown): ReturnType<typeof Type.String> {
     }
     const literal = enumUnion([definition.const], options);
     if (literal) return literal as never;
+    throw new Error("Unsupported complex const in tool input schema");
   }
   // A discriminated union arrives as oneOf/anyOf with no sibling `type`; the string
   // default would tell the model to send an object-valued field as a bare string.
@@ -547,7 +536,11 @@ export function jsonField(spec: unknown): ReturnType<typeof Type.String> {
       options,
     ) as never;
   }
-  const type = "type" in definition ? String(definition.type) : "string";
+  const type = "type" in definition ? String(definition.type) : undefined;
+  if (type === undefined) throw new Error("Unsupported missing type in tool input schema");
+  if (!["null", "integer", "number", "boolean", "array", "object", "string"].includes(type)) {
+    throw new Error(`Unsupported type in tool input schema: ${type}`);
+  }
   if (type === "null") return Type.Null(options) as never;
   if (type === "integer" || type === "number") {
     const numericOptions = {

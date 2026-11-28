@@ -2170,6 +2170,7 @@ describeJourneys("required product journeys", () => {
       createJobReconciler({
         prisma: appPrisma,
         jobs,
+        sandbox,
         events: createThreadEvents(appPrisma),
       }).reconcileOnce(),
     );

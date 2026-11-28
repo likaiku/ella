@@ -1,4 +1,4 @@
-import { displayName } from "@ella/core";
+import { displayName, fixedBotAvatarValue } from "@ella/core";
 import { getLogger } from "@ella/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
@@ -44,6 +44,12 @@ export async function commitBotUpdate(
     options = {
       ...options,
       data: { ...options.data, name: displayName(options.data.name, "") },
+    };
+  }
+  if (typeof options.data.color === "string") {
+    options = {
+      ...options,
+      data: { ...options.data, color: fixedBotAvatarValue(options.data.color, options.botId) },
     };
   }
   if (

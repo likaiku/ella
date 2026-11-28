@@ -10,7 +10,7 @@ import {
   COMPUTER_RECOVERY_REQUIRED_ERROR,
   COMPUTER_START_FAILED_ERROR,
 } from "@ella/contracts";
-import { MODEL_CONTEXT_TOO_SMALL_ERROR, normalizeRunError } from "@ella/core";
+import { MODEL_CONTEXT_TOO_SMALL_ERROR, normalizeRunError, RUN_DEADLINE_FAILURE } from "@ella/core";
 import { databaseOutage } from "@ella/db";
 import type { TestSink } from "@ella/logging";
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ComputerBusyError,
   ComputerRecoveryRequiredError,
+  releaseRunComputerExecutionLease,
 } from "../../computers/computer-lifecycle.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
@@ -26,6 +27,7 @@ import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
   claimRun,
   failRunBeforeTurn,
+  finishRunAttempt,
   PausedTurnToolsUnavailableError,
   RUN_SETUP_FAILURE_REASON_MAX,
   requeueComputerRun,
@@ -39,6 +41,10 @@ vi.mock("./run-notifications.js", () => ({ notifyRun: vi.fn(async () => undefine
 vi.mock("../../tasks/background-helpers.js", () => ({
   returnHelperOutcome: vi.fn(async () => undefined),
 }));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../computers/computer-lifecycle.js")>();
+  return { ...actual, releaseRunComputerExecutionLease: vi.fn(async () => true) };
+});
 
 function deps(next: { id: string } | null) {
   const findFirst = vi.fn(async () => next);
@@ -51,6 +57,49 @@ function deps(next: { id: string } | null) {
 }
 
 describe("claiming a run", () => {
+  it("locks the thread before the bot", async () => {
+    const queries: string[] = [];
+    const deps = {
+      prisma: {
+        $transaction: vi.fn(async (callback: (client: unknown) => unknown) =>
+          callback({
+            $queryRaw: vi.fn(async (query: TemplateStringsArray | { sql: string }) => {
+              if (!Array.isArray(query)) return [{ id: "space-1" }];
+              const sql = query.join("");
+              queries.push(sql);
+              return [{ id: "locked-1" }];
+            }),
+            space: { findUnique: vi.fn(async () => ({ deletingAt: null })) },
+            run: { updateMany: vi.fn(async () => ({ count: 0 })) },
+          }),
+        ),
+      },
+    } as unknown as ExecutorDeps;
+
+    await expect(
+      claimRun(
+        deps,
+        {
+          id: "run-1",
+          threadId: "thread-1",
+          spaceId: "space-1",
+          botId: "bot-1",
+          trigger: "user",
+          status: "queued",
+          checkpoint: null,
+          leaseFence: 0,
+          startedAt: null,
+          createdAt: new Date(),
+        },
+        "worker-1",
+      ),
+    ).resolves.toBeUndefined();
+    expect(queries).toEqual([
+      expect.stringContaining("FROM threads"),
+      expect.stringContaining("FROM bots"),
+    ]);
+  });
+
   it("does not claim a stale snapshot after a pause request commits", async () => {
     const updateMany = vi.fn(async ({ where }: { where: { pausedAt?: unknown } }) => ({
       count: where.pausedAt === null ? 0 : 1,
@@ -59,7 +108,7 @@ describe("claiming a run", () => {
       prisma: {
         $transaction: vi.fn(async (callback: (client: unknown) => unknown) =>
           callback({
-            $queryRaw: vi.fn(),
+            $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
             space: { findUnique: vi.fn(async () => ({ deletingAt: null })) },
             run: { updateMany },
           }),
@@ -72,6 +121,7 @@ describe("claiming a run", () => {
     } as unknown as ExecutorDeps;
     const snapshot = {
       id: "run-1",
+      threadId: "thread-1",
       spaceId: "space-1",
       botId: "bot-1",
       trigger: "user",
@@ -107,6 +157,7 @@ describe("claiming a run", () => {
     } as unknown as ExecutorDeps;
     const snapshot = {
       id: "run-1",
+      threadId: "thread-1",
       spaceId: "space-1",
       botId: "bot-1",
       trigger: "user",
@@ -119,6 +170,87 @@ describe("claiming a run", () => {
 
     expect(await claimRun(deps, snapshot, "worker-2")).toBeUndefined();
     expect(updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("finishing an attempt", () => {
+  it("does not wake later runs while cancellation cleanup still owns the computer", async () => {
+    vi.mocked(releaseRunComputerExecutionLease).mockResolvedValueOnce(false);
+    const waiting = deps({ id: "computer-waiting" });
+    const enqueue = vi.fn(async () => undefined);
+    const executor = {
+      ...waiting.deps,
+      prisma: {
+        run: {
+          findUnique: vi.fn(async () => ({ status: "cancelled", leaseOwner: "worker-1" })),
+          findFirst: waiting.findFirst,
+          findMany: vi.fn(async () => [{ id: "chat-waiting" }]),
+        },
+        attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      },
+      sandbox: {},
+      jobs: { enqueue },
+    } as unknown as ExecutorDeps;
+
+    await finishRunAttempt(
+      executor,
+      { id: "run-1", botId: "bot-1", threadId: "thread-1" },
+      { id: "attempt-1", workerId: "worker-1", fence: 1 },
+      {
+        lease: {
+          valid: true,
+          completed: false,
+          lastCheckAt: 0,
+          retainComputer: false,
+          renewedAt: Date.now(),
+          handedBack: false,
+        },
+        computerUse: { reason: "none", tool: undefined, screenRelease: undefined },
+        computerLease: { computerId: "computer-1", botId: "bot-1", runId: "run-1", fence: 1 },
+      },
+      { endRunConnectorState: vi.fn(), settleHelpers: vi.fn(async () => undefined) },
+    );
+
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("does not wake chat waiters while retained computer cleanup is pending", async () => {
+    const waiting = deps({ id: "computer-waiting" });
+    const enqueue = vi.fn(async () => undefined);
+    const executor = {
+      ...waiting.deps,
+      prisma: {
+        run: {
+          findUnique: vi.fn(async () => ({ status: "failed", leaseOwner: "worker-1" })),
+          findFirst: waiting.findFirst,
+          findMany: vi.fn(async () => [{ id: "chat-waiting" }]),
+        },
+        attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      },
+      sandbox: {},
+      jobs: { enqueue },
+    } as unknown as ExecutorDeps;
+
+    await finishRunAttempt(
+      executor,
+      { id: "run-1", botId: "bot-1", threadId: "thread-1" },
+      { id: "attempt-1", workerId: "worker-1", fence: 1 },
+      {
+        lease: {
+          valid: true,
+          completed: false,
+          lastCheckAt: 0,
+          retainComputer: true,
+          renewedAt: Date.now(),
+          handedBack: false,
+        },
+        computerUse: { reason: "none", tool: undefined, screenRelease: undefined },
+        computerLease: { computerId: "computer-1", botId: "bot-1", runId: "run-1", fence: 1 },
+      },
+      { endRunConnectorState: vi.fn(), settleHelpers: vi.fn(async () => undefined) },
+    );
+
+    expect(enqueue).not.toHaveBeenCalled();
   });
 });
 
@@ -231,6 +363,84 @@ describe("failing a run before its turn", () => {
     expect(finalizeRun).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ failure: expect.anything() }),
     );
+  });
+
+  it("settles durable timeout cleanup before waking its continuation", async () => {
+    const finalizeRun = vi.fn(async () => ({
+      continuationRunId: null,
+      cleanupControlRequestId: "timeout-cleanup",
+    }));
+    const settleTimeoutCleanup = vi.fn(async () => "continuation-1");
+    const enqueue = vi.fn(async () => undefined);
+    const deps = {
+      events: { finalizeRun },
+      jobs: { enqueue },
+    } as unknown as ExecutorDeps;
+    const run = {
+      id: "run-1",
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      threadId: "thread-1",
+      taskId: "task-1",
+      trigger: "user",
+    };
+    const lease = { attemptId: "attempt-1", workerId: "worker-1", fence: 1 };
+
+    await failRunBeforeTurn(
+      deps,
+      run,
+      "Chief",
+      lease,
+      RUN_DEADLINE_FAILURE.userSummary,
+      RUN_DEADLINE_FAILURE,
+      settleTimeoutCleanup,
+    );
+
+    expect(settleTimeoutCleanup).toHaveBeenCalledExactlyOnceWith("timeout-cleanup");
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        name: "run.continue",
+        payload: { runId: "continuation-1" },
+      }),
+    );
+    expect(settleTimeoutCleanup.mock.invocationCallOrder[0]).toBeLessThan(
+      enqueue.mock.invocationCallOrder[0]!,
+    );
+    expect(notifyRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses to skip durable timeout cleanup", async () => {
+    const finalizeRun = vi.fn(async () => ({
+      continuationRunId: null,
+      cleanupControlRequestId: "timeout-cleanup",
+    }));
+    const enqueue = vi.fn(async () => undefined);
+    const deps = {
+      events: { finalizeRun },
+      jobs: { enqueue },
+    } as unknown as ExecutorDeps;
+
+    await expect(
+      failRunBeforeTurn(
+        deps,
+        {
+          id: "run-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          botId: "bot-1",
+          threadId: "thread-1",
+          taskId: "task-1",
+          trigger: "user",
+        },
+        "Chief",
+        { attemptId: "attempt-1", workerId: "worker-1", fence: 1 },
+        RUN_DEADLINE_FAILURE.userSummary,
+        RUN_DEADLINE_FAILURE,
+      ),
+    ).rejects.toThrow("Timeout cleanup requires a settlement callback");
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(notifyRun).not.toHaveBeenCalled();
   });
 
   it("brings a background helper's failure back to its chat instead of pushing a notice", async () => {

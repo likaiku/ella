@@ -62,6 +62,9 @@ export const RU_MESSAGES: Record<string, string> = {
     "Не удалось завершить обновление. Повторите попытку позже.",
   "Could not reach the update server.": "Не удалось связаться с сервером обновлений.",
   "Allow local computer access?": "Разрешить доступ к локальному компьютеру?",
+  "Allow local model access?": "Разрешить доступ к локальной модели?",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host} сможет отправлять разговоры из вашей учётной записи Ella на сервер моделей по адресу {address}.",
   "Allow bots to use this computer?": "Разрешить ботам использовать этот компьютер?",
   Cancel: "Отменить",
   Allow: "Разрешить",

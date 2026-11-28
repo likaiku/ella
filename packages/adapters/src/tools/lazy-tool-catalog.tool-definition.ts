@@ -1,4 +1,5 @@
 import type { ConnectorTool } from "@ella/adapter-kit";
+import { ToolManifestSchema } from "@ella/adapter-kit";
 
 export const TOOL_SEARCH_LIMIT = 10;
 export const NAME_INDEX_MAX_NAMES = 200;
@@ -28,7 +29,7 @@ export function lazyCatalogToolDefinitions(
     grouped.length > 0 && fitsNameIndexBudget(grouped)
       ? `Search connected ${label} tools. Empty query lists names by source. Pass group to expand one source.\n${formatNameIndexText(grouped)}`
       : `Search connected ${label} tools. Empty query lists sources. Pass group to list names in one source, or query to search.${sourceSummaryText(grouped)}`;
-  return [
+  const definitions: ConnectorTool[] = [
     {
       name: `${prefix}_search_tools`,
       description: searchDescription,
@@ -86,6 +87,20 @@ export function lazyCatalogToolDefinitions(
       route: { connectorId, toolName: CATALOG_EXECUTE },
     },
   ];
+  return definitions.map((tool) => {
+    const control = tool.route!.toolName;
+    const read = control === CATALOG_SEARCH || control === CATALOG_LOAD;
+    const manifest = ToolManifestSchema.parse({
+      manifestVersion: 1,
+      provenance: { source: "catalog", catalogId: connectorId, toolName: control },
+      risk: read ? "L0" : "L4",
+      effect: read ? "read" : "unknown",
+      destinations: read ? [{ kind: "internal", id: "bot" }] : [],
+      secretRequirements: [],
+      sandboxRequirements: [],
+    });
+    return { ...tool, manifest };
+  });
 }
 
 export function formatNameIndexText(groups: CatalogNameGroup[]): string {

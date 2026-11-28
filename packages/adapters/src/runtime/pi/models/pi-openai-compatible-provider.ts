@@ -160,6 +160,7 @@ function anthropicMessagesBaseUrl(baseUrl: string): string {
 function openAiCompatibleProvider(
   models: Model<"openai-completions" | "openai-responses" | "anthropic-messages">[],
   policy: { allowPrivate?: boolean; headers?: Record<string, string> } = {},
+  localDeviceFetch?: typeof fetch,
 ): Provider {
   const api = (protocol: string) =>
     protocol === "openai-responses"
@@ -180,7 +181,9 @@ function openAiCompatibleProvider(
         model,
         api(model.api).stream(model, context, {
           ...options,
-          fetch: createOpenAiCompatibleFetch(options?.fetch, undefined, streamPolicy),
+          fetch:
+            localDeviceFetch ??
+            createOpenAiCompatibleFetch(options?.fetch, undefined, streamPolicy),
         }),
       ),
     streamSimple: (model, context, options) =>
@@ -188,7 +191,9 @@ function openAiCompatibleProvider(
         model,
         api(model.api).streamSimple(model, context, {
           ...options,
-          fetch: createOpenAiCompatibleFetch(options?.fetch, undefined, streamPolicy),
+          fetch:
+            localDeviceFetch ??
+            createOpenAiCompatibleFetch(options?.fetch, undefined, streamPolicy),
         }),
       ),
   };
@@ -444,6 +449,7 @@ export function registerOpenAiCompatibleRuntime(
     contextWindow?: number;
     /** Explicit operator authorization for private endpoints. */
     allowPrivate?: boolean;
+    localDeviceFetch?: typeof fetch;
   },
 ): MutableModels {
   const baseUrl = normalizeOpenAiCompatibleBaseUrl(opts.baseUrl);
@@ -463,6 +469,7 @@ export function registerOpenAiCompatibleRuntime(
         ),
       ],
       { allowPrivate: opts.allowPrivate, headers: opts.headers },
+      opts.localDeviceFetch,
     ),
   );
   return guardToolCallNames(models, OPENAI_COMPATIBLE_PROVIDER_ID);
@@ -647,7 +654,7 @@ export async function probeOpenAiCompatibleModels(
   },
   fetchImpl?: typeof fetch,
   signal?: AbortSignal,
-  opts?: OpenAiCompatibleUrlPolicy & { catalogProbe?: boolean },
+  opts?: OpenAiCompatibleUrlPolicy & { catalogProbe?: boolean; localDeviceFetch?: typeof fetch },
 ): Promise<string[]> {
   const baseUrl = assertAllowedOpenAiCompatibleUrl(input.baseUrl, opts);
   assertHttpsForKeyedOpenAiCompatibleUrl(
@@ -669,10 +676,9 @@ export async function probeOpenAiCompatibleModels(
     } else if (input.apiKey?.trim()) {
       headers.Authorization = `Bearer ${input.apiKey.trim()}`;
     }
-    const safeFetch = createOpenAiCompatibleFetch(fetchImpl, undefined, {
-      ...opts,
-      headers: input.headers,
-    });
+    const safeFetch =
+      opts?.localDeviceFetch ??
+      createOpenAiCompatibleFetch(fetchImpl, undefined, { ...opts, headers: input.headers });
     const modelsUrl = new URL("models", `${baseUrl.href}/`);
     const ids: string[] = [];
     const cursors = new Set<string>();

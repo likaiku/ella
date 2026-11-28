@@ -1,6 +1,6 @@
 import type { Actor, Group, GroupMember, SpaceGroup } from "@ella/contracts";
 import { GROUP_MEMBER_MAX, GROUP_MEMBER_MIN, resolveBotAvatarSet } from "@ella/contracts";
-import { displayName } from "@ella/core";
+import { displayName, fixedBotAvatarValue } from "@ella/core";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
 import {
   expireComputerExecutionLeases,
@@ -66,7 +66,7 @@ function mapGroupMembers(members: GroupRecord["members"]): GroupMember[] {
   return presentMembers(members).map(({ bot }) => ({
     botId: bot.id,
     name: bot.name,
-    color: bot.color,
+    color: fixedBotAvatarValue(bot.color, bot.id),
     avatarSet: resolveBotAvatarSet(bot.avatarSet),
     status: primaryActiveRun(bot.runs)?.status ?? "idle",
   }));
@@ -139,7 +139,7 @@ async function assertSpaceBots(
     return {
       botId: bot.id,
       name: bot.name,
-      color: bot.color,
+      color: fixedBotAvatarValue(bot.color, bot.id),
       avatarSet: resolveBotAvatarSet(bot.avatarSet),
     };
   });

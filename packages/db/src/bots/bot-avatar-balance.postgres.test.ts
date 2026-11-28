@@ -1,11 +1,5 @@
 import { BOT_COLORS } from "@ella/contracts";
-import {
-  newClientId,
-  ORGANIC_AVATAR_HEART_FAMILY,
-  organicAvatarFamily,
-  organicAvatarLook,
-  seededLogoAvatarColor,
-} from "@ella/core";
+import { fixedBotLook, newClientId } from "@ella/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
@@ -87,15 +81,13 @@ describePostgres("new bot avatars (PostgreSQL)", () => {
     });
 
     const all = [...before, ...created];
-    const lookOf = (id: string) => organicAvatarLook(organicAvatarFamily(id));
-    // Eight automatic looks: the heart is excluded and the two round families share a look.
     const firstEight = all.slice(0, 8);
-    expect(new Set(firstEight.map((bot) => lookOf(bot.id))).size).toBe(firstEight.length);
-    expect(
-      created.every((bot) => organicAvatarFamily(bot.id) !== ORGANIC_AVATAR_HEART_FAMILY),
-    ).toBe(true);
-    // The starter bot counts too: no colour repeats until the palette is used up.
-    const firstColors = all.slice(0, BOT_COLORS.length).map((bot) => bot.color);
+    expect(new Set(firstEight.map((bot) => fixedBotLook(bot.color, bot.id).shapeIndex)).size).toBe(
+      firstEight.length,
+    );
+    const firstColors = all
+      .slice(0, BOT_COLORS.length)
+      .map((bot) => fixedBotLook(bot.color, bot.id).color);
     expect(new Set(firstColors).size).toBe(firstColors.length);
     expect(created.every((bot) => /^c[a-z0-9]{24}$/.test(bot.id))).toBe(true);
 
@@ -107,18 +99,18 @@ describePostgres("new bot avatars (PostgreSQL)", () => {
     expect(after).toEqual(expect.arrayContaining(before));
   });
 
-  it("defaults new creation to Original and reloads explicit sets without altering photos or shapes", async () => {
+  it("persists fixed silhouettes even when old clients send a different set or a photo", async () => {
     const repos = createRepos(prisma);
     const created = await runAsTenant(owner, () =>
-      repos.createBot(actor(), botInput("Original default")),
+      repos.createBot(actor(), botInput("Default silhouette")),
     );
-    expect(created.avatarSet).toBe("organic");
-    expect(BOT_COLORS).toContain(created.color);
+    expect(created.color).toMatch(/^#[A-F0-9]{6}::shape_[0-7]$/);
     for (const color of ["#8B5CF6", "#8B5CF6::shape_3", "data:image/png;base64,aGVsbG8="]) {
       const original = await runAsTenant(owner, () =>
         repos.createBot(actor(), { ...botInput("Original look"), avatarSet: "organic", color }),
       );
-      expect(original).toMatchObject({ avatarSet: "organic", color });
+      expect(original.color).toMatch(/^#[A-F0-9]{6}::shape_[0-7]$/);
+      if (color.includes("::shape_3")) expect(original.color).toBe("#A97EFE::shape_3");
       await asSystem(prisma).bot.update({
         where: { id: original.id },
         data: { avatarSet: "ella" },
@@ -126,7 +118,7 @@ describePostgres("new bot avatars (PostgreSQL)", () => {
       const reloaded = await runAsTenant(owner, () => repos.listBots(actor()));
       expect(reloaded.find((bot) => bot.id === original.id)).toMatchObject({
         avatarSet: "ella",
-        color,
+        color: original.color,
       });
     }
   });
@@ -139,7 +131,9 @@ describePostgres("new bot avatars (PostgreSQL)", () => {
       const [first, retry] = await runAsTenant(owner, () =>
         Promise.all([repos.createBot(actor(), input), repos.createBot(actor(), input)]),
       );
-      expect(first).toMatchObject({ id, color: explicit ?? seededLogoAvatarColor(id) });
+      expect(first.id).toBe(id);
+      expect(first.color).toMatch(/^#[A-Fa-f0-9]{6}::shape_[0-7]$/);
+      if (explicit) expect(fixedBotLook(first.color, id).color).toBe(explicit);
       expect(retry).toMatchObject({ id: first.id, color: first.color, threadId: first.threadId });
       expect(await runAsTenant(owner, () => repos.getBot(actor(), id))).toMatchObject({
         id,
@@ -197,7 +191,7 @@ describePostgres("new bot avatars (PostgreSQL)", () => {
       expect(await runAsTenant(owner, () => repos.getBot(actor(), id))).toMatchObject({
         id: original.id,
         name: "Keep me",
-        color: "#123456",
+        color: original.color,
       });
     } finally {
       const system = asSystem(prisma, "test fixture cleanup");
@@ -220,12 +214,7 @@ describePostgres("new bot avatars (PostgreSQL)", () => {
         ),
       ),
     );
-    expect(new Set(created.map((bot) => organicAvatarLook(organicAvatarFamily(bot.id)))).size).toBe(
-      8,
-    );
-    expect(
-      created.every((bot) => organicAvatarFamily(bot.id) !== ORGANIC_AVATAR_HEART_FAMILY),
-    ).toBe(true);
+    expect(new Set(created.map((bot) => fixedBotLook(bot.color, bot.id).shapeIndex)).size).toBe(8);
   });
 
   it("keeps a colour the caller chose and skips archived bots", async () => {
@@ -233,9 +222,9 @@ describePostgres("new bot avatars (PostgreSQL)", () => {
     const system = asSystem(prisma);
     const live = await system.bot.findMany({
       where: { spaceId: owner.spaceId, userId: owner.userId, archivedAt: null },
-      select: { id: true },
+      select: { id: true, color: true },
     });
-    // Archive every bot but one; the next bot then avoids only that one's family.
+    // Archive every bot but one; the next bot then avoids only that one's shape.
     const [kept, ...rest] = live;
     await system.bot.updateMany({
       where: { id: { in: rest.map((bot) => bot.id) } },
@@ -244,9 +233,9 @@ describePostgres("new bot avatars (PostgreSQL)", () => {
     const next = await runAsTenant(owner, () =>
       repos.createBot(actor(), { ...botInput("Picked"), avatarSet: "organic", color: "#123456" }),
     );
-    expect(next.color).toBe("#123456");
-    expect(organicAvatarLook(organicAvatarFamily(next.id))).not.toBe(
-      organicAvatarLook(organicAvatarFamily(kept!.id)),
+    expect(fixedBotLook(next.color, next.id).color).toBe("#123456");
+    expect(fixedBotLook(next.color, next.id).shapeIndex).not.toBe(
+      fixedBotLook(kept!.color, kept!.id).shapeIndex,
     );
   });
 });

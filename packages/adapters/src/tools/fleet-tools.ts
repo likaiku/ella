@@ -1,4 +1,4 @@
-import type { AdapterContext, JobPublisher } from "@ella/adapter-kit";
+import type { JobPublisher } from "@ella/adapter-kit";
 import type { Actor, Group } from "@ella/contracts";
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -9,13 +9,13 @@ import {
   FLEET_WRITE_TOOL_NAMES,
   GROUP_MEMBER_MAX,
   GROUP_MEMBER_MIN,
-  isAttachmentImageMimeType,
   ThinkingLevelSchema,
   TimeZoneSchema,
   UpdateGroupInput,
 } from "@ella/contracts";
 import {
   CARD_TITLE_ESCAPED_CHARACTERS,
+  fixedBotAvatarValue,
   messagingProviderNamed,
   ONCE_ROUTINE_CRON,
   redactSecrets,
@@ -29,12 +29,11 @@ import {
   IsolationError,
   isRecordNotFound,
   SpaceDeletionInProgressError,
-  storedMessageBlocks,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
-import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
+import { resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
 import { createdByWhere, managedBotsWhere } from "../bots/child-bots.js";
 import { argumentGiven, parseUpdateBotPatch } from "../bots/update-bot-patch.js";
 import { stopCancelledGroupRuns } from "../computers/computer-idle.js";
@@ -1296,49 +1295,18 @@ export async function updateOwnBotFromTool(
   threadId: string,
   bot: { id: string; name: string },
   args: Record<string, unknown>,
-  context: AdapterContext,
 ) {
   const parsed = parseUpdateBotPatch(args);
   if ("error" in parsed) return parsed;
   const patch = parsed.patch;
-  const wantsImage = args.artifact_id !== undefined || args.use_attached_image === true;
-  let sourceImageArtifactIds: string[] = [];
-  if (wantsImage && run.sourceMessageId) {
-    const source = await deps.prisma.message.findUnique({
-      where: { id: run.sourceMessageId },
-      select: { id: true, blocks: true, threadId: true },
-    });
-    if (source?.threadId === threadId) {
-      sourceImageArtifactIds = attachedImageArtifactIds(storedMessageBlocks(source));
-    }
-  }
-  const avatar = await resolveUpdateBotAvatar({
-    color: args.color,
-    artifactId: args.artifact_id,
-    useAttachedImage: args.use_attached_image,
-    sourceImageArtifactIds,
-    loadArtifact: async (id) => {
-      if (!deps.artifacts) return null;
-      const row = await deps.prisma.artifact.findFirst({
-        where: { id, spaceId: run.spaceId },
-        select: { mimeType: true, storageKey: true },
-      });
-      if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
-      try {
-        return await deps.artifacts.get(row.storageKey, context);
-      } catch {
-        return null;
-      }
-    },
-  });
+  const avatar = resolveUpdateBotAvatar(args.color);
   if ("error" in avatar && avatar.error !== "missing") {
     return { error: avatar.error };
   }
-  if ("color" in avatar) patch.color = avatar.color;
+  if ("color" in avatar) patch.color = fixedBotAvatarValue(avatar.color, bot.id);
   if (Object.keys(patch).length === 0) {
     return {
-      error:
-        "Provide at least one of name, description, notifyOnFinish, color, artifact_id, or use_attached_image.",
+      error: "Provide at least one of name, description, notifyOnFinish, or color.",
     };
   }
   const updated = await deps.prisma.bot.update({
@@ -1374,7 +1342,7 @@ export async function updateOwnBotFromTool(
     botId: updated.id,
     name: updated.name,
     description: updated.description,
-    avatar: updated.color.startsWith("data:image/") ? "image" : updated.color,
+    avatar: fixedBotAvatarValue(updated.color, updated.id),
     notifyOnFinish: updated.notifyOnFinish,
     dailyCheckIns: updated.dailyCheckIns,
   };

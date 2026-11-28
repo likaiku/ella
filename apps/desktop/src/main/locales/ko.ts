@@ -61,6 +61,9 @@ export const KO_MESSAGES: Record<string, string> = {
     "업데이트를 완료할 수 없습니다. 나중에 다시 시도하세요.",
   "Could not reach the update server.": "업데이트 서버에 연결할 수 없습니다.",
   "Allow local computer access?": "로컬 컴퓨터 접근을 허용할까요?",
+  "Allow local model access?": "로컬 모델 접근을 허용할까요?",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host}에서 Ella 계정의 대화를 {address}의 모델 서버로 보낼 수 있습니다.",
   "Allow bots to use this computer?": "봇이 이 컴퓨터를 사용하도록 허용할까요?",
   Cancel: "취소",
   Allow: "허용",

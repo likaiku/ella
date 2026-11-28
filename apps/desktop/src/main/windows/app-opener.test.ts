@@ -29,7 +29,11 @@ describe("app opener", () => {
 
     await expect(switched).resolves.toBe(false);
     await expect(launched).resolves.toBe(true);
-    expect(openOnce).toHaveBeenCalledExactlyOnceWith("https://saved.example.test", false);
+    expect(openOnce).toHaveBeenCalledExactlyOnceWith(
+      "https://saved.example.test",
+      false,
+      undefined,
+    );
   });
 
   it("runs a switch with its own check once nothing else is opening", async () => {
@@ -37,6 +41,6 @@ describe("app opener", () => {
     const opener = createAppOpener(openOnce);
 
     await expect(opener.open("https://new.example.test", { switching: true })).resolves.toBe(true);
-    expect(openOnce).toHaveBeenCalledExactlyOnceWith("https://new.example.test", true);
+    expect(openOnce).toHaveBeenCalledExactlyOnceWith("https://new.example.test", true, undefined);
   });
 });

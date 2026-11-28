@@ -251,6 +251,7 @@ export function isOwnerStartedRun(
  * not run; a card from a chat someone is in stays open until answered.
  */
 export const UNATTENDED_APPROVAL_EXPIRE_AFTER_MS = 30 * 60 * 1000;
+export const APPROVAL_EXECUTION_TTL_MS = 15 * 60 * 1000;
 
 /** One minute to thirty days, the same span the stuck-work settings accept. */
 const UNATTENDED_APPROVAL_MIN_MS = 60 * 1000;

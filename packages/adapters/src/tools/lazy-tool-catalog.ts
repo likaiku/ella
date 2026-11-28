@@ -30,8 +30,11 @@ export {
   TOOL_SEARCH_LIMIT,
 } from "./lazy-tool-catalog.tool-definition.js";
 
+import { SELECTED_SCHEMA_MAX_BYTES } from "./tool-schema-limits.js";
+
+export { SELECTED_SCHEMA_MAX_BYTES } from "./tool-schema-limits.js";
+
 export const DIRECT_TOOL_LIMIT = 20;
-export const SELECTED_SCHEMA_MAX_BYTES = 100_000;
 const MAX_TOOL_NAME_LENGTH = 200;
 export const MAX_DESCRIPTION_LENGTH = 500;
 

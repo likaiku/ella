@@ -6,6 +6,7 @@ import type {
   ConnectorTool,
   MediaGenerationProvider,
   PaidServiceProvider,
+  SandboxPolicy,
   SandboxProvider,
   SemanticMemoryProvider,
   WebProvider,
@@ -324,6 +325,8 @@ export interface RunContext {
   task: Task;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
+  /** The Run's frozen sandbox policy; absent only for a Run created without a snapshot. */
+  sandboxPolicy?: SandboxPolicy;
   abortController: AbortController;
   /** Stops the model and its next tool calls; the run's own signal stays live to save and finish. */
   runtimeAbortController: AbortController;
@@ -469,9 +472,10 @@ export function nextMutatingEffectOccurrence(
   args: Record<string, unknown>,
   executionId: string,
   approvedKey?: string,
+  destination?: string,
 ) {
   const effects = ctx.state.effects;
-  const fingerprint = toolEffectIdempotencyKey(ctx.runId, toolName, args);
+  const fingerprint = toolEffectIdempotencyKey(ctx.runId, toolName, args, 0, destination);
   const approved = approvedKey ? approvedEffectOccurrence(approvedKey, fingerprint) : undefined;
   // An edited approval keeps its original identity so a saved pre-edit call can recover after
   // execution. Reserve that occurrence when there was no saved turn to reserve it for us.

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { BackgroundJob } from "@ella/adapter-kit";
+import type { BackgroundJob, SandboxProvider } from "@ella/adapter-kit";
 import { deferred } from "@ella/core/test-async";
 import type { Prisma, PrismaClient } from "@ella/db";
 import {
@@ -396,7 +396,10 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
         close: async () => undefined,
       };
       await runAsSystem("reconcile jobs", () =>
-        createJobReconciler({ prisma: db.prisma, jobs }, { maxPagesPerPass: 1000 }).reconcileOnce(),
+        createJobReconciler(
+          { prisma: db.prisma, jobs, sandbox: {} as SandboxProvider },
+          { maxPagesPerPass: 1000 },
+        ).reconcileOnce(),
       );
 
       expect({

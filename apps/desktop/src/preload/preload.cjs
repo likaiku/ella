@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld("ellaDesktop", {
     set: (locale) => ipcRenderer.invoke("desktop.locale.set", locale),
   },
   localModels: {
+    authorize: (baseUrl) => ipcRenderer.invoke("desktop.localModels.authorize", baseUrl),
+    discover: (baseUrl) => ipcRenderer.invoke("desktop.localModels.discover", baseUrl),
     use: (selection) => ipcRenderer.invoke("desktop.localModels.use", selection),
   },
   menu: {

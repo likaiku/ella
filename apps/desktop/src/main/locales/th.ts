@@ -57,6 +57,9 @@ export const TH_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.": "ทำการอัปเดตไม่สำเร็จ โปรดลองอีกครั้งภายหลัง",
   "Could not reach the update server.": "เข้าถึงเซิร์ฟเวอร์อัปเดตไม่สำเร็จ",
   "Allow local computer access?": "อนุญาตให้เข้าถึงคอมพิวเตอร์ในเครื่องไหม",
+  "Allow local model access?": "อนุญาตให้เข้าถึงโมเดลในเครื่องไหม",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host} สามารถส่งบทสนทนาจากบัญชี Ella ของคุณไปยังเซิร์ฟเวอร์โมเดลที่ {address} ได้",
   "Allow bots to use this computer?": "อนุญาตให้บอทใช้คอมพิวเตอร์เครื่องนี้ไหม",
   Cancel: "ยกเลิก",
   Allow: "อนุญาต",

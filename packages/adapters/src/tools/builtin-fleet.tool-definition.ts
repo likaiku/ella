@@ -210,15 +210,6 @@ export const fleetTools: ConnectorTool[] = [
           description:
             "Avatar color or encoded shape, e.g. #8B5CF6 or #8B5CF6::shape_3. Do not pass http URLs.",
         },
-        artifact_id: {
-          type: "string",
-          description:
-            "Image artifact in this space to use as the profile picture. Prefer an image the user attached in this chat.",
-        },
-        use_attached_image: {
-          type: "boolean",
-          description: "Use the latest image attached to this message as the profile picture.",
-        },
         // Explained in the update_bot instructions; kept short for the listed-tool budget.
         dailyCheckIns: { type: "boolean" },
         notifyOnFinish: {

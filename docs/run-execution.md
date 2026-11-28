@@ -206,22 +206,27 @@ transient-progress purge, and version-1 `run.cancelled` events commit atomically
 child event uses that child's own Thread and Bot. Computer leases and Computer rows are
 snapshotted in the transaction before cancellation becomes visible.
 
-Only the request that commits cancellation receives cleanup data. After commit it
-notifies the affected Threads, publishes the content-free Space Run signal, settles
-helper cards, cancels provider work, releases screens, and expires Computer execution
-leases. The same transaction stores a strict durable cleanup snapshot containing only
-stable references. If the API process dies after commit, the API and worker reconcilers
-replay pending snapshots; `cleanupCompletedAt` is written only after required teardown
-and lease expiry succeed, so partial failures remain retryable. Durable cleanup asks
-Computer teardown to propagate provider failures rather than using the default
-best-effort behavior; a failure therefore leaves the snapshot pending. Notification, Space
-publish, helper-card and screen-release failures do not skip Computer teardown, and a
-lease-expiry failure does not mark cleanup complete. External cleanup remains
-at-least-once and must therefore be idempotent. Malformed snapshots are reported and
-left pending rather than guessed. A duplicate or replayed request returns the stored
-result without repeating those effects. A stale worker cannot save a checkpoint or
-append lifecycle output after cancellation because the existing owner/fence checks
-still apply.
+Only the request that commits cancellation receives cleanup data. The same transaction
+stores a strict durable cleanup snapshot containing only stable references. Thread Stop
+writes one such control request per cancelled Run, so each Run's teardown remains
+independently recoverable. After commit, terminal Thread notifications and the content-free
+Space Run signal are sent before any cleanup work, so provider failure cannot suppress the
+terminal state. Cleanup then settles helper cards and starts every Computer teardown target.
+It waits for all sibling teardown operations to settle; if any provider teardown or required
+screen release fails, the snapshot remains pending. The lease is not explicitly released, and
+both Team and dedicated-screen acquisition refuse to reclaim it while cleanup is pending, even
+after its normal expiry. Only after every required teardown and lease expiry succeeds is
+`cleanupCompletedAt` written.
+
+If the API process dies after commit, the API and worker reconcilers replay pending
+snapshots. Notification, Space publish, and helper-card failures do not skip required
+Computer teardown. A failed screen release leaves cleanup pending just like failed provider
+teardown, and a lease-expiry failure does not mark cleanup complete. External cleanup remains
+at-least-once and must therefore be idempotent.
+Malformed snapshots are reported and left pending rather than guessed. A duplicate or
+replayed request returns the stored result without repeating those effects. A stale
+worker cannot save a checkpoint or append lifecycle output after cancellation because
+the existing owner/fence checks still apply.
 
 Rollback does not reverse an already committed cancellation or replay provider side
 effects. Before rolling back API code, stop new control requests and let old and new
@@ -237,13 +242,15 @@ Run. `Run.retryOfRunId` links the new Run and is globally unique: a source Run c
 at most one direct manual retry, and a Run that is itself a retry cannot be retried
 again. A different idempotency key does not bypass that restriction.
 
-Only a failed Run in an active Space with an active Bot is eligible. The latest strict
-version-1 `run.failed` event must explicitly allow retry when present. Every
-`ExternalEffect` belonging to the source Run blocks manual retry, regardless of status,
-including `completed` and `media_failed`. Completed effects still belong to the original
-Run, and effect idempotency keys include the original Run id, so a fresh retry cannot
-prove that repeating them is safe. Legacy failed Runs without a v1 failure event remain
-eligible only when they have no external effects at all.
+Only a failed Run in an active Space with an active Bot is eligible. A timeout Run with
+an incomplete cleanup request is also ineligible: manual retry must not start beside
+provider teardown that still owns the Computer. The latest strict version-1
+`run.failed` event must explicitly allow retry when present. Every `ExternalEffect`
+belonging to the source Run blocks manual retry, regardless of status, including
+`completed` and `media_failed`. Completed effects still belong to the original Run, and
+effect idempotency keys include the original Run id, so a fresh retry cannot prove that
+repeating them is safe. Legacy failed Runs without a v1 failure event remain eligible
+only when they have no external effects at all.
 
 The new Run, `run.retry.scheduled`, and control result commit together. The committing
 request then calls `wakeRun` and publishes the Space signal; Graphile remains the
@@ -274,18 +281,69 @@ takeover, and expired-lease rows through a fenced transaction using the same
 terminal-event and cleanup paths. Lease expiry itself remains recovery, not a product
 timeout.
 
+A timeout first commits the failed Run, strict failure event, and a pending timeout cleanup
+request. It does not create a steering continuation in that transaction or release
+Computer execution leases. This applies to durable deadline reconciliation, an active
+model-turn deadline, and a deadline reached during setup or runtime assembly. The worker
+retains the Computer until the durable cleanup settles; a missing settlement callback fails
+closed before any continuation can be woken. After every provider teardown and lease expiry
+succeeds, the completion transaction locks Thread, Bot, and the control request, creates at
+most one continuation for pending steering, and records both `cleanupCompletedAt` and
+`result.continuationRunId`. Repeated or concurrent completion returns the stored
+continuation without creating another Run. An archived Bot completes cleanup without
+starting new work. Only after that transaction commits does the settling caller call
+`wakeRun`; a lost wake remains recoverable from the durable queued Run. The generic
+next-Computer wake excludes that continuation so it is not enqueued twice. Cleanup failure
+leaves the request pending, retains the Computer lease against reclaim, and creates no
+continuation, so ordinary queued recovery cannot start work before teardown finishes.
+
+P1-02 verification covers 24 focused files / 569 tests and 15 serial PostgreSQL files /
+180 tests. The final scoped Biome check covers 44 files. On 2026-11-28 the full workspace
+typecheck passed 24/24 tasks, repository checks passed 171/171, and the full build passed
+7/7 tasks. Scope-external fixture, type, and shared-primitive blockers were repaired without
+changing any check baseline. The Codex startup-deadline, interrupt-acknowledgement,
+terminal-immutability, live-child detection, initialization-cancellation, fatal-startup
+handler, and readiness-cancellation regressions each failed before their fixes and passed
+afterward. Shared POSIX/Windows process-tree tests also cover leader-exit cleanup, Job
+ownership, idempotency, and missing-PID spawn failures.
+The retained-Computer wake regression likewise failed before the guard fix and passed after
+it, and independent review of that guard found no further issue. The broad review and
+follow-up guard review are complete with no remaining actionable findings. The latest
+Codex run passed 36 tests and the shared process-tree suite passed 9 tests; their combined
+run passed 45/45, and a second Codex run passed 36/36. The local-model endpoint suite passed
+3 tests, the desktop command suite passed 14 tests, and the load-sensitive supervisor
+ordering and Compose smoke suites passed 2 and 12 tests respectively. Follow-up review of
+the repaired Codex lifecycle, Windows and POSIX process ownership, cancellation precedence,
+readiness cancellation, and terminal-state handling confirmed the original missing-PID
+finding was resolved. That review also found a readiness-test creation race; the test now
+waits for the descendant marker before aborting, and a focused follow-up review found no
+remaining actionable issue. The latest six-file Biome check and `git diff --check` passed.
+Full-repository Lint diagnostics, native Windows execution, and real provider, Computer,
+device, and E2E verification remain outside the evidence claimed here.
+
 ### Cooperative pause and resume
 
 Pause is cooperative, not an abort of an in-flight model or tool call. For a `running`
-or `leased` Run, the API locks the Thread and then the Run, sets `pausedAt`, increments
+or `leased` Run, the API locks Thread → active Bot → Run, sets `pausedAt`, increments
 `pauseGeneration`, and stores the idempotent `pausing` result in one transaction. The
 persisted status and lease remain active. Queued Runs are cancelled rather than paused.
 No `run.pause.requested` event is emitted; `pausedAt` is the durable request marker.
-Control paths lock the affected Threads before their Runs to match helper creation and
-finalization; single-Run cancellation locks the root Thread first, discovers active
-direct-child Threads, then locks every affected Thread before locking the root and child
-Runs. This prevents new helper children from entering the cancellation snapshot while
-it is being built.
+Control paths lock the affected Threads before their active Bots and Runs, and timeout
+cleanup completion locks Thread → Bot → RunControlRequest. Run claiming and worker lease
+release use the same order. Computer lease acquisition locks the Bot before checking its
+current lease and pending cleanup. Cancellation and timeout cleanup creation therefore lock
+every affected Bot in deterministic order after their Threads and before terminal Run updates,
+lease snapshots, or durable cleanup rows; this serializes snapshot creation with acquisition
+instead of leaving a check-to-insert race. While cleanup remains, acquisition refuses even an
+expired lease, release retains it, and the worker
+wakes neither the next Computer Run nor Runs waiting on that chat. Once every required
+teardown step succeeds, cleanup completion wakes the next due Computer Run and queued
+routine/bot-message Runs waiting on that chat. The timeout continuation is excluded from
+the generic Computer wake and woken once by the settling caller. This matches Bot updates
+and helper creation and avoids inverse lock cycles. Single-Run cancellation locks the root
+Thread first, discovers active direct-child Threads, then locks every affected Thread and Bot
+in deterministic order before locking the root and child Runs. This prevents new helper
+children from entering the cancellation snapshot while it is being built.
 
 The worker observes the marker at a safe runtime boundary. A quiet model call triggers
 the one-second lease watchdog, which aborts only the pause controller; the main run

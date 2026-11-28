@@ -149,6 +149,7 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
             prisma,
             sandbox: {} as SandboxProvider,
             events: { notify: vi.fn().mockResolvedValue(undefined) } as unknown as ThreadEvents,
+            jobs: { enqueue: vi.fn().mockResolvedValue(undefined) },
           },
           actor,
           target,
@@ -159,10 +160,12 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
             select: { status: true },
           }),
         ).toEqual([{ status: "cancelled" }, { status: "cancelled" }]);
-        expect(await prisma.attempt.findUniqueOrThrow({ where: { id: attempt.id } })).toMatchObject({
-          status: "cancelled",
-          finishedAt: expect.any(Date),
-        });
+        expect(await prisma.attempt.findUniqueOrThrow({ where: { id: attempt.id } })).toMatchObject(
+          {
+            status: "cancelled",
+            finishedAt: expect.any(Date),
+          },
+        );
         expect(await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
           status: "cancelled",
         });
@@ -294,6 +297,7 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
             prisma,
             sandbox: {} as SandboxProvider,
             events: { notify: vi.fn().mockResolvedValue(undefined) } as unknown as ThreadEvents,
+            jobs: { enqueue: vi.fn().mockResolvedValue(undefined) },
           },
           actor,
           target,
@@ -327,6 +331,14 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
           ],
         });
         await prisma.$transaction(cancelThreadRuns(actor, target, { botId: bot.id }));
+        const pendingStops = await prisma.runControlRequest.findMany({
+          where: { action: "cancel", cleanupCompletedAt: null },
+          select: { runId: true, cleanup: true },
+        });
+        expect(pendingStops).toHaveLength(2);
+        for (const request of pendingStops) {
+          expect(request.cleanup).toMatchObject({ runIds: [request.runId] });
+        }
         expect((await noteTexts()).slice(3).sort()).toEqual(
           [stoppedRoutineNote("Sample report"), STOPPED_BY_MESSAGE_NOTE].sort(),
         );

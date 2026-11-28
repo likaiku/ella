@@ -95,7 +95,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
     .getByRole("button", { name: /^Draft team/ })
     .locator(".ella-group-avatar");
   await expect(groupAvatar).toBeVisible();
-  await expect(groupAvatar.locator(".ella-organic-avatar")).toHaveCount(2);
+  await expect(groupAvatar.locator(".ella-shape-avatar")).toHaveCount(2);
   const workingAvatar = groupAvatar.locator('[data-working="true"]');
   await expect(workingAvatar).toHaveCount(1);
   await expect(workingAvatar.locator(".ella-mascot-avatar-body-working")).toHaveCSS(

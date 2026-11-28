@@ -31,6 +31,7 @@ export function ProvidersSection({
   name: nameOf,
   disabled,
   onAdd,
+  onAddLocal,
   onOpen,
   panel,
 }: {
@@ -41,6 +42,7 @@ export function ProvidersSection({
   name: (credential: ModelCredential) => string;
   disabled?: boolean;
   onAdd: (provider: ConnectableProvider) => void;
+  onAddLocal?: () => void;
   /** Opens a connection's page. */
   onOpen: (credential: ModelCredential) => void;
   /** The form for a new connection, shown after the list. */
@@ -72,7 +74,12 @@ export function ProvidersSection({
             </li>
           ))}
         <li>
-          <AddProvider providers={providers} disabled={disabled} onPick={onAdd} />
+          <AddProvider
+            providers={providers}
+            disabled={disabled}
+            onPick={onAdd}
+            onPickLocal={onAddLocal}
+          />
         </li>
       </ul>
       {panel}
@@ -158,20 +165,26 @@ function AddProvider({
   providers,
   disabled,
   onPick,
+  onPickLocal,
 }: {
   providers: ConnectableProvider[];
   disabled?: boolean;
   onPick: (provider: ConnectableProvider) => void;
+  onPickLocal?: () => void;
 }) {
   const { t } = useLingui();
   const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
+  const choices = [
+    ...(onPickLocal ? [{ name: t`Connect local model…`, provider: null }] : []),
+    ...providers.map((provider) => ({ name: provider.name, provider })),
+  ];
   const {
     query,
     setQuery,
     showSearch,
     visible: matching,
-  } = useListSearch(providers, { text: (provider) => provider.name });
+  } = useListSearch(choices, { text: (choice) => choice.name });
   return (
     <Popover
       open={open}
@@ -220,16 +233,17 @@ function AddProvider({
               <Trans>No results</Trans>
             </CommandEmpty>
             <CommandGroup>
-              {matching.map((provider) => (
+              {matching.map(({ name, provider }) => (
                 <CommandItem
-                  key={`${provider.id}:${provider.baseUrl ?? ""}`}
-                  value={`${provider.id}:${provider.baseUrl ?? ""}`}
+                  key={provider ? `${provider.id}:${provider.baseUrl ?? ""}` : "local-model"}
+                  value={provider ? `${provider.id}:${provider.baseUrl ?? ""}` : "local-model"}
                   onSelect={() => {
                     setOpen(false);
-                    onPick(provider);
+                    if (provider) onPick(provider);
+                    else onPickLocal?.();
                   }}
                 >
-                  <span className="min-w-0 truncate">{provider.name}</span>
+                  <span className="min-w-0 truncate">{name}</span>
                 </CommandItem>
               ))}
             </CommandGroup>

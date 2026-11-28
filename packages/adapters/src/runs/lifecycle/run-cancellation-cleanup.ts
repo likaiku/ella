@@ -1,13 +1,19 @@
-import type { SandboxProvider } from "@ella/adapter-kit";
+import type { JobPublisher, SandboxProvider } from "@ella/adapter-kit";
 import type { Actor } from "@ella/contracts";
-import type { PrismaClient, ThreadEvents } from "@ella/db";
+import { humanizeToolName } from "@ella/core";
+import type { AuditEventInput, PrismaClient, ThreadEvents } from "@ella/db";
 import {
+  completeRunCancellationCleanup,
   expireComputerExecutionLeases,
+  IsolationError,
   JsonColumnMismatchError,
   Prisma,
   readJsonColumn,
+  recordAuditEvent,
   reportJsonColumnOnce,
   runAsSystem,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
 } from "@ella/db";
 import { bestEffort, getLogger } from "@ella/logging";
 import * as z from "zod";
@@ -15,6 +21,9 @@ import { cancelComputerRunWork } from "../../computers/computer-idle.js";
 import { screenLeaseIdForRun } from "../../computers/computer-lifecycle.js";
 import { toComputerRef } from "../../computers/screens/computer-support.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import { wakeRun } from "../wakeups/wake-run.js";
+import { startRunsWaitingOnChat } from "./chat-wait.js";
+import { startNextWaitingRun } from "./run-lifecycle.js";
 
 const StableId = z.string().min(1);
 const ComputerSchema = z
@@ -70,8 +79,11 @@ export type RunCancellationCleanup = Omit<
 type CleanupDeps = {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
-  events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
+  jobs?: Pick<JobPublisher, "enqueue">;
+  events?: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
 };
+
+type RecoveryCleanupDeps = CleanupDeps & { jobs: Pick<JobPublisher, "enqueue"> };
 
 /** Builds the JSON snapshot explicitly, so run content can never enter the control row. */
 export function storedRunCancellationCleanup(
@@ -99,29 +111,68 @@ export function storedRunCancellationCleanup(
   });
 }
 
+/** Settles a timeout whose terminal row and cleanup snapshot committed together. */
+export async function finishRunTimeoutCleanup(
+  deps: CleanupDeps,
+  controlRequestId: string,
+): Promise<string | null> {
+  const request = await deps.prisma.runControlRequest.findUniqueOrThrow({
+    where: { id: controlRequestId },
+    select: { spaceId: true, actorId: true, action: true, cleanup: true },
+  });
+  if (request.action !== "timeout" || request.cleanup === null) {
+    throw new IsolationError();
+  }
+  const stored = readJsonColumn(
+    StoredRunCancellationCleanupSchema,
+    request.cleanup,
+    { table: "run_control_requests", column: "cleanup", id: controlRequestId },
+    "reject",
+  );
+  return finishRunCancellation(
+    deps,
+    { spaceId: request.spaceId, userId: request.actorId },
+    {
+      ...stored,
+      eventSeqByThread: new Map(
+        stored.eventSeqByThread.map((entry) => [entry.threadId, entry.eventSeq]),
+      ),
+    },
+    controlRequestId,
+  );
+}
+
 /** Settles a committed cancellation. A request ID records success only after every required step. */
 export async function finishRunCancellation(
   deps: CleanupDeps,
   actor: Pick<Actor, "spaceId" | "userId">,
   cleanup: RunCancellationCleanup,
   controlRequestId?: string,
-): Promise<void> {
-  for (const [threadId, eventSeq] of cleanup.eventSeqByThread) {
-    await bestEffort(
-      "run cancellation realtime notification",
-      deps.events.notify(threadId, eventSeq),
-    );
+): Promise<string | null> {
+  if (deps.events) {
+    for (const [threadId, eventSeq] of cleanup.eventSeqByThread) {
+      await bestEffort(
+        "run cancellation realtime notification",
+        deps.events.notify(threadId, eventSeq),
+      );
+    }
+    if (cleanup.runIds.length > 0)
+      await bestEffort(
+        "publish cancelled runs",
+        deps.events.publishSpaceChange?.(actor.spaceId, "runs"),
+      );
   }
-  if (cleanup.runIds.length > 0)
-    await bestEffort(
-      "publish cancelled runs",
-      deps.events.publishSpaceChange?.(actor.spaceId, "runs"),
-    );
-  for (const helper of cleanup.stoppedHelpers) {
-    await bestEffort(
-      "stopped helper card",
-      returnHelperOutcome(deps, helper, { status: "stopped", text: "" }),
-    );
+  if (cleanup.stoppedHelpers.length > 0) {
+    if (!deps.events) throw new Error("Thread events are required to settle stopped helpers");
+    for (const helper of cleanup.stoppedHelpers) {
+      await bestEffort(
+        "stopped helper card",
+        returnHelperOutcome({ prisma: deps.prisma, events: deps.events }, helper, {
+          status: "stopped",
+          text: "",
+        }),
+      );
+    }
   }
   const computerById = new Map(cleanup.computers.map((computer) => [computer.id, computer]));
   const teardownTargets: Array<{
@@ -139,45 +190,131 @@ export async function finishRunCancellation(
     seenTargets.add(key);
     teardownTargets.push({ computer, botId: lease.botId, runId: lease.runId, lease });
   }
-  try {
-    await Promise.all(
-      teardownTargets.map(async ({ computer, botId, runId, lease }) => {
-        if (!computer.providerRef) return;
-        const context = {
-          operationId: "stop",
-          traceId: "stop",
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          botId,
-          runId,
-          screenLeaseId: screenLeaseIdForRun(lease, runId),
-          cancelRunWork: true,
-          signal: new AbortController().signal,
-        };
-        const ref = toComputerRef(computer);
-        await cancelComputerRunWork(deps.sandbox, ref, computer.id, runId, context, {
-          propagateErrors: true,
-        });
-        await bestEffort(
-          "release cancelled run screen",
-          deps.sandbox.releaseScreen?.(ref, context),
-        );
-      }),
-    );
-  } finally {
-    // This failure must remain visible so recovery leaves the control row pending.
-    await expireComputerExecutionLeases(deps.prisma, { runId: { in: cleanup.runIds } });
-  }
-  if (controlRequestId)
-    await deps.prisma.runControlRequest.updateMany({
-      where: { id: controlRequestId, spaceId: actor.spaceId, cleanupCompletedAt: null },
-      data: { cleanupCompletedAt: new Date() },
+  const teardownResults = await Promise.allSettled(
+    teardownTargets.map(async ({ computer, botId, runId, lease }) => {
+      if (!computer.providerRef) return;
+      const context = {
+        operationId: "stop",
+        traceId: "stop",
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        botId,
+        runId,
+        screenLeaseId: screenLeaseIdForRun(lease, runId),
+        cancelRunWork: true,
+        signal: new AbortController().signal,
+      };
+      const ref = toComputerRef(computer);
+      await cancelComputerRunWork(deps.sandbox, ref, computer.id, runId, context, {
+        propagateErrors: true,
+      });
+      await deps.sandbox.releaseScreen?.(ref, context);
+    }),
+  );
+  const failedTeardown = teardownResults.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (failedTeardown) throw failedTeardown.reason;
+  // A failed teardown keeps the lease live so no later run can claim the screen.
+  await expireComputerExecutionLeases(deps.prisma, { runId: { in: cleanup.runIds } });
+  const continuationRunId = controlRequestId
+    ? await withTransactionRetry(() =>
+        deps.prisma.$transaction(
+          (tx) =>
+            completeRunCancellationCleanup(tx, {
+              controlRequestId,
+              spaceId: actor.spaceId,
+            }),
+          THREAD_LOCK_TRANSACTION_OPTIONS,
+        ),
+      )
+    : null;
+  await recordCancelledEffectAudits(deps, actor, cleanup.runIds);
+  const jobs = deps.jobs;
+  if (jobs) {
+    const released = await deps.prisma.run.findMany({
+      where: { id: { in: cleanup.runIds } },
+      select: { id: true, botId: true, threadId: true },
     });
+    for (const run of released) {
+      // The settling caller wakes a timeout continuation after this cleanup returns.
+      await startNextWaitingRun(
+        { prisma: deps.prisma, jobs },
+        run.botId,
+        run.id,
+        continuationRunId,
+      );
+      await startRunsWaitingOnChat({ prisma: deps.prisma, jobs }, run);
+    }
+  }
+  return continuationRunId;
+}
+
+/**
+ * What happened to a cancelled run's tool calls: a call that never started is cancelled, and one
+ * whose work was torn down is cleaned. Best effort: stopping the run must not wait on the audit
+ * store, and no side effect runs here — the rows describe effects that will never run or have
+ * already stopped.
+ */
+async function recordCancelledEffectAudits(
+  deps: CleanupDeps,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  runIds: readonly string[],
+): Promise<void> {
+  if (runIds.length === 0) return;
+  await bestEffort(
+    "cancelled tool audits",
+    (async () => {
+      const effects = await deps.prisma.externalEffect.findMany({
+        where: {
+          runId: { in: [...runIds] },
+          spaceId: actor.spaceId,
+          status: { in: ["intended", "approved", "executing"] },
+        },
+        select: {
+          id: true,
+          runId: true,
+          kind: true,
+          idempotencyKey: true,
+          status: true,
+          approvalDestination: true,
+          approvalManifestVersion: true,
+          approvalRequestHash: true,
+          run: { select: { botId: true, threadId: true } },
+        },
+      });
+      for (const effect of effects) {
+        const cleaned = effect.status === "executing";
+        const row: Omit<AuditEventInput, "action"> = {
+          actor: { type: "system", label: "run cancellation" },
+          spaceId: actor.spaceId,
+          target: { type: "tool", id: effect.kind, label: humanizeToolName(effect.kind) },
+          outcome: "failure",
+          runId: effect.runId,
+          threadId: effect.run.threadId,
+          metadata: {
+            effectId: effect.id,
+            effectKey: effect.idempotencyKey,
+            cleanup: cleaned ? "cleaned" : "cancelled",
+            ...(effect.approvalManifestVersion !== null && {
+              manifestVersion: effect.approvalManifestVersion,
+            }),
+            ...(effect.approvalRequestHash && { requestHash: effect.approvalRequestHash }),
+            ...(effect.approvalDestination && { destination: effect.approvalDestination }),
+          },
+        };
+        // Every cancelled call leaves a cancelled row; one that had started also leaves the
+        // row saying its work was torn down.
+        await recordAuditEvent({ action: "tool.cancelled", ...row });
+        if (cleaned) await recordAuditEvent({ action: "tool.cleaned", ...row });
+      }
+    })(),
+  );
 }
 
 /** At-least-once housekeeping for cancellations whose post-commit callback was lost. */
 export async function recoverRunCancellationCleanups(
-  deps: CleanupDeps,
+  deps: RecoveryCleanupDeps,
   options: { batchSize?: number } = {},
 ): Promise<number> {
   const batchSize = options.batchSize ?? 100;
@@ -185,7 +322,11 @@ export async function recoverRunCancellationCleanups(
     throw new Error("Invalid cleanup batch size");
   const pending = await runAsSystem("recover run cancellation cleanups", () =>
     deps.prisma.runControlRequest.findMany({
-      where: { action: "cancel", cleanup: { not: Prisma.DbNull }, cleanupCompletedAt: null },
+      where: {
+        action: { in: ["cancel", "timeout"] },
+        cleanup: { not: Prisma.DbNull },
+        cleanupCompletedAt: null,
+      },
       select: {
         id: true,
         spaceId: true,
@@ -205,7 +346,7 @@ export async function recoverRunCancellationCleanups(
         { table: "run_control_requests", column: "cleanup", id: request.id },
         "reject",
       );
-      await runAsSystem("finish recovered run cancellation cleanup", () =>
+      const continuationRunId = await runAsSystem("finish recovered run cancellation cleanup", () =>
         finishRunCancellation(
           deps,
           { spaceId: request.spaceId, userId: request.actorId },
@@ -218,6 +359,7 @@ export async function recoverRunCancellationCleanups(
           request.id,
         ),
       );
+      if (continuationRunId) await wakeRun(deps.jobs, continuationRunId);
       completed += 1;
     } catch (error) {
       if (error instanceof JsonColumnMismatchError) {

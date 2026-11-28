@@ -27,6 +27,7 @@ import {
 } from "./endpoints/cloudflare-ai-gateway.js";
 import { dataRetentionForConnect } from "./endpoints/data-retention.js";
 import { vertexRoutingForConnect } from "./endpoints/google-vertex-routing.js";
+import { localDeviceModelBaseUrl } from "./endpoints/local-device-model-fetch.js";
 import {
   compatibleEndpointPreset,
   normalizeOpenAiCompatibleBaseUrl,
@@ -89,21 +90,28 @@ export function buildModelConnectPlaintext(
   const retention = dataRetentionForConnect(input, inherited?.zeroDataRetention);
   const zdr = retention ? { zeroDataRetention: retention } : {};
   if (input.provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
-    const policy = { allowPrivate: options?.allowPrivateEndpoint };
-    const prepared = prepareOpenAiCompatibleConnect(input, policy);
+    const previousDevice =
+      previous?.kind === "openai_compatible" ? previous.localDevice : undefined;
+    const localDevice = input.localDevice ?? previousDevice;
+    const connection = localDevice ? { ...input, baseUrl: localDeviceModelBaseUrl(input) } : input;
+    const policy = { allowPrivate: localDevice ? true : options?.allowPrivateEndpoint };
+    const prepared = prepareOpenAiCompatibleConnect(connection, policy);
     assertHeaderSafeApiKey(prepared.apiKey);
     const sameEndpoint =
-      previous?.kind === "openai_compatible" && previous.baseUrl === prepared.baseUrl;
+      previous?.kind === "openai_compatible" &&
+      previous.baseUrl === prepared.baseUrl &&
+      previousDevice?.deviceId === localDevice?.deviceId &&
+      previousDevice?.endpointId === localDevice?.endpointId;
     const compatiblePrevious = sameEndpoint ? previous : undefined;
     if (input.apiKey === undefined && sameEndpoint) {
       // Revalidate the inherited key too: public endpoints must still use HTTPS.
       prepared.apiKey = prepareOpenAiCompatibleConnect(
-        { ...input, apiKey: previous.apiKey },
+        { ...connection, apiKey: previous.apiKey },
         policy,
       ).apiKey;
     }
     const headers = input.headers ?? compatiblePrevious?.headers;
-    prepareOpenAiCompatibleConnect({ ...input, apiKey: prepared.apiKey, headers }, policy);
+    prepareOpenAiCompatibleConnect({ ...connection, apiKey: prepared.apiKey, headers }, policy);
     const previousVisionModelIds = sameEndpoint ? previous.visionModelIds : undefined;
     const maxImagesPerPrompt =
       input.maxImagesPerPrompt === null
@@ -146,6 +154,7 @@ export function buildModelConnectPlaintext(
     const secret: StoredModelSecret = {
       kind: "openai_compatible",
       baseUrl: prepared.baseUrl,
+      ...(localDevice ? { localDevice } : {}),
       ...(input.apiProtocol !== undefined || compatiblePrevious?.apiProtocol !== undefined
         ? { apiProtocol: input.apiProtocol ?? compatiblePrevious?.apiProtocol }
         : {}),
@@ -395,6 +404,7 @@ export function modelCredentialDto(
         ? modelIdSupportsImages(parsed.visionModelIds, row.defaultModel)
         : compatibleCredential.supportsImages,
     baseUrl: parsed.baseUrl,
+    ...(parsed.localDevice ? { localDevice: parsed.localDevice } : {}),
     ...endpointName(parsed.baseUrl),
     ...(parsed.apiProtocol !== undefined ? { apiProtocol: parsed.apiProtocol } : {}),
     ...(parsed.headers !== undefined ? { headerNames: Object.keys(parsed.headers) } : {}),

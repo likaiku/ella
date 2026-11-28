@@ -57,6 +57,9 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.": "無法完成更新。請稍後再試一次。",
   "Could not reach the update server.": "無法連線到更新伺服器。",
   "Allow local computer access?": "要允許存取本機電腦嗎？",
+  "Allow local model access?": "要允許存取本機模型嗎？",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host} 可以將你 Ella 帳號中的對話傳送至 {address} 的模型伺服器。",
   "Allow bots to use this computer?": "要允許機器人使用這台電腦嗎？",
   Cancel: "取消",
   Allow: "允許",

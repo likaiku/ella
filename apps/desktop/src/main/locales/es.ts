@@ -67,6 +67,9 @@ export const ES_MESSAGES: Record<string, string> = {
 
   // Computer access
   "Allow local computer access?": "¿Permitir el acceso a la computadora local?",
+  "Allow local model access?": "¿Permitir el acceso al modelo local?",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host} puede enviar conversaciones de tu cuenta de Ella al servidor de modelos en {address}.",
   "Allow bots to use this computer?": "¿Permitir que los bots usen esta computadora?",
   Cancel: "Cancelar",
   Allow: "Permitir",

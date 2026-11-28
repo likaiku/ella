@@ -1,14 +1,14 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { deferred, flush } from "@ella/core/test-async";
+import { createLogger, createTestSink, getLogger, installLogger } from "@ella/logging";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
   InvalidClientMetadataError,
   ServerError,
   TooManyRequestsError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
-import { deferred, flush } from "@ella/core/test-async";
-import { createLogger, createTestSink, getLogger, installLogger } from "@ella/logging";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { ConnectorRegistry } from "../integrations/connector-registry.js";
 import { InstalledConnectorProvider } from "../integrations/installed-connectors.js";
@@ -244,6 +244,104 @@ describe("MCP connector session cache", () => {
       close?.mockRestore();
       await connector.close();
       vi.useRealTimers();
+    }
+  });
+
+  it("refuses a direct call approved for an older server revision", async () => {
+    const state: Parameters<typeof mcpFetch>[0] = { failNext: false, initializations: 0 };
+    vi.stubGlobal("fetch", mcpFetch(state));
+    const assignment = { ...ASSIGNMENT, server: { ...SERVER } };
+    const prisma = {
+      mcpServer: NO_SHARED_SERVERS,
+      botMcpServer: {
+        findMany: vi.fn(async () => [assignment]),
+        findFirst: vi.fn(async () => assignment),
+      },
+    };
+    const context = {
+      spaceId: "w1",
+      userId: "u1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+    } as never;
+    const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+    try {
+      const [tool] = await connector.discoverTools(context);
+      assignment.server.revision += 1;
+      const events: unknown[] = [];
+      for await (const event of connector.execute(
+        { tool: tool!.name, args: {}, executionId: "revision-check", route: tool!.route },
+        context,
+      ))
+        events.push(event);
+      expect(events).toMatchObject([{ type: "error" }]);
+      expect(state.calls).toBeUndefined();
+    } finally {
+      await connector.close();
+    }
+  });
+
+  it("does not dispatch when a server changes while credentials are being prepared", async () => {
+    const assignment = { ...ASSIGNMENT, server: { ...SERVER, secretId: "secret-1" } };
+    const credential = deferred<string>();
+    const loading = deferred<void>();
+    const prisma = {
+      mcpServer: NO_SHARED_SERVERS,
+      botMcpServer: {
+        findMany: vi.fn(async () => [assignment]),
+        findFirst: vi.fn(async () => assignment),
+      },
+      secret: { findFirst: vi.fn().mockResolvedValue({ id: "secret-1", ciphertext: "sealed" }) },
+    };
+    const secrets = {
+      load: vi.fn(async () => {
+        loading.resolve();
+        return credential.promise;
+      }),
+    };
+    const connector = new McpConnector(prisma as never, secrets as never, {
+      network: TEST_NETWORK,
+    });
+    const callTool = vi.spyOn(McpSession.prototype, "callTool");
+    vi.spyOn(McpSession.prototype, "connectRemote").mockResolvedValue({
+      transport: {} as never,
+      usedFallback: false,
+    });
+    const context = {
+      spaceId: "w1",
+      userId: "u1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+    } as never;
+    try {
+      const execution = (async () => {
+        const events: unknown[] = [];
+        for await (const event of connector.execute(
+          {
+            tool: "mcp__demo__echo",
+            args: {},
+            executionId: "revision-check",
+            route: {
+              connectorId: "mcp",
+              resourceId: "server-1",
+              resourceRevision: 1,
+              toolName: "echo",
+            },
+          },
+          context,
+        ))
+          events.push(event);
+        return events;
+      })();
+      await loading.promise;
+      assignment.server.revision = 2;
+      credential.resolve(JSON.stringify({ headers: { Authorization: "Bearer test" } }));
+      expect(await execution).toMatchObject([{ type: "error" }]);
+      expect(callTool).not.toHaveBeenCalled();
+    } finally {
+      callTool.mockRestore();
+      vi.mocked(McpSession.prototype.connectRemote).mockRestore();
+      await connector.close();
     }
   });
 

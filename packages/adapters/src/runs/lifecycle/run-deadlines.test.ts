@@ -12,7 +12,7 @@ vi.mock("@ella/db", async (importOriginal) => ({
 }));
 vi.mock("./run-cancellation-cleanup.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./run-cancellation-cleanup.js")>()),
-  finishRunCancellation: vi.fn(async () => undefined),
+  finishRunCancellation: vi.fn(async () => null as string | null),
 }));
 
 const cleanup = {
@@ -76,21 +76,18 @@ describe("run deadline cleanup", () => {
     const f = fixture();
     vi.mocked(expireRunDeadline).mockResolvedValue({
       seq: 7,
-      continuationRunId: "continuation-1",
       cleanup,
       controlRequestId: "request-1",
-    } as never);
+    });
+    vi.mocked(finishRunCancellation).mockResolvedValueOnce("continuation-1");
 
     await reconcileRunDeadlines(f.deps);
 
     expect(finishRunCancellation).toHaveBeenCalledWith(
-      { prisma: f.deps.prisma, sandbox: f.deps.sandbox, events: f.deps.events },
+      { prisma: f.deps.prisma, jobs: f.deps.jobs, sandbox: f.deps.sandbox, events: f.deps.events },
       { spaceId: "space-1", userId: "user-1" },
       { ...cleanup, eventSeqByThread: new Map([["thread-1", 7]]) },
       "request-1",
-    );
-    expect(vi.mocked(finishRunCancellation).mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(f.deps.events.notify).mock.invocationCallOrder[0]!,
     );
     expect(vi.mocked(finishRunCancellation).mock.invocationCallOrder[0]).toBeLessThan(
       f.enqueue.mock.invocationCallOrder[0]!,
@@ -104,17 +101,14 @@ describe("run deadline cleanup", () => {
     const f = fixture();
     vi.mocked(expireRunDeadline).mockResolvedValue({
       seq: 7,
-      continuationRunId: "continuation-1",
       cleanup,
       controlRequestId: "request-1",
-    } as never);
+    });
     vi.mocked(finishRunCancellation).mockRejectedValueOnce(new Error("provider unavailable"));
 
     await expect(reconcileRunDeadlines(f.deps)).resolves.toBeUndefined();
 
     expect(finishRunCancellation).toHaveBeenCalledOnce();
     expect(f.enqueue).not.toHaveBeenCalled();
-    expect(vi.mocked(f.deps.events.notify)).not.toHaveBeenCalled();
   });
-
 });

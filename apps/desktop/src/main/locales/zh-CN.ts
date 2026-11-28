@@ -56,6 +56,9 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.": "无法完成更新。请稍后重试。",
   "Could not reach the update server.": "无法连接更新服务器。",
   "Allow local computer access?": "允许访问本地电脑？",
+  "Allow local model access?": "允许访问本地模型？",
+  "{host} can send conversations from your Ella account to the model server at {address}.":
+    "{host} 可以将你 Ella 账号中的对话发送到 {address} 的模型服务器。",
   "Allow bots to use this computer?": "允许 Bot 使用这台电脑？",
   Cancel: "取消",
   Allow: "允许",
