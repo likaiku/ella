@@ -185,7 +185,7 @@ docs/architecture/ 既有 00–18 号架构与审计文档
 - `packages/auth/src/index.ts:1131-1135` 的注释仍写 “Spaces are Better Auth organizations”，并据此关闭 `/organization/*` 的 HTTP 路由（`isBlockedAuthPath`）。
 - 实际模型已是 **Organization 1 : N Space**。权威说明就在迁移 `20260830150000_organization_spaces/migration.sql` 开头：
   > Organizations remain the company/account boundary. Spaces are the private data, bot, and execution boundary inside an organization.
-  
+
   该迁移把每个既有 `organization` 复制为一个同 id 的默认 `spaces` 行（`SELECT "id","id","name","createdAt" FROM "organization"`），从而在不重写任何 bot/thread/memory/secret 行的前提下完成边界下移。后续 `createOwnSpace`（`packages/db/src/spaces/spaces.ts:133`）用 `randomUUID()` 在同一组织下建新空间，`createSpaceForMember`（152 起）建兄弟空间。
 - 只有注册时的默认空间满足 `space.id === organization.id`（`bootstrap-user.ts:45`），共享空间和后续新建空间都不满足。
 
