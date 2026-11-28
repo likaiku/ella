@@ -10,6 +10,7 @@ import {
   AuditActorTypeSchema,
   AuditEventMetadataSchema,
   AuditOutcomeSchema,
+  PLATFORM_AUDIT_ORGANIZATION_ID,
 } from "@ella/contracts";
 import { getLogger } from "@ella/logging";
 import { GUEST_ROLE, ownedOrganizationId } from "../billing/billing.js";
@@ -40,6 +41,8 @@ export interface AuditEventInput {
    */
   userId?: string;
   /** For a space that may already be gone. Without either, a user's event goes to each of their organizations. */
+  /** A platform event is one platform row, never copied to an organization. */
+  scope?: "organization" | "platform";
   organizationId?: string;
   spaceName?: string;
   target?: { type: string; id?: string | null; label?: string | null };
@@ -156,7 +159,7 @@ async function auditRows(
         })
       : null,
     personId ? db.user.findUnique({ where: { id: personId }, select: { email: true } }) : null,
-    !input.spaceId && !input.organizationId && personId
+    !input.spaceId && !input.organizationId && personId && input.scope !== "platform"
       ? // A guest's own account events are not the business of the organizations that invited them.
         db.member.findMany({
           where: { userId: personId, role: { not: GUEST_ROLE } },
@@ -195,24 +198,31 @@ async function auditRows(
       : undefined;
   // Their own action on an account vault item happened in no space, so it is theirs alone.
   const ownTrail = actor.type === "user" && personal;
-  const landings: { organizationId: string; withheld: boolean }[] = input.organizationId
-    ? [{ organizationId: input.organizationId, withheld: false }]
-    : space
-      ? [
-          ...(ownTrail
-            ? []
-            : [
-                {
-                  organizationId: space.organizationId,
-                  withheld: outsider || (ownItem && actor.type === "user"),
-                },
-              ]),
-          ...(personal ? [{ organizationId: personal, withheld: false }] : []),
-        ]
-      : memberships.map((member) => ({ organizationId: member.organizationId, withheld: false }));
+  const landings: { organizationId: string | null; withheld: boolean }[] =
+    input.scope === "platform"
+      ? [{ organizationId: PLATFORM_AUDIT_ORGANIZATION_ID, withheld: false }]
+      : input.organizationId
+        ? [{ organizationId: input.organizationId, withheld: false }]
+        : space
+          ? [
+              ...(ownTrail
+                ? []
+                : [
+                    {
+                      organizationId: space.organizationId,
+                      withheld: outsider || (ownItem && actor.type === "user"),
+                    },
+                  ]),
+              ...(personal ? [{ organizationId: personal, withheld: false }] : []),
+            ]
+          : memberships.map((member) => ({
+              organizationId: member.organizationId,
+              withheld: false,
+            }));
   const row = {
-    spaceId: bounded(input.spaceId, 128),
-    spaceName: bounded(input.spaceName ?? space?.name, 200),
+    spaceId: input.scope === "platform" ? null : bounded(input.spaceId, 128),
+    spaceName: input.scope === "platform" ? null : bounded(input.spaceName ?? space?.name, 200),
+    scope: input.scope ?? "organization",
     actorType: actor.type,
     actorId: "id" in actor ? bounded(actor.id, 128) : null,
     actorLabel: bounded(actor.type === "user" ? user?.email : actor.label, 200),
@@ -355,7 +365,8 @@ export function auditEventDto(row: AuditEventRow): AuditEvent {
   return {
     id: row.id,
     createdAt: row.createdAt.toISOString(),
-    organizationId: row.organizationId,
+    organizationId: row.scope === "platform" ? null : row.organizationId,
+    scope: row.scope === "platform" ? "platform" : "organization",
     spaceId: row.spaceId,
     spaceName: row.spaceName,
     actorType: AuditActorTypeSchema.catch("system").parse(row.actorType),

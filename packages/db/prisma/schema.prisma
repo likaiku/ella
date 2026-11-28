@@ -123,6 +123,7 @@ model User {
   signupSurvey                SignupSurvey?
   computerRuns                ComputerRun[]
   devices                     UserDevice[]
+  adminGrant                  AdminGrant?
 
   @@unique([email])
   @@map("user")
@@ -897,7 +898,8 @@ model SecurityEvent {
 /// Append-only: retention pruning is the only delete. Never stores message content or secrets.
 model AuditEvent {
   id             String   @id @default(cuid())
-  organizationId String
+  organizationId String?
+  scope          String   @default("organization")
   spaceId        String?
   spaceName      String?
   actorType      String
@@ -915,10 +917,25 @@ model AuditEvent {
   metadata       Json     @default("{}")
   createdAt      DateTime @default(now())
 
-  @@index([organizationId, createdAt])
-  @@index([createdAt])
+  @@index([organizationId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([scope, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
   @@index([targetType, targetId, createdAt])
   @@map("audit_events")
+}
+
+model AdminGrant {
+  userId       String   @id
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         String
+  permissions  String[] @default([])
+  expiresAt    DateTime?
+  createdById  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([expiresAt])
+  @@map("admin_grants")
 }
 
 model AuditEventForwarding {

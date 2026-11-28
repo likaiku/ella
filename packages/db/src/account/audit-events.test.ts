@@ -180,6 +180,42 @@ describe("recordAuditEvent", () => {
     });
   });
 
+  it("stores one platform row without copying it into organizations", async () => {
+    await recordAuditEvent({
+      action: "admin.device.revoked",
+      actor: { type: "user", id: "user-1" },
+      scope: "platform",
+      target: { type: "device", id: "device-1" },
+      metadata: { reasonLength: 9 },
+    });
+    expect(store.member.findMany).not.toHaveBeenCalled();
+    expect(store.rows).toHaveLength(1);
+    expect(store.rows[0]).toMatchObject({
+      organizationId: "platform",
+      scope: "platform",
+      action: "admin.device.revoked",
+    });
+  });
+
+  it("keeps platform rows compatible with the previous release's audit forwarder", async () => {
+    await recordAuditEvent({
+      action: "admin.settings.updated",
+      actor: { type: "user", id: "user-1" },
+      scope: "platform",
+    });
+    expect(store.rows[0]).toMatchObject({ organizationId: "platform", scope: "platform" });
+    expect(
+      auditEventDto({
+        ...store.rows[0],
+        id: "audit-1",
+        createdAt: new Date("2026-11-27T00:00:00.000Z"),
+      } as never),
+    ).toMatchObject({
+      organizationId: null,
+      scope: "platform",
+    });
+  });
+
   it("keeps secret values and message content out of the row", async () => {
     await recordAuditEvent({
       action: "credential.changed",
@@ -459,6 +495,7 @@ describe("listAuditEvents", () => {
       id,
       createdAt,
       organizationId: "org-1",
+      scope: "organization",
       spaceId: null,
       spaceName: null,
       actorType: "user",

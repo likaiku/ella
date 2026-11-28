@@ -1,23 +1,15 @@
 import { chatParticleColors, chatParticleSegment } from "@ella/chat-ui/chat-particles";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import type { SharedValue } from "react-native-reanimated";
-import Animated, {
-  useAnimatedProps,
-  useFrameCallback,
-  useSharedValue,
-} from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
+import type { MotionValue } from "../ui/beui/ella-motion";
+import { BEUIAnimated, useMotionFrameClock, useMotionSvgProps } from "../ui/beui/ella-motion";
 
-const AnimatedPath = Animated.createAnimatedComponent(Path);
+const AnimatedPath = BEUIAnimated.createAnimatedComponent(Path);
 
 export default function ChatParticleBackground() {
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
-  const elapsed = useSharedValue(0);
-  useFrameCallback(({ timeSinceFirstFrame }) => {
-    "worklet";
-    if (timeSinceFirstFrame - elapsed.value >= 33) elapsed.value = timeSinceFirstFrame;
-  });
+  const elapsed = useMotionFrameClock(33);
 
   return (
     <View
@@ -44,11 +36,12 @@ function ParticleBand({
   color: string;
   band: number;
   bounds: { width: number; height: number };
-  elapsed: SharedValue<number>;
+  elapsed: MotionValue<number>;
 }) {
   const count = Math.max(90, Math.min(176, Math.round((bounds.width * bounds.height) / 3200)));
   const bands = chatParticleColors.length;
-  const props = useAnimatedProps(() => {
+  const props = useMotionSvgProps(() => {
+    "worklet";
     let path = "";
     for (let index = band; index < count; index += bands) {
       const { x, y, endX, endY } = chatParticleSegment(index, bounds, elapsed.value / 1000);

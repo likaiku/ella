@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import {
   applyMcpSourcePreset,
   createPluginMarketplace,
@@ -12,11 +11,12 @@ import {
   verifyMcpInstall,
 } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
-import { ConnectionSetupError } from "@ella/contracts";
+import { ADMIN_PERMISSIONS, ConnectionSetupError } from "@ella/contracts";
 import { ClientError, comparePlugins, containsSecret, matchesPluginQuery } from "@ella/core";
 import type { Prisma } from "@ella/db";
 import { AVAILABILITY_SELECT, availableInSpace, itemSecretIn, spaceAvailability } from "@ella/db";
-import { requireAdmin } from "../auth/admins.js";
+import { ORPCError } from "@orpc/server";
+import { requireAdminPermission } from "../auth/admins.js";
 import { deploymentPluginEntries } from "../deployment-plugins.js";
 import { searchIntegrationCatalog } from "../integrations/integration-catalog.js";
 import { assertMcpRemoteEndpoint, mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
@@ -92,11 +92,11 @@ export function capabilitiesRoutes(ctx: RouterContext) {
         };
       }),
       submissions: authed.marketplace.submissions.handler(async ({ context, input }) => {
-        await requireAdmin(deps, context.actor.userId);
+        await requireAdminPermission(deps, context.actor.userId, ADMIN_PERMISSIONS.PLUGINS_MANAGE);
         return listPluginSubmissions(deps.prisma, input.status);
       }),
       review: authed.marketplace.review.handler(async ({ context, input }) => {
-        await requireAdmin(deps, context.actor.userId);
+        await requireAdminPermission(deps, context.actor.userId, ADMIN_PERMISSIONS.PLUGINS_MANAGE);
         return reviewPluginSubmission(deps, input, context.signal);
       }),
     },

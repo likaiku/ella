@@ -34,6 +34,7 @@ import type {
   TicketChangeNotifier,
   UserCloudAgents,
   UserDeviceGateway,
+  UserDevices,
   verifyModelServesAgents,
   WorkActivities,
 } from "@ella/adapters";
@@ -88,6 +89,8 @@ export interface RouterDeps {
   analytics?: ProductAnalytics;
   cloudAgent?: CloudAgentConnection | null;
   userCloudAgents?: UserCloudAgents;
+  /** Reaches paired devices and disconnects them when an administrator revokes access. */
+  userDevices?: UserDeviceGateway & Pick<UserDevices, "disconnect">;
   /** The deployment's wallet provider; absent hides purchases. */
   paymentWallet?: PaymentWalletProvider | null;
   prisma: PrismaClient;
@@ -110,7 +113,6 @@ export interface RouterDeps {
   planLimits?: PlanLimitsReader;
   /** HTTP transport for model connection checks and catalog probes. */
   modelConnectionFetch?: typeof fetch;
-  userDevices?: UserDeviceGateway;
   /** One real request proving a newly keyed model can serve agents; absent skips it. */
   modelConnectionCheck?: typeof verifyModelServesAgents;
   /** Site icons for links; defaults to the per-process cache that fetches them. */

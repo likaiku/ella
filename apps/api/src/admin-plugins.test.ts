@@ -24,6 +24,7 @@ function setup() {
         emailVerified: true,
       }),
     },
+    adminGrant: { findUnique: async () => null },
     pluginSubmission: {
       count: async () => 0,
       findMany: async () => [],
@@ -117,6 +118,33 @@ describe("admin plugin RPC", () => {
         source: "http://github.com/example/plugin",
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("preserves installed plugins and their normalized sources across settings changes", async () => {
+    const { client } = setup();
+    const created = await client(admin).admin.plugins.create({
+      displayName: "Team Notes",
+      source: "https://github.com/example/plugins#notes",
+      description: "Shared notes",
+    });
+    await client(admin).admin.settings.update({ marketplaceEnabled: false });
+    const updated = await client(admin).admin.plugins.update({
+      id: created.id,
+      plugin: {
+        displayName: "Team Notes",
+        source: "https://github.com/example/plugins#notes",
+        description: "Shared notes",
+        enabled: false,
+      },
+    });
+    expect(updated).toMatchObject({ id: created.id, source: created.source, enabled: false });
+    await expect(client(admin).admin.plugins.list()).resolves.toEqual([updated]);
+    await expect(client(admin).admin.settings.get()).resolves.toEqual({
+      marketplaceEnabled: false,
+      githubInstallEnabled: true,
+    });
+    const hidden = await client(member).marketplace.catalog({ query: "notes" });
+    expect(hidden.entries).toEqual([]);
   });
 
   it("saves the deployment's marketplace switches", async () => {

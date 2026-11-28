@@ -6,8 +6,8 @@ import type {
   PluginMarketplaceEntry,
 } from "@ella/contracts";
 import { ClientError, PLUGIN_CATEGORIES } from "@ella/core";
-import type { DeploymentPlugin as DeploymentPluginRow, PrismaClient } from "@ella/db";
-import { isUniqueViolation } from "@ella/db";
+import type { Prisma, PrismaClient } from "@ella/db";
+import { isRecordNotFound, isUniqueViolation } from "@ella/db";
 
 const REGISTRY = "Deployment";
 
@@ -38,7 +38,10 @@ function checkedSource(source: string) {
   try {
     ref = parsePluginSource(source);
   } catch (error) {
-    throw new DeploymentPluginInputError((error as Error).message, { cause: error });
+    throw new DeploymentPluginInputError(
+      error instanceof Error ? error.message : "Invalid plugin source",
+      { cause: error },
+    );
   }
   if (new URL(ref.gitUrl).hostname !== "github.com")
     throw new DeploymentPluginInputError("Use a public GitHub repository");
@@ -61,6 +64,24 @@ function pluginSlug(displayName: string) {
     .replace(/^-+|-+$/g, "")
     .slice(0, 64);
 }
+
+const deploymentPluginSelect = {
+  id: true,
+  name: true,
+  displayName: true,
+  description: true,
+  source: true,
+  logo: true,
+  homepage: true,
+  category: true,
+  enabled: true,
+  createdAt: true,
+  updatedAt: true,
+} as const satisfies Prisma.DeploymentPluginSelect;
+
+type DeploymentPluginRow = Prisma.DeploymentPluginGetPayload<{
+  select: typeof deploymentPluginSelect;
+}>;
 
 function pluginRowDto(row: DeploymentPluginRow): DeploymentPlugin {
   return {
@@ -94,7 +115,10 @@ function writeData(input: DeploymentPluginInput) {
 }
 
 export async function listDeploymentPlugins(prisma: PrismaClient): Promise<DeploymentPlugin[]> {
-  const rows = await prisma.deploymentPlugin.findMany({ orderBy: { createdAt: "asc" } });
+  const rows = await prisma.deploymentPlugin.findMany({
+    select: deploymentPluginSelect,
+    orderBy: { createdAt: "asc" },
+  });
   return rows.map(pluginRowDto);
 }
 
@@ -103,7 +127,12 @@ export async function createDeploymentPlugin(
   input: DeploymentPluginInput,
 ): Promise<DeploymentPlugin> {
   try {
-    return pluginRowDto(await prisma.deploymentPlugin.create({ data: writeData(input) }));
+    return pluginRowDto(
+      await prisma.deploymentPlugin.create({
+        data: writeData(input),
+        select: deploymentPluginSelect,
+      }),
+    );
   } catch (error) {
     if (isUniqueViolation(error)) throw new DeploymentPluginConflictError({ cause: error });
     throw error;
@@ -117,12 +146,15 @@ export async function updateDeploymentPlugin(
 ): Promise<DeploymentPlugin> {
   try {
     return pluginRowDto(
-      await prisma.deploymentPlugin.update({ where: { id }, data: writeData(input) }),
+      await prisma.deploymentPlugin.update({
+        where: { id },
+        data: writeData(input),
+        select: deploymentPluginSelect,
+      }),
     );
   } catch (error) {
     if (isUniqueViolation(error)) throw new DeploymentPluginConflictError({ cause: error });
-    if (error && typeof error === "object" && "code" in error && error.code === "P2025")
-      throw new DeploymentPluginNotFoundError({ cause: error });
+    if (isRecordNotFound(error)) throw new DeploymentPluginNotFoundError({ cause: error });
     throw error;
   }
 }
@@ -178,6 +210,7 @@ export async function deploymentPluginEntries(
 ): Promise<PluginMarketplaceEntry[]> {
   const rows = await prisma.deploymentPlugin.findMany({
     where: { enabled: true },
+    select: deploymentPluginSelect,
     orderBy: { createdAt: "asc" },
   });
   return rows.map((row) => ({

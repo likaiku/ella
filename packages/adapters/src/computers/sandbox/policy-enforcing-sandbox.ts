@@ -134,10 +134,10 @@ export function withSandboxPolicy(
       const invoke = value.bind(target);
       if (!GUARDED.has(name)) return invoke;
       if (STREAMING.has(name))
-        return (...args: unknown[]) =>
+        return (...operationArguments: unknown[]) =>
           (async function* () {
-            await assertPolicy(name, args, resolvePolicy);
-            yield* invoke(...args) as AsyncIterable<unknown>;
+            await assertPolicy(name, operationArguments, resolvePolicy);
+            yield* invoke(...operationArguments) as AsyncIterable<unknown>;
           })();
       return async (...args: unknown[]) => {
         await assertPolicy(name, args, resolvePolicy);

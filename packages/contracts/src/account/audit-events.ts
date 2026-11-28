@@ -5,6 +5,10 @@ export const AUDIT_ACTOR_TYPES = ["user", "bot", "system"] as const;
 export const AuditActorTypeSchema = z.enum(AUDIT_ACTOR_TYPES);
 
 export const AUDIT_OUTCOMES = ["success", "failure", "denied"] as const;
+
+/** A non-tenant storage marker so the previous release can still forward platform events. */
+export const PLATFORM_AUDIT_ORGANIZATION_ID = "platform";
+
 export const AuditOutcomeSchema = z.enum(AUDIT_OUTCOMES);
 export type AuditOutcome = z.infer<typeof AuditOutcomeSchema>;
 
@@ -15,7 +19,8 @@ export type AuditEventMetadata = z.infer<typeof AuditEventMetadataSchema>;
 export const AuditEventSchema = z.object({
   id: z.string(),
   createdAt: z.string(),
-  organizationId: z.string(),
+  organizationId: z.string().nullable(),
+  scope: z.enum(["organization", "platform"]).default("organization"),
   spaceId: z.string().nullable(),
   spaceName: z.string().nullable(),
   actorType: AuditActorTypeSchema,

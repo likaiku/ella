@@ -1,6 +1,25 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { AuditEventSchema } from "../account/audit-events.js";
 import { Id } from "../ids.js";
+import { AdminAccessSchema } from "./access.js";
+import {
+  AdminAuditListInputSchema,
+  AdminDashboardSchema,
+  AdminDeviceSchema,
+  AdminDevicesListInputSchema,
+  AdminGrantInputSchema,
+  AdminGrantViewSchema,
+  AdminModelProviderSchema,
+  AdminOrganizationDetailSchema,
+  AdminOrganizationSchema,
+  AdminOrganizationsListInputSchema,
+  AdminRunSchema,
+  AdminRunsListInputSchema,
+  AdminUserDetailSchema,
+  AdminUserSchema,
+  AdminUsersListInputSchema,
+} from "./platform-admin.js";
 
 const HttpsUrlSchema = z
   .string()
@@ -60,6 +79,56 @@ export type AdminOverview = z.infer<typeof AdminOverviewSchema>;
 /** Admins only: the deployment's own plugin marketplace, separate from public submissions. */
 export const adminRpc = {
   admin: {
+    access: oc.output(AdminAccessSchema),
+    dashboard: oc
+      .input(
+        z.object({
+          from: z.string().datetime({ offset: true }),
+          to: z.string().datetime({ offset: true }),
+        }),
+      )
+      .output(AdminDashboardSchema),
+    users: {
+      list: oc
+        .input(AdminUsersListInputSchema)
+        .output(z.object({ items: z.array(AdminUserSchema), nextCursor: z.string().nullable() })),
+      get: oc.input(z.object({ id: Id })).output(AdminUserDetailSchema),
+    },
+    organizations: {
+      list: oc
+        .input(AdminOrganizationsListInputSchema)
+        .output(
+          z.object({ items: z.array(AdminOrganizationSchema), nextCursor: z.string().nullable() }),
+        ),
+      get: oc.input(z.object({ id: Id })).output(AdminOrganizationDetailSchema),
+    },
+    devices: {
+      list: oc
+        .input(AdminDevicesListInputSchema)
+        .output(z.object({ items: z.array(AdminDeviceSchema), nextCursor: z.string().nullable() })),
+      revoke: oc
+        .input(z.object({ id: Id, reason: z.string().trim().min(8).max(500) }))
+        .output(z.object({ ok: z.literal(true) })),
+    },
+    runs: {
+      list: oc
+        .input(AdminRunsListInputSchema)
+        .output(z.object({ items: z.array(AdminRunSchema), nextCursor: z.string().nullable() })),
+      cancel: oc
+        .input(z.object({ id: Id, reason: z.string().trim().min(8).max(500) }))
+        .output(z.object({ ok: z.literal(true) })),
+    },
+    models: { list: oc.output(z.object({ items: z.array(AdminModelProviderSchema) })) },
+    audit: {
+      list: oc
+        .input(AdminAuditListInputSchema)
+        .output(z.object({ events: z.array(AuditEventSchema), nextCursor: z.string().nullable() })),
+    },
+    admins: {
+      list: oc.output(z.object({ items: z.array(AdminGrantViewSchema) })),
+      grant: oc.input(AdminGrantInputSchema).output(AdminGrantViewSchema),
+      revoke: oc.input(z.object({ userId: Id })).output(z.object({ ok: z.literal(true) })),
+    },
     overview: oc.output(AdminOverviewSchema),
     settings: {
       get: oc.output(AdminPluginSettingsSchema),

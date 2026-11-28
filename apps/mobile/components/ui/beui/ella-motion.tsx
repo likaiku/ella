@@ -12,6 +12,7 @@ import Animated, {
   useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
+  useFrameCallback,
   useReducedMotion,
   useSharedValue,
   withRepeat,
@@ -29,6 +30,16 @@ export const BEUIAnimated = Animated;
 export const useMotionValue = useSharedValue;
 export const useMotionDerivedValue = useDerivedValue;
 export type MotionValue<T> = SharedValue<T>;
+
+/** A frame clock for UI-thread drawing that can sample fewer frames than the display renders. */
+export function useMotionFrameClock(minFrameMs: number) {
+  const elapsed = useMotionValue(0);
+  useFrameCallback(({ timeSinceFirstFrame }) => {
+    "worklet";
+    if (timeSinceFirstFrame - elapsed.value >= minFrameMs) elapsed.value = timeSinceFirstFrame;
+  });
+  return elapsed;
+}
 
 /** Stop and hold a motion value at its current frame. */
 export function stopMotion<T>(value: MotionValue<T>) {
