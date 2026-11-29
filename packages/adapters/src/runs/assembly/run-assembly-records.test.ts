@@ -7,7 +7,10 @@ describe("connecting a run", () => {
   it("starts the durable v1 planning phase with the run as its trace", async () => {
     const append = vi.fn(async () => undefined);
     const hold = {
-      deps: { events: { append }, prisma: {} },
+      deps: {
+        events: { append },
+        prisma: { organizationIntegrationResource: { findMany: async () => [] } },
+      },
       run: {
         spaceId: "space-1",
         userId: "user-1",
@@ -52,6 +55,7 @@ describe("connecting a run", () => {
       const hold = {
         deps: {
           events: { append: async () => undefined },
+          prisma: { organizationIntegrationResource: { findMany: async () => [] } },
           // A vi.fn rejection is observed by the spy itself and could never go unhandled.
           connector: { discoverTools: () => Promise.reject(new Error("discovery failed")) },
         },

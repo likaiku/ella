@@ -35,8 +35,18 @@ export interface AdapterContext {
   askPerson?: ToolAsk;
   /** Connected external accounts available to this run, including their owning connector. */
   connectedConnections?: ConnectedConnector[];
+  /** Organization integrations whose connected services this run may resolve. Grants are checked
+   * on every call; this list only says which integrations the run's organization owns. */
+  organizationIntegrations?: OrganizationIntegrationContext[];
   /** @deprecated Prefer connectedConnections so providers with the same app slug cannot collide. */
   connectedProviders?: string[];
+}
+
+export interface OrganizationIntegrationContext {
+  integrationId: string;
+  kind: string;
+  catalogKey: string;
+  providerIdentity: string;
 }
 
 export type ToolAsk = (question: ToolQuestion, signal: AbortSignal) => Promise<ToolQuestionAnswer>;
@@ -413,6 +423,9 @@ export interface ConnectorCapabilities {
   discover: boolean;
   oauth: boolean;
   secretsBrokered: boolean;
+  /** Whether this connector can execute an organization-owned connection. A connector that
+   * cannot must refuse organization integrations instead of falling back to a member's account. */
+  organizationSharing?: "supported" | "refused";
 }
 
 export type ConnectorCatalogItem = ConnectionCatalogItem;

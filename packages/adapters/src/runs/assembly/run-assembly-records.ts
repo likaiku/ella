@@ -21,6 +21,7 @@ import { formatAgentEnvironmentInstruction } from "../../computers/sandbox/agent
 import {
   connectedContext,
   loadLivePlugins,
+  organizationIntegrationContext,
   persistLivePluginConnections,
   selectRunConnections,
 } from "../../integrations/connection-context.js";
@@ -388,6 +389,13 @@ export async function connectRun(
     storedConnections,
     connectedComposio.map((connection) => connection.provider),
   );
+  const organizationIntegrations = await deps.prisma.organizationIntegrationResource.findMany({
+    where: {
+      status: "connected",
+      organization: { spaces: { some: { id: run.spaceId } } },
+    },
+    select: { id: true, kind: true, catalogKey: true, providerIdentity: true },
+  });
   const context = {
     operationId: runId,
     traceId: runId,
@@ -398,6 +406,7 @@ export async function connectRun(
     screenLeaseId: screenLeaseIdForRun(computerLease, runId, fence),
     signal: runAbortController.signal,
     ...connectedContext(connectedPlugins),
+    ...organizationIntegrationContext(organizationIntegrations),
     connectedProviders: connectedComposio.map((row) => row.provider),
   };
   const memoryScope = configuredMemory

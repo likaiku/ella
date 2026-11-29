@@ -15,6 +15,7 @@ class StubConnector implements ConnectorProvider {
   constructor(
     private readonly id: string,
     private readonly tools: ConnectorTool[],
+    private readonly sharing?: "supported" | "refused",
   ) {}
 
   describe() {
@@ -22,7 +23,12 @@ class StubConnector implements ConnectorProvider {
       id: this.id,
       contractVersion: "1",
       adapterVersion: "1",
-      capabilities: { discover: true, oauth: false, secretsBrokered: false },
+      capabilities: {
+        discover: true,
+        oauth: false,
+        secretsBrokered: false,
+        ...(this.sharing ? { organizationSharing: this.sharing } : {}),
+      },
     };
   }
 
@@ -166,6 +172,17 @@ describe("ConnectorRegistry", () => {
       events.push(event);
     }
     expect(events).toEqual([{ type: "error", message: "unknown connector composio" }]);
+  });
+
+  it("reads organization sharing from the provider descriptor and refuses it by default", () => {
+    const registry = new ConnectorRegistry([
+      new StubConnector("sharing", [], "supported"),
+      new StubConnector("personal", []),
+    ]);
+
+    expect(registry.organizationSharing("sharing")).toBe("supported");
+    expect(registry.organizationSharing("personal")).toBe("refused");
+    expect(registry.organizationSharing("missing")).toBe("refused");
   });
 });
 

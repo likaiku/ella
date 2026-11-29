@@ -38,6 +38,13 @@ export class ConnectorRegistry implements ConnectorProvider {
     return provider && isManagedConnectorProvider(provider) ? provider : undefined;
   }
 
+  /** Whether this connector can execute an organization-owned connection. Default: it cannot. */
+  organizationSharing(connectorId: string): "supported" | "refused" {
+    return (
+      this.providers.get(connectorId)?.describe().capabilities.organizationSharing ?? "refused"
+    );
+  }
+
   /** Release run-scoped state of every provider that keeps it. */
   endRun(runId: string): void {
     for (const provider of this.providers.values()) provider.endRun?.(runId);

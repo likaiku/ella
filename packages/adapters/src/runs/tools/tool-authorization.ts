@@ -14,6 +14,7 @@ import {
   runAsSystem,
   runInheritsAuthorization,
 } from "@ella/db";
+import { authorizeOrganizationIntegrationTool } from "../../integrations/organization-integration-runtime.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolRequest } from "./run-tool-request.js";
 
@@ -24,7 +25,10 @@ export interface ToolAuthorizationDecision {
   reasonCode:
     | AuthorizationReasonCode
     | "authorization_unavailable"
-    | "authorization_snapshot_invalid";
+    | "authorization_snapshot_invalid"
+    | "integration_unavailable"
+    | "integration_grant_denied"
+    | "provider_organization_unsupported";
   authorizationPolicyVersion?: number;
   authorizationSnapshotVersion?: number;
   authorizationSnapshotPolicyVersion?: number;
@@ -406,6 +410,33 @@ export async function authorizeToolCall(
     permissions: snapshot.effectivePermissions,
     policyVersion: snapshot.policyVersion,
   };
+  const liveMetadata = {
+    parentBotId: snapshot.parentBotId,
+    authorizationPolicyVersion: current.policyVersion,
+    authorizationSnapshotVersion: snapshot.version,
+    authorizationSnapshotPolicyVersion: snapshot.policyVersion,
+    roleIds: current.roleIds,
+    departmentIds: current.departmentIds,
+    authorizationSource: "live" as const,
+  };
+  // An organization integration's tools are refused here, before approval or an effect claim:
+  // its status, the caller's grant and the provider's sharing capability decide, not the model.
+  try {
+    const integration = await runAsSystem(
+      `authorize ${request.name} organization integration`,
+      () =>
+        authorizeOrganizationIntegrationTool(deps.prisma, {
+          toolName: request.name,
+          organizationId: snapshot.organizationId,
+          spaceId: run.spaceId,
+          userId: run.userId,
+          botId: bot.id,
+        }),
+    );
+    if (!integration.allowed) return denied(integration.reasonCode, liveMetadata);
+  } catch {
+    return denied("authorization_unavailable", liveMetadata);
+  }
   try {
     for (const requirement of requirementsFor(request, manifest)) {
       const resource = await resourceFor(

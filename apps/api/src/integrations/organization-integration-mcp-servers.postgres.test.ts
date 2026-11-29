@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { authorizeOrganizationIntegrationTool } from "@ella/adapters";
 import { resolveOrganizationIntegrationGrant } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import {
@@ -10,10 +11,12 @@ import {
   createOrganizationIntegrationGrant,
   integrationGrantsFor,
   listOrganizationIntegrationMcpServers,
+  removeOrganizationIntegrationGrant,
   removeOrganizationIntegrationMcpServer,
   runAsSystem,
   runAsTenant,
   unassignOrganizationIntegrationMcpBot,
+  updateOrganizationIntegration,
   updateOrganizationIntegrationMcpServer,
 } from "@ella/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -107,14 +110,24 @@ describe.skipIf(!enabled)("organization MCP sharing (PostgreSQL)", () => {
     };
   }
 
-  function integration(actor: Workspace) {
+  function integration(actor: Workspace, kind: "mcp" | "openapi" = "mcp") {
     return runAsTenant(actor, () =>
       createOrganizationIntegration(prisma, actor, {
         organizationId: actor.organizationId,
-        kind: "mcp",
-        catalogKey: "remote-mcp",
-        providerIdentity: "mcp.sharing.example.test",
-        name: "Shared MCP",
+        kind,
+        catalogKey: kind === "mcp" ? "remote-mcp" : "custom-openapi",
+        providerIdentity: kind === "mcp" ? "mcp.sharing.example.test" : "api.sharing.example.test",
+        name: kind === "mcp" ? "Shared MCP" : "Shared API",
+      }),
+    );
+  }
+
+  function connect(actor: Workspace, integrationId: string) {
+    return runAsTenant(actor, () =>
+      updateOrganizationIntegration(prisma, actor, {
+        organizationId: actor.organizationId,
+        id: integrationId,
+        status: "connected",
       }),
     );
   }
@@ -399,5 +412,102 @@ describe.skipIf(!enabled)("organization MCP sharing (PostgreSQL)", () => {
       prisma.mcpServer.findMany({ where: { integrationId: resource.id } }),
     );
     expect(outsider).toEqual([]);
+  });
+
+  it("authorizes an organization MCP tool on every call from status, capability and grant", async () => {
+    const owner = await workspace("enterprise");
+    const member = await addMember(owner);
+    const resource = await integration(owner);
+    await configure(owner, resource.id);
+    const tool = (name: string) => `mcp__org-${resource.id}__${name}`;
+    const check = (userId: string, toolName: string, organizationId = owner.organizationId) =>
+      runAsSystem("organization integration runtime check", () =>
+        authorizeOrganizationIntegrationTool(prisma, {
+          toolName,
+          organizationId,
+          spaceId: owner.spaceId,
+          userId,
+        }),
+      );
+
+    // A pending integration's server may exist, but nothing may be executed yet.
+    await expect(check(member.userId, tool("search"))).resolves.toEqual({
+      allowed: false,
+      reasonCode: "integration_unavailable",
+      integrationId: resource.id,
+    });
+
+    await connect(owner, resource.id);
+    await expect(check(member.userId, tool("search"))).resolves.toEqual({
+      allowed: false,
+      reasonCode: "integration_grant_denied",
+      integrationId: resource.id,
+    });
+
+    const grant = await runAsTenant(owner, () =>
+      createOrganizationIntegrationGrant(prisma, owner, {
+        organizationId: owner.organizationId,
+        integrationId: resource.id,
+        principalType: "member",
+        principalId: member.userId,
+        allowedTools: ["search"],
+      }),
+    );
+    await expect(check(member.userId, tool("search"))).resolves.toEqual({
+      allowed: true,
+      integrationId: resource.id,
+    });
+    // The grant names the server's own tools, not the prefixed name the model sees.
+    await expect(check(member.userId, tool("write"))).resolves.toMatchObject({
+      allowed: false,
+      reasonCode: "integration_grant_denied",
+    });
+    // A member of the organization without a grant is refused, as is the owner.
+    await expect(check(owner.userId, tool("search"))).resolves.toMatchObject({
+      allowed: false,
+      reasonCode: "integration_grant_denied",
+    });
+    // A tool that names another organization's integration never resolves the row.
+    await expect(check(member.userId, tool("search"), randomUUID())).resolves.toMatchObject({
+      allowed: false,
+      reasonCode: "integration_unavailable",
+    });
+    // A personal MCP tool is not this check's business.
+    await expect(check(member.userId, "mcp__mail__search")).resolves.toEqual({ allowed: true });
+
+    // Revocation applies to the next call, with no restart or cache to clear.
+    await runAsTenant(owner, () =>
+      removeOrganizationIntegrationGrant(prisma, owner, {
+        organizationId: owner.organizationId,
+        integrationId: resource.id,
+        grantId: grant.id,
+      }),
+    );
+    await expect(check(member.userId, tool("search"))).resolves.toMatchObject({
+      allowed: false,
+      reasonCode: "integration_grant_denied",
+    });
+  });
+
+  it("refuses organization sharing for a provider that cannot execute an organization account", async () => {
+    const owner = await workspace("enterprise");
+    const member = await addMember(owner);
+    const resource = await integration(owner, "openapi");
+    await connect(owner, resource.id);
+
+    await expect(
+      runAsSystem("organization integration capability", () =>
+        authorizeOrganizationIntegrationTool(prisma, {
+          toolName: `mcp__org-${resource.id}__read`,
+          organizationId: owner.organizationId,
+          spaceId: owner.spaceId,
+          userId: member.userId,
+        }),
+      ),
+    ).resolves.toEqual({
+      allowed: false,
+      reasonCode: "provider_organization_unsupported",
+      integrationId: resource.id,
+    });
   });
 });

@@ -440,7 +440,12 @@ export class McpConnector implements ConnectorProvider {
       id: "mcp",
       contractVersion: "1",
       adapterVersion: "0.1.0",
-      capabilities: { discover: true, oauth: true, secretsBrokered: true },
+      capabilities: {
+        discover: true,
+        oauth: true,
+        secretsBrokered: true,
+        organizationSharing: "supported" as const,
+      },
     };
   }
 

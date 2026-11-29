@@ -53,6 +53,24 @@ export function connectedContext(
   };
 }
 
+export function organizationIntegrationContext(
+  rows: Array<{
+    id: string;
+    kind: string;
+    catalogKey: string;
+    providerIdentity: string;
+  }>,
+): Pick<AdapterContext, "organizationIntegrations"> {
+  return {
+    organizationIntegrations: rows.map((row) => ({
+      integrationId: row.id,
+      kind: row.kind,
+      catalogKey: row.catalogKey,
+      providerIdentity: row.providerIdentity,
+    })),
+  };
+}
+
 export async function loadLivePlugins(
   listConnectedPlugins: ExecutorDeps["listConnectedPlugins"],
   userId: string,
