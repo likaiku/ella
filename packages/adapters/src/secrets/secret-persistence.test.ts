@@ -54,6 +54,7 @@ function database() {
     ["botSecret", []],
     ["vaultCredential", []],
     ["integrationProviderConfig", []],
+    ["organizationIntegrationCredential", []],
     ["user", [{ id: "user" }]],
     ["space", [{ id: "space", organizationId: "organization" }]],
     ["organization", [{ id: "organization" }]],

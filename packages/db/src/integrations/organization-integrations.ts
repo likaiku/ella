@@ -39,7 +39,7 @@ export interface OrganizationIntegrationActor {
   organizationId: string;
 }
 
-class OrganizationIntegrationError extends ClientError {
+export class OrganizationIntegrationError extends ClientError {
   constructor(kind: "FORBIDDEN" | "NOT_FOUND" | "BAD_REQUEST" | "CONFLICT", message: string) {
     super(kind, message);
     this.name = "OrganizationIntegrationError";
@@ -78,7 +78,7 @@ export async function requireOrganizationIntegrationManager(
     throw new OrganizationIntegrationError("FORBIDDEN", "You cannot manage this organization");
 }
 
-function parseInput<T>(
+export function parseIntegrationInput<T>(
   schema: {
     safeParse: (value: unknown) => {
       success: boolean;
@@ -153,7 +153,7 @@ export async function createOrganizationIntegration(
   actor: OrganizationIntegrationActor,
   raw: CreateOrganizationIntegrationInput,
 ): Promise<OrganizationIntegrationResource> {
-  const input = parseInput(CreateOrganizationIntegrationInputSchema, raw);
+  const input = parseIntegrationInput(CreateOrganizationIntegrationInputSchema, raw);
   await requireOrganizationIntegrationManager(prisma, actor);
   const row = await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
@@ -188,7 +188,7 @@ export async function updateOrganizationIntegration(
   actor: OrganizationIntegrationActor,
   raw: UpdateOrganizationIntegrationInput,
 ): Promise<OrganizationIntegrationResource> {
-  const input = parseInput(UpdateOrganizationIntegrationInputSchema, raw);
+  const input = parseIntegrationInput(UpdateOrganizationIntegrationInputSchema, raw);
   if (!input.name && !input.status && !input.safetyConfig)
     throw new OrganizationIntegrationError("BAD_REQUEST", "Nothing to update");
   await requireOrganizationIntegrationManager(prisma, actor);
@@ -285,6 +285,11 @@ export async function removeOrganizationIntegration(
   await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       const current = await findResource(tx, actor.organizationId, id);
+      // Credentials cascade with the resource; delete them first so their sealed
+      // references are released through the secret store's cleanup path.
+      await tx.organizationIntegrationCredential.deleteMany({
+        where: { integrationId: current.id },
+      });
       await tx.organizationIntegrationResource.delete({ where: { id: current.id } });
       await recordAuditEventInTransaction(tx, {
         action: "organization.integration.deleted",

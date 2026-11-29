@@ -13,6 +13,14 @@ import {
 } from "../authorization/authorization.js";
 import { Id } from "../ids.js";
 import {
+  BeginOrganizationIntegrationCredentialInputSchema,
+  CompleteOrganizationIntegrationCredentialInputSchema,
+  OrganizationIntegrationCredentialReferenceSchema,
+  OrganizationIntegrationCredentialSchema,
+  OrganizationIntegrationCredentialsReferenceSchema,
+  RotateOrganizationIntegrationCredentialInputSchema,
+} from "../integrations/organization-integration-credentials.js";
+import {
   CreateOrganizationIntegrationInputSchema,
   OrganizationIntegrationReferenceSchema,
   OrganizationIntegrationResourceSchema,
@@ -187,6 +195,23 @@ export const spacesRpc = {
       remove: oc
         .input(OrganizationIntegrationReferenceSchema)
         .output(z.object({ ok: z.literal(true) })),
+      credentials: {
+        begin: oc
+          .input(BeginOrganizationIntegrationCredentialInputSchema)
+          .output(OrganizationIntegrationCredentialSchema),
+        complete: oc
+          .input(CompleteOrganizationIntegrationCredentialInputSchema)
+          .output(OrganizationIntegrationCredentialSchema),
+        rotate: oc
+          .input(RotateOrganizationIntegrationCredentialInputSchema)
+          .output(OrganizationIntegrationCredentialSchema),
+        revoke: oc
+          .input(OrganizationIntegrationCredentialReferenceSchema)
+          .output(OrganizationIntegrationCredentialSchema),
+        status: oc
+          .input(OrganizationIntegrationCredentialsReferenceSchema)
+          .output(z.array(OrganizationIntegrationCredentialSchema)),
+      },
     },
   },
   groups: {

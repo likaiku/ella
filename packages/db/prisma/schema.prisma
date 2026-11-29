@@ -493,6 +493,7 @@ model Organization {
   authorizationDepartments AuthorizationDepartment[]
   authorizationPolicyState AuthorizationPolicyState?
   integrationResources   OrganizationIntegrationResource[]
+  integrationCredentials OrganizationIntegrationCredential[]
   billing                  BillingAccount?
   modelCredits ModelCreditAccount?
   computerAllowanceGrants ComputerAllowanceGrant[]
@@ -677,6 +678,8 @@ model Member {
   authorizationDepartments AuthorizationMemberDepartment[]
   createdIntegrations OrganizationIntegrationResource[] @relation("IntegrationCreator")
   updatedIntegrations OrganizationIntegrationResource[] @relation("IntegrationUpdater")
+  createdCredentials OrganizationIntegrationCredential[] @relation("IntegrationCredentialCreator")
+  updatedCredentials OrganizationIntegrationCredential[] @relation("IntegrationCredentialUpdater")
 
   @@unique([organizationId, userId])
   @@unique([id, organizationId])
@@ -2005,10 +2008,35 @@ model OrganizationIntegrationResource {
   updater          Member                       @relation("IntegrationUpdater", fields: [organizationId, updatedBy], references: [organizationId, userId], onUpdate: Cascade, onDelete: Restrict)
   createdAt        DateTime                     @default(now())
   updatedAt        DateTime                     @updatedAt
+  credentials      OrganizationIntegrationCredential[]
 
   @@index([organizationId, status])
   @@index([organizationId, kind, catalogKey])
   @@map("organization_integration_resources")
+}
+
+model OrganizationIntegrationCredential {
+  id             String                        @id
+  organizationId String
+  organization   Organization                  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integrationId  String
+  integration    OrganizationIntegrationResource @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  credentialType String
+  status         String                        @default("pending")
+  version        Int                           @default(0)
+  ciphertext     String?
+  expiresAt      DateTime?
+  rotatedAt      DateTime?
+  createdBy      String
+  creator        Member                        @relation("IntegrationCredentialCreator", fields: [organizationId, createdBy], references: [organizationId, userId], onUpdate: Cascade, onDelete: Restrict)
+  updatedBy      String
+  updater        Member                        @relation("IntegrationCredentialUpdater", fields: [organizationId, updatedBy], references: [organizationId, userId], onUpdate: Cascade, onDelete: Restrict)
+  createdAt      DateTime                      @default(now())
+  updatedAt      DateTime                      @updatedAt
+
+  @@unique([integrationId, credentialType])
+  @@index([organizationId, status])
+  @@map("organization_integration_credentials")
 }
 
 model Connection {

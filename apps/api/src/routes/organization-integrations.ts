@@ -6,6 +6,13 @@ import {
   removeOrganizationIntegration,
   updateOrganizationIntegration,
 } from "@ella/db";
+import {
+  beginEnterpriseCredential,
+  completeEnterpriseCredential,
+  listEnterpriseCredentials,
+  revokeEnterpriseCredential,
+  rotateEnterpriseCredential,
+} from "../integrations/organization-integration-credentials.js";
 import type { RouterContext } from "./context.js";
 
 export function organizationIntegrationRoutes(ctx: RouterContext) {
@@ -53,6 +60,24 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
         );
         return { ok: true as const };
       }),
+      credentials: {
+        begin: authed.organizations.integrations.credentials.begin.handler(({ context, input }) =>
+          beginEnterpriseCredential(ctx.deps, actor(context, input.organizationId), input),
+        ),
+        complete: authed.organizations.integrations.credentials.complete.handler(
+          ({ context, input }) =>
+            completeEnterpriseCredential(ctx.deps, actor(context, input.organizationId), input),
+        ),
+        rotate: authed.organizations.integrations.credentials.rotate.handler(({ context, input }) =>
+          rotateEnterpriseCredential(ctx.deps, actor(context, input.organizationId), input),
+        ),
+        revoke: authed.organizations.integrations.credentials.revoke.handler(({ context, input }) =>
+          revokeEnterpriseCredential(ctx.deps, actor(context, input.organizationId), input),
+        ),
+        status: authed.organizations.integrations.credentials.status.handler(({ context, input }) =>
+          listEnterpriseCredentials(ctx.deps, actor(context, input.organizationId), input),
+        ),
+      },
     },
   };
 }

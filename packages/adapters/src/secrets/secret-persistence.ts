@@ -142,6 +142,7 @@ const secretTables = {
   BotSecret: "bot_secrets",
   VaultCredential: "vault_credentials",
   IntegrationProviderConfig: "integration_provider_configs",
+  OrganizationIntegrationCredential: "organization_integration_credentials",
 };
 const parentTables = { User: "user", Space: "spaces", Bot: "bots", Organization: "organization" };
 /** Tables whose rows go with a deleted parent and hold a reference of their own kind. */
@@ -292,7 +293,12 @@ export function withSecretPersistence(
         in: parents.map((row) => row.id),
       },
     };
+    const organizationCredentials: SecretCleanup[] = [];
     if (model === "Organization") {
+      const credentials = await lockedRows(state, "OrganizationIntegrationCredential", {
+        organizationId: { in: parents.map((row) => row.id) },
+      });
+      organizationCredentials.push(...credentials.map(cleanupOf));
       const spaces = await lockedRows(state, "Space", {
         organizationId: { in: parents.map((row) => row.id) },
       });
@@ -300,7 +306,7 @@ export function withSecretPersistence(
     }
     const secretRows = async (table: string) =>
       (await lockedRows(state, table, filter)).map(cleanupOf);
-    const cleanups: SecretCleanup[][] = [];
+    const cleanups: SecretCleanup[][] = [organizationCredentials];
     if (model !== "Bot") {
       cleanups.push(await secretRows("Secret"), await secretRows("VaultCredential"));
     }
