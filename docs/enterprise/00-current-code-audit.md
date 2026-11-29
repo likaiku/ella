@@ -266,7 +266,7 @@ docs/architecture/ 既有 00–18 号架构与审计文档
 ### 8.3 SSO / SCIM / 机器身份
 
 - OIDC：仅**部署级单 IdP**，`OidcConfig` 只有一组 `issuer/clientId`（`packages/auth/src/oidc.ts:13-19`）；不支持按组织绑定 IdP，也无 SAML。
-- SCIM：`@better-auth/scim` + `packages/auth/src/directory.ts`，表为 `ScimConnectionBinding`/`ScimSubject`/`ScimUser`/`ScimGroup` 等；`directory.ts:27` 明确当前令牌“can read and write users, not groups”，组→角色的自动映射未实现；SCIM 连接以字符串 `connectionId` 标识，**没有租户外键**。
+- SCIM：`@better-auth/scim` + `packages/auth/src/directory.ts`，表为 `ScimConnectionBinding`/`ScimSubject`/`ScimUser`/`ScimGroup` 等；令牌可读写用户与组，组名按 `directoryRoleKey` 归一为自定义角色 key，经 `packages/auth/src/directory-groups.ts` 同步到用户所在组织的 `AuthorizationMemberRole`（仅撤销组名所对应的角色，手工授予的角色不动）；SCIM 连接以字符串 `connectionId` 标识，**没有租户外键**。
 - API Key / 服务账号：仓库中没有 Better Auth `apiKey` 插件，也没有租户级机器令牌；`UserDevice`/`UserDeviceConnection` 是设备配对，不是 API 凭据。
 - 部署管理员：`requireAdmin` 按 `ELLA_ADMIN_EMAILS` 中的已验证邮箱判定（`apps/api/src/auth/admins.ts:7-19`），仅用于 `routes/admin.ts`；部署/更新器/安全 RPC 对所有应用账号返回 FORBIDDEN（`routes/account.ts:303-336`）。
 

@@ -125,18 +125,70 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
       orderBy: { createdAt: "asc" },
     });
 
-  it("answers only the operator's token, and only for users", async () => {
+  it("answers only the operator's token, for users and groups", async () => {
     expect((await scim("GET", "/Users", undefined, null)).status).toBe(401);
     expect(
       (await scim("GET", "/Users", undefined, "wrong-token-0123456789abcdef01234")).status,
     ).toBe(401);
     expect((await scim("GET", "/Users")).status).toBe(200);
-    expect((await scim("GET", "/Groups")).status).toBe(403);
+    expect((await scim("GET", "/Groups")).status).toBe(200);
     const created = await scim("POST", "/Groups", {
       schemas: ["urn:ietf:params:scim:schemas:core:2.0:Group"],
       displayName: "Everyone",
     });
-    expect(created.status).toBe(403);
+    expect(created.status).toBe(201);
+  });
+
+  it("grants the custom role a group names and takes it away when the member leaves", async () => {
+    const externalId = randomUUID();
+    const address = `grouped-${externalId}@example.test`;
+    const created = await scim("POST", "/Users", userResource(address, externalId));
+    expect(created.status).toBe(201);
+    const scimUser = (await created.json()) as { id: string };
+    const user = await accountOf(address);
+    const organizationId = randomUUID();
+    await system.organization.create({
+      data: {
+        id: organizationId,
+        name: "Directory group org",
+        slug: `directory-group-${organizationId}`,
+        kind: "enterprise",
+        createdAt: new Date(),
+      },
+    });
+    await system.member.create({
+      data: {
+        id: randomUUID(),
+        organizationId,
+        userId: user.id,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    await system.authorizationRole.create({
+      data: { organizationId, key: "analysts", name: "Analysts", kind: "custom" },
+    });
+    const heldRoles = () =>
+      system.authorizationMemberRole.findMany({
+        where: { organizationId },
+        select: { role: { select: { key: true } } },
+      });
+
+    const group = await scim("POST", "/Groups", {
+      schemas: ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+      displayName: "Analysts",
+      members: [{ value: scimUser.id }],
+    });
+    expect(group.status).toBe(201);
+    expect((await heldRoles()).map((row) => row.role.key)).toEqual(["analysts"]);
+
+    const groupId = ((await group.json()) as { id: string }).id;
+    const left = await scim("PATCH", `/Groups/${groupId}`, {
+      schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+      Operations: [{ op: "replace", path: "members", value: [] }],
+    });
+    expect(left.status).toBe(200);
+    expect(await heldRoles()).toEqual([]);
   });
 
   it.each(["PUT", "PATCH"])(

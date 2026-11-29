@@ -303,8 +303,8 @@ SCIM_BEARER_TOKEN=<your generated token>
 ```
 
 In the identity provider, set the SCIM base URL to `https://app.example.com/api/auth/scim/v2`
-(your `BETTER_AUTH_URL` origin) and the bearer token to that value. The token manages users only;
-group requests are refused. Rotating it means changing the value and restarting the API.
+(your `BETTER_AUTH_URL` origin) and the bearer token to that value. The token manages users and
+groups. Rotating it means changing the value and restarting the API.
 
 - **Adding a person** creates an account with their email, unverified, and no password. It
   joins Ella even while signup is closed or the allowlist would refuse it, so
@@ -326,6 +326,13 @@ group requests are refused. Rotating it means changing the value and restarting 
   Turning them back on restores sign-in and their own spaces, and routines there resume from
   their next scheduled time. Shared spaces they left need a new invite.
 - **Adding a deleted person again** with the same external id finds their existing account.
+- **Groups** grant custom [roles](./enterprise/02-rbac-execution-context.md): a group named
+  `Data Science` grants the custom role whose key is `data-science`, in every organization that
+  person belongs to and that defines that role, and losing the group takes the role away again.
+  Create the role with the key first; a group whose name matches no custom role grants nothing.
+  Only the role a group names is the directory's to remove, so roles an administrator grants by
+  hand stay. Removing someone from a group, deactivating them or deleting them in the directory
+  revokes that group's roles on the next sync.
 
 Without an identity provider, the operator can do the same from the API container:
 

@@ -5,6 +5,12 @@ import type { BetterAuthOptions } from "better-auth";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError } from "better-auth/api";
+import {
+  applyDirectoryGroupRoles,
+  DIRECTORY_CONNECTION_ID,
+  directoryRoleExists,
+  directoryRoleKey,
+} from "./directory-groups.js";
 
 /**
  * The directory's word on an account, inside a SCIM request that may still fail: on or off,
@@ -23,8 +29,8 @@ export const DEACTIVATED_AT_FIELD = {
 } as const satisfies NonNullable<BetterAuthOptions["user"]>["additionalFields"];
 
 /**
- * SCIM 2.0 user provisioning for the deployment's identity provider, loaded only when the
- * operator sets a SCIM token. The token can read and write users, not groups.
+ * SCIM 2.0 user and group provisioning for the deployment's identity provider, loaded only when
+ * the operator sets a SCIM token. The token can read and write users and groups.
  *
  * It runs as its own auth instance on the same database, because SCIM writes need database
  * transactions that sign-up and sign-in do not use. It serves only the SCIM routes and never
@@ -34,6 +40,9 @@ export const DEACTIVATED_AT_FIELD = {
  * changing its name or email, so the directory can turn it off. Otherwise the directory
  * creates the account. Turning a user off (or deleting it) deactivates the account and keeps
  * its content; a later create with the same external id finds it again.
+ *
+ * A group grants the custom role whose key its name becomes (see `directoryRoleKey`), in every
+ * organization its members belong to, and losing the group takes that role away again.
  */
 export async function createDirectory(
   prisma: PrismaClient,
@@ -99,6 +108,20 @@ export async function createDirectory(
       data: { ...user, ...(user.name !== undefined ? { name: displayName(user.name, "") } : {}) },
     };
   };
+  const projection: SCIMOptions["projection"] = {
+    roles: {
+      // A group's name becomes the key of the custom role it grants.
+      map: ({ source }) => [directoryRoleKey(source.displayName)].filter(Boolean),
+      exists: ({ role }) => directoryRoleExists(prisma, role),
+    },
+    reconcileUser: async (state) =>
+      applyDirectoryGroupRoles(prisma, {
+        userId: state.userId,
+        provisioningDomainId: state.provisioningDomainId,
+        connectionId: state.sources[0]?.connectionId ?? DIRECTORY_CONNECTION_ID,
+        roleKeys: state.grants.map((grant) => grant.role),
+      }),
+  };
   return betterAuth({
     appName: "Ella",
     logger: options.logger,
@@ -124,18 +147,24 @@ export async function createDirectory(
       scim({
         connections: [
           {
-            id: "directory",
+            id: DIRECTORY_CONNECTION_ID,
             credentials: [
               {
                 type: "bearer",
                 id: "operator",
                 token: options.token,
-                scopes: ["scim.users.read", "scim.users.write"],
+                scopes: [
+                  "scim.users.read",
+                  "scim.users.write",
+                  "scim.groups.read",
+                  "scim.groups.write",
+                ],
               },
             ],
           },
         ],
         identity,
+        projection,
       }),
     ],
   });
