@@ -20,7 +20,11 @@ import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.
 import { IsolationError } from "../database/scope.js";
 import { parseRetentionDays } from "../history/retention-days.js";
 import { organizationRole } from "../spaces/organization-members.js";
-import { securityEventMetadata, securityRequestCaller } from "./security-events.js";
+import {
+  auditEventMetadata,
+  securityEventMetadata,
+  securityRequestCaller,
+} from "./security-events.js";
 
 type AuditEventDb = Pick<PrismaClient, "auditEvent" | "space" | "user" | "member">;
 type AuditEventRow = Prisma.AuditEventGetPayload<object>;
@@ -108,7 +112,7 @@ export async function recordAuditEvent(input: AuditEventInput): Promise<AuditEve
         : undefined,
       "audit.event.outcome": input.outcome ?? "success",
       "audit.event.run_id": input.runId ?? undefined,
-      "audit.event.metadata": securityEventMetadata(input.metadata),
+      "audit.event.metadata": auditEventMetadata(input.action, input.metadata),
     });
     return "failed";
   }
@@ -144,6 +148,7 @@ async function auditRows(
   caller: { ip?: string; userAgent?: string } | undefined,
 ): Promise<Prisma.AuditEventCreateManyInput[]> {
   const { actor } = input;
+  const metadata = auditEventMetadata(input.action, input.metadata);
   // The person the event is about: the acting user, or a user something was done to.
   const personId =
     actor.type === "user"
@@ -235,7 +240,7 @@ async function auditRows(
     threadId: bounded(input.threadId, 128),
     ip: bounded(caller?.ip, 64),
     userAgent: bounded(caller?.userAgent, 512),
-    metadata: securityEventMetadata(input.metadata),
+    metadata,
     // One time for both rows of a guest's vault event, so its owner's activity lists it once.
     ...(owner && landings.length > 1 ? { createdAt: new Date() } : {}),
   };
@@ -244,7 +249,7 @@ async function auditRows(
     targetLabel: null,
     metadata: securityEventMetadata(
       Object.fromEntries(
-        Object.entries(input.metadata ?? {}).filter(([key]) => VAULT_FIELDS_FOR_OTHERS.has(key)),
+        Object.entries(metadata).filter(([key]) => VAULT_FIELDS_FOR_OTHERS.has(key)),
       ),
     ),
   };

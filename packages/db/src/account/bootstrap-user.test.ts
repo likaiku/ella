@@ -26,6 +26,9 @@ function makePrisma(settings: { id: string; ownerUserId: string | null } | null)
     },
     memoryDocument: { findFirst: vi.fn(async () => null), create: create() },
     notificationPreference: { create: create() },
+    authorizationRole: { createMany: vi.fn(async () => ({ count: 4 })) },
+    authorizationRolePermission: { createMany: vi.fn(async () => ({ count: 20 })) },
+    authorizationPolicyState: { upsert: vi.fn(async () => ({ version: 1 })) },
   };
   return prisma;
 }
@@ -41,6 +44,23 @@ describe("bootstrapUserSpace", () => {
     expect(orgData.slug).toBe("user-user-1");
     expect(orgData.kind).toBe("personal");
     expect(result.spaceId).toBe(orgData.id);
+    expect(prisma.authorizationRole.createMany).toHaveBeenCalledWith({
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          id: `system:${orgData.id}:owner`,
+          organizationId: orgData.id,
+          key: "owner",
+          kind: "system",
+        }),
+      ]),
+      skipDuplicates: true,
+    });
+    expect(prisma.authorizationPolicyState.upsert).toHaveBeenCalledWith({
+      where: { organizationId: orgData.id },
+      create: { organizationId: orgData.id, version: 1 },
+      update: {},
+      select: { version: true },
+    });
 
     const memberData = prisma.member.create.mock.calls[0]![0].data;
     expect(memberData.organizationId).toBe(orgData.id);
@@ -121,6 +141,9 @@ describe("bootstrapUserSpace concurrency", () => {
         create: vi.fn(async () => ({})),
       },
       notificationPreference: { create: vi.fn(uniqueViolation) },
+      authorizationRole: { createMany: vi.fn(async () => ({ count: 4 })) },
+      authorizationRolePermission: { createMany: vi.fn(async () => ({ count: 20 })) },
+      authorizationPolicyState: { upsert: vi.fn(async () => ({ version: 1 })) },
     };
     const result = await bootstrapUserSpace(prisma as unknown as PrismaClient, { id: "user-1" });
 

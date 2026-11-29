@@ -1,10 +1,19 @@
 import { randomBytes } from "node:crypto";
+import { ensureOrganizationAuthorization } from "../authorization/seeding.js";
 import type { PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 
 type OrganizationClient = Pick<
   PrismaClient,
-  "organization" | "member" | "space" | "spaceMember" | "memoryDocument" | "notificationPreference"
+  | "organization"
+  | "member"
+  | "space"
+  | "spaceMember"
+  | "memoryDocument"
+  | "notificationPreference"
+  | "authorizationRole"
+  | "authorizationRolePermission"
+  | "authorizationPolicyState"
 >;
 
 function newId(): string {
@@ -37,6 +46,7 @@ export async function createOrganizationWithDefaultSpace(
     // The slug identifies the row, so a collision is this user's concurrent bootstrap.
     orgId = (await prisma.organization.findUniqueOrThrow({ where: { slug } })).id;
   }
+  await ensureOrganizationAuthorization(prisma, orgId);
   // Before the Space, so the trigger joining members to the default Space finds none and the
   // SpaceMember below cannot collide, which would abort a caller's transaction.
   await prisma.member

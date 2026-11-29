@@ -49,6 +49,58 @@ const DONE_TO_ACCOUNT = new Set<SecurityEventType>([
   "auth.account.reactivated",
 ]);
 const MAX_METADATA_KEYS = 16;
+const MAX_TOOL_AUDIT_METADATA_KEYS = 64;
+const AUTHORIZATION_AUDIT_METADATA_FIELDS = ["authorizationPolicyVersion"] as const;
+const TOOL_AUDIT_METADATA_FIELDS = [
+  "stage",
+  "contractVersion",
+  "botId",
+  "policyVersion",
+  "authorizationPolicyVersion",
+  "authorizationSnapshotVersion",
+  "authorizationSnapshotPolicyVersion",
+  "authorizationSnapshotRunId",
+  "authorizationRoleIds",
+  "authorizationDepartmentIds",
+  "authorizationReasonCode",
+  "authorizationSource",
+  "delegatedFromRunId",
+  "parentBotId",
+  "manifestVersion",
+  "manifestDigest",
+  "requestHash",
+  "destination",
+  "decision",
+  "reason",
+  "effectId",
+  "effectKey",
+  "replayed",
+  "environment",
+  "provider",
+  "sandboxProvider",
+  "sandboxPolicyVersion",
+  "providerCapabilityVersion",
+  "vaultMode",
+  "cleanupState",
+  "approvalBotId",
+  "approvalToolName",
+  "approvalManifestVersion",
+  "approvalManifestDigest",
+  "approvalRequestedToolName",
+  "approvalRequestedManifestVersion",
+  "approvalRequestHash",
+  "approvalDestination",
+  "approvalApprovedByUserId",
+  "executionId",
+  "durationMs",
+  "costUsd",
+  "cpuMs",
+  "memoryPeakBytes",
+  "inputTokens",
+  "outputTokens",
+  "outcome",
+  "error",
+] as const;
 const MAX_METADATA_STRING = 200;
 /** Keys that could carry what a user said or a secret. Never stored, whatever the value. */
 const CONTENT_KEY =
@@ -126,17 +178,51 @@ export async function recordSecurityEvent(input: SecurityEventInput): Promise<vo
 export function securityEventMetadata(
   metadata: SecurityEventInput["metadata"] = {},
 ): SecurityEventMetadata {
+  return projectEventMetadata(metadata, MAX_METADATA_KEYS);
+}
+
+export function auditEventMetadata(
+  action: string,
+  metadata: SecurityEventInput["metadata"] = {},
+): SecurityEventMetadata {
+  return action.startsWith("tool.")
+    ? projectEventMetadata(metadata, MAX_TOOL_AUDIT_METADATA_KEYS, TOOL_AUDIT_METADATA_FIELDS)
+    : action.startsWith("authorization.")
+      ? projectEventMetadata(metadata, MAX_METADATA_KEYS, AUTHORIZATION_AUDIT_METADATA_FIELDS)
+      : securityEventMetadata(metadata);
+}
+
+function projectEventMetadata(
+  metadata: SecurityEventInput["metadata"] = {},
+  maxKeys: number,
+  prioritized: readonly string[] = [],
+): SecurityEventMetadata {
   const kept: SecurityEventMetadata = {};
-  for (const [key, value] of Object.entries(metadata)) {
-    if (Object.keys(kept).length >= MAX_METADATA_KEYS) break;
-    if (CONTENT_KEY.test(key) || key.length > 64) continue;
-    if (value === undefined) continue;
+  const keep = (key: string, value: string | number | boolean | null | undefined) => {
+    if (Object.keys(kept).length >= maxKeys || value === undefined) return;
     if (typeof value === "string") kept[key] = value.slice(0, MAX_METADATA_STRING);
     else if (typeof value === "boolean" || value === null) kept[key] = value;
     else if (typeof value === "number" && Number.isFinite(value)) kept[key] = value;
+  };
+  const prioritizedKeys = new Set(prioritized);
+  for (const key of prioritized) {
+    if (Object.hasOwn(metadata, key)) keep(key, metadata[key]);
   }
-  // Values are identifiers, but an email or key pasted where an id belongs is still redacted.
-  return redactBindings(kept) as SecurityEventMetadata;
+  for (const [key, value] of Object.entries(metadata)) {
+    if (Object.keys(kept).length >= maxKeys) break;
+    if (Object.hasOwn(kept, key) || CONTENT_KEY.test(key) || key.length > 64) continue;
+    keep(key, value);
+  }
+  // Authorization snapshot field names are safe identifiers, not credential headers. Redact
+  // their values without letting the generic header-key rule erase the audit binding.
+  return Object.fromEntries(
+    Object.entries(kept).map(([key, value]) => [
+      key,
+      prioritizedKeys.has(key)
+        ? redactBindings({ value }).value
+        : redactBindings({ [key]: value })[key],
+    ]),
+  ) as SecurityEventMetadata;
 }
 
 function bounded(value: unknown, max: number): string | null {

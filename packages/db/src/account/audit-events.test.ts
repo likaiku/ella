@@ -49,6 +49,19 @@ beforeEach(() => {
 
 afterEach(() => installAuditEventStore(undefined));
 
+describe("authorization audit metadata", () => {
+  it("keeps the authorization policy version without retaining credential-like fields", async () => {
+    await recordAuditEvent({
+      action: "authorization.role.created",
+      actor: { type: "user", id: "user-1" },
+      organizationId: "org-1",
+      metadata: { authorizationPolicyVersion: 7, authorization: "Bearer private" },
+    });
+
+    expect(store.rows[0]?.metadata).toEqual({ authorizationPolicyVersion: 7 });
+  });
+});
+
 describe("recordAuditEventInTransaction", () => {
   const approval = {
     action: "tool.approval",
@@ -76,6 +89,80 @@ describe("recordAuditEventInTransaction", () => {
     ]);
   });
 
+  it("preserves bounded tool lifecycle bindings after the real metadata projection", async () => {
+    const metadata = {
+      ...Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`noise${index}`, "x"])),
+      stage: "completed",
+      contractVersion: 2,
+      botId: "bot-1",
+      provider: "docker",
+      sandboxProvider: "docker",
+      sandboxPolicyVersion: 1,
+      providerCapabilityVersion: 1,
+      vaultMode: "broker",
+      policyVersion: 3,
+      authorizationPolicyVersion: 4,
+      authorizationSnapshotVersion: 2,
+      authorizationSnapshotPolicyVersion: 4,
+      authorizationSnapshotRunId: "run-1",
+      authorizationRoleIds: "role-1",
+      authorizationDepartmentIds: "department-1",
+      authorizationReasonCode: "allowed",
+      authorizationSource: "frozen_ceiling",
+      manifestVersion: 7,
+      manifestDigest: "a".repeat(64),
+      requestHash: "b".repeat(64),
+      effectKey: "effect-key",
+      effectId: "effect-1",
+      approvalManifestDigest: "c".repeat(64),
+      approvalApprovedByUserId: "user-1",
+      environment: "sandbox",
+      cleanupState: "cleaned",
+      costUsd: 0.01,
+      durationMs: 25,
+      secret: "must-not-persist",
+      prompt: "must-not-persist",
+    };
+    await recordAuditEventInTransaction(store as never, {
+      action: "tool.completed",
+      actor: { type: "bot", id: "bot-1", label: "Researcher" },
+      spaceId: "space-1",
+      runId: "run-1",
+      threadId: "thread-1",
+      metadata,
+    });
+    expect(store.rows[0]?.metadata).toMatchObject({
+      stage: "completed",
+      contractVersion: 2,
+      botId: "bot-1",
+      provider: "docker",
+      sandboxPolicyVersion: 1,
+      providerCapabilityVersion: 1,
+      vaultMode: "broker",
+      policyVersion: 3,
+      authorizationPolicyVersion: 4,
+      authorizationSnapshotVersion: 2,
+      authorizationSnapshotPolicyVersion: 4,
+      authorizationSnapshotRunId: "run-1",
+      authorizationRoleIds: "role-1",
+      authorizationDepartmentIds: "department-1",
+      authorizationReasonCode: "allowed",
+      authorizationSource: "frozen_ceiling",
+      manifestVersion: 7,
+      manifestDigest: "a".repeat(64),
+      requestHash: "b".repeat(64),
+      effectKey: "effect-key",
+      effectId: "effect-1",
+      approvalManifestDigest: "c".repeat(64),
+      approvalApprovedByUserId: "user-1",
+      environment: "sandbox",
+      cleanupState: "cleaned",
+      costUsd: 0.01,
+      durationMs: 25,
+    });
+    expect(JSON.stringify(store.rows)).not.toContain("must-not-persist");
+  });
+
   it("throws when the write fails so the caller's transaction rolls back", async () => {
     store.auditEvent.createMany.mockRejectedValueOnce(new Error("connection reset"));
 
@@ -87,6 +174,34 @@ describe("recordAuditEventInTransaction", () => {
 });
 
 describe("recordAuditEvent", () => {
+  it("preserves required bindings on standalone tool audit writes too", async () => {
+    await recordAuditEvent({
+      action: "tool.policy_decided",
+      actor: { type: "bot", id: "bot-1", label: "Researcher" },
+      spaceId: "space-1",
+      runId: "run-1",
+      metadata: {
+        ...Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`noise${index}`, "x"])),
+        contractVersion: 2,
+        stage: "policy_decided",
+        authorizationPolicyVersion: 4,
+        authorizationRoleIds: "role-1",
+        manifestVersion: 7,
+        manifestDigest: "a".repeat(64),
+        requestHash: "b".repeat(64),
+      },
+    });
+    expect(store.rows[0]?.metadata).toMatchObject({
+      contractVersion: 2,
+      stage: "policy_decided",
+      authorizationPolicyVersion: 4,
+      authorizationRoleIds: "role-1",
+      manifestVersion: 7,
+      manifestDigest: "a".repeat(64),
+      requestHash: "b".repeat(64),
+    });
+  });
+
   it("copies labels so the row reads the same after its space and bot are gone", async () => {
     await recordAuditEvent({
       action: "tool.call",
