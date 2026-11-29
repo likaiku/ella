@@ -50,6 +50,14 @@ export interface EllaDesktopMcpOAuthCallback {
   state: string;
 }
 
+/** One notice for the system's notification centre, raised by the page's own events. */
+export interface EllaDesktopNotification {
+  /** Opaque to the app, which hands it back when the notice is clicked. */
+  id: string;
+  title: string;
+  body: string;
+}
+
 export interface EllaDesktopDevice {
   /** Null until paired. */
   deviceId: string | null;
@@ -152,6 +160,23 @@ export interface EllaDesktop {
   locale?: {
     /** The language the page shows, so the app's own menus, dialogs and setup window follow it. */
     set: (locale: string) => Promise<void>;
+  };
+  /**
+   * The system's notifications, so a bot's reply reaches someone who has the app in the
+   * background even when the page's own notifications are not allowed. Absent on older releases.
+   */
+  notifications?: {
+    /** False when the system has no notification centre for this build. */
+    show: (notification: EllaDesktopNotification) => Promise<boolean>;
+    /** Clicks on those notices; returns an unsubscribe function. */
+    onActivate: (listener: (id: string) => void) => () => void;
+  };
+  /**
+   * The menu bar presence: the unread count beside the icon, and a click that brings the window
+   * forward. Absent on older releases.
+   */
+  tray?: {
+    set: (state: { unread: number }) => Promise<void>;
   };
   /** Optional for compatibility with older desktop releases. */
   passkeys?: {

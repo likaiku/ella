@@ -86,4 +86,6 @@ you are.
 - Esc in the message box: stop the bot's reply.
 - Typing anywhere outside a text field starts a message.
 
-The dock icon shows a badge count of unread chats.
+The dock or taskbar icon shows a badge count of unread chats, the tray icon shows the same count
+with a menu to open or quit the app, and a bot's reply arrives as a system notification that opens
+that chat when clicked.

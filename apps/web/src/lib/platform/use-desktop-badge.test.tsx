@@ -44,6 +44,15 @@ it("clears on unmount and tolerates rejected IPC calls", async () => {
   expect(set.mock.calls).toEqual([[4], [0]]);
 });
 
+it("mirrors the same count in the tray", () => {
+  const traySet = vi.fn(async () => undefined);
+  window.ellaDesktop = { badge: { set }, tray: { set: traySet } } as unknown as EllaDesktop;
+  for (const count of [2, 2, 1, 0]) act(() => root.render(<Harness count={count} />));
+  expect(traySet.mock.calls).toEqual([[{ unread: 2 }], [{ unread: 1 }], [{ unread: 0 }]]);
+  act(() => root.render(null));
+  expect(traySet.mock.calls).toEqual([[{ unread: 2 }], [{ unread: 1 }], [{ unread: 0 }]]);
+});
+
 it.each([undefined, {} as EllaDesktop])(
   "does nothing without the optional badge bridge (%s)",
   (bridge) => {

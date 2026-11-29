@@ -39,7 +39,7 @@ describe("desktop preload bridge", () => {
   );
 
   it("exposes the scoped desktop bridges", async () => {
-    const { invoke, exposeInMainWorld } = runPreload("preload.cjs");
+    const { invoke, on, off, exposeInMainWorld } = runPreload("preload.cjs");
 
     expect(exposeInMainWorld).toHaveBeenCalledTimes(1);
     const [globalName, bridge] = exposeInMainWorld.mock.calls[0] as [string, EllaDesktop];
@@ -56,11 +56,13 @@ describe("desktop preload bridge", () => {
       "menu",
       "monitoring",
       "nativeWindowFrame",
+      "notifications",
       "oauth",
       "passkeys",
       "platform",
       "server",
       "settings",
+      "tray",
       "update",
       "window",
     ]);
@@ -92,6 +94,22 @@ describe("desktop preload bridge", () => {
     await bridge.oauth.open?.("https://provider.example.com/authorize");
     await bridge.oauth.cancel?.("https://provider.example.com/authorize");
     await bridge.monitoring?.enabled();
+    await bridge.notifications?.show({ id: "chat:1", title: "Researcher", body: "Done" });
+    expect(invoke).toHaveBeenCalledWith("desktop.notifications.show", {
+      id: "chat:1",
+      title: "Researcher",
+      body: "Done",
+    });
+    const activated = vi.fn();
+    const unsubscribe = bridge.notifications?.onActivate(activated);
+    const [channel, handler] = on.mock.lastCall as [string, (event: unknown, id: string) => void];
+    expect(channel).toBe("desktop.notifications.activate");
+    handler({}, "chat:1");
+    expect(activated).toHaveBeenCalledWith("chat:1");
+    unsubscribe?.();
+    expect(off).toHaveBeenCalledWith("desktop.notifications.activate", handler);
+    await bridge.tray?.set({ unread: 2 });
+    expect(invoke).toHaveBeenCalledWith("desktop.tray.set", { unread: 2 });
     await bridge.passkeys?.rpIds();
     await bridge.window.close();
     await bridge.window.minimize();
@@ -113,6 +131,8 @@ describe("desktop preload bridge", () => {
       "desktop.oauth.open",
       "desktop.oauth.cancel",
       "desktop.monitoring.enabled",
+      "desktop.notifications.show",
+      "desktop.tray.set",
       "desktop.passkeys.rpIds",
       "desktop.window.close",
       "desktop.window.minimize",

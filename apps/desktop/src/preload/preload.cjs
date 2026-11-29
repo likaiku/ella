@@ -56,6 +56,18 @@ contextBridge.exposeInMainWorld("ellaDesktop", {
   monitoring: {
     enabled: () => ipcRenderer.invoke("desktop.monitoring.enabled"),
   },
+  notifications: {
+    show: (notification) => ipcRenderer.invoke("desktop.notifications.show", notification),
+    onActivate: (listener) => {
+      // The IpcRendererEvent stays in the preload: the renderer only sees the id.
+      const handler = (_event, id) => listener(id);
+      ipcRenderer.on("desktop.notifications.activate", handler);
+      return () => ipcRenderer.off("desktop.notifications.activate", handler);
+    },
+  },
+  tray: {
+    set: (state) => ipcRenderer.invoke("desktop.tray.set", state),
+  },
   passkeys: {
     rpIds: () => ipcRenderer.invoke("desktop.passkeys.rpIds"),
   },

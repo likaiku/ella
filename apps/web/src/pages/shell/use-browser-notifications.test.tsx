@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 
-import { i18n } from "@lingui/core";
 import type { Bot, ChatAlert } from "@ella/contracts";
 import { TAKEOVER_COMPUTER_PENDING_STATE } from "@ella/core";
 import type { Deferred } from "@ella/core/test-async";
 import { deferred } from "@ella/core/test-async";
+import { i18n } from "@lingui/core";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EllaDesktop } from "../../lib/platform/desktop";
 import type { RpcClient } from "../../lib/query/rpc";
 import { useBrowserNotifications } from "./use-browser-notifications";
 
@@ -459,5 +460,65 @@ describe("useBrowserNotifications chat alerts", () => {
     act(() => root.unmount());
     expect(signals[0]!.aborted).toBe(true);
     root = createRoot(document.createElement("div"));
+  });
+});
+
+describe("useBrowserNotifications in the desktop shell", () => {
+  const showDesktop = vi.fn(async () => true);
+  let activate: (id: string) => void;
+  beforeEach(() => {
+    showDesktop.mockClear();
+    activate = () => undefined;
+    const onActivate = vi.fn((listener: (id: string) => void) => {
+      activate = listener;
+      return () => undefined;
+    });
+    window.ellaDesktop = {
+      notifications: { show: showDesktop, onActivate },
+    } as unknown as EllaDesktop;
+  });
+  afterEach(() => {
+    delete window.ellaDesktop;
+  });
+
+  it("shows the shell's own banner and opens the chat when it is clicked", async () => {
+    await open({ botId: "bot-a" });
+    await send({ groupId: "group-g", threadId: "thread-g" });
+    expect(FakeNotification.shown).toEqual([]);
+    expect(showDesktop).toHaveBeenCalledWith({
+      id: "thread-g:completion",
+      title: "Scout finished",
+      body: "The report is ready.",
+    });
+    act(() => activate("thread-g:completion"));
+    expect(openChat).toHaveBeenCalledWith(expect.objectContaining({ groupId: "group-g" }));
+  });
+
+  it("delivers finished runs without asking the page for permission", async () => {
+    FakeNotification.permission = "default";
+    visible = false;
+    await open({ groupId: "group-g" });
+    act(() =>
+      hook.notifyBrowserForEvent(
+        {
+          id: "event-1",
+          type: "thread.message.created" as const,
+          threadId: "thread-g",
+          seq: 5,
+          botId: "bot-b",
+          payload: { role: "bot" as const, blocks: [{ kind: "text", text: "Done." }] },
+        },
+        "thread-g",
+        4,
+        true,
+        "Scout",
+        true,
+        "group-g",
+      ),
+    );
+    expect(showDesktop).toHaveBeenCalledWith({ id: "thread-g", title: "Scout", body: "Done." });
+    expect(FakeNotification.shown).toEqual([]);
+    act(() => activate("thread-g"));
+    expect(openChat).toHaveBeenCalledWith({ botId: "bot-b", groupId: "group-g" });
   });
 });

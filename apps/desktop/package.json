@@ -49,6 +49,10 @@
     ],
     "extraResources": [
       {
+        "from": "assets/icon.png",
+        "to": "tray/icon.png"
+      },
+      {
         "from": "../web/dist",
         "to": "web"
       },
@@ -76,6 +80,10 @@
         "NSSpeechRecognitionUsageDescription": "Ella turns what you say into text for dictation and voice calls with your bots."
       },
       "extraResources": [
+        {
+          "from": "assets/icon.png",
+          "to": "tray/icon.png"
+        },
         {
           "from": "build/speech/ella-speech",
           "to": "speech/ella-speech"

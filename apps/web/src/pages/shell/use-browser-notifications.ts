@@ -1,5 +1,6 @@
 import type { Bot, ChatAlert, ProductEvent } from "@ella/contracts";
 import { chatSnoozed } from "@ella/core";
+import { bestEffort } from "@ella/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { computerUpdates } from "../../lib/computers/computer-updates";
@@ -8,6 +9,7 @@ import {
   deliverBrowserNotification as deliverNativeBrowserNotification,
   shouldNotifyBrowser,
 } from "../../lib/platform/browser-notifications";
+import { desktopBridge } from "../../lib/platform/desktop";
 import { notificationIcon, prepareNotificationIcons } from "../../lib/platform/notification-icon";
 import { followStream } from "../../lib/query/follow-stream";
 import type { RpcClient } from "../../lib/query/rpc";
@@ -94,9 +96,20 @@ export function useBrowserNotifications(
   const rosterRef = useRef(roster);
   rosterRef.current = roster;
   const shown = useRef(new Set<Notification>());
+  // The desktop shell draws its banner and hands the click back over IPC, so it keeps the
+  // callbacks instead of a Notification object the page owns.
+  const desktop = desktopBridge()?.notifications;
+  const desktopClicks = useRef(new Map<string, () => void>());
+  useEffect(() => {
+    if (!desktop) return;
+    return desktop.onActivate((id) => {
+      const open = desktopClicks.current.get(id);
+      desktopClicks.current.delete(id);
+      open?.();
+    });
+  }, [desktop]);
   useEffect(() => {
     const show = (alert: ChatAlert) => {
-      if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
       const isOpen = alert.groupId
         ? alert.groupId === activeGroupId.current
         : !activeGroupId.current && alert.botId === activeBotId.current;
@@ -107,14 +120,24 @@ export function useBrowserNotifications(
           (document.visibilityState === "visible" && document.hasFocus()))
       )
         return;
+      // Per chat and kind: a repeat replaces its copy, but a question after a reply still pops up.
+      const id = `${alert.threadId}:${alert.kind}`;
+      if (desktop) {
+        desktopClicks.current.set(id, () => openChatRef.current(alert));
+        void bestEffort(
+          "show desktop notification",
+          desktop.show({ id, title: alert.title, body: alert.body }),
+        );
+        return;
+      }
+      if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
       try {
         const bot = botsRef.current.find((candidate) => candidate.id === alert.botId);
         const icon = bot ? notificationIcon(bot) : undefined;
         const notification = new Notification(alert.title, {
           body: alert.body,
           ...(icon ? { icon } : {}),
-          // Per chat and kind: a repeat replaces its copy, but a question after a reply still pops up.
-          tag: `${alert.threadId}:${alert.kind}`,
+          tag: id,
         });
         openChatOnClick(notification, shown.current, () => openChatRef.current(alert));
       } catch {
@@ -133,9 +156,10 @@ export function useBrowserNotifications(
     );
     return () => {
       stop();
+      desktopClicks.current.clear();
       for (const notification of shown.current) notification.close();
     };
-  }, [rpc]);
+  }, [rpc, desktop]);
   const notifiedBrowserEvents = useRef(new Set<string>());
   const pendingBrowserNotifications = useRef(new Map<string, PendingBrowserNotification>());
   // A permission answer can arrive after the shell has gone; its held notifications go with it.
@@ -151,31 +175,40 @@ export function useBrowserNotifications(
     pending.groupId
       ? groupsRef?.current.find((group) => group.id === pending.groupId)
       : botsRef.current.find((bot) => bot.id === pending.botId);
-  const deliverBrowserNotification = useCallback((pending: PendingBrowserNotification): boolean => {
-    const currentBot = botsRef.current.find((bot) => bot.id === pending.botId);
-    if (!currentBot || typeof Notification === "undefined") return true;
-    // A reply queued while permission was pending can be snoozed before it is shown.
-    if (snoozedOrdinaryReply(pending.event, chatFor(pending))) return true;
-    const result = deliverNativeBrowserNotification(
-      pending.event,
-      currentBot.name || pending.botName,
-      {
-        enabled: pending.groupId !== undefined || currentBot.notifyOnFinish,
-        pageVisible: document.visibilityState === "visible",
-        windowFocused: document.hasFocus(),
-        permission: Notification.permission,
-        notifiedEventIds: notifiedBrowserEvents.current,
-        show: (title, body, tag) => {
-          const icon = notificationIcon(currentBot);
-          const notification = new Notification(title, { body, tag, ...(icon ? { icon } : {}) });
-          openChatOnClick(notification, shown.current, () =>
-            openChatRef.current({ botId: pending.botId, groupId: pending.groupId }),
-          );
+  const deliverBrowserNotification = useCallback(
+    (pending: PendingBrowserNotification): boolean => {
+      const currentBot = botsRef.current.find((bot) => bot.id === pending.botId);
+      if (!currentBot || (!desktop && typeof Notification === "undefined")) return true;
+      // A reply queued while permission was pending can be snoozed before it is shown.
+      if (snoozedOrdinaryReply(pending.event, chatFor(pending))) return true;
+      const result = deliverNativeBrowserNotification(
+        pending.event,
+        currentBot.name || pending.botName,
+        {
+          enabled: pending.groupId !== undefined || currentBot.notifyOnFinish,
+          pageVisible: document.visibilityState === "visible",
+          windowFocused: document.hasFocus(),
+          // The shell's own notifications need no permission from the page.
+          permission: desktop ? "granted" : Notification.permission,
+          notifiedEventIds: notifiedBrowserEvents.current,
+          show: (title, body, tag) => {
+            const openChat = () =>
+              openChatRef.current({ botId: pending.botId, groupId: pending.groupId });
+            if (desktop) {
+              desktopClicks.current.set(tag, openChat);
+              void bestEffort("show desktop notification", desktop.show({ id: tag, title, body }));
+              return;
+            }
+            const icon = notificationIcon(currentBot);
+            const notification = new Notification(title, { body, tag, ...(icon ? { icon } : {}) });
+            openChatOnClick(notification, shown.current, openChat);
+          },
         },
-      },
-    );
-    return result !== "pending";
-  }, []);
+      );
+      return result !== "pending";
+    },
+    [desktop],
+  );
   const flushPendingBrowserNotifications = useCallback(() => {
     if (!mounted.current) return;
     for (const [threadId, pending] of pendingBrowserNotifications.current) {
@@ -216,10 +249,12 @@ export function useBrowserNotifications(
       // Ordinary replies wait out a snooze. A question still comes through, and a reply that was
       // queued before the snooze is checked again when it is actually shown.
       if (snoozedOrdinaryReply(event, chatFor(pending))) return;
-      if (typeof Notification === "undefined" || Notification.permission === "denied") return;
-      if (Notification.permission === "default") {
-        pendingBrowserNotifications.current.set(browserNotificationTag(event), pending);
-        return;
+      if (!desktop) {
+        if (typeof Notification === "undefined" || Notification.permission === "denied") return;
+        if (Notification.permission === "default") {
+          pendingBrowserNotifications.current.set(browserNotificationTag(event), pending);
+          return;
+        }
       }
       if (deliverBrowserNotification(pending)) {
         pendingBrowserNotifications.current.delete(browserNotificationTag(event));
@@ -227,7 +262,7 @@ export function useBrowserNotifications(
         pendingBrowserNotifications.current.set(browserNotificationTag(event), pending);
       }
     },
-    [deliverBrowserNotification],
+    [deliverBrowserNotification, desktop],
   );
   return { notifyBrowserForEvent, flushPendingBrowserNotifications };
 }

@@ -18,6 +18,8 @@ import {
   clipboard,
   desktopCapturer,
   dialog,
+  Menu,
+  Notification,
   nativeImage,
   net,
   powerMonitor,
@@ -25,6 +27,7 @@ import {
   session,
   shell,
   systemPreferences,
+  Tray,
 } from "electron";
 import { openBrowserAuth } from "./auth/browser-auth.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
@@ -70,7 +73,9 @@ import {
   refreshDesktopMonitoringUser,
   reportDesktopError,
 } from "./system/monitoring.js";
+import { createNotificationPresenter } from "./system/notifications.js";
 import { createSystemSpeech } from "./system/system-speech.js";
+import { createTrayController } from "./system/tray.js";
 import {
   createComputerPermissionSetup,
   waitForComputerSetupReturn,
@@ -196,6 +201,26 @@ const installApplicationMenu = applicationMenuInstaller({
   revokeLocalComputerAccess,
   updaterEnvironment,
 });
+/** The menu bar icon: the app's own icon, at the size a menu bar draws. */
+function trayIcon() {
+  const file = app.isPackaged
+    ? path.join(process.resourcesPath, "tray", "icon.png")
+    : path.join(app.getAppPath(), "assets", "icon.png");
+  if (!existsSync(file)) return null;
+  const image = nativeImage.createFromPath(file);
+  if (image.isEmpty()) return null;
+  const size = process.platform === "darwin" ? 18 : 20;
+  return image.resize({ width: size, height: size });
+}
+/** Brings the app forward from the tray or a clicked notification. */
+function showMainWindow() {
+  const window = desktop.mainWindow;
+  if (!window || window.isDestroyed()) return;
+  clearTimeout(desktop.warmWindowTimer);
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
 async function probeServer(
   rawUrl: string,
   signal?: AbortSignal,
@@ -1021,6 +1046,36 @@ app.whenReady().then(async () => {
   handleIpc(
     "desktop.badge.set",
     createBadgeHandler((count) => app.setBadgeCount(count)),
+  );
+  const tray = createTrayController({
+    create: () => {
+      const image = trayIcon();
+      return image ? new Tray(image) : null;
+    },
+    menu: () =>
+      Menu.buildFromTemplate([
+        { label: t("Open Ella"), click: () => showMainWindow() },
+        { type: "separator" },
+        { label: t("Quit Ella"), click: () => app.quit() },
+      ]),
+    tooltip: (unread) => (unread > 0 ? t("Ella — {count} unread", { count: unread }) : "Ella"),
+    onOpen: () => showMainWindow(),
+  });
+  handleIpc("desktop.tray.set", (_event, state) => tray.set(state));
+  app.on("before-quit", () => tray.destroy());
+  handleIpc(
+    "desktop.notifications.show",
+    createNotificationPresenter({
+      supported: () => Notification.isSupported(),
+      create: (notice) => new Notification(notice),
+      // A click brings the app forward before the page decides what the notice was about.
+      onActivate: (id) => {
+        showMainWindow();
+        const window = desktop.mainWindow;
+        if (window && !window.isDestroyed())
+          window.webContents.send("desktop.notifications.activate", id);
+      },
+    }),
   );
   if (process.platform === "darwin") {
     // Installed builds ship the helper as an extra resource; `pnpm build` compiles it for development.
