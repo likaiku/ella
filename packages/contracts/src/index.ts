@@ -28,6 +28,7 @@ export * from "./artifacts/artifacts.js";
 export * from "./artifacts/board.js";
 export * from "./artifacts/page-collaboration.js";
 export * from "./artifacts/pages.js";
+export * from "./authorization/authorization.js";
 export * from "./billing/access-grants.js";
 export * from "./billing/billing.js";
 export * from "./billing/partner-click.js";
