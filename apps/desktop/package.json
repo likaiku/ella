@@ -81,10 +81,6 @@
       },
       "extraResources": [
         {
-          "from": "assets/icon.png",
-          "to": "tray/icon.png"
-        },
-        {
           "from": "build/speech/ella-speech",
           "to": "speech/ella-speech"
         },
