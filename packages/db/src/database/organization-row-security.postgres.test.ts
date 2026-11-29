@@ -279,6 +279,12 @@ describePostgres("organization authorization row-level security (PostgreSQL)", (
       await expect(setSpaceSettingOverride(db, scope, "models", false)).resolves.not.toContain(
         "models",
       );
+      await expect(
+        db.spaceMember.update({
+          where: { spaceId_userId: { spaceId: a.spaceId, userId: scope.userId } },
+          data: { role: "owner" },
+        }),
+      ).rejects.toThrow(/cannot modify their own membership/);
     });
     await expect(
       runAsTenant(scope, () =>
