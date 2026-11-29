@@ -215,7 +215,11 @@ function trayIcon() {
 /** Brings the app forward from the tray or a clicked notification. */
 function showMainWindow() {
   const window = desktop.mainWindow;
-  if (!window || window.isDestroyed()) return;
+  if (!window || window.isDestroyed()) {
+    // The app's own activation handler reopens a window that was closed.
+    app.emit("activate");
+    return;
+  }
   clearTimeout(desktop.warmWindowTimer);
   if (window.isMinimized()) window.restore();
   window.show();
@@ -1068,7 +1072,8 @@ app.whenReady().then(async () => {
     createNotificationPresenter({
       supported: () => Notification.isSupported(),
       create: (notice) => new Notification(notice),
-      // A click brings the app forward before the page decides what the notice was about.
+      // A click brings the app forward before the page decides what the notice was about. A page
+      // that has to be reopened for it still shows the chat among its unread ones.
       onActivate: (id) => {
         showMainWindow();
         const window = desktop.mainWindow;
