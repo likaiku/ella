@@ -4,7 +4,9 @@ import { AuditEventSchema } from "../account/audit-events.js";
 import { Id } from "../ids.js";
 import { AdminAccessSchema } from "./access.js";
 import {
+  AdminAuditForwardingSchema,
   AdminAuditListInputSchema,
+  AdminAuditTestDeliverySchema,
   AdminDashboardSchema,
   AdminDeviceSchema,
   AdminDevicesListInputSchema,
@@ -123,6 +125,10 @@ export const adminRpc = {
       list: oc
         .input(AdminAuditListInputSchema)
         .output(z.object({ events: z.array(AuditEventSchema), nextCursor: z.string().nullable() })),
+      /** The receiver the deployment forwards to, and where forwarding stands. */
+      forwarding: oc.output(AdminAuditForwardingSchema),
+      /** Posts one event a receiver can tell apart from the log; it moves no cursor. */
+      testForwarding: oc.output(AdminAuditTestDeliverySchema),
     },
     admins: {
       list: oc.output(z.object({ items: z.array(AdminGrantViewSchema) })),

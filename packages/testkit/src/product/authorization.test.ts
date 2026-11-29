@@ -249,6 +249,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["admin/admins/list"],
       ["admin/admins/revoke"],
       ["admin/audit/list"],
+      ["admin/audit/forwarding"],
+      ["admin/audit/testForwarding"],
       ["admin/dashboard"],
       ["admin/devices/list"],
       ["admin/devices/revoke"],

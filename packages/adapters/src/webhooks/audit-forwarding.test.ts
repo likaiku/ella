@@ -1,6 +1,11 @@
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { auditLogConfig, createAuditEventForwarder } from "./audit-forwarding.js";
+import {
+  auditForwardingStatus,
+  auditLogConfig,
+  createAuditEventForwarder,
+  sendAuditTestEvent,
+} from "./audit-forwarding.js";
 
 const T0 = new Date("2026-10-30T12:00:00.000Z");
 
@@ -133,5 +138,147 @@ describe("audit event forwarding", () => {
       url: "http://127.0.0.1:9000/in",
     });
     expect(auditLogConfig({ AUDIT_EVENT_RETENTION_DAYS: "30" })).toEqual({ retentionDays: 30 });
+  });
+});
+
+describe("audit forwarding status", () => {
+  function forwardingDb(rows: ReturnType<typeof event>[], cursorId: string | null) {
+    const cursor = rows.find((row) => row.id === cursorId);
+    return {
+      auditEventForwarding: {
+        findUnique: vi.fn(async () => ({
+          id: "default",
+          lastCreatedAt: cursor?.createdAt ?? null,
+          lastEventId: cursor?.id ?? null,
+          failures: 2,
+          nextAttemptAt: new Date(T0.getTime() + 60_000),
+          updatedAt: T0,
+        })),
+      },
+      auditEvent: {
+        count: vi.fn(
+          async ({
+            where,
+          }: {
+            where: { createdAt: { lt: Date }; OR?: Array<Record<string, unknown>> };
+          }) =>
+            rows.filter(
+              (row) =>
+                row.createdAt < where.createdAt.lt &&
+                (!cursor ||
+                  row.createdAt > cursor.createdAt ||
+                  (row.createdAt.getTime() === cursor.createdAt.getTime() && row.id > cursor.id)),
+            ).length,
+        ),
+        findMany: vi.fn(
+          async ({
+            where,
+          }: {
+            where: { createdAt: { lt: Date }; OR?: Array<Record<string, unknown>> };
+          }) =>
+            rows
+              .filter(
+                (row) =>
+                  row.createdAt < where.createdAt.lt &&
+                  !!cursor &&
+                  (row.createdAt < cursor.createdAt ||
+                    (row.createdAt.getTime() === cursor.createdAt.getTime() &&
+                      row.id <= cursor.id)),
+              )
+              .reverse(),
+        ),
+      },
+    };
+  }
+
+  it("reports the receiver's host, the cursor and what is still behind it", async () => {
+    const db = forwardingDb([event("a", 9), event("b", 5), event("c", 3), event("d", 0)], "b");
+    const status = await auditForwardingStatus(
+      db as never,
+      {
+        retentionDays: 365,
+        webhook: { url: "https://siem.example.test/in/secret-token", authorization: "Bearer x" },
+      },
+      { now: () => T0 },
+    );
+
+    expect(status).toMatchObject({
+      configured: true,
+      // The token in the path stays on the server; the console only needs the host.
+      destinationHost: "siem.example.test",
+      authorizationConfigured: true,
+      retentionDays: 365,
+      failures: 2,
+      lastEventId: "b",
+      pending: 1,
+    });
+    expect(status.recent.map((row) => row.id)).toEqual(["b", "a"]);
+    expect(status.nextAttemptAt).toBe(new Date(T0.getTime() + 60_000).toISOString());
+  });
+
+  it("says nothing was forwarded while no cursor exists", async () => {
+    const db = forwardingDb([event("a", 9)], null);
+    const status = await auditForwardingStatus(
+      db as never,
+      { retentionDays: 30 },
+      { now: () => T0 },
+    );
+
+    expect(status).toMatchObject({
+      configured: false,
+      destinationHost: null,
+      authorizationConfigured: false,
+      lastForwardedAt: null,
+      recent: [],
+      pending: 1,
+    });
+  });
+});
+
+describe("audit test delivery", () => {
+  it("posts one event the receiver can tell apart from the log", async () => {
+    const fetch = vi.fn(
+      async (_url: string | URL | Request, _init?: RequestInit) =>
+        new Response(null, { status: 202 }),
+    );
+    const result = await sendAuditTestEvent(
+      { url: "https://siem.example.test/ingest", authorization: "Bearer fake-token" },
+      { fetch: fetch as typeof globalThis.fetch, now: () => T0 },
+    );
+
+    expect(result).toEqual({ ok: true });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("https://siem.example.test/ingest");
+    expect(new Headers(init!.headers).get("authorization")).toBe("Bearer fake-token");
+    expect(JSON.parse(String(init!.body).trim())).toMatchObject({
+      id: `test-${T0.toISOString()}`,
+      action: "audit.forwarding.test",
+      outcome: "success",
+      metadata: { test: true },
+    });
+  });
+
+  it("reports the receiver's status or the reason it could not be reached", async () => {
+    await expect(
+      sendAuditTestEvent(
+        { url: "https://siem.example.test/ingest" },
+        {
+          fetch: (async () => new Response(null, { status: 503 })) as typeof globalThis.fetch,
+          now: () => T0,
+        },
+      ),
+    ).resolves.toEqual({ ok: false, status: 503, error: "status 503" });
+
+    await expect(
+      sendAuditTestEvent(
+        { url: "https://siem.example.test/ingest" },
+        {
+          fetch: (async () => {
+            throw new TypeError("fetch failed");
+          }) as typeof globalThis.fetch,
+          now: () => T0,
+        },
+      ),
+    ).resolves.toEqual({ ok: false, error: "TypeError" });
   });
 });

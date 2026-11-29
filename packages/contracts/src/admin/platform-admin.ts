@@ -151,3 +151,38 @@ export const AdminGrantInputSchema = z.object({
   permissions: z.array(AdminPermissionSchema).max(20),
   expiresAt: z.string().datetime({ offset: true }).optional(),
 });
+
+/** Where the deployment's audit forwarding stands, set by the server's environment. */
+export const AdminAuditForwardingSchema = z.object({
+  configured: z.boolean(),
+  /** Only the receiver's host: the URL itself can carry a token. */
+  destinationHost: z.string().nullable(),
+  authorizationConfigured: z.boolean(),
+  retentionDays: z.number().int(),
+  lastForwardedAt: z.string().nullable(),
+  lastEventId: Id.nullable(),
+  failures: z.number().int().nonnegative(),
+  nextAttemptAt: z.string().nullable(),
+  pending: z.number().int().nonnegative(),
+  /** The events the cursor last passed, newest first. */
+  recent: z.array(
+    z.object({
+      id: Id,
+      createdAt: z.string(),
+      action: z.string(),
+      outcome: AuditOutcomeSchema,
+      actorLabel: z.string().nullable(),
+    }),
+  ),
+});
+export type AdminAuditForwarding = z.infer<typeof AdminAuditForwardingSchema>;
+
+/** The answer to one test post to the receiver. */
+export const AdminAuditTestDeliverySchema = z.object({
+  ok: z.boolean(),
+  /** The receiver's HTTP status when it answered. */
+  status: z.number().int().nullable(),
+  /** Why it failed, or null when it accepted the event. */
+  error: z.string().nullable(),
+});
+export type AdminAuditTestDelivery = z.infer<typeof AdminAuditTestDeliverySchema>;

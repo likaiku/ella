@@ -20,6 +20,7 @@ import { Search } from "lucide-react";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { useSpaceQueries } from "../../lib/query/query";
+import { AdminAuditForwarding } from "./AdminAuditForwarding";
 import {
   AdminEmpty,
   AdminPage,
@@ -76,6 +77,7 @@ export function AdminAuditPage() {
       title={t`Security & audit`}
       description={t`Administrative actions and their outcomes.`}
     >
+      <AdminAuditForwarding />
       <form className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-5" onSubmit={applyFilters}>
         <Field className="xl:col-span-2">
           <FieldLabel htmlFor="audit-action">{t`Action`}</FieldLabel>

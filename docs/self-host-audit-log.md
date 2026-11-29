@@ -71,6 +71,12 @@ written. When the endpoint fails, Ella keeps its place and retries with backoff 
 apart, so nothing is skipped while it is down. Events pruned by retention before they are delivered
 are not sent.
 
+The admin console's Security & audit page shows the receiver's host, how many events wait to be
+sent, the last failure and retry time, and the events most recently forwarded; the webhook URL and
+its authorization header stay on the server. Its **Send test event** button posts one event with
+`action: "audit.forwarding.test"` and `metadata.test: true`, which moves no cursor, so an operator
+can prove a receiver accepts posts without waiting for the log to reach it.
+
 ## Export and API
 
 `GET /api/audit-events/export` returns the organization's events as JSON Lines, newest first, for

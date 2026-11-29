@@ -1,4 +1,11 @@
-import { cancelComputerRunWork, screenLeaseIdForRun, toComputerRef } from "@ella/adapters";
+import {
+  auditForwardingStatus,
+  auditLogConfig,
+  cancelComputerRunWork,
+  screenLeaseIdForRun,
+  sendAuditTestEvent,
+  toComputerRef,
+} from "@ella/adapters";
 import type { AdminAccess, AdminOverview, AdminPermission } from "@ella/contracts";
 import { ADMIN_PERMISSIONS } from "@ella/contracts";
 import { ClientError } from "@ella/core";
@@ -269,6 +276,35 @@ export function adminRoutes(ctx: RouterContext) {
           });
           return listPlatformAuditEvents(deps.prisma, input);
         }),
+        forwarding: authed.admin.audit.forwarding.handler(async ({ context }) => {
+          await authorize(
+            context.actor.userId,
+            ADMIN_PERMISSIONS.AUDIT_READ,
+            "admin.audit.forwarding",
+            { type: "platform" },
+          );
+          return auditForwardingStatus(deps.prisma, auditLogConfig());
+        }),
+        testForwarding: authed.admin.audit.testForwarding.handler(async ({ context }) =>
+          sensitive(
+            context.actor.userId,
+            ADMIN_PERMISSIONS.AUDIT_READ,
+            "admin.audit.forwarding.test",
+            { type: "platform" },
+            async () => {
+              const webhook = auditLogConfig().webhook;
+              if (!webhook)
+                throw new ClientError(
+                  "BAD_REQUEST",
+                  "Set AUDIT_LOG_WEBHOOK_URL on the server to forward the audit log",
+                );
+              const delivery = await sendAuditTestEvent(webhook);
+              return delivery.ok
+                ? { ok: true, status: null, error: null }
+                : { ok: false, status: delivery.status ?? null, error: delivery.error };
+            },
+          ),
+        ),
       },
       admins: {
         list: authed.admin.admins.list.handler(async ({ context }) => {

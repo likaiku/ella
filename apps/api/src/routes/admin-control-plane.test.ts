@@ -212,6 +212,10 @@ function setup() {
       findUnique: vi.fn(async () => null),
       upsert: vi.fn(async ({ create }: { create: Record<string, unknown> }) => create),
     },
+    auditEventForwarding: {
+      findUnique: vi.fn(async (): Promise<Record<string, unknown> | null> => null),
+    },
+    auditEvent: { count: vi.fn(async () => 0), findMany: vi.fn(async () => []) },
   };
   const deps = {
     prisma: prisma as never,
@@ -245,6 +249,7 @@ function setup() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
   adminDb.listAdminUsers.mockResolvedValue({ items: [], nextCursor: null });
   adminDb.cancelAdminRun.mockResolvedValue({
     ok: true,
@@ -275,6 +280,8 @@ describe("platform admin RPC", () => {
       () => api.admin.runs.cancel({ id: "r1", reason: "confirmed runaway run" }),
       () => api.admin.models.list(),
       () => api.admin.audit.list({}),
+      () => api.admin.audit.forwarding(),
+      () => api.admin.audit.testForwarding(),
       () => api.admin.admins.list(),
       () => api.admin.admins.grant({ email: "member@example.test", permissions: [] }),
       () => api.admin.admins.revoke({ userId: "u1" }),
@@ -322,6 +329,48 @@ describe("platform admin RPC", () => {
         to: "2026-01-02T00:00:00Z",
       }),
     ).resolves.toMatchObject({ metrics: { users: 0 } });
+  });
+
+  it("reports audit forwarding and posts a test event to the configured receiver", async () => {
+    const { client, prisma } = setup();
+    prisma.auditEventForwarding.findUnique.mockResolvedValue({
+      id: "default",
+      lastCreatedAt: new Date("2026-01-01T00:00:00.000Z"),
+      lastEventId: "event-1",
+      failures: 0,
+      nextAttemptAt: null,
+      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    prisma.auditEvent.count.mockResolvedValue(2);
+    vi.stubEnv("AUDIT_LOG_WEBHOOK_URL", "https://siem.example.test/in");
+    const send = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 202 }));
+
+    await expect(client(operator).admin.audit.forwarding()).resolves.toMatchObject({
+      configured: true,
+      destinationHost: "siem.example.test",
+      authorizationConfigured: false,
+      pending: 2,
+      lastEventId: "event-1",
+    });
+    await expect(client(operator).admin.audit.testForwarding()).resolves.toEqual({
+      ok: true,
+      status: null,
+      error: null,
+    });
+    expect(send).toHaveBeenCalledWith(
+      "https://siem.example.test/in",
+      expect.objectContaining({ method: "POST" }),
+    );
+    send.mockRestore();
+  });
+
+  it("refuses a test event while the deployment forwards nowhere", async () => {
+    const { client } = setup();
+    await expect(client(operator).admin.audit.testForwarding()).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
   });
 
   it("requires the matching permission on every implemented admin action", async () => {
