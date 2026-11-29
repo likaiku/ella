@@ -75,7 +75,7 @@ export interface GrantSubjectInput {
   toolName?: string;
 }
 
-function grantDto(row: GrantRow): OrganizationIntegrationGrant {
+export function organizationIntegrationGrantDto(row: GrantRow): OrganizationIntegrationGrant {
   return {
     id: row.id,
     organizationId: row.organizationId,
@@ -221,7 +221,7 @@ export async function listOrganizationIntegrationGrants(
     where: { organizationId: actor.organizationId, integrationId: input.integrationId },
     orderBy: [{ principalType: "asc" }, { principalId: "asc" }, { permissionMode: "asc" }],
   });
-  return rows.map(grantDto);
+  return rows.map(organizationIntegrationGrantDto);
 }
 
 export async function createOrganizationIntegrationGrant(
@@ -266,7 +266,7 @@ export async function createOrganizationIntegrationGrant(
       return created;
     }),
   );
-  return grantDto(row);
+  return organizationIntegrationGrantDto(row);
 }
 
 export async function updateOrganizationIntegrationGrant(
@@ -318,7 +318,7 @@ export async function updateOrganizationIntegrationGrant(
       return updated;
     }),
   );
-  return grantDto(row);
+  return organizationIntegrationGrantDto(row);
 }
 
 export async function removeOrganizationIntegrationGrant(

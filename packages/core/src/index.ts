@@ -77,6 +77,7 @@ export * from "./integrations/mcp-app.js";
 export * from "./integrations/organization-integration-credential-state.js";
 export * from "./integrations/organization-integration-grant-resolver.js";
 export * from "./integrations/organization-integration-state.js";
+export * from "./integrations/organization-integration-tools.js";
 export * from "./integrations/plugin-catalog.js";
 export * from "./integrations/vault.js";
 export * from "./locale/device-timezone.js";

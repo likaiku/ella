@@ -1,3 +1,8 @@
+import {
+  organizationIntegrationExecutionSupported,
+  organizationIntegrationIdForTool,
+  organizationIntegrationToolName,
+} from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import { resolveOrganizationIntegrationGrantForSubject } from "@ella/db";
 
@@ -13,23 +18,9 @@ export type OrganizationIntegrationToolDecision =
   | { allowed: true; integrationId?: string }
   | { allowed: false; reasonCode: OrganizationIntegrationDenial; integrationId: string };
 
-/**
- * An organization MCP server's agent tools are named `mcp__org-<integrationId>__<tool>`:
- * the slug configured with the server, not a value the model can invent.
- */
-export function organizationIntegrationIdForTool(toolName: string): string | undefined {
-  const match = /^mcp__org-([^_]+)__/.exec(toolName);
-  return match?.[1];
-}
-
-/** The server's own tool name, which is what a grant's allow and deny lists name. */
-export function organizationIntegrationToolName(toolName: string): string | undefined {
-  return /^mcp__org-[^_]+__(.+)$/.exec(toolName)?.[1];
-}
-
 /** Providers that can execute an organization-owned connection today, by integration kind. */
 export function organizationSharingForKind(kind: string): "supported" | "refused" {
-  return kind === "mcp" ? "supported" : "refused";
+  return organizationIntegrationExecutionSupported(kind) ? "supported" : "refused";
 }
 
 /**

@@ -55,6 +55,7 @@ export * from "./encryption/credential-secrets.js";
 export * from "./history/content-export.js";
 export * from "./history/history-retention.js";
 export * from "./history/history-retrieval.js";
+export * from "./integrations/organization-integration-console.js";
 export * from "./integrations/organization-integration-credentials.js";
 export * from "./integrations/organization-integration-grants.js";
 export * from "./integrations/organization-integration-mcp-servers.js";

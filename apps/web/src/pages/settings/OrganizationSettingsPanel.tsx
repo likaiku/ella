@@ -18,6 +18,7 @@ import { ChevronRight, MoreHorizontal } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { AuditLog } from "../../components/audit/AuditLog";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { EnterpriseIntegrationsSettings } from "../../components/integrations/EnterpriseIntegrationsSettings";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { OrganizationAuthorizationSettings } from "../../components/spaces/OrganizationAuthorizationSettings";
 import { OrganizationMembersSettings } from "../../components/spaces/OrganizationMembersSettings";
@@ -34,6 +35,7 @@ export type OrganizationPage =
   | "roles"
   | "departments"
   | "access"
+  | "integrations"
   | "log";
 
 /** The organization the app is showing: its name, its members and, for its owner, renaming. */
@@ -170,6 +172,14 @@ function OrganizationSettings({
       />
     );
 
+  if (page === "integrations")
+    return (
+      <EnterpriseIntegrationsSettings
+        organization={organization}
+        onBack={() => onPageChange("main")}
+      />
+    );
+
   if (["authorization", "roles", "departments", "access"].includes(page))
     return (
       <OrganizationAuthorizationSettings
@@ -252,6 +262,19 @@ function OrganizationSettings({
           >
             <span className="text-body text-foreground">
               <Trans>Roles and departments</Trans>
+            </span>
+            <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
+          </Button>
+        ) : null}
+        {organization.canManage && organization.kind === "enterprise" ? (
+          <Button
+            variant="ghost"
+            size="lg"
+            className="w-full justify-between gap-4 border-t border-border px-4 py-0 text-start"
+            onClick={() => onPageChange("integrations")}
+          >
+            <span className="text-body text-foreground">
+              <Trans>Integrations</Trans>
             </span>
             <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
           </Button>

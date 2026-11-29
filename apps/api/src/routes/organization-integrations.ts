@@ -1,3 +1,4 @@
+import { recordMcpServerHealth } from "@ella/adapters";
 import { ClientError } from "@ella/core";
 import {
   assignOrganizationIntegrationMcpBot,
@@ -5,9 +6,16 @@ import {
   createOrganizationIntegration,
   createOrganizationIntegrationGrant,
   disableOrganizationIntegration,
+  getOrganizationIntegrationDetail,
+  getOrganizationIntegrationHealth,
   listOrganizationIntegrationGrants,
+  listOrganizationIntegrationHealth,
   listOrganizationIntegrationMcpServers,
   listOrganizationIntegrations,
+  organizationIntegrationAudit,
+  organizationIntegrationOverview,
+  organizationIntegrationUsage,
+  publishOrganizationIntegration,
   removeOrganizationIntegration,
   removeOrganizationIntegrationGrant,
   removeOrganizationIntegrationMcpServer,
@@ -69,6 +77,69 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
       list: authed.organizations.integrations.list.handler(({ context, input }) =>
         listOrganizationIntegrations(ctx.deps.prisma, actor(context, input.organizationId)),
       ),
+      get: authed.organizations.integrations.get.handler(({ context, input }) =>
+        getOrganizationIntegrationDetail(
+          ctx.deps.prisma,
+          actor(context, input.organizationId),
+          input,
+        ),
+      ),
+      overview: authed.organizations.integrations.overview.handler(({ context, input }) =>
+        organizationIntegrationOverview(
+          ctx.deps.prisma,
+          actor(context, input.organizationId),
+          input,
+        ),
+      ),
+      health: authed.organizations.integrations.health.handler(({ context, input }) =>
+        listOrganizationIntegrationHealth(
+          ctx.deps.prisma,
+          actor(context, input.organizationId),
+          input,
+        ),
+      ),
+      usage: authed.organizations.integrations.usage.handler(({ context, input }) =>
+        organizationIntegrationUsage(ctx.deps.prisma, actor(context, input.organizationId), input),
+      ),
+      audit: authed.organizations.integrations.audit.handler(({ context, input }) =>
+        organizationIntegrationAudit(ctx.deps.prisma, actor(context, input.organizationId), input),
+      ),
+      /** Checks the shared server now; a failed check becomes health, not a failed request. */
+      probe: authed.organizations.integrations.probe.handler(async ({ context, input }) => {
+        const scoped = actor(context, input.organizationId);
+        const server = await ctx.deps.prisma.mcpServer.findFirst({
+          where: {
+            integrationId: input.integrationId,
+            integration: { organizationId: scoped.organizationId },
+          },
+        });
+        if (server && ctx.deps.mcp) {
+          const probed = await bestEffort(
+            "organization mcp probe",
+            ctx.deps.mcp.probe(server, { spaceId: scoped.spaceId, userId: scoped.userId }),
+          );
+          if (probed === undefined)
+            await bestEffort(
+              "organization mcp probe health",
+              recordMcpServerHealth(
+                ctx.deps.prisma,
+                server.id,
+                { status: "error", message: "Could not check this MCP server" },
+                server.revision,
+              ),
+            );
+        }
+        return getOrganizationIntegrationHealth(ctx.deps.prisma, scoped, input);
+      }),
+      publish: authed.organizations.integrations.publish.handler(async ({ context, input }) => {
+        const published = await publishOrganizationIntegration(
+          ctx.deps.prisma,
+          actor(context, input.organizationId),
+          input,
+        );
+        void deps.events?.publishOrganizationChange?.(input.organizationId);
+        return published;
+      }),
       create: authed.organizations.integrations.create.handler(({ context, input }) =>
         createOrganizationIntegration(ctx.deps.prisma, actor(context, input.organizationId), input),
       ),

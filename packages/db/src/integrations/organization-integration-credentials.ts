@@ -41,7 +41,7 @@ export interface CredentialWriteInput {
   expiresAt?: string | null;
 }
 
-function credentialDto(
+export function organizationIntegrationCredentialDto(
   row: CredentialRow,
   now: Date = new Date(),
 ): OrganizationIntegrationCredential {
@@ -131,6 +131,7 @@ async function audit(
       label: integration.name,
     },
     metadata: {
+      integrationId: integration.id,
       credentialType: row.credentialType,
       status: row.status,
       version: row.version,
@@ -202,7 +203,7 @@ export async function beginOrganizationIntegrationCredential(
       return reset;
     }),
   );
-  return credentialDto(row);
+  return organizationIntegrationCredentialDto(row);
 }
 
 async function writeActiveCredential(
@@ -273,7 +274,7 @@ async function writeActiveCredential(
       return updated;
     }),
   );
-  return credentialDto(row);
+  return organizationIntegrationCredentialDto(row);
 }
 
 export function completeOrganizationIntegrationCredential(
@@ -333,7 +334,7 @@ export async function revokeOrganizationIntegrationCredential(
       return revoked;
     }),
   );
-  return credentialDto(row);
+  return organizationIntegrationCredentialDto(row);
 }
 
 export async function listOrganizationIntegrationCredentials(
@@ -351,5 +352,5 @@ export async function listOrganizationIntegrationCredentials(
     where: { organizationId: actor.organizationId, integrationId: input.integrationId },
     orderBy: [{ credentialType: "asc" }, { id: "asc" }],
   });
-  return rows.map((row) => credentialDto(row));
+  return rows.map((row) => organizationIntegrationCredentialDto(row));
 }

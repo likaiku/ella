@@ -37,7 +37,7 @@ function toolsOf(value: unknown): string[] {
     : [];
 }
 
-function assignmentDto(row: {
+export function organizationIntegrationMcpAssignmentDto(row: {
   botId: string;
   spaceId: string;
   allowAllTools: boolean;
@@ -51,7 +51,7 @@ function assignmentDto(row: {
   };
 }
 
-function serverDto(
+export function organizationIntegrationMcpServerDto(
   row: McpServerRow,
   organizationId: string,
   integrationId: string,
@@ -128,11 +128,11 @@ export async function listOrganizationIntegrationMcpServers(
     orderBy: [{ name: "asc" }],
   });
   return rows.map((row) =>
-    serverDto(
+    organizationIntegrationMcpServerDto(
       row,
       actor.organizationId,
       String(row.integrationId),
-      row.assignments.map((assignment) => assignmentDto(assignment)),
+      row.assignments.map((assignment) => organizationIntegrationMcpAssignmentDto(assignment)),
     ),
   );
 }
@@ -207,7 +207,7 @@ export async function configureOrganizationIntegrationMcpServer(
       return created;
     }),
   );
-  return serverDto(row, actor.organizationId, String(row.integrationId), []);
+  return organizationIntegrationMcpServerDto(row, actor.organizationId, String(row.integrationId), []);
 }
 
 export async function updateOrganizationIntegrationMcpServer(
@@ -248,11 +248,11 @@ export async function updateOrganizationIntegrationMcpServer(
       );
       return {
         row: updated,
-        assignments: updated.assignments.map((entry) => assignmentDto(entry)),
+        assignments: updated.assignments.map((entry) => organizationIntegrationMcpAssignmentDto(entry)),
       };
     }),
   );
-  return serverDto(row, actor.organizationId, String(row.integrationId), assignments);
+  return organizationIntegrationMcpServerDto(row, actor.organizationId, String(row.integrationId), assignments);
 }
 
 export async function removeOrganizationIntegrationMcpServer(
@@ -338,7 +338,7 @@ export async function assignOrganizationIntegrationMcpBot(
           allowedTools: toolsOf(row.allowedTools),
         },
       );
-      return assignmentDto(row);
+      return organizationIntegrationMcpAssignmentDto(row);
     }),
   );
 }

@@ -21,6 +21,17 @@ import {
   RotateOrganizationIntegrationCredentialInputSchema,
 } from "../integrations/organization-integration-credentials.js";
 import {
+  OrganizationIntegrationAuditInputSchema,
+  OrganizationIntegrationAuditPageSchema,
+  OrganizationIntegrationDetailSchema,
+  OrganizationIntegrationHealthInputSchema,
+  OrganizationIntegrationHealthListSchema,
+  OrganizationIntegrationHealthSchema,
+  OrganizationIntegrationOverviewSchema,
+  OrganizationIntegrationUsageSchema,
+  OrganizationIntegrationWindowInputSchema,
+} from "../integrations/organization-integration-console.js";
+import {
   CreateOrganizationIntegrationGrantInputSchema,
   OrganizationIntegrationGrantDecisionSchema,
   OrganizationIntegrationGrantReferenceSchema,
@@ -201,6 +212,24 @@ export const spacesRpc = {
       list: oc
         .input(z.object({ organizationId: Id }))
         .output(z.array(OrganizationIntegrationResourceSchema)),
+      get: oc
+        .input(OrganizationIntegrationReferenceSchema)
+        .output(OrganizationIntegrationDetailSchema),
+      overview: oc
+        .input(OrganizationIntegrationWindowInputSchema)
+        .output(OrganizationIntegrationOverviewSchema),
+      health: oc
+        .input(OrganizationIntegrationWindowInputSchema)
+        .output(OrganizationIntegrationHealthListSchema),
+      probe: oc
+        .input(OrganizationIntegrationHealthInputSchema)
+        .output(OrganizationIntegrationHealthSchema),
+      usage: oc
+        .input(OrganizationIntegrationWindowInputSchema)
+        .output(OrganizationIntegrationUsageSchema),
+      audit: oc
+        .input(OrganizationIntegrationAuditInputSchema)
+        .output(OrganizationIntegrationAuditPageSchema),
       create: oc
         .input(CreateOrganizationIntegrationInputSchema)
         .output(OrganizationIntegrationResourceSchema),
@@ -208,6 +237,10 @@ export const spacesRpc = {
         .input(UpdateOrganizationIntegrationInputSchema)
         .output(OrganizationIntegrationResourceSchema),
       disable: oc
+        .input(OrganizationIntegrationReferenceSchema)
+        .output(OrganizationIntegrationResourceSchema),
+      /** Makes it available to agents, once its credential or server is ready. */
+      publish: oc
         .input(OrganizationIntegrationReferenceSchema)
         .output(OrganizationIntegrationResourceSchema),
       remove: oc

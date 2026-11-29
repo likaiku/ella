@@ -186,6 +186,20 @@ export default function OrganizationSettings() {
                 })
               }
             />
+            {current.kind === "enterprise" ? (
+              <SettingsRow
+                key="integrations"
+                accessibilityRole="button"
+                title={t`Integrations`}
+                chevron="right"
+                onPress={() =>
+                  router.push({
+                    pathname: "/organization-integrations",
+                    params: { organizationId: current.id },
+                  })
+                }
+              />
+            ) : null}
           </SettingsGroup>
         ) : null}
         {canDelete ? (

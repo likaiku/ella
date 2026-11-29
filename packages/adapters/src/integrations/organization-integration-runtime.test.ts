@@ -1,10 +1,9 @@
+import { organizationIntegrationIdForTool, organizationIntegrationToolName } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import { describe, expect, it } from "vitest";
 import { organizationIntegrationContext } from "./connection-context.js";
 import {
   authorizeOrganizationIntegrationTool,
-  organizationIntegrationIdForTool,
-  organizationIntegrationToolName,
   organizationSharingForKind,
 } from "./organization-integration-runtime.js";
 

@@ -106,7 +106,9 @@ function safetyConfig(value: Prisma.JsonValue) {
   );
 }
 
-function resourceDto(row: IntegrationRow): OrganizationIntegrationResource {
+export function organizationIntegrationResourceDto(
+  row: IntegrationRow,
+): OrganizationIntegrationResource {
   return {
     id: row.id,
     organizationId: row.organizationId,
@@ -145,7 +147,7 @@ export async function listOrganizationIntegrations(
     where: { organizationId: actor.organizationId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  return rows.map(resourceDto);
+  return rows.map(organizationIntegrationResourceDto);
 }
 
 export async function createOrganizationIntegration(
@@ -180,7 +182,7 @@ export async function createOrganizationIntegration(
       return created;
     }),
   );
-  return resourceDto(row);
+  return organizationIntegrationResourceDto(row);
 }
 
 export async function updateOrganizationIntegration(
@@ -237,7 +239,7 @@ export async function updateOrganizationIntegration(
       return updated;
     }),
   );
-  return resourceDto(row);
+  return organizationIntegrationResourceDto(row);
 }
 
 export async function disableOrganizationIntegration(
@@ -273,7 +275,7 @@ export async function disableOrganizationIntegration(
       return disabled;
     }),
   );
-  return resourceDto(row);
+  return organizationIntegrationResourceDto(row);
 }
 
 export async function removeOrganizationIntegration(
