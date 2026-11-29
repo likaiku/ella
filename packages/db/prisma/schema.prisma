@@ -671,9 +671,101 @@ model Member {
   spaceMemberships SpaceMember[]
 
   @@unique([organizationId, userId])
+  @@unique([id, organizationId])
   @@index([organizationId])
   @@index([userId])
   @@map("member")
+}
+
+model AuthorizationPermission {
+  key         String                        @id
+  description String
+  roles       AuthorizationRolePermission[]
+
+  @@map("authorization_permissions")
+}
+
+model AuthorizationRole {
+  id             String                        @id @default(cuid())
+  organizationId String
+  organization   Organization                  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  key            String
+  name           String
+  kind           String
+  createdAt      DateTime                      @default(now())
+  updatedAt      DateTime                      @updatedAt
+  permissions    AuthorizationRolePermission[]
+  members        AuthorizationMemberRole[]
+
+  @@unique([organizationId, key])
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@map("authorization_roles")
+}
+
+model AuthorizationRolePermission {
+  roleId        String
+  permissionKey String
+  scope         String
+  role          AuthorizationRole       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission    AuthorizationPermission @relation(fields: [permissionKey], references: [key], onDelete: Cascade)
+
+  @@id([roleId, permissionKey, scope])
+  @@index([permissionKey])
+  @@map("authorization_role_permissions")
+}
+
+model AuthorizationDepartment {
+  id             String                          @id @default(cuid())
+  organizationId String
+  organization   Organization                    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  parentId       String?
+  parent         AuthorizationDepartment?        @relation("AuthorizationDepartmentTree", fields: [parentId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  children       AuthorizationDepartment[]       @relation("AuthorizationDepartmentTree")
+  members        AuthorizationMemberDepartment[]
+  name           String
+  createdAt      DateTime                        @default(now())
+  updatedAt      DateTime                        @updatedAt
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, name])
+  @@index([organizationId, parentId])
+  @@map("authorization_departments")
+}
+
+model AuthorizationMemberRole {
+  memberId       String
+  roleId         String
+  organizationId String
+  member         Member            @relation(fields: [memberId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  role           AuthorizationRole @relation(fields: [roleId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  createdAt      DateTime          @default(now())
+
+  @@id([memberId, roleId])
+  @@index([roleId])
+  @@map("authorization_member_roles")
+}
+
+model AuthorizationMemberDepartment {
+  memberId       String
+  departmentId   String
+  organizationId String
+  member         Member                  @relation(fields: [memberId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  department     AuthorizationDepartment @relation(fields: [departmentId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  createdAt      DateTime                @default(now())
+
+  @@id([memberId, departmentId])
+  @@index([departmentId])
+  @@map("authorization_member_departments")
+}
+
+model AuthorizationPolicyState {
+  organizationId String       @id
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  version        Int          @default(1)
+  updatedAt      DateTime     @updatedAt
+
+  @@map("authorization_policy_states")
 }
 
 model Space {
