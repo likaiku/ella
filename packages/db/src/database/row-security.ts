@@ -17,7 +17,7 @@ import { withTransactionRetry } from "./transaction-retry.js";
  * Without a context, protected tables return no rows and reject writes.
  */
 export type DbContext =
-  | { kind: "tenant"; spaceId: string; userId: string }
+  | { kind: "tenant"; spaceId: string; userId: string; authorizationPolicyVersion?: number }
   | { kind: "system"; reason: string };
 
 const storage = new AsyncLocalStorage<DbContext>();
@@ -27,10 +27,10 @@ export function currentDbContext(): DbContext | undefined {
 }
 
 export function runAsTenant<T>(
-  tenant: { spaceId: string; userId: string },
+  tenant: { spaceId: string; userId: string; authorizationPolicyVersion?: number },
   fn: () => T | PromiseLike<T>,
 ): Promise<T> {
-  return within({ kind: "tenant", spaceId: tenant.spaceId, userId: tenant.userId }, fn);
+  return within({ kind: "tenant", ...tenant }, fn);
 }
 
 /**
@@ -102,6 +102,11 @@ function within<T>(context: DbContext, fn: () => T | PromiseLike<T>): Promise<T>
 }
 
 export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
+  "Organization",
+  "Member",
+  "Space",
+  "SpaceMember",
+  "Invitation",
   "BillingAuditEvent",
   "ComputerAllowanceGrant",
   "PushRegistration",
@@ -183,6 +188,13 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "UserActionAutoReviewPreference",
   "SecurityEvent",
   "AuditEvent",
+  "AuthorizationPermission",
+  "AuthorizationRole",
+  "AuthorizationRolePermission",
+  "AuthorizationDepartment",
+  "AuthorizationMemberRole",
+  "AuthorizationMemberDepartment",
+  "AuthorizationPolicyState",
   "Page",
   "PageVersion",
   "PageGrant",
@@ -223,16 +235,29 @@ function credentials(connectionString: string | undefined): { user: string; pass
 // By login, for runAsSystemInTransaction, which only has the transaction's connection.
 const bypassKeys = new Map<string, string>();
 
-type Settings = [spaceId: string, userId: string, bypass: "on" | "off", bypassKey: string];
+type Settings = [
+  spaceId: string,
+  userId: string,
+  bypass: "on" | "off",
+  bypassKey: string,
+  authorizationPolicyVersion: string,
+];
 
 function settingsFor(context: DbContext | undefined, bypassKey: string): Settings {
-  if (context?.kind === "tenant") return [context.spaceId, context.userId, "off", ""];
-  if (context?.kind === "system") return ["", "", "on", bypassKey];
-  return ["", "", "off", ""];
+  if (context?.kind === "tenant")
+    return [
+      context.spaceId,
+      context.userId,
+      "off",
+      "",
+      String(context.authorizationPolicyVersion ?? ""),
+    ];
+  if (context?.kind === "system") return ["", "", "on", bypassKey, ""];
+  return ["", "", "off", "", ""];
 }
 
 const SET_SESSION =
-  "SELECT set_config('app.space_id', $1, false), set_config('app.user_id', $2, false), set_config('app.rls_bypass', $3, false), set_config('app.rls_bypass_key', $4, false), set_config('app.vault_access_version', '1', false)";
+  "SELECT set_config('app.space_id', $1, false), set_config('app.user_id', $2, false), set_config('app.rls_bypass', $3, false), set_config('app.rls_bypass_key', $4, false), set_config('app.authorization_policy_version', $5, false), set_config('app.vault_access_version', '1', false)";
 const applied = new WeakMap<PoolClient, string>();
 
 async function applySettings(client: PoolClient, settings: Settings): Promise<void> {
@@ -297,7 +322,7 @@ export function installDbContext(pool: Pool): void {
 }
 
 const LOCAL_SETTINGS = (settings: Settings) =>
-  Prisma.sql`SELECT set_config('app.space_id', ${settings[0]}, true), set_config('app.user_id', ${settings[1]}, true), set_config('app.rls_bypass', ${settings[2]}, true), set_config('app.rls_bypass_key', ${settings[3]}, true), set_config('app.vault_access_version', '1', true)`;
+  Prisma.sql`SELECT set_config('app.space_id', ${settings[0]}, true), set_config('app.user_id', ${settings[1]}, true), set_config('app.rls_bypass', ${settings[2]}, true), set_config('app.rls_bypass_key', ${settings[3]}, true), set_config('app.authorization_policy_version', ${settings[4]}, true), set_config('app.vault_access_version', '1', true)`;
 
 // A wrapped read keeps the pool's checkout timeout and no run limit it did not
 // have before, instead of Prisma's 2s/5s transaction defaults.

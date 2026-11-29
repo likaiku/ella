@@ -62,6 +62,7 @@ describePostgres("organizations (PostgreSQL)", () => {
       sandbox: sandbox as unknown as SandboxProvider,
       home,
       jobs: { cancel: vi.fn(), enqueue: vi.fn() } as unknown as JobPublisher,
+      events: { notify: vi.fn(), publishSpaceChange: vi.fn() },
       artifacts: artifacts as unknown as ArtifactStore,
       dataDir: root,
       billing,
@@ -444,8 +445,9 @@ describePostgres("organizations (PostgreSQL)", () => {
       },
     });
     for (const spaceId of [team.id, side.id]) {
-      await system.spaceMember.create({
-        data: {
+      await system.spaceMember.upsert({
+        where: { spaceId_userId: { spaceId, userId: ada.userId } },
+        create: {
           id: randomUUID(),
           spaceId,
           organizationId: team.id,
@@ -453,6 +455,7 @@ describePostgres("organizations (PostgreSQL)", () => {
           role: "member",
           createdAt: new Date(),
         },
+        update: { role: "member" },
       });
     }
 
@@ -500,8 +503,9 @@ describePostgres("organizations (PostgreSQL)", () => {
         createdAt: new Date(),
       },
     });
-    await system.spaceMember.create({
-      data: {
+    await system.spaceMember.upsert({
+      where: { spaceId_userId: { spaceId: team.id, userId: ada.userId } },
+      create: {
         id: randomUUID(),
         spaceId: team.id,
         organizationId: team.id,
@@ -509,9 +513,11 @@ describePostgres("organizations (PostgreSQL)", () => {
         role: "member",
         createdAt: new Date(),
       },
+      update: { role: "member" },
     });
-    await system.spaceMember.create({
-      data: {
+    await system.spaceMember.upsert({
+      where: { spaceId_userId: { spaceId: side.id, userId: ada.userId } },
+      create: {
         id: randomUUID(),
         spaceId: side.id,
         organizationId: team.id,
@@ -519,6 +525,7 @@ describePostgres("organizations (PostgreSQL)", () => {
         role: "owner",
         createdAt: new Date(),
       },
+      update: { role: "owner" },
     });
 
     await expect(
@@ -1325,8 +1332,8 @@ describePostgres("organizations (PostgreSQL)", () => {
     ]);
 
     expect(removed.status).toBe("fulfilled");
-    expect(await prisma.organization.findUnique({ where: { id: work.id } })).toBeNull();
-    expect(await prisma.space.count({ where: { organizationId: work.id } })).toBe(0);
+    expect(await system.organization.findUnique({ where: { id: work.id } })).toBeNull();
+    expect(await system.space.count({ where: { organizationId: work.id } })).toBe(0);
   });
 
   it("never deletes an organization someone else is a member of", async () => {

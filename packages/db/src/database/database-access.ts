@@ -106,6 +106,24 @@ async function provisionWith(owner: Client, runtimeUrl: string): Promise<{ warni
     IF to_regprocedure('public.app_vault_run_unrestricted(text,text)') IS NOT NULL THEN
       GRANT EXECUTE ON FUNCTION public.app_vault_run_unrestricted(text, text) TO ${RUNTIME_ROLE};
     END IF;
+    IF to_regprocedure('public.app_current_organization_id()') IS NOT NULL THEN
+      GRANT EXECUTE ON FUNCTION public.app_current_organization_id() TO ${RUNTIME_ROLE};
+    END IF;
+    IF to_regprocedure('public.app_is_organization_member(text)') IS NOT NULL THEN
+      GRANT EXECUTE ON FUNCTION public.app_is_organization_member(text) TO ${RUNTIME_ROLE};
+    END IF;
+    IF to_regprocedure('public.app_is_organization_owner(text)') IS NOT NULL THEN
+      GRANT EXECUTE ON FUNCTION public.app_is_organization_owner(text) TO ${RUNTIME_ROLE};
+    END IF;
+    IF to_regprocedure('public.app_can_manage_organization(text)') IS NOT NULL THEN
+      GRANT EXECUTE ON FUNCTION public.app_can_manage_organization(text) TO ${RUNTIME_ROLE};
+    END IF;
+    IF to_regprocedure('public.app_owns_space(text)') IS NOT NULL THEN
+      GRANT EXECUTE ON FUNCTION public.app_owns_space(text) TO ${RUNTIME_ROLE};
+    END IF;
+    IF to_regprocedure('public.app_is_custom_authorization_role(text,text)') IS NOT NULL THEN
+      GRANT EXECUTE ON FUNCTION public.app_is_custom_authorization_role(text, text) TO ${RUNTIME_ROLE};
+    END IF;
   END $$`);
   await owner.query(
     `DO $$ BEGIN EXECUTE format('GRANT CONNECT ON DATABASE %I TO ${RUNTIME_ROLE}', current_database()); END $$`,
