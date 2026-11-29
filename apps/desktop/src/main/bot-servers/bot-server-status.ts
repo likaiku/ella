@@ -1,10 +1,11 @@
 import type { BotServerMetrics } from "@ella/contracts";
 
 /**
- * One reading of a Linux server's resources, printed as `name=value` lines. Every part is
- * optional: a server without `/proc` still answers with its name, kernel and disk, and the
- * page shows only what came back. The CPU figure is a short sample of `/proc/stat`, because
- * the counters are cumulative.
+ * One reading of a server's resources, printed as `name=value` lines. Every part is optional:
+ * a server that answers nothing still reports its name, kernel and disk, and the page shows
+ * only what came back. Linux is read from `/proc`; macOS and the BSDs, which have none, are
+ * read from `sysctl`, `vm_stat` and `top`. A CPU figure is always a short sample, because the
+ * counters behind it are cumulative.
  */
 export const BOT_SERVER_STATUS_SCRIPT = `LC_ALL=C
 export LC_ALL
@@ -22,9 +23,19 @@ if [ -r /proc/stat ]; then
   total2=$((user + nice + system + idle + iowait + irq + softirq + steal))
   idle2=$((idle + iowait))
   [ "$total2" -gt "$total1" ] && echo "cpu=$((100 * (total2 - total1 - (idle2 - idle1)) / (total2 - total1)))"
+elif command -v top >/dev/null 2>&1; then
+  top -l 2 -n 0 -s 1 2>/dev/null | awk '/CPU usage/ {value = $7} END {if (value ~ /^[0-9]/) {sub(/%$/, "", value); printf "cpu=%d\\n", 100 - value}}'
 fi
 if [ -r /proc/meminfo ]; then
   awk '/^MemTotal:/ {total = $2} /^MemAvailable:/ {available = $2} /^MemFree:/ {free = $2} /^Buffers:/ {buffers = $2} /^Cached:/ {cached = $2} END {if (total == "") exit; if (available == "") available = free + buffers + cached; printf "mem_total=%d\\nmem_used=%d\\n", total * 1024, (total - available) * 1024}' /proc/meminfo
+else
+  pagesize=$(vm_stat 2>/dev/null | sed -n 's/.*page size of \\([0-9][0-9]*\\) bytes.*/\\1/p')
+  mem_total=$(sysctl -n hw.memsize 2>/dev/null)
+  available_pages=$(vm_stat 2>/dev/null | awk -F: '/^Pages free:/ || /^Pages inactive:/ || /^Pages speculative:/ || /^Pages purgeable:/ {pages = $2; gsub(/[^0-9]/, "", pages); total += pages} END {if (total > 0) print total}')
+  if [ -n "$pagesize" ] && [ -n "$mem_total" ] && [ -n "$available_pages" ]; then
+    echo "mem_total=$mem_total"
+    echo "mem_used=$((mem_total - available_pages * pagesize))"
+  fi
 fi
 if df -Pk / >/dev/null 2>&1; then
   df -Pk / | awk 'NR == 2 {printf "disk_total=%d\\ndisk_used=%d\\n", $2 * 1024, $3 * 1024}'
@@ -34,10 +45,15 @@ if [ -r /proc/loadavg ]; then
   echo "load1=$load1"
   echo "load5=$load5"
   echo "load15=$load15"
+else
+  sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk 'NF == 3 {printf "load1=%s\\nload5=%s\\nload15=%s\\n", $1, $2, $3}'
 fi
 if [ -r /proc/uptime ]; then
   read -r uptime rest < /proc/uptime
   echo "uptime=\${uptime%%.*}"
+else
+  boot=$(sysctl -n kern.boottime 2>/dev/null | sed -n 's/^{ *sec = \\([0-9][0-9]*\\).*/\\1/p')
+  [ -n "$boot" ] && echo "uptime=$(( $(date +%s) - boot ))"
 fi
 `;
 

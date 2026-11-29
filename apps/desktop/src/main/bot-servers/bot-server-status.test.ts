@@ -1,7 +1,10 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { parseBotServerStatus } from "./bot-server-status.js";
+import { BOT_SERVER_STATUS_SCRIPT, parseBotServerStatus } from "./bot-server-status.js";
 
 const checkedAt = "2026-01-02T03:04:05.000Z";
+const run = promisify(execFile);
 
 describe("bot server status", () => {
   it("reads a full answer", () => {
@@ -98,4 +101,23 @@ describe("bot server status", () => {
       uptimeSeconds: null,
     });
   });
+});
+
+describe("bot server status script", () => {
+  // The script has no fixtures: it is run by the shell of the machine running the tests, which
+  // is the closest thing to a real server the suite can reach. Linux answers from /proc and
+  // macOS from sysctl, vm_stat and top, so this covers whichever path that machine takes.
+  it("reports every part of the machine it runs on", async () => {
+    const { stdout } = await run("sh", ["-c", BOT_SERVER_STATUS_SCRIPT]);
+    const status = parseBotServerStatus(stdout, checkedAt);
+    expect(status.host).not.toBeNull();
+    expect(status.kernel).not.toBeNull();
+    expect(status.cpuCores).toBeGreaterThan(0);
+    expect(status.cpuPercent).not.toBeNull();
+    expect(status.memoryTotalBytes).toBeGreaterThan(0);
+    expect(status.memoryUsedBytes).toBeGreaterThan(0);
+    expect(status.diskTotalBytes).toBeGreaterThan(0);
+    expect(status.loadAverage?.[0]).toEqual(expect.any(Number));
+    expect(status.uptimeSeconds).toBeGreaterThan(0);
+  }, 15_000);
 });
