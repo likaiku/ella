@@ -15,6 +15,7 @@ import { installSecurityEventStore } from "../account/security-events.js";
 import { commitBotUpdate } from "../bots/bot-update.js";
 import type { PrismaClient } from "../database/client.js";
 import { endTakeoverWaits } from "../runs/expire-stuck-run.js";
+import { authorizeApprovalDecision } from "../runs/run-authorization.js";
 import { CrossSpaceCommunicationBlockedError } from "../spaces/cross-space-communication.js";
 import { followThreadEvents } from "./event-stream.js";
 import {
@@ -44,6 +45,11 @@ import {
   releaseUserControl,
   settleReleasedTakeoverCards,
 } from "./thread-takeover.js";
+
+vi.mock("../runs/run-authorization.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../runs/run-authorization.js")>()),
+  authorizeApprovalDecision: vi.fn(async () => undefined),
+}));
 
 class TestFanout implements RealtimeFanout {
   subscriber: ((payload: string) => void) | undefined;
@@ -2470,6 +2476,14 @@ describe("answerRunInput approvals", () => {
     await expect(answer("allow")).resolves.toBe(false);
     expect(tx.externalEffect.update).not.toHaveBeenCalled();
     expect(tx.run.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("does not resume or approve when live approval authorization is revoked", async () => {
+    vi.mocked(authorizeApprovalDecision).mockRejectedValueOnce(new Error("forbidden"));
+    const { tx, answer } = expiringCard({ expired: false });
+    await expect(answer("allow")).rejects.toThrow("forbidden");
+    expect(tx.run.updateMany).not.toHaveBeenCalled();
+    expect(tx.externalEffect.update).not.toHaveBeenCalled();
   });
 
   it("ends an expired card as a deny the bot is told nobody answered", async () => {

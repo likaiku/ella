@@ -25,7 +25,7 @@ import type {
 import { SandboxDamagedError } from "@ella/adapter-kit";
 import { browserProfilePathForScreen } from "@ella/core/node/desktop-runtime";
 import { deferred } from "@ella/core/test-async";
-import type { createRepos, PrismaClient } from "@ella/db";
+import type { PrismaClient } from "@ella/db";
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
 import { describe, expect, it, vi } from "vitest";
 import { BrowserStoppedReleaseError } from "../computers/screens/computer-screens.js";
@@ -78,6 +78,96 @@ function noGroupMemberships() {
 }
 
 describe("spawned bot creation", () => {
+  async function spawnHarness() {
+    const db = await import("@ella/db");
+    const authorizationSnapshot = {
+      version: 2,
+      organizationId: "org-1",
+      spaceId: "workspace-1",
+      actorUserId: "user-1",
+      botId: "child-1",
+      roleIds: ["system:org-1:member"],
+      departmentIds: [],
+      effectivePermissions: [{ key: "tool:use", scope: "space" }],
+      policyVersion: 4,
+      delegatedFromRunId: "run-1",
+      parentBotId: "parent-1",
+      capturedAt: "2026-11-28T00:00:00.000Z",
+    } satisfies Awaited<ReturnType<typeof db.createDelegatedRunAuthorizationSnapshotInTransaction>>;
+    const createBot = vi.fn().mockResolvedValue({
+      id: "child-1",
+      name: "Scout",
+      threadId: "thread-1",
+    });
+    const createReposSpy = vi.spyOn(db, "createRepos").mockReturnValue({
+      createBot,
+    } as unknown as ReturnType<typeof db.createRepos>);
+    const authorizationSpy = vi
+      .spyOn(db, "createDelegatedRunAuthorizationSnapshot")
+      .mockImplementation(async (_prisma, input) => ({
+        ...authorizationSnapshot,
+        botId: input.childBotId,
+      }));
+    const policySnapshot = {
+      policyVersion: 1 as const,
+      actorUserId: "user-1",
+      botId: "child-1",
+      approvalMode: "ask" as const,
+      rules: [],
+      capturedAt: "2026-11-28T00:00:00.000Z",
+    } satisfies Awaited<ReturnType<typeof db.createDelegatedRunToolPolicySnapshot>>;
+    const policySpy = vi
+      .spyOn(db, "createDelegatedRunToolPolicySnapshot")
+      .mockImplementation(async (_prisma, input) => ({
+        ...policySnapshot,
+        botId: input.childBotId,
+      }));
+    const messageSpy = vi
+      .spyOn(db, "createThreadMessageInTransaction")
+      .mockResolvedValue({ id: "message-1" } as never);
+    const createRun = vi.fn().mockResolvedValue({ id: "child-run-1" });
+    const tx = {
+      task: { create: vi.fn().mockResolvedValue({ id: "task-1" }) },
+      run: { create: createRun },
+    };
+    const prisma = {
+      bot: { findUnique: vi.fn().mockResolvedValue(null) },
+      run: { findUnique: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
+    } as unknown as PrismaClient;
+    const enqueue = vi.fn().mockResolvedValue(undefined);
+    return {
+      prisma,
+      tx,
+      createBot,
+      createRun,
+      enqueue,
+      authorizationSpy,
+      authorizationSnapshot,
+      policySpy,
+      policySnapshot,
+      restore: () => {
+        createReposSpy.mockRestore();
+        authorizationSpy.mockRestore();
+        policySpy.mockRestore();
+        messageSpy.mockRestore();
+      },
+    };
+  }
+
+  const spawnInput = {
+    spawnedBy: {
+      id: "parent-1",
+      name: "Chief",
+      spaceId: "workspace-1",
+      userId: "user-1",
+    },
+    runId: "run-1",
+    spawnKey: "spawn-1",
+    name: "Scout",
+    prompt: "Research the options",
+  };
+
   it("returns the existing child when a spawn is retried", async () => {
     const findUnique = vi.fn().mockResolvedValue({
       id: "child-1",
@@ -135,6 +225,177 @@ describe("spawned bot creation", () => {
     expect(enqueue).toHaveBeenCalledOnce();
   });
 
+  it("binds a spawned bot's first run to its parent and inherited ceiling", async () => {
+    const h = await spawnHarness();
+    try {
+      await expect(
+        spawnBot(
+          { prisma: h.prisma, jobs: { enqueue: h.enqueue } as unknown as JobPublisher },
+          spawnInput,
+        ),
+      ).resolves.toMatchObject({ ok: true, botId: "child-1" });
+      expect(h.authorizationSpy).toHaveBeenCalledWith(h.prisma, {
+        parentRunId: "run-1",
+        parentBotId: "parent-1",
+        childBotId: expect.any(String),
+        userId: "user-1",
+        spaceId: "workspace-1",
+      });
+      expect(h.policySpy).toHaveBeenCalledWith(h.prisma, {
+        parentRunId: "run-1",
+        parentBotId: "parent-1",
+        childBotId: h.authorizationSpy.mock.calls[0]?.[1].childBotId,
+        userId: "user-1",
+        spaceId: "workspace-1",
+      });
+      expect(h.createBot).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ id: h.authorizationSpy.mock.calls[0]?.[1].childBotId }),
+      );
+      expect(h.createRun).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          trigger: "spawn",
+          delegatedFromRunId: "run-1",
+          authorizationSnapshot: h.authorizationSnapshot,
+          policySnapshot: h.policySnapshot,
+        }),
+      });
+      expect(h.enqueue).toHaveBeenCalledOnce();
+    } finally {
+      h.restore();
+    }
+  });
+
+  it("returns an existing spawned run without resolving wider authorization", async () => {
+    const h = await spawnHarness();
+    vi.mocked(h.prisma.run.findUnique).mockResolvedValue({
+      id: "child-run-1",
+    } as never);
+    try {
+      await expect(
+        spawnBot(
+          { prisma: h.prisma, jobs: { enqueue: h.enqueue } as unknown as JobPublisher },
+          spawnInput,
+        ),
+      ).resolves.toMatchObject({ ok: true, botId: "child-1" });
+      expect(h.authorizationSpy).not.toHaveBeenCalled();
+      expect(h.policySpy).not.toHaveBeenCalled();
+      expect(h.createRun).not.toHaveBeenCalled();
+      expect(h.enqueue).toHaveBeenCalledExactlyOnceWith({
+        name: "run.continue",
+        payload: { runId: "child-run-1" },
+        replaceKey: "run:child-run-1",
+      });
+    } finally {
+      h.restore();
+    }
+  });
+
+  it("returns the winning spawned run when concurrent creation loses its unique claim", async () => {
+    const h = await spawnHarness();
+    vi.mocked(h.prisma.run.findUnique)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: "winning-run" } as never);
+    h.createRun.mockRejectedValueOnce(new Error("unique spawn run"));
+    try {
+      await expect(
+        spawnBot(
+          { prisma: h.prisma, jobs: { enqueue: h.enqueue } as unknown as JobPublisher },
+          spawnInput,
+        ),
+      ).resolves.toMatchObject({ ok: true, botId: "child-1" });
+      expect(h.createRun).toHaveBeenCalledOnce();
+      expect(h.enqueue).toHaveBeenCalledExactlyOnceWith({
+        name: "run.continue",
+        payload: { runId: "winning-run" },
+        replaceKey: "run:winning-run",
+      });
+    } finally {
+      h.restore();
+    }
+  });
+
+  it("binds inherited snapshots to the bot that won a concurrent spawn", async () => {
+    const h = await spawnHarness();
+    h.createBot.mockRejectedValueOnce(new Error("unique spawn bot"));
+    vi.mocked(h.prisma.bot.findUnique).mockResolvedValue({
+      id: "winning-bot",
+      name: "Scout",
+      thread: { id: "winning-thread" },
+    } as never);
+    try {
+      await expect(
+        spawnBot(
+          { prisma: h.prisma, jobs: { enqueue: h.enqueue } as unknown as JobPublisher },
+          spawnInput,
+        ),
+      ).resolves.toMatchObject({
+        ok: true,
+        duplicate: true,
+        botId: "winning-bot",
+        threadId: "winning-thread",
+      });
+      const reservedBotId = h.authorizationSpy.mock.calls[0]?.[1].childBotId;
+      expect(reservedBotId).not.toBe("winning-bot");
+      expect(h.createRun).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          botId: "winning-bot",
+          threadId: "winning-thread",
+          authorizationSnapshot: expect.objectContaining({
+            botId: "winning-bot",
+            delegatedFromRunId: "run-1",
+            parentBotId: "parent-1",
+          }),
+          policySnapshot: expect.objectContaining({ botId: "winning-bot" }),
+        }),
+      });
+      expect(h.enqueue).toHaveBeenCalledExactlyOnceWith({
+        name: "run.continue",
+        payload: { runId: "child-run-1" },
+        replaceKey: "run:child-run-1",
+      });
+    } finally {
+      h.restore();
+    }
+  });
+
+  it("does not create a spawned run when parent authorization cannot be inherited", async () => {
+    const h = await spawnHarness();
+    h.authorizationSpy.mockRejectedValueOnce(new Error("missing parent authorization"));
+    try {
+      await expect(
+        spawnBot(
+          { prisma: h.prisma, jobs: { enqueue: h.enqueue } as unknown as JobPublisher },
+          spawnInput,
+        ),
+      ).rejects.toThrow("missing parent authorization");
+      expect(h.createBot).not.toHaveBeenCalled();
+      expect(h.createRun).not.toHaveBeenCalled();
+      expect(h.enqueue).not.toHaveBeenCalled();
+    } finally {
+      h.restore();
+    }
+  });
+
+  it("does not create a spawned run when parent approval policy cannot be inherited", async () => {
+    const h = await spawnHarness();
+    h.policySpy.mockRejectedValueOnce(new Error("missing parent approval policy"));
+    try {
+      await expect(
+        spawnBot(
+          { prisma: h.prisma, jobs: { enqueue: h.enqueue } as unknown as JobPublisher },
+          spawnInput,
+        ),
+      ).rejects.toThrow("missing parent approval policy");
+      expect(h.createBot).not.toHaveBeenCalled();
+      expect(h.createRun).not.toHaveBeenCalled();
+      expect(h.enqueue).not.toHaveBeenCalled();
+    } finally {
+      h.restore();
+    }
+  });
+
   it("passes computerMode through to createBot", async () => {
     const createBot = vi.fn().mockResolvedValue({
       id: "child-2",
@@ -143,7 +404,7 @@ describe("spawned bot creation", () => {
     });
     const createReposSpy = vi.spyOn(await import("@ella/db"), "createRepos").mockReturnValue({
       createBot,
-    } as unknown as ReturnType<typeof createRepos>);
+    } as unknown as ReturnType<typeof import("@ella/db").createRepos>);
 
     const result = await spawnBot(
       {
@@ -2752,9 +3013,9 @@ describe("archiveBot", () => {
         callback({
           ...noGroupMemberships(),
           run: {
-          findMany: vi.fn().mockResolvedValue([]),
-          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
-        },
+            findMany: vi.fn().mockResolvedValue([]),
+            updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          },
           task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           routine: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },

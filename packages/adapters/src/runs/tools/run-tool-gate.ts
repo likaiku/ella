@@ -82,6 +82,7 @@ import type { ToolRequest } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
 import { USER_COMPUTER_TOOLS, userComputerGate } from "./run-tools-user-computer.js";
+import { authorizeToolCall } from "./tool-authorization.js";
 import { evaluateToolPolicy } from "./tool-policy.js";
 
 export type { AppliedEffect, ToolCall } from "./run-tool-call.js";
@@ -209,12 +210,36 @@ export async function gateToolCall(
     destination: policy.destination,
     request: effectRequest,
   });
+  const authorization = await authorizeToolCall(ctx, request, manifest);
   const policyAudit: ToolAuditContext = {
     policyVersion: snapshot.policyVersion,
+    authorizationPolicyVersion: authorization.authorizationPolicyVersion,
+    authorizationSnapshotVersion: authorization.authorizationSnapshotVersion,
+    authorizationSnapshotPolicyVersion: authorization.authorizationSnapshotPolicyVersion,
+    authorizationSnapshotRunId:
+      authorization.authorizationSnapshotVersion === undefined ? undefined : runId,
+    authorizationRoleIds: authorization.roleIds.join(","),
+    authorizationDepartmentIds: authorization.departmentIds.join(","),
+    authorizationReasonCode: authorization.reasonCode,
+    authorizationSource: authorization.authorizationSource,
+    delegatedFromRunId: run.delegatedFromRunId ?? undefined,
+    parentBotId: authorization.parentBotId,
     manifestVersion: manifest.manifestVersion,
     requestHash,
     destination: policy.destination,
   };
+  if (!authorization.allowed) {
+    await auditToolCall(ctx, name, "denied", { reason: authorization.reasonCode }, undefined, {
+      ...policyAudit,
+      decision: "deny",
+    });
+    return {
+      result: refusal(
+        "authorization_denied",
+        `${name} is not permitted by the current workspace authorization (${authorization.reasonCode}). Don't retry; tell the user.`,
+      ),
+    };
+  }
   if (policy.decision === "deny") {
     await auditToolCall(ctx, name, "denied", { reason: policy.reasonCode }, undefined, {
       ...policyAudit,

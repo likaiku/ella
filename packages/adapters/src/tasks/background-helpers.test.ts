@@ -1,7 +1,12 @@
 import { runContinueJob } from "@ella/adapter-kit";
 import { settleRunSubagents } from "@ella/core";
 import type * as Db from "@ella/db";
-import { appendEventInTransaction, createThreadMessageInTransaction } from "@ella/db";
+import {
+  appendEventInTransaction,
+  createDelegatedRunAuthorizationSnapshotInTransaction,
+  createDelegatedRunToolPolicySnapshotInTransaction,
+  createThreadMessageInTransaction,
+} from "@ella/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import type { ToolCall } from "../runs/tools/run-tool-gate.js";
@@ -13,6 +18,28 @@ import { startedNote } from "./background-helpers.prompt.js";
 vi.mock("@ella/db", async (original) => ({
   ...(await original<typeof Db>()),
   assertRunCanWriteHistory: vi.fn(async () => undefined),
+  createDelegatedRunAuthorizationSnapshotInTransaction: vi.fn(async () => ({
+    version: 2,
+    organizationId: "org",
+    spaceId: "space",
+    actorUserId: "user",
+    botId: "bot",
+    roleIds: ["system:org:member"],
+    departmentIds: [],
+    effectivePermissions: [{ key: "tool:use", scope: "space" }],
+    policyVersion: 3,
+    delegatedFromRunId: "run-1",
+    parentBotId: "bot",
+    capturedAt: "2026-11-28T00:00:00.000Z",
+  })),
+  createDelegatedRunToolPolicySnapshotInTransaction: vi.fn(async () => ({
+    policyVersion: 1,
+    actorUserId: "user",
+    botId: "bot",
+    approvalMode: "ask",
+    rules: [],
+    capturedAt: "2026-11-28T00:00:00.000Z",
+  })),
   createThreadMessageInTransaction: vi.fn(async () => ({ id: "card" })),
   appendEventInTransaction: vi.fn(async () => ({ seq: 7 })),
 }));
@@ -139,11 +166,77 @@ describe("starting a background helper", () => {
       select: { id: true },
     });
     expect(h.createRun.mock.calls[0]?.[0]).not.toHaveProperty("data.modelPinned");
+    expect(h.createRun).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        authorizationSnapshot: expect.objectContaining({
+          delegatedFromRunId: "run-1",
+          parentBotId: "bot",
+          botId: "bot",
+        }),
+      }),
+      select: { id: true },
+    });
+    expect(h.createRun.mock.calls[0]?.[0]).toHaveProperty(
+      "data.policySnapshot",
+      expect.objectContaining({ botId: "bot", approvalMode: "ask" }),
+    );
+    expect(createDelegatedRunToolPolicySnapshotInTransaction).toHaveBeenCalledWith(h.tx, {
+      parentRunId: "run-1",
+      parentBotId: "bot",
+      childBotId: "bot",
+      userId: "user",
+      spaceId: "space",
+    });
+    expect(createDelegatedRunAuthorizationSnapshotInTransaction).toHaveBeenCalledWith(h.tx, {
+      parentRunId: "run-1",
+      parentBotId: "bot",
+      childBotId: "bot",
+      userId: "user",
+      spaceId: "space",
+      excludedPermissionKeys: ["bot:create", "bot:manage", "bot:delete", "bot:run"],
+    });
     expect(h.enqueue).toHaveBeenCalledExactlyOnceWith(runContinueJob("helper-run"));
     // It takes the chat's lock, which a snapshot read can hold for a while.
     expect(h.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 20_000,
     });
+  });
+
+  it("does not create a helper when its parent authorization cannot be inherited", async () => {
+    vi.mocked(createDelegatedRunAuthorizationSnapshotInTransaction).mockRejectedValueOnce(
+      new Error("missing parent authorization"),
+    );
+    const h = harness();
+    await expect(startBackgroundHelper(h.ctx, START)).rejects.toThrow(
+      "missing parent authorization",
+    );
+    expect(h.tx.thread.create).not.toHaveBeenCalled();
+    expect(h.tx.task.create).not.toHaveBeenCalled();
+    expect(h.createRun).not.toHaveBeenCalled();
+    expect(h.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("does not create a helper when its parent approval policy cannot be inherited", async () => {
+    vi.mocked(createDelegatedRunToolPolicySnapshotInTransaction).mockRejectedValueOnce(
+      new Error("missing parent approval policy"),
+    );
+    const h = harness();
+    await expect(startBackgroundHelper(h.ctx, START)).rejects.toThrow(
+      "missing parent approval policy",
+    );
+    expect(h.tx.thread.create).not.toHaveBeenCalled();
+    expect(h.tx.task.create).not.toHaveBeenCalled();
+    expect(h.createRun).not.toHaveBeenCalled();
+    expect(h.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("reuses an existing helper without widening its authorization snapshot", async () => {
+    const h = harness();
+    h.tx.run.findFirst.mockResolvedValueOnce({ id: "helper-run", delegatedFromRunId: null });
+    await expect(startBackgroundHelper(h.ctx, START)).resolves.toMatchObject({ ok: true });
+    expect(createDelegatedRunAuthorizationSnapshotInTransaction).not.toHaveBeenCalled();
+    expect(h.createRun).not.toHaveBeenCalled();
+    expect(h.enqueue).not.toHaveBeenCalled();
   });
 
   it("preserves the source user's attachments on the independent run", async () => {

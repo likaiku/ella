@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type {
   AdapterContext,
   AgentHomeStore,
@@ -20,6 +21,8 @@ import {
   cancelRunsInTransaction,
   clearEndedRunState,
   computerScopeKey,
+  createDelegatedRunAuthorizationSnapshot,
+  createDelegatedRunToolPolicySnapshot,
   createRepos,
   createThreadMessageInTransaction,
   deletePageShareSecrets,
@@ -93,8 +96,41 @@ export async function spawnBot(
   };
   let duplicate = false;
   let created: Pick<Bot, "id" | "name" | "threadId">;
+  const prompt = (input.prompt ?? "").trim();
+  const clientNonce = `spawn:${input.spawnKey}`;
+  let inherited:
+    | {
+        authorizationSnapshot: Awaited<ReturnType<typeof createDelegatedRunAuthorizationSnapshot>>;
+        policySnapshot: Awaited<ReturnType<typeof createDelegatedRunToolPolicySnapshot>>;
+      }
+    | undefined;
+  if (prompt) {
+    const existingRun = await deps.prisma.run.findUnique({
+      where: { spaceId_clientNonce: { spaceId: input.spawnedBy.spaceId, clientNonce } },
+    });
+    if (!existingRun) {
+      const childBotId = randomUUID();
+      inherited = {
+        authorizationSnapshot: await createDelegatedRunAuthorizationSnapshot(deps.prisma, {
+          parentRunId: input.runId,
+          parentBotId: input.spawnedBy.id,
+          childBotId,
+          userId: input.spawnedBy.userId,
+          spaceId: input.spawnedBy.spaceId,
+        }),
+        policySnapshot: await createDelegatedRunToolPolicySnapshot(deps.prisma, {
+          parentRunId: input.runId,
+          parentBotId: input.spawnedBy.id,
+          childBotId,
+          userId: input.spawnedBy.userId,
+          spaceId: input.spawnedBy.spaceId,
+        }),
+      };
+    }
+  }
   try {
     created = await createRepos(deps.prisma).createBot(actor, {
+      id: inherited?.authorizationSnapshot.botId,
       name,
       description: (input.description ?? "").trim().slice(0, BOT_DESCRIPTION_MAX_LENGTH),
       instructions: (input.instructions ?? "").trim().slice(0, BOT_INSTRUCTIONS_MAX_LENGTH),
@@ -129,7 +165,6 @@ export async function spawnBot(
     };
   }
 
-  const prompt = (input.prompt ?? "").trim();
   if (prompt) {
     const run = await ensureSpawnRun(deps.prisma, {
       spaceId: input.spawnedBy.spaceId,
@@ -139,6 +174,12 @@ export async function spawnBot(
       sourceRunId: input.runId,
       spawnKey: input.spawnKey,
       prompt,
+      inherited: inherited
+        ? {
+            authorizationSnapshot: { ...inherited.authorizationSnapshot, botId: created.id },
+            policySnapshot: { ...inherited.policySnapshot, botId: created.id },
+          }
+        : undefined,
     });
     await wakeRun(deps.jobs, run.id);
   }
@@ -162,6 +203,10 @@ async function ensureSpawnRun(
     sourceRunId: string;
     spawnKey: string;
     prompt: string;
+    inherited?: {
+      authorizationSnapshot: Awaited<ReturnType<typeof createDelegatedRunAuthorizationSnapshot>>;
+      policySnapshot: Awaited<ReturnType<typeof createDelegatedRunToolPolicySnapshot>>;
+    };
   },
 ) {
   const clientNonce = `spawn:${input.spawnKey}`;
@@ -173,6 +218,8 @@ async function ensureSpawnRun(
   } as const;
   const existing = await prisma.run.findUnique({ where });
   if (existing) return existing;
+  if (!input.inherited) throw new Error("Spawned run is missing its inherited authorization");
+  const { authorizationSnapshot, policySnapshot } = input.inherited;
 
   try {
     return await prisma.$transaction(async (tx) => {
@@ -201,6 +248,9 @@ async function ensureSpawnRun(
           userId: input.userId,
           status: "queued",
           trigger: "spawn",
+          delegatedFromRunId: input.sourceRunId,
+          authorizationSnapshot,
+          policySnapshot,
           clientNonce,
         },
       });

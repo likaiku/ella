@@ -8,7 +8,9 @@ import {
   createDb,
   createPendingSteeringRun,
   createThreadMessage,
+  createRunAuthorizationSnapshot,
   provisionMessagingIdentity,
+  resolveAuthorizationContext,
   runAsSystem,
   runAsTenant,
   SpaceDeletionInProgressError,
@@ -601,6 +603,20 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           { id: "allow", label: "Send" },
           { id: "deny", label: "Discard" },
         ],
+      });
+      const space = await system.space.findUniqueOrThrow({ where: { id: actor.spaceId } });
+      const subject = await system.$transaction((tx) =>
+        resolveAuthorizationContext(tx, {
+          workspaceId: actor.spaceId,
+          organizationId: space.organizationId,
+          userId: actor.userId,
+        }),
+      );
+      await system.run.update({
+        where: { id: fixture.run.id },
+        data: {
+          authorizationSnapshot: createRunAuthorizationSnapshot(subject!, botId),
+        },
       });
       const originalRequest = { to: "sam@example.test", subject: "Handoff", body: "Before edits" };
       await system.externalEffect.create({

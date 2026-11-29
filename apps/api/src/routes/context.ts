@@ -82,17 +82,19 @@ import { deploymentModelAccess, meDto } from "./shared.js";
 export async function asTenant<T extends { output: unknown }>(
   actor: Actor,
   next: () => T | PromiseLike<T>,
+  workspace?: Pick<WorkspaceContext, "policyVersion"> | null,
 ): Promise<T> {
-  const result = await runAsTenant(actor, next);
+  const tenant = { ...actor, authorizationPolicyVersion: workspace?.policyVersion };
+  const result = await runAsTenant(tenant, next);
   const output = result.output;
   if (!output || typeof output !== "object" || !(Symbol.asyncIterator in output)) return result;
   const iterator = output as AsyncIterator<unknown> & AsyncIterable<unknown>;
   const scoped: AsyncIterableIterator<unknown> = {
-    next: (...args) => runAsTenant(actor, () => iterator.next(...args)),
+    next: (...args) => runAsTenant(tenant, () => iterator.next(...args)),
     return: (value) =>
-      runAsTenant(actor, () => iterator.return?.(value) ?? { done: true as const, value }),
+      runAsTenant(tenant, () => iterator.return?.(value) ?? { done: true as const, value }),
     throw: (error) =>
-      runAsTenant(actor, () => (iterator.throw ? iterator.throw(error) : Promise.reject(error))),
+      runAsTenant(tenant, () => (iterator.throw ? iterator.throw(error) : Promise.reject(error))),
     [Symbol.asyncIterator]() {
       return scoped;
     },
@@ -620,7 +622,7 @@ export function createRouterContext(deps: RouterDeps) {
   const signedIn = os.middleware(async ({ context, next }) => {
     const actor = context.actor;
     if (!actor) throw new ORPCError("UNAUTHORIZED");
-    return asTenant(actor, () => next({ context: { ...context, actor } }));
+    return asTenant(actor, () => next({ context: { ...context, actor } }), context.workspace);
   });
 
   const authed = os.use(signedIn).use(async ({ context, next, path }, input) => {

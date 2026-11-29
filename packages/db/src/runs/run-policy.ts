@@ -5,6 +5,7 @@ import { findAutoReviewPreference, listApprovalRules } from "../bots/approval-se
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { JsonColumnMismatchError, readJsonColumn } from "../database/json-column.js";
+import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
 
@@ -12,6 +13,61 @@ export class RunToolPolicyError extends Error {}
 
 type Scope = { userId: string; spaceId: string };
 type PolicyRow = { table: "runs"; column: "policySnapshot"; id: string };
+
+type DelegatedPolicyInput = {
+  parentRunId: string;
+  parentBotId: string;
+  childBotId: string;
+  userId: string;
+  spaceId: string;
+};
+type DelegatedPolicyDb = Pick<PrismaClient, "run">;
+
+export async function createDelegatedRunToolPolicySnapshot(
+  prisma: PrismaClient,
+  input: DelegatedPolicyInput,
+): Promise<RunToolPolicySnapshot> {
+  return runAsSystem(`inherit Run ${input.parentRunId} tool policy`, () =>
+    resolveDelegatedRunToolPolicySnapshot(prisma, input),
+  );
+}
+
+export async function createDelegatedRunToolPolicySnapshotInTransaction(
+  tx: Prisma.TransactionClient,
+  input: DelegatedPolicyInput,
+): Promise<RunToolPolicySnapshot> {
+  return runAsSystemInTransaction(tx, `inherit Run ${input.parentRunId} tool policy`, () =>
+    resolveDelegatedRunToolPolicySnapshot(tx, input),
+  );
+}
+
+async function resolveDelegatedRunToolPolicySnapshot(
+  db: DelegatedPolicyDb,
+  input: DelegatedPolicyInput,
+): Promise<RunToolPolicySnapshot> {
+  const parent = await db.run.findFirst({
+    where: {
+      id: input.parentRunId,
+      userId: input.userId,
+      spaceId: input.spaceId,
+      botId: input.parentBotId,
+    },
+    select: { policySnapshot: true },
+  });
+  if (!parent?.policySnapshot)
+    throw new RunToolPolicyError("Delegated run has no verifiable parent tool policy");
+  const snapshot = readRunToolPolicy(
+    parent.policySnapshot,
+    { table: "runs", column: "policySnapshot", id: input.parentRunId },
+    { userId: input.userId, spaceId: input.spaceId },
+    input.parentBotId,
+  );
+  return RunToolPolicySnapshotSchema.parse({
+    ...snapshot,
+    botId: input.childBotId,
+    capturedAt: new Date().toISOString(),
+  });
+}
 
 export async function resolveRunToolPolicy(
   prisma: PrismaClient,

@@ -36,6 +36,7 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import { JsonObject, readJsonColumn } from "../database/json-column.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
+import { authorizeApprovalDecision } from "../runs/run-authorization.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
 import { RUN_TURN_CHECKPOINT_KIND } from "../runs/run-turn-checkpoint.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
@@ -241,6 +242,8 @@ async function commitAnswerRunInput(
     select: {
       botId: true,
       userId: true,
+      spaceId: true,
+      authorizationSnapshot: true,
       checkpoint: true,
       trigger: true,
       clientNonce: true,
@@ -370,6 +373,20 @@ async function commitAnswerRunInput(
         !approvalEffect.approvalDestination)
     )
       return null;
+  }
+
+  if (approvalAsk && !expired) {
+    await authorizeApprovalDecision(
+      tx,
+      {
+        runId: input.runId,
+        userId: run.userId,
+        spaceId: run.spaceId,
+        botId: run.botId,
+        authorizationSnapshot: run.authorizationSnapshot,
+      },
+      approvalAnswer as "allow" | "always" | "deny",
+    );
   }
 
   // Answering the creation intro's or a daily check-in's question resumes as the user's

@@ -18,6 +18,7 @@ import {
   RunHistoryWriteError,
   readRunTimingFields,
   readRunToolPolicy,
+  resolveRunAuthorizationForAttempt,
   resolveRunToolPolicy,
   retryWhileDatabaseUnavailable,
   settleReleasedTakeoverCards,
@@ -152,6 +153,12 @@ export async function claimRunAttempt(
       helperConversationThreadId: undefined,
     };
   }
+  const authorizationSnapshot = await resolveRunAuthorizationForAttempt(
+    deps.prisma,
+    { ...run, runId: run.id },
+    workerId,
+    claimed.fence,
+  );
   let started: Awaited<ReturnType<typeof startClaimedAttempt>>;
   let setupFailure: { error: unknown } | undefined;
   try {
@@ -200,7 +207,7 @@ export async function claimRunAttempt(
       : null;
   return {
     ...claim,
-    run: { ...run, policySnapshot },
+    run: { ...run, policySnapshot, authorizationSnapshot },
     ...started,
     setupFailure,
     helperConversationThreadId: helperConversation?.threadId,

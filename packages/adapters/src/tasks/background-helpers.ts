@@ -12,6 +12,8 @@ import {
   appendEventInTransaction,
   assertRunCanWriteHistory,
   changeMessageBlocks,
+  createDelegatedRunAuthorizationSnapshotInTransaction,
+  createDelegatedRunToolPolicySnapshotInTransaction,
   createThreadMessageInTransaction,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -166,6 +168,21 @@ export async function startBackgroundHelper(
       },
     });
     if (running >= MAX_PARALLEL_SUBAGENTS) return "full" as const;
+    const authorizationSnapshot = await createDelegatedRunAuthorizationSnapshotInTransaction(tx, {
+      parentRunId: runId,
+      parentBotId: bot.id,
+      childBotId: bot.id,
+      userId: run.userId,
+      spaceId: run.spaceId,
+      excludedPermissionKeys: ["bot:create", "bot:manage", "bot:delete", "bot:run"],
+    });
+    const policySnapshot = await createDelegatedRunToolPolicySnapshotInTransaction(tx, {
+      parentRunId: runId,
+      parentBotId: bot.id,
+      childBotId: bot.id,
+      userId: run.userId,
+      spaceId: run.spaceId,
+    });
     // Only this turn's live worker may start one, but the card is not part of the turn: a turn
     // ending settles its own helper cards as stopped, while this helper keeps working.
     await assertRunCanWriteHistory(tx, runId, { lease: runLeaseFor(deps, runId) });
@@ -210,6 +227,8 @@ export async function startBackgroundHelper(
         trigger: BACKGROUND_HELPER_TRIGGER,
         sourceMessageId: message.id,
         delegatedFromRunId: runId,
+        authorizationSnapshot,
+        policySnapshot,
         clientNonce,
         ...(modelProvider && modelId ? { modelProvider, modelId, modelPinned: true } : {}),
       },

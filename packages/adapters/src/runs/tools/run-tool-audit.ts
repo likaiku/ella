@@ -10,6 +10,16 @@ import type { RunContext } from "../assembly/run-context.js";
  */
 export interface ToolAuditContext {
   policyVersion?: number;
+  authorizationPolicyVersion?: number;
+  authorizationSnapshotVersion?: number;
+  authorizationSnapshotPolicyVersion?: number;
+  authorizationSnapshotRunId?: string;
+  authorizationRoleIds?: string;
+  authorizationDepartmentIds?: string;
+  authorizationReasonCode?: string;
+  authorizationSource?: "live" | "frozen_ceiling" | "child_ceiling";
+  delegatedFromRunId?: string;
+  parentBotId?: string;
   manifestVersion?: number;
   requestHash?: string;
   destination?: string | null;
@@ -27,6 +37,34 @@ function auditMetadata(
   return {
     ...metadata,
     ...(details.policyVersion !== undefined && { policyVersion: details.policyVersion }),
+    ...(details.authorizationPolicyVersion !== undefined && {
+      authorizationPolicyVersion: details.authorizationPolicyVersion,
+    }),
+    ...(details.authorizationSnapshotVersion !== undefined && {
+      authorizationSnapshotVersion: details.authorizationSnapshotVersion,
+    }),
+    ...(details.authorizationSnapshotPolicyVersion !== undefined && {
+      authorizationSnapshotPolicyVersion: details.authorizationSnapshotPolicyVersion,
+    }),
+    ...(details.authorizationSnapshotRunId !== undefined && {
+      authorizationSnapshotRunId: details.authorizationSnapshotRunId,
+    }),
+    ...(details.authorizationRoleIds !== undefined && {
+      authorizationRoleIds: details.authorizationRoleIds.slice(0, 512),
+    }),
+    ...(details.authorizationDepartmentIds !== undefined && {
+      authorizationDepartmentIds: details.authorizationDepartmentIds.slice(0, 512),
+    }),
+    ...(details.authorizationReasonCode !== undefined && {
+      authorizationReasonCode: details.authorizationReasonCode,
+    }),
+    ...(details.authorizationSource !== undefined && {
+      authorizationSource: details.authorizationSource,
+    }),
+    ...(details.delegatedFromRunId !== undefined && {
+      delegatedFromRunId: details.delegatedFromRunId,
+    }),
+    ...(details.parentBotId !== undefined && { parentBotId: details.parentBotId }),
     ...(details.manifestVersion !== undefined && { manifestVersion: details.manifestVersion }),
     ...(details.requestHash !== undefined && { requestHash: details.requestHash }),
     ...(details.destination !== undefined && { destination: details.destination }),

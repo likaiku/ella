@@ -1,4 +1,5 @@
-import type { Actor, OrganizationRole } from "@ella/contracts";
+import type { Actor, AuthorizationPermission, OrganizationRole } from "@ella/contracts";
+import { resolveAuthorizationContext } from "../authorization/context.js";
 import type { PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
 import type { MembershipSession } from "../database/scope.js";
@@ -24,6 +25,10 @@ export interface WorkspaceContext {
   organizationRole: OrganizationRole;
   /** The person's role in this Space, as stored. */
   spaceRole: string;
+  roleIds: string[];
+  departmentIds: string[];
+  effectivePermissions: AuthorizationPermission[];
+  policyVersion: number;
 }
 
 export interface ResolvedWorkspace {
@@ -85,13 +90,36 @@ async function membershipWorkspace(
     },
   });
   if (!membership) return null;
-  return {
+  return authorizeWorkspace(prisma, userId, {
     workspaceId: membership.spaceId,
     organizationId: membership.space.organizationId,
     workspaceType: membership.space.organization.kind === "personal" ? "personal" : "enterprise",
     membershipId: membership.id,
     organizationRole: organizationRole(membership.space.organization.members[0]?.role ?? ""),
     spaceRole: membership.role,
+  });
+}
+
+async function authorizeWorkspace(
+  prisma: PrismaClient,
+  userId: string,
+  workspace: Omit<
+    WorkspaceContext,
+    "roleIds" | "departmentIds" | "effectivePermissions" | "policyVersion"
+  >,
+): Promise<WorkspaceContext | null> {
+  const authorization = await resolveAuthorizationContext(prisma, {
+    userId,
+    workspaceId: workspace.workspaceId,
+    organizationId: workspace.organizationId,
+  });
+  if (!authorization) return null;
+  return {
+    ...workspace,
+    roleIds: authorization.roleIds,
+    departmentIds: authorization.departmentIds,
+    effectivePermissions: authorization.permissions,
+    policyVersion: authorization.policyVersion,
   };
 }
 
