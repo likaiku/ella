@@ -494,6 +494,7 @@ model Organization {
   authorizationPolicyState AuthorizationPolicyState?
   integrationResources   OrganizationIntegrationResource[]
   integrationCredentials OrganizationIntegrationCredential[]
+  integrationGrants      OrganizationIntegrationGrant[]
   billing                  BillingAccount?
   modelCredits ModelCreditAccount?
   computerAllowanceGrants ComputerAllowanceGrant[]
@@ -680,6 +681,7 @@ model Member {
   updatedIntegrations OrganizationIntegrationResource[] @relation("IntegrationUpdater")
   createdCredentials OrganizationIntegrationCredential[] @relation("IntegrationCredentialCreator")
   updatedCredentials OrganizationIntegrationCredential[] @relation("IntegrationCredentialUpdater")
+  createdIntegrationGrants OrganizationIntegrationGrant[] @relation("IntegrationGrantCreator")
 
   @@unique([organizationId, userId])
   @@unique([id, organizationId])
@@ -2009,7 +2011,9 @@ model OrganizationIntegrationResource {
   createdAt        DateTime                     @default(now())
   updatedAt        DateTime                     @updatedAt
   credentials      OrganizationIntegrationCredential[]
+  grants           OrganizationIntegrationGrant[]
 
+  @@unique([id, organizationId])
   @@index([organizationId, status])
   @@index([organizationId, kind, catalogKey])
   @@map("organization_integration_resources")
@@ -2037,6 +2041,28 @@ model OrganizationIntegrationCredential {
   @@unique([integrationId, credentialType])
   @@index([organizationId, status])
   @@map("organization_integration_credentials")
+}
+
+model OrganizationIntegrationGrant {
+  id              String                         @id @default(cuid())
+  organizationId  String
+  organization    Organization                   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integrationId   String
+  integration     OrganizationIntegrationResource @relation(fields: [integrationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  principalType   String
+  principalId     String
+  permissionMode  String                         @default("allow")
+  allowedTools    String[]                       @default([])
+  deniedTools     String[]                       @default([])
+  expiresAt       DateTime?
+  createdByUserId String
+  creator         Member                         @relation("IntegrationGrantCreator", fields: [organizationId, createdByUserId], references: [organizationId, userId], onUpdate: Cascade, onDelete: Restrict)
+  createdAt       DateTime                       @default(now())
+  updatedAt       DateTime                       @updatedAt
+
+  @@unique([integrationId, principalType, principalId, permissionMode])
+  @@index([integrationId, principalType, principalId])
+  @@map("organization_integration_grants")
 }
 
 model Connection {

@@ -24,6 +24,18 @@ const ADMIN_PERMISSIONS: AuthorizationPermission[] = [
   { key: "tool:approve", scope: "space" },
   { key: "approval:decide", scope: "space" },
   { key: "audit:read", scope: "organization" },
+  { key: "integration:read", scope: "organization" },
+  { key: "integration:discover", scope: "organization" },
+  { key: "integration:use", scope: "organization" },
+  { key: "integration:manage", scope: "organization" },
+  { key: "integration:share", scope: "organization" },
+  { key: "integration:rotate", scope: "organization" },
+  { key: "integration:revoke", scope: "organization" },
+  { key: "integration_tool:discover", scope: "space" },
+  { key: "integration_tool:execute", scope: "space" },
+  { key: "integration_tool:execute_write", scope: "space" },
+  { key: "integration_tool:execute_external_send", scope: "space" },
+  { key: "integration_tool:execute_destructive", scope: "space" },
 ];
 
 const MEMBER_PERMISSIONS: AuthorizationPermission[] = [
@@ -42,6 +54,11 @@ const MEMBER_PERMISSIONS: AuthorizationPermission[] = [
   { key: "tool:execute", scope: "space" },
   { key: "tool:approve", scope: "own" },
   { key: "approval:decide", scope: "own" },
+  { key: "integration:read", scope: "organization" },
+  { key: "integration:discover", scope: "organization" },
+  { key: "integration:use", scope: "organization" },
+  { key: "integration_tool:discover", scope: "space" },
+  { key: "integration_tool:execute", scope: "space" },
 ];
 
 const GUEST_PERMISSIONS: AuthorizationPermission[] = [

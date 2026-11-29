@@ -56,6 +56,7 @@ export * from "./history/content-export.js";
 export * from "./history/history-retention.js";
 export * from "./history/history-retrieval.js";
 export * from "./integrations/organization-integration-credentials.js";
+export * from "./integrations/organization-integration-grants.js";
 export * from "./integrations/organization-integrations.js";
 export * from "./messaging/messaging.js";
 export * from "./models/model-credentials.js";

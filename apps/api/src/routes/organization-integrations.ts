@@ -1,10 +1,15 @@
 import { ClientError } from "@ella/core";
 import {
   createOrganizationIntegration,
+  createOrganizationIntegrationGrant,
   disableOrganizationIntegration,
+  listOrganizationIntegrationGrants,
   listOrganizationIntegrations,
   removeOrganizationIntegration,
+  removeOrganizationIntegrationGrant,
+  simulateOrganizationIntegrationGrant,
   updateOrganizationIntegration,
+  updateOrganizationIntegrationGrant,
 } from "@ella/db";
 import {
   beginEnterpriseCredential,
@@ -16,7 +21,7 @@ import {
 import type { RouterContext } from "./context.js";
 
 export function organizationIntegrationRoutes(ctx: RouterContext) {
-  const { authed } = ctx;
+  const { authed, deps } = ctx;
 
   function actor(
     context: {
@@ -76,6 +81,55 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
         ),
         status: authed.organizations.integrations.credentials.status.handler(({ context, input }) =>
           listEnterpriseCredentials(ctx.deps, actor(context, input.organizationId), input),
+        ),
+      },
+      grants: {
+        list: authed.organizations.integrations.grants.list.handler(({ context, input }) =>
+          listOrganizationIntegrationGrants(
+            ctx.deps.prisma,
+            actor(context, input.organizationId),
+            input,
+          ),
+        ),
+        create: authed.organizations.integrations.grants.create.handler(
+          async ({ context, input }) => {
+            const grant = await createOrganizationIntegrationGrant(
+              ctx.deps.prisma,
+              actor(context, input.organizationId),
+              input,
+            );
+            void deps.events?.publishOrganizationChange?.(input.organizationId);
+            return grant;
+          },
+        ),
+        update: authed.organizations.integrations.grants.update.handler(
+          async ({ context, input }) => {
+            const grant = await updateOrganizationIntegrationGrant(
+              ctx.deps.prisma,
+              actor(context, input.organizationId),
+              input,
+            );
+            void deps.events?.publishOrganizationChange?.(input.organizationId);
+            return grant;
+          },
+        ),
+        remove: authed.organizations.integrations.grants.remove.handler(
+          async ({ context, input }) => {
+            await removeOrganizationIntegrationGrant(
+              ctx.deps.prisma,
+              actor(context, input.organizationId),
+              input,
+            );
+            void deps.events?.publishOrganizationChange?.(input.organizationId);
+            return { ok: true as const };
+          },
+        ),
+        simulate: authed.organizations.integrations.grants.simulate.handler(({ context, input }) =>
+          simulateOrganizationIntegrationGrant(
+            ctx.deps.prisma,
+            actor(context, input.organizationId),
+            input,
+          ),
         ),
       },
     },

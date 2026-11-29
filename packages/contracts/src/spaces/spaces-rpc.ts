@@ -21,6 +21,15 @@ import {
   RotateOrganizationIntegrationCredentialInputSchema,
 } from "../integrations/organization-integration-credentials.js";
 import {
+  CreateOrganizationIntegrationGrantInputSchema,
+  OrganizationIntegrationGrantDecisionSchema,
+  OrganizationIntegrationGrantReferenceSchema,
+  OrganizationIntegrationGrantSchema,
+  OrganizationIntegrationGrantsReferenceSchema,
+  SimulateOrganizationIntegrationGrantInputSchema,
+  UpdateOrganizationIntegrationGrantInputSchema,
+} from "../integrations/organization-integration-grants.js";
+import {
   CreateOrganizationIntegrationInputSchema,
   OrganizationIntegrationReferenceSchema,
   OrganizationIntegrationResourceSchema,
@@ -211,6 +220,23 @@ export const spacesRpc = {
         status: oc
           .input(OrganizationIntegrationCredentialsReferenceSchema)
           .output(z.array(OrganizationIntegrationCredentialSchema)),
+      },
+      grants: {
+        list: oc
+          .input(OrganizationIntegrationGrantsReferenceSchema)
+          .output(z.array(OrganizationIntegrationGrantSchema)),
+        create: oc
+          .input(CreateOrganizationIntegrationGrantInputSchema)
+          .output(OrganizationIntegrationGrantSchema),
+        update: oc
+          .input(UpdateOrganizationIntegrationGrantInputSchema)
+          .output(OrganizationIntegrationGrantSchema),
+        remove: oc
+          .input(OrganizationIntegrationGrantReferenceSchema)
+          .output(z.object({ ok: z.literal(true) })),
+        simulate: oc
+          .input(SimulateOrganizationIntegrationGrantInputSchema)
+          .output(OrganizationIntegrationGrantDecisionSchema),
       },
     },
   },

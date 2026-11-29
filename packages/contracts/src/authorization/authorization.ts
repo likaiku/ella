@@ -32,6 +32,18 @@ export const AuthorizationPermissionKeySchema = z.enum([
   "tool:approve",
   "approval:decide",
   "audit:read",
+  "integration:read",
+  "integration:discover",
+  "integration:use",
+  "integration:manage",
+  "integration:share",
+  "integration:rotate",
+  "integration:revoke",
+  "integration_tool:discover",
+  "integration_tool:execute",
+  "integration_tool:execute_write",
+  "integration_tool:execute_external_send",
+  "integration_tool:execute_destructive",
 ]);
 export type AuthorizationPermissionKey = z.infer<typeof AuthorizationPermissionKeySchema>;
 

@@ -26,6 +26,18 @@ export function useAuthorizationLabels() {
     "tool:approve": t`Approve tools`,
     "approval:decide": t`Decide approvals`,
     "audit:read": t`Read audit log`,
+    "integration:read": t`Read integrations`,
+    "integration:discover": t`Discover integration tools`,
+    "integration:use": t`Use integrations`,
+    "integration:manage": t`Manage integrations`,
+    "integration:share": t`Share integrations`,
+    "integration:rotate": t`Rotate integration credentials`,
+    "integration:revoke": t`Revoke integration credentials`,
+    "integration_tool:discover": t`Discover integration tools`,
+    "integration_tool:execute": t`Run integration tools`,
+    "integration_tool:execute_write": t`Run integration tools that write`,
+    "integration_tool:execute_external_send": t`Run integration tools that send externally`,
+    "integration_tool:execute_destructive": t`Run destructive integration tools`,
   };
   const scopes: Record<AuthorizationScope, string> = {
     own: t`Own`,
