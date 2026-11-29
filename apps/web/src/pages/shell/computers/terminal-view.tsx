@@ -6,6 +6,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import { terminalSocketUrl } from "../../../lib/computers/terminal-socket";
+import { useEventListener } from "../../../lib/use-event-listener";
 
 /**
  * One shell, drawn by a terminal emulator and wired to the computer's PTY server through the
@@ -13,17 +14,20 @@ import { terminalSocketUrl } from "../../../lib/computers/terminal-socket";
  */
 export function TerminalView({ url, onReconnect }: { url: string; onReconnect: () => void }) {
   const { t } = useLingui();
-  const host = useRef<HTMLDivElement | null>(null);
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const terminal = useRef<Terminal | null>(null);
   const [disconnected, setDisconnected] = useState(false);
+  // The emulator draws its own caret, so a tap anywhere in the surface has to hand it focus.
+  useEventListener(host, "pointerdown", () => terminal.current?.focus());
 
   useEffect(() => {
-    const element = host.current;
+    if (!host) return;
     const target = terminalSocketUrl(url, window.location.href);
-    if (!element || !target) {
+    if (!target) {
       setDisconnected(true);
       return;
     }
-    const terminal = new Terminal({
+    const emulator = new Terminal({
       convertEol: false,
       cursorBlink: true,
       fontFamily: '"SFMono-Regular", Menlo, Consolas, monospace',
@@ -31,9 +35,10 @@ export function TerminalView({ url, onReconnect }: { url: string; onReconnect: (
       scrollback: 5_000,
     });
     const fit = new FitAddon();
-    terminal.loadAddon(fit);
-    terminal.open(element);
+    emulator.loadAddon(fit);
+    emulator.open(host);
     fit.fit();
+    terminal.current = emulator;
     const socket = new WebSocket(target, ["binary"]);
     socket.binaryType = "arraybuffer";
     const send = (frame: Uint8Array<ArrayBuffer>) => {
@@ -41,32 +46,30 @@ export function TerminalView({ url, onReconnect }: { url: string; onReconnect: (
     };
     socket.onopen = () => {
       setDisconnected(false);
-      send(encodeTerminalResize(terminal.cols, terminal.rows));
-      terminal.focus();
+      send(encodeTerminalResize(emulator.cols, emulator.rows));
+      emulator.focus();
     };
-    socket.onmessage = (event) => terminal.write(new Uint8Array(event.data as ArrayBuffer));
+    socket.onmessage = (event) => emulator.write(new Uint8Array(event.data as ArrayBuffer));
     // What the shell printed stays: opening another one needs a fresh capability from the parent.
     socket.onclose = () => setDisconnected(true);
     socket.onerror = () => setDisconnected(true);
-    const keystrokes = terminal.onData((text) => send(encodeTerminalInput(text)));
-    const resized = terminal.onResize(({ cols, rows }) => send(encodeTerminalResize(cols, rows)));
+    const keystrokes = emulator.onData((text) => send(encodeTerminalInput(text)));
+    const resized = emulator.onResize(({ cols, rows }) => send(encodeTerminalResize(cols, rows)));
     const observer = new ResizeObserver(() => fit.fit());
-    observer.observe(element);
-    const focus = () => terminal.focus();
-    element.addEventListener("pointerdown", focus);
+    observer.observe(host);
     return () => {
-      element.removeEventListener("pointerdown", focus);
+      terminal.current = null;
       observer.disconnect();
       keystrokes.dispose();
       resized.dispose();
       socket.close();
-      terminal.dispose();
+      emulator.dispose();
     };
-  }, [url]);
+  }, [url, host]);
 
   return (
     <div className="relative h-full w-full bg-background" data-testid="computer-terminal">
-      <div ref={host} className="h-full w-full px-2 pt-2" />
+      <div ref={setHost} className="h-full w-full px-2 pt-2" />
       {disconnected ? (
         <div
           role="status"

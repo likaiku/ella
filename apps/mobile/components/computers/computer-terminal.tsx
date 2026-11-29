@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -15,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { keepTerminalTail, splitTerminalChunk } from "../../lib/computers/plain-terminal";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
+import { EllaInput } from "../ui/beui/ella-input";
 
 /** Keys a phone keyboard cannot send, as the bytes a shell reads them as. */
 const SHELL_KEYS = [
@@ -123,7 +123,7 @@ export function ComputerTerminal({ url, onReconnect }: { url: string; onReconnec
           </ScrollView>
           <View style={[styles.inputRow, { borderColor: tokens.border }]}>
             <Text style={{ color: tokens.mutedForeground }}>$</Text>
-            <TextInput
+            <EllaInput
               value={command}
               onChangeText={setCommand}
               onSubmitEditing={() => {
@@ -137,7 +137,8 @@ export function ComputerTerminal({ url, onReconnect }: { url: string; onReconnec
               spellCheck={false}
               returnKeyType="send"
               submitBehavior="submit"
-              style={[styles.input, { color: tokens.foreground }]}
+              containerStyle={{ flex: 1 }}
+              style={styles.input}
             />
           </View>
         </>
@@ -202,6 +203,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  input: { flex: 1, fontSize: 14, paddingVertical: 4 },
+  input: { fontSize: 14 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 16 },
 });
