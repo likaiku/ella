@@ -30,6 +30,15 @@ import {
   UpdateOrganizationIntegrationGrantInputSchema,
 } from "../integrations/organization-integration-grants.js";
 import {
+  AssignOrganizationIntegrationMcpBotInputSchema,
+  ConfigureOrganizationIntegrationMcpServerInputSchema,
+  OrganizationIntegrationMcpAssignmentSchema,
+  OrganizationIntegrationMcpBotReferenceSchema,
+  OrganizationIntegrationMcpReferenceSchema,
+  OrganizationIntegrationMcpServerSchema,
+  UpdateOrganizationIntegrationMcpServerInputSchema,
+} from "../integrations/organization-integration-mcp-servers.js";
+import {
   CreateOrganizationIntegrationInputSchema,
   OrganizationIntegrationReferenceSchema,
   OrganizationIntegrationResourceSchema,
@@ -220,6 +229,26 @@ export const spacesRpc = {
         status: oc
           .input(OrganizationIntegrationCredentialsReferenceSchema)
           .output(z.array(OrganizationIntegrationCredentialSchema)),
+      },
+      mcpServers: {
+        list: oc
+          .input(z.object({ organizationId: Id }))
+          .output(z.array(OrganizationIntegrationMcpServerSchema)),
+        configure: oc
+          .input(ConfigureOrganizationIntegrationMcpServerInputSchema)
+          .output(OrganizationIntegrationMcpServerSchema),
+        update: oc
+          .input(UpdateOrganizationIntegrationMcpServerInputSchema)
+          .output(OrganizationIntegrationMcpServerSchema),
+        remove: oc
+          .input(OrganizationIntegrationMcpReferenceSchema)
+          .output(z.object({ ok: z.literal(true) })),
+        assign: oc
+          .input(AssignOrganizationIntegrationMcpBotInputSchema)
+          .output(OrganizationIntegrationMcpAssignmentSchema),
+        unassign: oc
+          .input(OrganizationIntegrationMcpBotReferenceSchema)
+          .output(z.object({ ok: z.literal(true) })),
       },
       grants: {
         list: oc

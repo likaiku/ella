@@ -75,7 +75,12 @@ export function mcpRoutes(ctx: RouterContext) {
             select: { id: true },
           }),
           tx.mcpServer.findFirst({
-            where: { id: input.serverId, ...availableInSpace(actor), enabled: true },
+            where: {
+              id: input.serverId,
+              integrationId: null,
+              ...availableInSpace(actor),
+              enabled: true,
+            },
             select: { id: true },
           }),
         ]);
@@ -153,7 +158,7 @@ export function mcpRoutes(ctx: RouterContext) {
       servers: {
         list: authed.mcp.servers.list.handler(async ({ context }) => {
           const rows = await deps.prisma.mcpServer.findMany({
-            where: availableInSpace(context.actor),
+            where: { integrationId: null, ...availableInSpace(context.actor) },
             include: { availableIn: AVAILABILITY_SELECT },
             orderBy: [{ name: "asc" }, { createdAt: "asc" }],
           });
@@ -211,7 +216,12 @@ export function mcpRoutes(ctx: RouterContext) {
                 // Two connects to the same new address share one server.
                 await lockOwner(tx, actor.userId, "mcp-connect");
                 const rows = await tx.mcpServer.findMany({
-                  where: { ...availableInSpace(actor), enabled: true, endpoint: { not: null } },
+                  where: {
+                    integrationId: null,
+                    ...availableInSpace(actor),
+                    enabled: true,
+                    endpoint: { not: null },
+                  },
                   include: { availableIn: AVAILABILITY_SELECT },
                   orderBy: { createdAt: "asc" },
                 });
@@ -246,6 +256,7 @@ export function mcpRoutes(ctx: RouterContext) {
               const existing = await tx.mcpServer.findFirst({
                 where: {
                   id: input.id,
+                  integrationId: null,
                   ...availableInSpace(context.actor),
                 },
               });
@@ -339,6 +350,7 @@ export function mcpRoutes(ctx: RouterContext) {
                   const current = await tx.mcpServer.findFirst({
                     where: {
                       id: input.id,
+                      integrationId: null,
                       ...availableInSpace(context.actor),
                     },
                   });
@@ -434,7 +446,7 @@ export function mcpRoutes(ctx: RouterContext) {
           throw new ORPCError("CONFLICT", { message: "MCP credentials changed; retry" });
         }),
         test: authed.mcp.servers.test.handler(async ({ context, input }) => {
-          const scope = { id: input.id, ...availableInSpace(context.actor) };
+          const scope = { id: input.id, integrationId: null, ...availableInSpace(context.actor) };
           const server = await deps.prisma.mcpServer.findFirst({ where: scope });
           if (!server) throw new IsolationError();
           const oauth = await mcpOAuth.summaryFor(server, context.actor);
@@ -463,7 +475,7 @@ export function mcpRoutes(ctx: RouterContext) {
           const owner = { spaceId: context.actor.spaceId, userId: context.actor.userId };
           const { server, assignments, seqs } = await deps.prisma.$transaction(async (tx) => {
             const existing = await tx.mcpServer.findFirst({
-              where: { id: input.id, ...availableInSpace(context.actor) },
+              where: { id: input.id, integrationId: null, ...availableInSpace(context.actor) },
               select: { id: true },
             });
             if (!existing) throw new IsolationError();
@@ -525,6 +537,7 @@ export function mcpRoutes(ctx: RouterContext) {
           const server = await deps.prisma.mcpServer.findFirst({
             where: {
               id: input.id,
+              integrationId: null,
               ...availableInSpace(context.actor),
             },
             select: { id: true, secretId: true },
@@ -547,7 +560,7 @@ export function mcpRoutes(ctx: RouterContext) {
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
               bot: { archivedAt: null },
-              server: availableInSpace(context.actor),
+              server: { integrationId: null, ...availableInSpace(context.actor) },
             },
             orderBy: { createdAt: "asc" },
           });
@@ -567,7 +580,7 @@ export function mcpRoutes(ctx: RouterContext) {
               botId: bot.id,
               spaceId: context.actor.spaceId,
               userId: context.actor.userId,
-              server: availableInSpace(context.actor),
+              server: { integrationId: null, ...availableInSpace(context.actor) },
             },
             orderBy: { createdAt: "asc" },
           });
@@ -601,6 +614,7 @@ export function mcpRoutes(ctx: RouterContext) {
             const servers = await tx.mcpServer.findMany({
               where: {
                 id: { in: input.assignments.map((assignment) => assignment.serverId) },
+                integrationId: null,
                 ...availableInSpace(context.actor),
               },
               select: { id: true },
@@ -683,7 +697,12 @@ export function mcpRoutes(ctx: RouterContext) {
           // The account is connected now: check the server so it shows ok/error.
           void (async () => {
             const server = await deps.prisma.mcpServer.findFirst({
-              where: { id: serverId, revision, ...availableInSpace(context.actor) },
+              where: {
+                id: serverId,
+                revision,
+                integrationId: null,
+                ...availableInSpace(context.actor),
+              },
             });
             if (server)
               await beginMcpProbe(

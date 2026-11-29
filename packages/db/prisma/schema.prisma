@@ -2012,6 +2012,7 @@ model OrganizationIntegrationResource {
   updatedAt        DateTime                     @updatedAt
   credentials      OrganizationIntegrationCredential[]
   grants           OrganizationIntegrationGrant[]
+  mcpServers       McpServer[]
 
   @@unique([id, organizationId])
   @@index([organizationId, status])
@@ -2591,6 +2592,9 @@ model McpServer {
   secret        Secret?           @relation(fields: [secretId], references: [id], onDelete: SetNull)
   installId     String?
   install       CapabilityInstall? @relation(fields: [installId], references: [id], onDelete: Cascade)
+  /// The enterprise integration this server belongs to; its credential is the organization's.
+  integrationId   String?            @unique
+  integration     OrganizationIntegrationResource? @relation(fields: [integrationId], references: [id], onDelete: Cascade)
   enabled       Boolean           @default(true)
   /// Tool results from this server stay whole. A result that cannot fit fails the turn.
   verbatimResults Boolean         @default(false)

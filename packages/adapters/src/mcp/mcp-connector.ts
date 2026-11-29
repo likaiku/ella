@@ -18,7 +18,11 @@ import {
   resolveMcpOAuthFileTemplate,
 } from "@ella/contracts";
 import type { McpServer, PrismaClient, ThreadEvents } from "@ella/db";
-import { availableInSpace, itemSecretIn } from "@ella/db";
+import {
+  availableInSpace,
+  itemSecretIn,
+  resolveOrganizationIntegrationGrantForSubject,
+} from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { sanitizedError } from "@ella/logging/monitoring";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -77,6 +81,7 @@ import type { McpServerHealthUpdate } from "./mcp-server-health.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { mcpToolAllowed } from "./mcp-tool-permissions.js";
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
+import { organizationCredentialMaterial } from "./organization-credential.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { ConnectorRedirectError, isMcpSessionGoneError, mcpToolFields } from "./remote-mcp.js";
 
@@ -379,6 +384,18 @@ async function closeEntry(entry: { session: McpSession; credentialDir?: string }
   );
 }
 
+/**
+ * Sessions are only valid for the identity they connected as. An organization server
+ * also names its integration, so a personal row and a shared row that happen to share an
+ * id can never address one session.
+ */
+export function mcpSessionKey(
+  server: { id: string; integrationId?: string | null },
+  context: { spaceId: string; userId: string },
+): string {
+  return `${server.id} ${server.integrationId ?? "personal"} ${context.spaceId} ${context.userId}`;
+}
+
 export class McpConnector implements ConnectorProvider {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly connecting = new Map<string, PendingSession>();
@@ -393,6 +410,8 @@ export class McpConnector implements ConnectorProvider {
   >();
   /** Session keys whose npx package is being installed right now. */
   private readonly installing = new Set<string>();
+  /** Organization grant decisions, one set per run so discovery does not re-resolve them. */
+  private readonly organizationAccessByRun = new WeakMap<AbortSignal, Map<string, boolean>>();
   private reaper?: ReturnType<typeof setInterval>;
   private resolvedPackagesRoot?: string;
   private readonly inFlight = new WeakMap<McpSession, number>();
@@ -491,8 +510,8 @@ export class McpConnector implements ConnectorProvider {
     refresh: (serverId: string, slug: string) => boolean = () => false,
   ): Promise<ConnectorTool[]> {
     if (!context.botId) return [];
-    const usable = { enabled: true, ...availableInSpace(context) };
-    const [assigned, shared] = await Promise.all([
+    const usable = { enabled: true, integrationId: null, ...availableInSpace(context) };
+    const [assigned, shared, organizationAssigned] = await Promise.all([
       this.prisma.botMcpServer.findMany({
         where: {
           botId: context.botId,
@@ -506,8 +525,32 @@ export class McpConnector implements ConnectorProvider {
       this.prisma.mcpServer.findMany({
         where: { ...usable, allBots: true, assignments: { none: { botId: context.botId } } },
       }),
+      // Organization servers reach every member of the organization, so the assignment
+      // is matched by agent and space, and the organization grant decides the rest.
+      this.prisma.botMcpServer.findMany({
+        where: {
+          botId: context.botId,
+          spaceId: context.spaceId,
+          server: { enabled: true, integrationId: { not: null } },
+        },
+        include: {
+          server: { include: { integration: { select: { organizationId: true } } } },
+        },
+      }),
     ]);
-    const assignments = [...assigned, ...shared.map(sharedAssignment)];
+    const permitted = await Promise.all(
+      organizationAssigned.map((assignment) => {
+        const organizationId = assignment.server.integration?.organizationId;
+        return organizationId
+          ? this.organizationAccess(assignment.server, organizationId, context)
+          : false;
+      }),
+    );
+    const assignments = [
+      ...assigned,
+      ...shared.map(sharedAssignment),
+      ...organizationAssigned.filter((_, index) => permitted[index]),
+    ];
     const groups = await Promise.all(
       assignments.map(async (assignment): Promise<ConnectorTool[]> => {
         const startedAt = Date.now();
@@ -688,8 +731,8 @@ export class McpConnector implements ConnectorProvider {
   }
 
   private async currentAssignment(serverId: string, context: AdapterContext) {
-    const usable = { enabled: true, ...availableInSpace(context) };
-    return (
+    const usable = { enabled: true, integrationId: null, ...availableInSpace(context) };
+    const personal =
       (await this.prisma.botMcpServer.findFirst({
         where: {
           botId: context.botId,
@@ -702,8 +745,27 @@ export class McpConnector implements ConnectorProvider {
       })) ??
       (await this.prisma.mcpServer
         .findFirst({ where: { ...usable, id: serverId, allBots: true } })
-        .then((server) => (server ? sharedAssignment(server) : null)))
-    );
+        .then((server) => (server ? sharedAssignment(server) : null)));
+    if (personal) return personal;
+    const organizationAssigned = await this.prisma.botMcpServer.findFirst({
+      where: {
+        botId: context.botId,
+        serverId,
+        spaceId: context.spaceId,
+        server: { enabled: true, integrationId: { not: null } },
+      },
+      include: {
+        server: { include: { integration: { select: { organizationId: true } } } },
+      },
+    });
+    const organizationId = organizationAssigned?.server.integration?.organizationId;
+    if (
+      organizationAssigned &&
+      organizationId &&
+      (await this.organizationAccess(organizationAssigned.server, organizationId, context))
+    )
+      return organizationAssigned;
+    return null;
   }
 
   private async assertCurrentAssignment(
@@ -944,9 +1006,41 @@ export class McpConnector implements ConnectorProvider {
   }
 
   private sessionKey(server: McpServer, context: AdapterContext): string {
-    // Identity headers are applied once, at connect time, so a session is only
-    // valid for the identity it connected as. The key has to carry that identity.
-    return `${server.id} ${context.spaceId} ${context.userId}`;
+    return mcpSessionKey(server, context);
+  }
+
+  /**
+   * Whether this run's agent may reach an organization server. Grants are resolved once
+   * per run: a revoked grant takes effect on the next run and on every new connection.
+   */
+  private async organizationAccess(
+    server: McpServer,
+    organizationId: string,
+    context: AdapterContext,
+  ): Promise<boolean> {
+    if (!context.botId || !server.integrationId) return false;
+    const key = `${server.integrationId} ${context.botId} ${context.spaceId} ${context.userId}`;
+    const known = this.organizationAccessByRun.get(context.signal)?.get(key);
+    if (known !== undefined) return known;
+    let allowed = false;
+    try {
+      const decision = await resolveOrganizationIntegrationGrantForSubject(this.prisma, {
+        organizationId,
+        integrationId: server.integrationId,
+        userId: context.userId,
+        spaceId: context.spaceId,
+        agentId: context.botId,
+      });
+      allowed = decision.allowed;
+    } catch {
+      // Not a member of that organization, or authorization could not be resolved: deny.
+      getLogger().warn("mcp organization grant check failed", { "connector.id": server.id });
+    }
+    const decisions =
+      this.organizationAccessByRun.get(context.signal) ?? new Map<string, boolean>();
+    this.organizationAccessByRun.set(context.signal, decisions);
+    decisions.set(key, allowed);
+    return allowed;
   }
 
   /** Stop stdio processes nobody used for `idleMs`. Returns how many were stopped. */
@@ -1001,6 +1095,18 @@ export class McpConnector implements ConnectorProvider {
    * The request never ran there, so it is sent once more on a fresh session instead of failing.
    * While `use` runs, the session counts as active so the idle reaper leaves it alone.
    */
+  /** The row fields a retried connection re-reads; an organization row is visible by organization. */
+  private currentCredentialWhere(server: McpServer, context: AdapterContext) {
+    return server.integrationId
+      ? { id: server.id, revision: server.revision }
+      : {
+          id: server.id,
+          revision: server.revision,
+          integrationId: null,
+          ...availableInSpace(context),
+        };
+  }
+
   private async withSession<T>(
     server: McpServer,
     context: AdapterContext,
@@ -1017,12 +1123,13 @@ export class McpConnector implements ConnectorProvider {
           // A further rotation may have happened before this connection registered its ref.
           // Verify the adopted record once; a mismatch exhausts the existing retry budget.
           const current = await this.prisma.mcpServer.findFirst({
-            where: { id: server.id, revision: server.revision, ...availableInSpace(context) },
-            select: { secretId: true },
+            where: this.currentCredentialWhere(server, context),
+            select: { secretId: true, integrationId: true },
           });
           if (
             !current ||
-            (current.secretId ?? undefined) !== this.sessions.get(sessionKey)?.recordId
+            (current.integrationId === null &&
+              (current.secretId ?? undefined) !== this.sessions.get(sessionKey)?.recordId)
           ) {
             await this.evict(sessionKey);
             throw new McpSecretChangedError();
@@ -1037,7 +1144,7 @@ export class McpConnector implements ConnectorProvider {
         // Cleanup may leave the old secret row readable after the server moved on.
         // Retry from its current pointer, rather than reconnecting with that old row.
         const current = await this.prisma.mcpServer.findFirst({
-          where: { id: server.id, revision: server.revision, ...availableInSpace(context) },
+          where: this.currentCredentialWhere(server, context),
           select: { secretId: true },
         });
         if (!current) throw error;
@@ -1087,11 +1194,12 @@ export class McpConnector implements ConnectorProvider {
         await this.evict(sessionKey);
       // Every credential write stores a new record without bumping the revision, so a
       // different record means another process (an API or worker) changed the grant.
-      else if ((server.secretId ?? undefined) !== existing.recordId) await this.evict(sessionKey);
-      else if (existing.ref && server.secretId) {
+      else if (server.secretId && server.secretId !== existing.recordId)
+        await this.evict(sessionKey);
+      else if (existing.ref && existing.recordId) {
         try {
           const plaintext = await this.secrets.load(existing.ref, {
-            recordId: existing.recordId ?? server.secretId,
+            recordId: existing.recordId,
             signal: context.signal,
           });
           if (credentialDigest(plaintext) !== existing.digest) await this.evict(sessionKey);
@@ -1197,6 +1305,21 @@ export class McpConnector implements ConnectorProvider {
     let material: OAuthMaterial | undefined;
     // What the process was handed; its stderr can echo any of it.
     try {
+      // An organization server never holds a personal secret; it reads the active
+      // credential of its integration, which the E2 lifecycle rotates and revokes.
+      const organizationCredential = server.integrationId
+        ? await this.prisma.organizationIntegrationCredential.findFirst({
+            where: {
+              integrationId: server.integrationId,
+              status: "active",
+              ciphertext: { not: null },
+            },
+            orderBy: { version: "desc" },
+            select: { id: true, ciphertext: true },
+          })
+        : null;
+      if (server.integrationId && !organizationCredential?.ciphertext)
+        throw new McpConnectFailure("This integration has no active credential", "reconnect");
       let secret = server.secretId
         ? await this.prisma.secret.findFirst({
             where: { id: server.secretId, ...itemSecretIn(context) },
@@ -1219,17 +1342,27 @@ export class McpConnector implements ConnectorProvider {
         }
         if (!secret) throw new McpSecretChangedError(true);
       }
-      let ref = secret?.ciphertext;
-      let recordId = secret?.id;
-      if (secret) onRef(secret.ciphertext, secret.id);
-      const plaintext = secret
-        ? await this.secrets.load(secret.ciphertext, {
-            recordId: secret.id,
+      const credential = secret
+        ? { ref: secret.ciphertext, recordId: secret.id }
+        : organizationCredential?.ciphertext
+          ? { ref: organizationCredential.ciphertext, recordId: organizationCredential.id }
+          : undefined;
+      let ref = credential?.ref;
+      let recordId = credential?.recordId;
+      if (credential) onRef(credential.ref, credential.recordId);
+      const plaintext = credential
+        ? await this.secrets.load(credential.ref, {
+            recordId: credential.recordId,
             signal: context.signal,
           })
         : undefined;
       let digest = plaintext === undefined ? undefined : credentialDigest(plaintext);
-      material = plaintext === undefined ? {} : (JSON.parse(plaintext) as OAuthMaterial);
+      material =
+        plaintext === undefined
+          ? {}
+          : organizationCredential
+            ? organizationCredentialMaterial(plaintext)
+            : (JSON.parse(plaintext) as OAuthMaterial);
       const loaded = { material, ...(secret ? { secretId: secret.id } : {}) };
       // Rows saved before arguments moved into the secret still hold them in plaintext.
       const args = material.args ?? (Array.isArray(server.args) ? server.args.map(String) : []);

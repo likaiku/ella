@@ -1,16 +1,24 @@
 import { ClientError } from "@ella/core";
 import {
+  assignOrganizationIntegrationMcpBot,
+  configureOrganizationIntegrationMcpServer,
   createOrganizationIntegration,
   createOrganizationIntegrationGrant,
   disableOrganizationIntegration,
   listOrganizationIntegrationGrants,
+  listOrganizationIntegrationMcpServers,
   listOrganizationIntegrations,
   removeOrganizationIntegration,
   removeOrganizationIntegrationGrant,
+  removeOrganizationIntegrationMcpServer,
   simulateOrganizationIntegrationGrant,
+  unassignOrganizationIntegrationMcpBot,
   updateOrganizationIntegration,
   updateOrganizationIntegrationGrant,
+  updateOrganizationIntegrationMcpServer,
 } from "@ella/db";
+import { bestEffort } from "@ella/logging";
+import { assertMcpRemoteEndpoint } from "../integrations/mcp-servers.js";
 import {
   beginEnterpriseCredential,
   completeEnterpriseCredential,
@@ -37,6 +45,23 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
       spaceId: context.actor.spaceId,
       organizationId,
     };
+  }
+
+  /** Check an organization server in the background, the way a personal save does. */
+  async function probeOrganizationMcpServer(
+    ctx: RouterContext,
+    scoped: { userId: string; spaceId: string; organizationId: string },
+    integrationId: string,
+  ): Promise<void> {
+    if (!ctx.deps.mcp) return;
+    const server = await ctx.deps.prisma.mcpServer.findFirst({
+      where: { integrationId, integration: { organizationId: scoped.organizationId } },
+    });
+    if (!server) return;
+    await bestEffort(
+      "organization mcp probe",
+      ctx.deps.mcp.probe(server, { spaceId: scoped.spaceId, userId: scoped.userId }),
+    );
   }
 
   return {
@@ -81,6 +106,76 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
         ),
         status: authed.organizations.integrations.credentials.status.handler(({ context, input }) =>
           listEnterpriseCredentials(ctx.deps, actor(context, input.organizationId), input),
+        ),
+      },
+      mcpServers: {
+        list: authed.organizations.integrations.mcpServers.list.handler(({ context, input }) =>
+          listOrganizationIntegrationMcpServers(
+            ctx.deps.prisma,
+            actor(context, input.organizationId),
+          ),
+        ),
+        configure: authed.organizations.integrations.mcpServers.configure.handler(
+          async ({ context, input }) => {
+            const scoped = actor(context, input.organizationId);
+            await assertMcpRemoteEndpoint(input.endpoint, deps);
+            const server = await configureOrganizationIntegrationMcpServer(
+              ctx.deps.prisma,
+              scoped,
+              input,
+            );
+            void deps.events?.publishOrganizationChange?.(input.organizationId);
+            void probeOrganizationMcpServer(ctx, scoped, input.integrationId);
+            return server;
+          },
+        ),
+        update: authed.organizations.integrations.mcpServers.update.handler(
+          async ({ context, input }) => {
+            const scoped = actor(context, input.organizationId);
+            if (input.endpoint !== undefined) await assertMcpRemoteEndpoint(input.endpoint, deps);
+            const server = await updateOrganizationIntegrationMcpServer(
+              ctx.deps.prisma,
+              scoped,
+              input,
+            );
+            void deps.events?.publishOrganizationChange?.(input.organizationId);
+            if (input.endpoint !== undefined)
+              void probeOrganizationMcpServer(ctx, scoped, input.integrationId);
+            return server;
+          },
+        ),
+        remove: authed.organizations.integrations.mcpServers.remove.handler(
+          async ({ context, input }) => {
+            await removeOrganizationIntegrationMcpServer(
+              ctx.deps.prisma,
+              actor(context, input.organizationId),
+              input,
+            );
+            void deps.events?.publishOrganizationChange?.(input.organizationId);
+            return { ok: true as const };
+          },
+        ),
+        assign: authed.organizations.integrations.mcpServers.assign.handler(
+          async ({ context, input }) => {
+            const assignment = await assignOrganizationIntegrationMcpBot(
+              ctx.deps.prisma,
+              actor(context, input.organizationId),
+              input,
+            );
+            void deps.events?.publishOrganizationChange?.(input.organizationId);
+            return assignment;
+          },
+        ),
+        unassign: authed.organizations.integrations.mcpServers.unassign.handler(
+          async ({ context, input }) => {
+            await unassignOrganizationIntegrationMcpBot(
+              ctx.deps.prisma,
+              actor(context, input.organizationId),
+              input,
+            );
+            void deps.events?.publishOrganizationChange?.(input.organizationId);
+            return { ok: true as const };
+          },
         ),
       },
       grants: {
