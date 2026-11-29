@@ -486,10 +486,13 @@ model Organization {
   logo         String?
   createdAt    DateTime
   metadata     String?
-  members      Member[]
-  invitations  Invitation[]
-  spaces       Space[]
-  billing      BillingAccount?
+  members                  Member[]
+  invitations              Invitation[]
+  spaces                   Space[]
+  authorizationRoles       AuthorizationRole[]
+  authorizationDepartments AuthorizationDepartment[]
+  authorizationPolicyState AuthorizationPolicyState?
+  billing                  BillingAccount?
   modelCredits ModelCreditAccount?
   computerAllowanceGrants ComputerAllowanceGrant[]
   referralCode ReferralCode?
@@ -667,8 +670,10 @@ model Member {
   userId           String
   user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   role             String
-  createdAt        DateTime
-  spaceMemberships SpaceMember[]
+  createdAt               DateTime
+  spaceMemberships       SpaceMember[]
+  authorizationRoles     AuthorizationMemberRole[]
+  authorizationDepartments AuthorizationMemberDepartment[]
 
   @@unique([organizationId, userId])
   @@unique([id, organizationId])
@@ -1474,6 +1479,7 @@ model Run {
   // The prompt and history replay version the run's latest attempt used, to compare outcomes across releases.
   promptVersion        String?
   policySnapshot       Json?
+  authorizationSnapshot Json?
   sandboxPolicySnapshot Json?
   error                String?
   leaseOwner           String?
