@@ -46,6 +46,11 @@ import {
   settleReleasedTakeoverCards,
 } from "./thread-takeover.js";
 
+vi.mock("../account/audit-events.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../account/audit-events.js")>()),
+  recordAuditEventInTransaction: vi.fn(async () => undefined),
+}));
+
 vi.mock("../runs/run-authorization.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../runs/run-authorization.js")>()),
   authorizeApprovalDecision: vi.fn(async () => undefined),
