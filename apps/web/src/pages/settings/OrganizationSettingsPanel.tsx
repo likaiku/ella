@@ -19,6 +19,7 @@ import { useEffect, useId, useState } from "react";
 import { AuditLog } from "../../components/audit/AuditLog";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
+import { OrganizationAuthorizationSettings } from "../../components/spaces/OrganizationAuthorizationSettings";
 import { OrganizationMembersSettings } from "../../components/spaces/OrganizationMembersSettings";
 import { useQueryUserId, useSave } from "../../lib/query/query";
 import { clearSpaceSelection, rpc, selectSpace } from "../../lib/query/rpc";
@@ -26,7 +27,14 @@ import { errorText } from "../../lib/query/user-error";
 import type { Organization } from "../../lib/spaces/organizations";
 import { organizationsQuery, useOrganizations } from "../../lib/spaces/organizations";
 
-export type OrganizationPage = "main" | "members" | "log";
+export type OrganizationPage =
+  | "main"
+  | "members"
+  | "authorization"
+  | "roles"
+  | "departments"
+  | "access"
+  | "log";
 
 /** The organization the app is showing: its name, its members and, for its owner, renaming. */
 export function OrganizationSettingsPanel({
@@ -162,6 +170,16 @@ function OrganizationSettings({
       />
     );
 
+  if (["authorization", "roles", "departments", "access"].includes(page))
+    return (
+      <OrganizationAuthorizationSettings
+        organization={organization}
+        page={page === "authorization" ? "main" : page}
+        onPageChange={onPageChange}
+        onBack={() => onPageChange(page === "authorization" ? "main" : "authorization")}
+      />
+    );
+
   // Alone in it, its owner is offered to invite someone instead of a count of one.
   const inviteFirst = organization.memberCount === 1 && canManageOrganizationMembers(organization);
   return (
@@ -225,6 +243,19 @@ function OrganizationSettings({
             <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
           </span>
         </Button>
+        {organization.canManage ? (
+          <Button
+            variant="ghost"
+            size="lg"
+            className="w-full justify-between gap-4 rounded-t-xl border-t border-border px-4 py-0 text-start"
+            onClick={() => onPageChange("authorization")}
+          >
+            <span className="text-body text-foreground">
+              <Trans>Roles and departments</Trans>
+            </span>
+            <ChevronRight aria-hidden="true" className="size-4 rtl:rotate-180" />
+          </Button>
+        ) : null}
       </SettingsGroup>
     </div>
   );

@@ -172,6 +172,22 @@ export default function OrganizationSettings() {
             }
           />
         </SettingsGroup>
+        {current.canManage ? (
+          <SettingsGroup>
+            <SettingsRow
+              key="authorization"
+              accessibilityRole="button"
+              title={t`Roles and departments`}
+              chevron="right"
+              onPress={() =>
+                router.push({
+                  pathname: "/organization-authorization",
+                  params: { organizationId: current.id },
+                })
+              }
+            />
+          </SettingsGroup>
+        ) : null}
         {canDelete ? (
           <SettingsGroup>
             <SettingsRow

@@ -1,5 +1,16 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import {
+  AssignAuthorizationDepartmentInputSchema,
+  AssignAuthorizationRoleInputSchema,
+  AuthorizationDepartmentSchema,
+  AuthorizationMemberSchema,
+  AuthorizationRoleSchema,
+  CreateAuthorizationDepartmentInputSchema,
+  CreateAuthorizationRoleInputSchema,
+  UpdateAuthorizationDepartmentInputSchema,
+  UpdateAuthorizationRoleInputSchema,
+} from "../authorization/authorization.js";
 import { Id } from "../ids.js";
 import { groupId } from "../rpc/inputs.js";
 import { SpaceSettingSchema } from "../settings-scope.js";
@@ -66,6 +77,49 @@ export const spacesRpc = {
   },
   organizations: {
     list: oc.output(OrganizationListSchema),
+    authorization: {
+      roles: {
+        list: oc.input(z.object({ organizationId: Id })).output(z.array(AuthorizationRoleSchema)),
+        create: oc
+          .input(CreateAuthorizationRoleInputSchema.extend({ organizationId: Id }))
+          .output(AuthorizationRoleSchema),
+        update: oc
+          .input(UpdateAuthorizationRoleInputSchema.extend({ organizationId: Id }))
+          .output(AuthorizationRoleSchema),
+        remove: oc
+          .input(z.object({ organizationId: Id, id: Id }))
+          .output(z.object({ ok: z.literal(true) })),
+      },
+      departments: {
+        list: oc
+          .input(z.object({ organizationId: Id }))
+          .output(z.array(AuthorizationDepartmentSchema)),
+        create: oc
+          .input(CreateAuthorizationDepartmentInputSchema.extend({ organizationId: Id }))
+          .output(AuthorizationDepartmentSchema),
+        update: oc
+          .input(UpdateAuthorizationDepartmentInputSchema.extend({ organizationId: Id }))
+          .output(AuthorizationDepartmentSchema),
+        remove: oc
+          .input(z.object({ organizationId: Id, id: Id }))
+          .output(z.object({ ok: z.literal(true) })),
+      },
+      members: {
+        list: oc.input(z.object({ organizationId: Id })).output(z.array(AuthorizationMemberSchema)),
+        assignRole: oc
+          .input(AssignAuthorizationRoleInputSchema.extend({ organizationId: Id }))
+          .output(AuthorizationMemberSchema),
+        unassignRole: oc
+          .input(AssignAuthorizationRoleInputSchema.extend({ organizationId: Id }))
+          .output(AuthorizationMemberSchema),
+        assignDepartment: oc
+          .input(AssignAuthorizationDepartmentInputSchema.extend({ organizationId: Id }))
+          .output(AuthorizationMemberSchema),
+        unassignDepartment: oc
+          .input(AssignAuthorizationDepartmentInputSchema.extend({ organizationId: Id }))
+          .output(AuthorizationMemberSchema),
+      },
+    },
     create: oc
       .input(z.object({ name: organizationName }))
       .output(z.object({ id: Id, name: z.string(), defaultSpaceId: Id })),

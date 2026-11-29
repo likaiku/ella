@@ -73,7 +73,7 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
   await settings.getByTestId("settings-nav-organization").click();
   const single = settings.getByTestId("organization-settings");
   await expect(single.getByLabel("Name")).toHaveValue("Personal");
-  await expect(single.getByRole("button")).toHaveText([/^Members/]);
+  await expect(single.getByRole("button")).toHaveText([/^Members/, /^Roles and departments/]);
   // The options menu is in the page header, next to the close button.
   await settings
     .getByTestId("settings-header")
@@ -240,6 +240,40 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
     "aria-current",
     "true",
   );
+});
+
+test("an organization owner creates a scoped role from organization settings", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `authorization-${Date.now()}@ella.test`, "password12", "Authorization Owner");
+  await completeOnboarding(page);
+
+  const settings = await openUserSettings(page, "organization");
+  await settings.getByRole("button", { name: "Roles and departments" }).click();
+  await expect(settings.getByRole("heading", { name: "Roles and departments" })).toBeVisible();
+  await captureScreenshot(page, testInfo, "organization-authorization");
+
+  await settings.getByRole("button", { name: /^Roles/ }).click();
+  await expect(settings.getByText("Admin", { exact: true })).toBeVisible();
+  await expect(settings.getByText("Built in", { exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "organization-roles");
+  await settings.getByRole("button", { name: "Add role" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add role" });
+  await dialog.getByLabel("Key").fill("support");
+  await dialog.getByLabel("Name").fill("Support");
+  await dialog.getByLabel("Permission").click();
+  await page.getByRole("option", { name: "Run bots" }).click();
+  await dialog.getByLabel("Scope").click();
+  await page.getByRole("option", { name: "Space", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add permission" }).click();
+  await expect(dialog.getByText("Run bots", { exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "organization-role-create");
+  await dialog.getByRole("button", { name: "Create role" }).click();
+
+  await expect(dialog).toHaveCount(0);
+  await expect(settings.getByText("Support", { exact: true })).toBeVisible();
+  await expect(settings.getByText("1 permissions", { exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "organization-role-created");
 });
 
 test("an organization owner opens the activity log from the organization menu", async ({

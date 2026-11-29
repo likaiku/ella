@@ -10,6 +10,7 @@ import {
   leaveDeletedOrganization,
   organizationSwitchActions,
   organizationSwitchEpoch,
+  refreshOrganizationReads,
   selectSpaceAcrossOrganizations,
   switchOrganization,
 } from "./organizations";
@@ -102,6 +103,23 @@ beforeEach(() => {
 });
 
 afterEach(() => unmountNavigator());
+
+it("refreshes open role, department and member assignment reads after an organization signal", async () => {
+  const procedures = [
+    "organizations/authorization/roles/list",
+    "organizations/authorization/departments/list",
+    "organizations/authorization/members/list",
+  ];
+  const keys = procedures.map((procedure) => [
+    "server:https://app.example.test",
+    "session:1",
+    procedure,
+    { organizationId: "org-work" },
+  ]);
+  for (const key of keys) queryClient.setQueryData(key, []);
+  await refreshOrganizationReads();
+  for (const key of keys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+});
 
 describe("switchOrganization", () => {
   it("remembers where it left, lands on the saved Space and forgets the old organization", async () => {

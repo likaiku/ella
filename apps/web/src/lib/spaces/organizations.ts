@@ -2,7 +2,13 @@ import type { OrganizationList } from "@ella/contracts";
 import { organizationLandingSpaceId, organizationOfSpace } from "@ella/core";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { queryClient, spaceQueries, useQueryUserId } from "../query/query";
-import { ORGANIZATION_SPACES_STORAGE_KEY, rpc, selectedSpaceId, selectSpace } from "../query/rpc";
+import {
+  ORGANIZATION_SPACES_STORAGE_KEY,
+  rpc,
+  rpcForSpace,
+  selectedSpaceId,
+  selectSpace,
+} from "../query/rpc";
 
 export type Organization = OrganizationList["organizations"][number];
 
@@ -117,6 +123,53 @@ export function switchOrganization(
     openSpaceChat ? "/app" : "/",
     openSpaceChat,
   );
+}
+
+export function authorizationRolesQuery(
+  userId: string | null,
+  organizationId: string,
+  spaceId: string,
+) {
+  return queryOptions({
+    queryKey: [`user:${userId ?? ""}`, ORGANIZATIONS_KEY, organizationId, "authorization", "roles"],
+    queryFn: () => rpcForSpace(spaceId).organizations.authorization.roles.list({ organizationId }),
+  });
+}
+
+export function authorizationDepartmentsQuery(
+  userId: string | null,
+  organizationId: string,
+  spaceId: string,
+) {
+  return queryOptions({
+    queryKey: [
+      `user:${userId ?? ""}`,
+      ORGANIZATIONS_KEY,
+      organizationId,
+      "authorization",
+      "departments",
+    ],
+    queryFn: () =>
+      rpcForSpace(spaceId).organizations.authorization.departments.list({ organizationId }),
+  });
+}
+
+export function authorizationMembersQuery(
+  userId: string | null,
+  organizationId: string,
+  spaceId: string,
+) {
+  return queryOptions({
+    queryKey: [
+      `user:${userId ?? ""}`,
+      ORGANIZATIONS_KEY,
+      organizationId,
+      "authorization",
+      "members",
+    ],
+    queryFn: () =>
+      rpcForSpace(spaceId).organizations.authorization.members.list({ organizationId }),
+  });
 }
 
 /** An organization's members and, for its owner and admins, pending invitations. */

@@ -142,6 +142,13 @@ export default function SettingsLayout() {
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />
+      <Stack.Screen
+        name="organization-authorization"
+        options={{
+          ...glassHeaderOptions(t`Roles and departments`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
       <Stack.Screen name="messaging" options={glassHeaderOptions(t`Messaging`)} />
       <Stack.Screen
         name="labs"

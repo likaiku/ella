@@ -149,6 +149,86 @@ it("enables Delete only once the organization's exact name is typed", async () =
   expect(onConfirm).toHaveBeenCalledOnce();
 });
 
+it("opens authorization settings for a manager, but not for a regular member", async () => {
+  const onPageChange = vi.fn();
+  const listed = {
+    organizations: [
+      {
+        id: "org-work",
+        name: "Work",
+        kind: "enterprise",
+        defaultSpaceId: "space-work",
+        spaceIds: ["space-work"],
+        canManage: true,
+        role: "admin",
+        memberCount: 1,
+      },
+    ],
+    activeOrganizationId: "org-work",
+  };
+  queryClient.clear();
+  organizations.list.mockResolvedValue(listed);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <QueryUserProvider value="user-a">
+          <SpaceRpcProvider spaceId="space-work">
+            <OrganizationSettingsPanel page="main" onPageChange={onPageChange} />
+          </SpaceRpcProvider>
+        </QueryUserProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  await act(flush);
+  const entry = [...container.querySelectorAll("button")].find(
+    (node) => node.textContent === "Roles and departments",
+  )!;
+  expect(entry).toBeTruthy();
+  await act(async () => entry.click());
+  expect(onPageChange).toHaveBeenCalledExactlyOnceWith("authorization");
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <QueryUserProvider value="user-a">
+          <SpaceRpcProvider spaceId="space-work">
+            <OrganizationSettingsPanel page="authorization" onPageChange={onPageChange} />
+          </SpaceRpcProvider>
+        </QueryUserProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  await act(flush);
+  expect(container.querySelector('[data-testid="settings-page-title"]')?.textContent).toBe(
+    "Roles and departments",
+  );
+  expect(container.textContent).toContain("Member access");
+
+  organizations.list.mockResolvedValue({
+    ...listed,
+    organizations: [{ ...listed.organizations[0]!, canManage: false, role: "member" }],
+  });
+  queryClient.clear();
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <QueryUserProvider value="user-a">
+          <SpaceRpcProvider spaceId="space-work">
+            <OrganizationSettingsPanel page="main" onPageChange={onPageChange} />
+          </SpaceRpcProvider>
+        </QueryUserProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  await act(flush);
+  expect(
+    [...container.querySelectorAll("button")].some(
+      (node) => node.textContent === "Roles and departments",
+    ),
+  ).toBe(false);
+});
+
 describe("renaming the organization", () => {
   const listed = (name: string) => ({
     organizations: [

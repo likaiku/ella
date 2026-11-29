@@ -46,6 +46,7 @@ const state = vi.hoisted(() => ({
   activeOrganization: undefined as ListedOrganization | undefined,
   refreshOrganizations: vi.fn(),
   leaveDeletedOrganization: vi.fn(),
+  push: vi.fn(),
 }));
 
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
@@ -75,7 +76,7 @@ vi.mock("../native/native", () => ({
 vi.mock("../api/roster-signals", () => ({ useLiveStream: () => {} }));
 vi.mock("expo-router", () => ({
   useIsFocused: () => true,
-  useRouter: () => ({}),
+  useRouter: () => ({ push: state.push }),
   useLocalSearchParams: () => ({ delete: "1" }),
 }));
 vi.mock("react-native-safe-area-context", () => ({
@@ -138,6 +139,7 @@ beforeEach(async () => {
   state.activeOrganization = undefined;
   state.refreshOrganizations.mockReset().mockResolvedValue(undefined);
   state.leaveDeletedOrganization.mockReset().mockResolvedValue(undefined);
+  state.push.mockReset();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -173,6 +175,19 @@ async function typeConfirmation() {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("opens roles and departments for a manager, but not for a regular member", async () => {
+  expect(button("Roles and departments")).toBeTruthy();
+  await act(async () => button("Roles and departments").click());
+  expect(state.push).toHaveBeenCalledExactlyOnceWith({
+    pathname: "/organization-authorization",
+    params: { organizationId: "org-work" },
+  });
+
+  state.activeOrganization = { ...work, role: "member", canManage: false };
+  await act(async () => root.render(<OrganizationSettings />));
+  expect(button("Roles and departments")).toBeUndefined();
+});
 
 it("holds the name while it saves, then reads the organizations again", async () => {
   const renaming = deferred<unknown>();
