@@ -323,6 +323,9 @@ importers:
       koffi:
         specifier: 3.3.7
         version: 3.3.7
+      ssh2:
+        specifier: 1.17.0
+        version: 1.17.0
     devDependencies:
       '@ella/adapters':
         specifier: workspace:*
@@ -336,6 +339,9 @@ importers:
       '@playwright/test':
         specifier: 1.64.1
         version: 1.64.1
+      '@types/ssh2':
+        specifier: 1.15.6
+        version: 1.15.6
       electron:
         specifier: 45.2.3
         version: 45.2.3(supports-color@8.1.1)
@@ -6783,8 +6789,8 @@ packages:
   '@types/ssh2@0.5.52':
     resolution: {integrity: sha512-lbLLlXxdCZOSJMCInKH2+9V/77ET2J6NPQHpFI0kda61Dd1KglJs+fPQBchizmzYSOJBgdTajhPqBO1xxLywvg==}
 
-  '@types/ssh2@1.15.5':
-    resolution: {integrity: sha512-N1ASjp/nXH3ovBHddRJpli4ozpk6UdDYIX4RJWFa9L1YKnzdhTlVmiGHm4DZnj/jLbqZpes4aeR30EFGQtvhQQ==}
+  '@types/ssh2@1.15.6':
+    resolution: {integrity: sha512-oGdxhBqcRTwSTKFm+9EiKzkNVYRLEFkcW44lhguvBalGJbWfGnDt/ezwSUZc+SF9m9bMc3VyklNAtp7zICjS5w==}
 
   '@types/stream-buffers@3.0.8':
     resolution: {integrity: sha512-J+7VaHKNvlNPJPEJXX/fKa9DZtR/xPMwuIbe+yNOwp1YB+ApUOBv2aUpEoBJEi8nJgbgs1x8e73ttg0r1rSUdw==}
@@ -20109,13 +20115,13 @@ snapshots:
   '@types/docker-modem@3.0.6':
     dependencies:
       '@types/node': 24.19.2
-      '@types/ssh2': 1.15.5
+      '@types/ssh2': 1.15.6
 
   '@types/dockerode@4.0.2':
     dependencies:
       '@types/docker-modem': 3.0.6
       '@types/node': 24.19.2
-      '@types/ssh2': 1.15.5
+      '@types/ssh2': 1.15.6
 
   '@types/estree-jsx@1.0.5':
     dependencies:
@@ -20260,7 +20266,7 @@ snapshots:
       '@types/node': 24.19.2
       '@types/ssh2-streams': 0.1.13
 
-  '@types/ssh2@1.15.5':
+  '@types/ssh2@1.15.6':
     dependencies:
       '@types/node': 18.19.130
 

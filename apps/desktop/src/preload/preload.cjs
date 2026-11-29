@@ -21,6 +21,12 @@ contextBridge.exposeInMainWorld("ellaDesktop", {
   badge: {
     set: (count) => ipcRenderer.invoke("desktop.badge.set", count),
   },
+  botServers: {
+    state: (botId) => ipcRenderer.invoke("desktop.botServers.state", botId),
+    connect: (botId, input) => ipcRenderer.invoke("desktop.botServers.connect", botId, input),
+    disconnect: (botId) => ipcRenderer.invoke("desktop.botServers.disconnect", botId),
+    refresh: (botId) => ipcRenderer.invoke("desktop.botServers.refresh", botId),
+  },
   computer: {
     managesHostChoice: true,
     requestAccess: () => ipcRenderer.invoke("desktop.computer.requestAccess"),

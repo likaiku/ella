@@ -49,6 +49,14 @@ Either way, the app asks **Allow bots to use this computer?** before access is g
 > With **Use this Mac**, bots can run commands without asking. Don't choose it for a server other
 > people use.
 
+## Connect a bot's own server
+
+A bot can keep the SSH details of a server you run, and its panel shows that server's CPU, memory,
+disk, load and uptime. Open the bot's details and use **Server**: enter the address, the username,
+and either a private key or a password. The first connection shows the server's host key
+fingerprint to check before trusting it. The credentials stay in this app's storage on this
+computer, so the browser and other devices never have them. This is only in the desktop app.
+
 ## Updates
 
 The app checks for updates and downloads them in the background. When one is ready, an

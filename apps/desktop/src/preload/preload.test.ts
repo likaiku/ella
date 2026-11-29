@@ -47,6 +47,7 @@ describe("desktop preload bridge", () => {
     expect(bridge.platform).toBe("linux");
     expect(Object.keys(bridge).sort()).toEqual([
       "badge",
+      "botServers",
       "clipboard",
       "computer",
       "device",
@@ -143,6 +144,29 @@ describe("desktop preload bridge", () => {
       "desktop.update.download",
       "desktop.update.install",
       "desktop.server.change",
+    ]);
+  });
+
+  it("forwards a bot's own server to the main process", async () => {
+    const { invoke, exposeInMainWorld } = runPreload("preload.cjs");
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, EllaDesktop];
+
+    const input = {
+      host: "web-1.example",
+      port: 22,
+      username: "deploy",
+      authMethod: "password" as const,
+    };
+    await bridge.botServers?.state("bot-a");
+    await bridge.botServers?.connect("bot-a", { ...input, password: "hunter2" });
+    await bridge.botServers?.refresh("bot-a");
+    await bridge.botServers?.disconnect("bot-a");
+
+    expect(invoke.mock.calls).toEqual([
+      ["desktop.botServers.state", "bot-a"],
+      ["desktop.botServers.connect", "bot-a", { ...input, password: "hunter2" }],
+      ["desktop.botServers.refresh", "bot-a"],
+      ["desktop.botServers.disconnect", "bot-a"],
     ]);
   });
 

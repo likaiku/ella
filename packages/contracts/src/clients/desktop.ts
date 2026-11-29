@@ -98,6 +98,72 @@ export function isDesktopMenuCommand(value: unknown): value is DesktopMenuComman
   return (DESKTOP_MENU_COMMANDS as readonly unknown[]).includes(value);
 }
 
+/** How a bot's own server is reached. The secret behind it never comes back from the app. */
+export type BotServerAuthMethod = "key" | "password";
+
+/** What the page asks the app to connect with. Secrets travel one way and are never returned. */
+export interface BotServerConnectInput {
+  host: string;
+  port: number;
+  username: string;
+  authMethod: BotServerAuthMethod;
+  /** The private key itself, in OpenSSH or PEM form. */
+  privateKey?: string;
+  /** The key's passphrase, when it has one. */
+  passphrase?: string;
+  password?: string;
+  /**
+   * The host key fingerprint the person approved, in `SHA256:…` form. Without it a first
+   * connection reports the fingerprint instead of sending any secret to a host it cannot prove.
+   */
+  fingerprint?: string;
+}
+
+/** A saved connection, without its secret. */
+export interface BotServerConfig {
+  host: string;
+  port: number;
+  username: string;
+  authMethod: BotServerAuthMethod;
+  /** The host key the person trusted for this server. */
+  fingerprint: string;
+  savedAt: string;
+}
+
+/** One reading of a server's resources; anything the server could not answer stays null. */
+export interface BotServerMetrics {
+  checkedAt: string;
+  host: string | null;
+  os: string | null;
+  kernel: string | null;
+  cpuCores: number | null;
+  /** Busy share of all cores, sampled over a fraction of a second. */
+  cpuPercent: number | null;
+  memoryUsedBytes: number | null;
+  memoryTotalBytes: number | null;
+  diskUsedBytes: number | null;
+  diskTotalBytes: number | null;
+  loadAverage: [number, number, number] | null;
+  uptimeSeconds: number | null;
+}
+
+export interface BotServerState {
+  config: BotServerConfig | null;
+  /** The last reading, kept while a later one fails. */
+  metrics: BotServerMetrics | null;
+  /** Why the last connection or reading failed; cleared by a successful one. */
+  error: string | null;
+}
+
+export type BotServerConnectResult =
+  | { status: "connected"; state: BotServerState }
+  /**
+   * The host key is unknown or changed, so nothing was sent. Asking again with this
+   * `fingerprint` approves it; `known` names the key trusted before, when it changed.
+   */
+  | { status: "unverified"; fingerprint: string; known: string | null }
+  | { status: "failed"; message: string };
+
 export interface EllaDesktopLocalModelSelection {
   /** Opaque provider id reported by localAgents.list. */
   provider: string;
@@ -170,6 +236,20 @@ export interface EllaDesktop {
     show: (notification: EllaDesktopNotification) => Promise<boolean>;
     /** Clicks on those notices; returns an unsubscribe function. */
     onActivate: (listener: (id: string) => void) => () => void;
+  };
+  /**
+   * A bot's own server, reached over SSH from this computer. Credentials stay in the app's
+   * private storage, so no other client can show or use them. Absent on older releases.
+   */
+  botServers?: {
+    /** The saved connection and its last reading; a reading older than half a minute is refreshed. */
+    state: (botId: string) => Promise<BotServerState>;
+    /** Saves and checks the connection, keeping the secret only once the host key is trusted. */
+    connect: (botId: string, input: BotServerConnectInput) => Promise<BotServerConnectResult>;
+    /** Forgets the connection and its secret. The server itself is left alone. */
+    disconnect: (botId: string) => Promise<void>;
+    /** Reads the server again now. */
+    refresh: (botId: string) => Promise<BotServerState>;
   };
   /**
    * The menu bar presence: the unread count beside the icon, and a click that brings the window

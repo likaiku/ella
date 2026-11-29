@@ -1,4 +1,4 @@
-import type { EllaDesktop, EllaSetup } from "@ella/contracts";
+import type { BotServerState, EllaDesktop, EllaSetup } from "@ella/contracts";
 
 /**
  * The window whose own page may call a channel. Its main frame only, and for an app window
@@ -72,6 +72,9 @@ const SETUP_NOT_ACTIVE = { ok: false, error: "Setup is not active." };
 
 type Desktop = { [Key in keyof EllaDesktop]-?: NonNullable<EllaDesktop[Key]> };
 
+/** A bot with no server saved here, which is also what a refused caller sees. */
+const NOTHING_SAVED: BotServerState = { config: null, metrics: null, error: null };
+
 /**
  * Every channel a page can call, and who may call it. Types come from the bridge contracts the
  * pages are written against. `handleIpc` registers from this map and the preloads name the same
@@ -80,6 +83,13 @@ type Desktop = { [Key in keyof EllaDesktop]-?: NonNullable<EllaDesktop[Key]> };
  */
 export const ipcChannels = {
   "desktop.badge.set": appPage<Desktop["badge"]["set"]>(false),
+  "desktop.botServers.state": appPage<Desktop["botServers"]["state"]>(NOTHING_SAVED),
+  "desktop.botServers.connect": appPage<Desktop["botServers"]["connect"]>({
+    status: "failed",
+    message: "Only the app window may connect a server.",
+  }),
+  "desktop.botServers.disconnect": appPage<Desktop["botServers"]["disconnect"]>(undefined),
+  "desktop.botServers.refresh": appPage<Desktop["botServers"]["refresh"]>(NOTHING_SAVED),
   "desktop.clipboard.write": appPage<Desktop["clipboard"]["writeText"]>(false),
   "desktop.computer.requestAccess": appPage<Desktop["computer"]["requestAccess"]>(REJECTS),
   "desktop.computer.revokeAccess": appPage<Desktop["computer"]["revokeAccess"]>(undefined),

@@ -6,6 +6,7 @@ import path from "node:path";
 import type { HostScreen } from "@ella/adapters/host-screen";
 import { startUserDeviceClient } from "@ella/adapters/user-device-client";
 import type {
+  BotServerConnectInput,
   DesktopLocalStackState,
   DesktopReachability,
   DesktopSetup,
@@ -33,6 +34,8 @@ import { openBrowserAuth } from "./auth/browser-auth.js";
 import { associatedPasskeyRpIds } from "./auth/passkeys.js";
 import { installSessionPermissions } from "./auth/session-permissions.js";
 import { createUserDeviceAccess, deviceName } from "./auth/user-device.js";
+import { createBotServerStore } from "./bot-servers/bot-server-store.js";
+import { createBotServers, EMPTY_BOT_SERVER_STATE } from "./bot-servers/bot-servers.js";
 import { appWindowTargets, desktop, permissionTarget } from "./desktop-state.js";
 import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } from "./i18n.js";
 import type { IpcCaller } from "./ipc/ipc.js";
@@ -789,6 +792,11 @@ app.whenReady().then(async () => {
         ...events,
       }),
   });
+  const botServerCipher = deviceTokenCipher();
+  const botServers = createBotServers({
+    store: createBotServerStore({ userDataDir, cipher: botServerCipher }),
+    secureStorage: () => botServerCipher.available(),
+  });
   desktop.currentSetup = await readSetup(userDataDir);
   const userStackDir = stackDir(userDataDir);
   const resourceDir = stackResourceDir({
@@ -1042,6 +1050,45 @@ app.whenReady().then(async () => {
     if (origin === null || typeof allowed !== "boolean") return null;
     await desktop.userDevices?.setAllowed(origin, allowed);
     return deviceState(remoteDeviceOrigin(event));
+  });
+  /**
+   * The server the calling page was opened for. Each Ella server keeps its own bots' servers,
+   * so a bot id from one server can never reach another server's saved connection.
+   */
+  const botServerOrigin = () => {
+    const target = permissionTarget();
+    if (target === null) return null;
+    try {
+      return new URL(target.url).origin;
+    } catch {
+      return null;
+    }
+  };
+  /** Bot ids are cuids; anything else cannot name one, so it asks for nothing. */
+  const botServerTarget = (botId: unknown) =>
+    typeof botId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(botId)
+      ? { origin: botServerOrigin(), botId }
+      : null;
+  handleIpc("desktop.botServers.state", async (_event, botId) => {
+    const target = botServerTarget(botId);
+    if (target === null || target.origin === null) return EMPTY_BOT_SERVER_STATE;
+    return botServers.state(target.origin, target.botId);
+  });
+  handleIpc("desktop.botServers.refresh", async (_event, botId) => {
+    const target = botServerTarget(botId);
+    if (target === null || target.origin === null) return EMPTY_BOT_SERVER_STATE;
+    return botServers.refresh(target.origin, target.botId);
+  });
+  handleIpc("desktop.botServers.connect", async (_event, botId, input) => {
+    const target = botServerTarget(botId);
+    if (target === null || target.origin === null || typeof input !== "object" || input === null)
+      return { status: "failed" as const, message: "That connection could not be used." };
+    return botServers.connect(target.origin, target.botId, input as BotServerConnectInput);
+  });
+  handleIpc("desktop.botServers.disconnect", async (_event, botId) => {
+    const target = botServerTarget(botId);
+    if (target === null || target.origin === null) return;
+    await botServers.disconnect(target.origin, target.botId);
   });
   handleIpc(
     "desktop.locale.set",
