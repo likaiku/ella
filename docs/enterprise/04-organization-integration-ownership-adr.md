@@ -1,9 +1,11 @@
 # ADR：组织集成资源、企业凭证与 Grant 的所有权模型
 
-- 状态：Accepted（V4 E0 设计基线）
-- 日期：2026-11-29
-- 基线：`9e753a085ea60779555b5d57fdccf6d332d67dd3`
+- 状态：Accepted（V4 E0 定稿）；E1–E5 已按本 ADR 实施，符合性见第 13 节
+- 日期：2026-11-29（初版 `9e753a0`）；2026-11-29 按 `ba99dd5b` 复核
+- 基线：`ba99dd5b03a32d47bf74bc664263cdda6c5e9868`
+- 初版基线：`9e753a085ea60779555b5d57fdccf6d332d67dd3`
 - 关联：[03-integration-hub-current-code-audit.md](03-integration-hub-current-code-audit.md)
+- 实施记录：[05](05-organization-integration-resource.md)、[06](06-organization-integration-credential.md)、[07](07-organization-integration-grant.md)、[08](08-mcp-enterprise-sharing.md)、[09](09-connector-runtime.md)
 - 适用范围：E1–E7；不实现 V5–V10 业务工作流
 
 ## 1. 背景
@@ -322,36 +324,63 @@ Routine Watch 虽然只允许声明为只读的工具，仍访问外部服务，
 
 ### 验收标准
 
-- [ ] 企业资源归组织所有，不依赖创建者成员身份。
-- [ ] 个人与企业凭证完全隔离。
-- [ ] Discovery、Execution、Claim、Routine、Worker 全部执行 Grant。
-- [ ] Deny 优先，授权故障拒绝。
-- [ ] 所有新表具备 RLS、索引、复合约束和回滚。
-- [ ] Secret 不出现在模型、快照、payload、日志、审计和 API。
-- [ ] Provider capability 与真实支持一致。
-- [ ] 三端管理/使用路径可用。
-- [ ] E2E 覆盖跨组织、撤销、轮换、离职和恢复。
+- [x] 企业资源归组织所有，不依赖创建者成员身份。（资源与 Grant 成立；MCP Server 行仍挂创建者空间，见遗留风险）
+- [x] 个人与企业凭证完全隔离。
+- [ ] Discovery、Execution、Claim、Routine、Worker 全部执行 Grant。（Discovery 与 Execution 已具备；事务内 Claim 复核未提交；Routine Watch 无独立 Gate）
+- [x] Deny 优先，授权故障拒绝。
+- [x] 所有新表具备 RLS、索引、复合约束和回滚。
+- [x] Secret 不出现在模型、快照、payload、日志、审计和 API。
+- [ ] Provider capability 与真实支持一致。（当前只有 kind 级门禁）
+- [ ] 三端管理/使用路径可用。（Web / Mobile / Desktop UI 均未实现）
+- [ ] E2E 覆盖跨组织、撤销、轮换、离职和恢复。（仅有 Postgres 级隔离测试）
 
 ### 遗留风险
 
-- Composio SHARED 是 experimental；必须锁定 SDK 版本并验证 ACL/pinning，否则不进入生产默认路径。
-- Pipedream 企业共享能力未证实，保持 DEFER。
-- `CapabilityInstall` 现有 RLS 缺口需要修复。
-- 工作区 Secret Broker 尚未提交，E2 不能把其能力当作 HEAD 已有。
+- Composio / Pipedream 仍只有个人连接路径。共享能力既没有 Provider 描述符声明，也没有真实验证；当前只能靠 `kind` 门禁拒绝，属已知边界而非已完成能力。
+- `CapabilityInstall` 现有 RLS 缺口仍未修复。
+- 工作区 Secret Broker（`packages/adapters/src/secrets/broker/`、`apps/api/src/secrets/`、迁移 `20270101120000`）尚未提交，E2 之后的凭证使用不能把它当作 HEAD 已有能力。
 - 组织删除当前会拒绝存在其他非 guest 成员的组织；E6 的“删除有内容的组织”需要单独的保留/删除策略，不能通过级联删除绕过审计和凭证撤销。
 - 旧 Run 的授权快照不包含企业 Grant；恢复时必须读取当前 Grant，不能从旧快照推断允许。
+- 组织 MCP Server 行仍挂在创建者的 `spaceId` / `userId` 上且级联删除，创建者的 Space 或用户被删除会连带删除企业 Server 行；E6 前需改为组织归属或禁止该删除路径。
+- 凭证撤销不删除 Secret Store 记录、不提升 Server revision，已建立的 MCP Session 不会立即断开；需要补失效通道。
+- 凭证过期在运行期不生效：`connectSession()` 按 `status = "active"` 装载，不比较 `expiresAt`，需要补过期拒绝或后台降级任务。
+- 企业 `oauth` 类型没有 OAuth 授权流程，只是管理员粘贴 token；需要真正的授权 URL / 回调 / state / refresh 才能宣称企业 OAuth。
+- `integration:*` / `integration_tool:*` 权限尚未参与任何授权判定，目前只是目录与文案。
 
 ## 12. 实施顺序
 
 ```text
-E0 审计 + ADR（本文件）
-  → E1 Organization Integration Resource + RLS
-  → E2 Enterprise Credential Binding
-  → E3 Integration Grant
-  → E4 MCP Enterprise Sharing
-  → E5 Connector Runtime
-  → E6 Enterprise Console
-  → E7 Gray Release
+E0 审计 + ADR（本文件）                     完成（9e753a0 → 本文按 ba99dd5b 复核）
+  → E1 Organization Integration Resource + RLS   完成（ab0898894）
+  → E2 Enterprise Credential Binding            完成（0647f2edc）
+  → E3 Integration Grant                        完成（26a2dfec0）
+  → E4 MCP Enterprise Sharing                   完成（5db912319）
+  → E5 Connector Runtime                        完成（ba99dd5b）
+  → E6 Enterprise Console                       未开始
+  → E7 Gray Release                             未开始
 ```
 
 E4/E5 只有在资源、凭证、Grant 接口稳定且企业连接执行前授权已经存在后才能并行。每个 Epic 独立测试、独立更新文档、独立提交。
+
+## 13. 实施符合性（E1–E5，基线 `ba99dd5b`）
+
+| ADR 决策 | 实际实现 | 结论 |
+|---|---|---|
+| 2.1 统一 Organization Integration Resource | `organization_integration_resources` + `kind`（managed / mcp / openapi / graphql）+ `configRevision` + `safetyConfig` | 符合 |
+| 2.2 企业凭证独立于个人 Secret | `organization_integration_credentials.ciphertext`，独立版本与状态机，不复用 `Secret.userId` | 符合 |
+| 2.3 Grant 叠加在 V3 之上 | `organization_integration_grants` + `resolveOrganizationIntegrationGrant()`，Deny 优先、跨组织不匹配、过期视为不存在 | 符合（Grant 与 V3 是交集，但尚未进入 V3 权限判定） |
+| 2.4 个人资源保持原样 | `Connection` / `McpServer` / `CapabilityInstall` / `Secret` 所有权字段零改动 | 符合 |
+| 2.5 复用执行链路 | 仍为 `gateToolCall → authorizeToolCall → approval → recordEffect → claimEffect → provider` | 符合；事务内 `beforeClaim` 复核在工作区未提交 |
+| §4 同组织复合外键 | 三表均以 `(id, organizationId)` / `(organizationId, userId)` 建立复合外键；`createdBy` 为 `ON DELETE RESTRICT` | 符合 |
+| §4 新表 RLS | 三个迁移均 `ENABLE ROW LEVEL SECURITY`，并注册进 `ROW_SECURITY_MODELS` | 符合 |
+| §5 只返回凭证元数据 | `OrganizationIntegrationCredential` DTO 无 `ciphertext` 字段 | 符合 |
+| §6 Discovery 前完成 Grant 过滤 | `McpConnector.authorizedTools()` 先 `organizationAccess()` 再发现 | 符合（个人 connector 路径不涉及组织资源） |
+| §6 Session Key 含凭证版本 | Key 仅含 `server.id / integrationId / spaceId / userId`，凭证变化靠 digest 复核 | **偏差**：轮换可失效，撤销不失效 |
+| §6 企业 OAuth 生命周期 | `credentialType` 有 `oauth`，但 `complete` / `rotate` 只收一个 `secret` 字符串；无授权 URL、回调、state、refresh | **偏差**：实际为管理员粘贴 token |
+| §7.4 过期即失效 | 过期只在 DTO 读成 `expired`；运行期按 `status = "active"` 装载，不比较 `expiresAt` | **偏差**：过期凭证仍可用 |
+| §6 Provider capability 由描述符声明 | 能力由 `organizationSharingForKind(kind)` 判定，`describe()` 无 ownership/sharing 字段 | **偏差**：kind 级门禁 |
+| §8 不按 provider id 分支 | 共享代码无 provider id 分支 | 符合 |
+| §10 迁移纯 additive | 迁移 `20270101150000`–`180000` 只建新表、新索引与 `mcp_servers.integrationId` | 符合 |
+| §10 不批量转换个人数据 | 无数据回填脚本 | 符合 |
+
+未按本 ADR 落地的部分：E6（管理后台）、E7（灰度与安全发布）、Provider 级能力契约、组织级 `McpServer` 所有权、凭证撤销的会话失效通道、企业集成产品 E2E。这些在 [03](03-integration-hub-current-code-audit.md) 第 3–10 节逐项标注为 PARTIAL / MISSING。
