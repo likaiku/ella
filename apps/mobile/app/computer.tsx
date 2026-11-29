@@ -14,6 +14,7 @@ import {
 import { computerPreviewPlaceholder } from "@ella/i18n/computer-preview";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -36,10 +37,11 @@ import {
 import { WebView } from "react-native-webview";
 import { ComputerKeyboardBar } from "../components/computers/computer-keyboard-bar";
 import { ComputerModePicker } from "../components/computers/computer-mode-picker";
+import { ComputerTerminalPanel } from "../components/computers/computer-terminal";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { EllaCard } from "../components/ui/beui/ella-card";
-import { currentApiBase, rpc } from "../lib/api/api";
+import { currentApiBase, rpc, selectedSpaceId } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { stacksAtTextScale } from "../lib/appearance/text-scale";
 import {
@@ -71,6 +73,7 @@ import { useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { useAppForeground } from "../lib/platform/app-foreground";
+import { rpcQuery } from "../lib/query/query";
 
 export default function Computer() {
   const sideInsets = useSideInsets();
@@ -133,7 +136,21 @@ export default function Computer() {
     computer?.controlHolder === "user" &&
     computer.controlBotId === botId &&
     !computer.controlledByOther;
-  // Propped open like a laptop, the desktop stays above the fold and the keys go below it.
+  // The shell is the same lease as the screen: only whoever holds control may open one.
+  const [shellRequested, setShellRequested] = useState(false);
+  const shellOffered =
+    hasControl &&
+    !bootFailed &&
+    computer?.state === "running" &&
+    Boolean(computer.terminalAvailable);
+  const shellOpen = shellRequested && shellOffered;
+  const shell = useQuery({
+    ...rpcQuery("computer/terminalUrl", { botId: botId ?? "" }, selectedSpaceId() ?? undefined),
+    // Read once per open and again only to reconnect: every read rotates the capability, and a
+    // new one would reload the shell under the user and lose what it printed.
+    enabled: shellOpen && Boolean(botId),
+    refetchOnWindowFocus: false,
+  }); // Propped open like a laptop, the desktop stays above the fold and the keys go below it.
   const tabletop = hasControl ? tabletopLayout(windowSize.width, windowSize.height, folds) : null;
   const screenVisible =
     computerOpen && computer?.state === "running" && Boolean(embeddedScreenUrl) && !screenError;
@@ -696,6 +713,18 @@ export default function Computer() {
                     }
                   />
                 )}
+                {shellOffered ? (
+                  <GlassIconButton
+                    testID="computer-shell-toggle"
+                    accessibilityLabel={shellOpen ? t`Show the screen` : t`Open a shell`}
+                    onPress={() => setShellRequested((open) => !open)}
+                    ios="terminal"
+                    android="terminal-outline"
+                    size={36}
+                    iconSize={16}
+                    selected={shellOpen}
+                  />
+                ) : null}
                 <GlassIconButton
                   accessibilityLabel={t`Close computer`}
                   onPress={() => setComputerOpen(false)}
@@ -715,7 +744,15 @@ export default function Computer() {
               </Text>
             ) : null}
             <View style={{ flex: 1, backgroundColor: tokens.card }}>
-              {foreground && loadedScreenUrl ? (
+              {shellOpen ? (
+                <ComputerTerminalPanel
+                  url={shell.data?.url ?? null}
+                  error={
+                    shell.isError ? errorText(shell.error, t`Could not open the shell.`) : null
+                  }
+                  onReconnect={() => void shell.refetch()}
+                />
+              ) : foreground && loadedScreenUrl ? (
                 <ScreenWebView
                   key={screenReload}
                   url={loadedScreenUrl}

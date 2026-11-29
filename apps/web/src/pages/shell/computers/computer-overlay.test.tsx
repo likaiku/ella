@@ -36,6 +36,11 @@ vi.mock("../../../components/teach/TeachRecordingChrome", () => ({
   TeachRecordingChrome: () => null,
   TeachStopButton: () => null,
 }));
+vi.mock("./computer-terminal", () => ({
+  ComputerTerminal: ({ botId }: { botId: string }) => (
+    <div data-testid="computer-terminal" data-bot={botId} />
+  ),
+}));
 
 import { ComputerOverlay } from "./computer-overlay";
 
@@ -66,7 +71,14 @@ function computer(state: ComputerStatus["state"]): ComputerStatus {
 async function render(
   state: ComputerStatus["state"],
   onStart = vi.fn(),
-  options: { hasControl?: boolean; shared?: boolean; error?: string; ownMachine?: boolean } = {},
+  options: {
+    hasControl?: boolean;
+    shared?: boolean;
+    error?: string;
+    ownMachine?: boolean;
+    terminal?: boolean;
+    screenUrl?: string;
+  } = {},
 ) {
   await act(async () => {
     root.render(
@@ -76,6 +88,7 @@ async function render(
           ...computer(state),
           ...(options.shared ? { shared: true } : {}),
           ...(options.ownMachine ? { runsOnUserMachine: true } : {}),
+          ...(options.terminal ? { terminalAvailable: true } : {}),
         }}
         computerViewport={null}
         recordingSkill={null}
@@ -85,7 +98,7 @@ async function render(
         sending={false}
         booting={false}
         sendError={null}
-        embeddedScreenUrl={null}
+        embeddedScreenUrl={options.screenUrl ?? null}
         screenFrameRef={() => undefined}
         computerScreenError={options.error ?? null}
         computerBooting={null}
@@ -164,4 +177,33 @@ it("offers to save a screenshot of a running computer, whatever its frame is doi
 it("offers no screenshot of the user's own machine, which has no screen in the app", async () => {
   await render("running", vi.fn(), { ownMachine: true });
   expect(container.querySelector('[data-testid="save-screenshot"]')).toBeNull();
+});
+
+it("opens the shell in place of the screen only for whoever holds control", async () => {
+  const toggle = () => container.querySelector<HTMLElement>('[data-testid="computer-shell-toggle"]');
+  const shell = () => container.querySelector('[data-testid="computer-terminal"]');
+  const screen = () => container.querySelector("iframe");
+
+  // A computer without a shell, one that is not running, and one nobody controls offer no shell.
+  await render("running", vi.fn(), { hasControl: true });
+  expect(toggle()).toBeNull();
+  await render("running", vi.fn(), { terminal: true });
+  expect(toggle()).toBeNull();
+  await render("stopped", vi.fn(), { terminal: true, hasControl: true });
+  expect(toggle()).toBeNull();
+
+  await render("running", vi.fn(), {
+    terminal: true,
+    hasControl: true,
+    screenUrl: "https://app.example.test/novnc/session/sealed/target",
+  });
+  expect(shell()).toBeNull();
+  await act(async () => toggle()?.click());
+  expect(shell()?.getAttribute("data-bot")).toBe("bot-1");
+  expect(screen()).toBeNull();
+  expect(toggle()?.getAttribute("aria-pressed")).toBe("true");
+
+  await act(async () => toggle()?.click());
+  expect(shell()).toBeNull();
+  expect(screen()).not.toBeNull();
 });

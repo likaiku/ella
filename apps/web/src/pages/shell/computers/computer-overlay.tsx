@@ -1,10 +1,11 @@
-import { t } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
 import type { Bot, ComputerReleaseReason, ComputerStatus, TaughtSkill } from "@ella/contracts";
 import { computerPreviewPlaceholder } from "@ella/i18n/computer-preview";
 import { BotAvatar, Button } from "@ella/ui-web";
-import { X } from "lucide-react";
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
+import { SquareTerminal, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { SaveScreenshotButton } from "../../../components/computers/SaveScreenshotButton";
 import { TeachCaptureOverlay } from "../../../components/teach/TeachCaptureOverlay";
 import { TeachComputerOverlayControl } from "../../../components/teach/TeachComputerOverlay";
@@ -20,6 +21,7 @@ import {
   windowChromeKind,
 } from "../../../lib/platform/desktop";
 import { ComputerReleaseActions } from "./computer-release-actions";
+import { ComputerTerminal } from "./computer-terminal";
 import { computerLabel, DesktopKindEmptyState } from "./computer-view";
 
 type ComputerOverlayProps = {
@@ -77,6 +79,14 @@ export function ComputerOverlay({
   // The picture is taken on the server from the running computer, so it does not wait for the frame
   // to connect; a user's own machine has no screen here to take.
   const canSaveScreenshot = !runsOnUserMachine(computer) && computer?.state === "running";
+  const [view, setView] = useState<"screen" | "terminal">("screen");
+  const canOpenShell =
+    hasControl &&
+    !recordingSkill &&
+    !runsOnUserMachine(computer) &&
+    computer?.state === "running" &&
+    computer.terminalAvailable;
+  const showingTerminal = view === "terminal" && canOpenShell;
   return (
     <div className="fixed inset-0 z-30 bg-background">
       <div
@@ -170,6 +180,22 @@ export function ComputerOverlay({
             {canSaveScreenshot ? (
               <SaveScreenshotButton key={`screenshot-${bot.id}`} botId={bot.id} />
             ) : null}
+            {canOpenShell || showingTerminal ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground"
+                data-testid="computer-shell-toggle"
+                aria-label={showingTerminal ? t`Show the screen` : t`Open a shell`}
+                aria-pressed={showingTerminal}
+                onClick={() =>
+                  setView((current) => (current === "terminal" ? "screen" : "terminal"))
+                }
+              >
+                <SquareTerminal size={16} strokeWidth={1.8} />
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -191,7 +217,9 @@ export function ComputerOverlay({
           </div>
         ) : null}
         <div className="relative min-h-0 flex-1 bg-background">
-          {runsOnUserMachine(computer) ? (
+          {showingTerminal ? (
+            <ComputerTerminal botId={bot.id} />
+          ) : runsOnUserMachine(computer) ? (
             <DesktopKindEmptyState className="grid h-full place-items-center px-8 text-center text-body text-muted-foreground/80" />
           ) : computer?.state === "running" && embeddedScreenUrl && !computerScreenError ? (
             <>

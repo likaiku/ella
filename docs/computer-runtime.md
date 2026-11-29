@@ -64,7 +64,7 @@ Human input and agent input may coexist on distinct Team screens. “Take contro
 
 ## Terminal and files
 
-The web and desktop computer view opens a terminal and a file browser from a dock over the screen. The dock's browser button hides those windows, keeping their sessions, so the whole screen is visible again.
+The web and desktop computer view keeps the screen as its main surface. A user holding control on a running computer whose provider offers a shell gets a terminal button in the view's chrome; it swaps the screen for the shell and back, and the screen keeps its session while the shell is open.
 
 **Terminal**
 
@@ -73,8 +73,8 @@ The web and desktop computer view opens a terminal and a file browser from a doc
   - `write_file`, `attach_file`, `open_path`, and `launch_app`, as one line each, with the size for writes and the error if they failed.
 
   Read-only tools (`read_file`, `list_files`) are left out. The bot can still run commands while the user holds control, so the feed never goes away.
-- Without control (for example after it was released or expired), an "Open shell" button takes control again and switches to the shell.
-- A user holding control also gets a Shell tab with an interactive shell. It starts on first use, stays connected across tab switches, and reconnects to a fresh shell if the connection drops. `computer.terminalUrl` starts a small PTY server in the computer beside the screen gateway.
+- On the web the shell is drawn by a terminal emulator, loaded only when someone opens it, so the app's first paint does not carry it. On a phone it is text: the same stream with its escape sequences removed, whole commands with the keys a phone keyboard cannot send, because a phone cannot draw a terminal grid. A full-screen program needs the desktop.
+- `computer.terminalUrl` starts a small PTY server in the computer beside the screen gateway.
   - It is bound to the display's control token and reached through the same sealed capability and gateway as the control screen. Later sessions under the same lease (another tab, a reopened window) join that server with their own shell, so open shells keep running.
   - It runs as the computer's workspace user (never root), with the same environment as the bot's `shell` tool. Docker execs inherit the container's non-root user; E2B, Daytona, and Boat use the same command runner as `shell`. When the computer runs as a host uid without a passwd entry (Docker on macOS), the terminal names it `ella` through nss_wrapper for its own session, so prompts and `whoami` work; `/etc/passwd` stays unchanged.
   - Releasing control, expiry, or screen teardown stops it, disconnects every shell, and removes its session files.
