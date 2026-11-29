@@ -492,6 +492,7 @@ model Organization {
   authorizationRoles       AuthorizationRole[]
   authorizationDepartments AuthorizationDepartment[]
   authorizationPolicyState AuthorizationPolicyState?
+  integrationResources   OrganizationIntegrationResource[]
   billing                  BillingAccount?
   modelCredits ModelCreditAccount?
   computerAllowanceGrants ComputerAllowanceGrant[]
@@ -674,6 +675,8 @@ model Member {
   spaceMemberships       SpaceMember[]
   authorizationRoles     AuthorizationMemberRole[]
   authorizationDepartments AuthorizationMemberDepartment[]
+  createdIntegrations OrganizationIntegrationResource[] @relation("IntegrationCreator")
+  updatedIntegrations OrganizationIntegrationResource[] @relation("IntegrationUpdater")
 
   @@unique([organizationId, userId])
   @@unique([id, organizationId])
@@ -1983,6 +1986,29 @@ model AgentSkill {
   @@index([installId])
   // Case-insensitive unique index agent_skills_spaceId_userId_name_lower_key is created in SQL.
   @@map("agent_skills")
+}
+
+model OrganizationIntegrationResource {
+  id               String                       @id @default(cuid())
+  organizationId   String
+  organization     Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  kind             String
+  catalogKey       String
+  providerIdentity String
+  name             String
+  status           String                       @default("pending")
+  configRevision   Int                          @default(1)
+  safetyConfig     Json                         @default("{}")
+  createdBy        String
+  creator          Member                       @relation("IntegrationCreator", fields: [organizationId, createdBy], references: [organizationId, userId], onUpdate: Cascade, onDelete: Restrict)
+  updatedBy        String
+  updater          Member                       @relation("IntegrationUpdater", fields: [organizationId, updatedBy], references: [organizationId, userId], onUpdate: Cascade, onDelete: Restrict)
+  createdAt        DateTime                     @default(now())
+  updatedAt        DateTime                     @updatedAt
+
+  @@index([organizationId, status])
+  @@index([organizationId, kind, catalogKey])
+  @@map("organization_integration_resources")
 }
 
 model Connection {

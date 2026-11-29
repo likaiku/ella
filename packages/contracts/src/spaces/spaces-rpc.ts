@@ -12,6 +12,12 @@ import {
   UpdateAuthorizationRoleInputSchema,
 } from "../authorization/authorization.js";
 import { Id } from "../ids.js";
+import {
+  CreateOrganizationIntegrationInputSchema,
+  OrganizationIntegrationReferenceSchema,
+  OrganizationIntegrationResourceSchema,
+  UpdateOrganizationIntegrationInputSchema,
+} from "../integrations/organization-integrations.js";
 import { groupId } from "../rpc/inputs.js";
 import { SpaceSettingSchema } from "../settings-scope.js";
 import { CreateGroupInput, GroupDetailSchema, GroupSchema, UpdateGroupInput } from "./groups.js";
@@ -164,6 +170,23 @@ export const spacesRpc = {
       /** The invited person, signed in with the address it went to. */
       preview: oc.input(z.object({ invitationId: Id })).output(OrganizationInvitationPreviewSchema),
       accept: oc.input(z.object({ invitationId: Id })).output(z.object({ spaceId: Id })),
+    },
+    integrations: {
+      list: oc
+        .input(z.object({ organizationId: Id }))
+        .output(z.array(OrganizationIntegrationResourceSchema)),
+      create: oc
+        .input(CreateOrganizationIntegrationInputSchema)
+        .output(OrganizationIntegrationResourceSchema),
+      update: oc
+        .input(UpdateOrganizationIntegrationInputSchema)
+        .output(OrganizationIntegrationResourceSchema),
+      disable: oc
+        .input(OrganizationIntegrationReferenceSchema)
+        .output(OrganizationIntegrationResourceSchema),
+      remove: oc
+        .input(OrganizationIntegrationReferenceSchema)
+        .output(z.object({ ok: z.literal(true) })),
     },
   },
   groups: {
