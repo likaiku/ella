@@ -8,6 +8,8 @@ export const ConnectionSchema = z.object({
   displayName: z.string(),
   status: z.enum(["pending", "connected", "revoked", "error"]),
   capabilities: z.array(z.string()),
+  /** The app's tools this account may use; empty means all of them. */
+  allowedTools: z.array(z.string()),
   createdAt: z.string(),
 });
 export type Connection = z.infer<typeof ConnectionSchema>;

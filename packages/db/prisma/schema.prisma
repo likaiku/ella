@@ -2077,6 +2077,8 @@ model Connection {
   status      String
   secretId    String?
   providerRef String?
+  /// Tools of this account a run may use; empty allows every tool the app offers.
+  allowedTools String[] @default([])
   metadata    Json     @default("{}")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

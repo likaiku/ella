@@ -503,6 +503,7 @@ async function toolContext(
       providerRef: true,
       displayName: true,
       status: true,
+      allowedTools: true,
     },
   });
   return { ...context(routine), ...connectedContext(selectRunConnections(rows, [])) };
@@ -572,6 +573,9 @@ async function readComputer(
           prisma: deps.prisma,
           secretStore,
           scope: { spaceId: routine.spaceId, userId: routine.userId, botId: bot.id },
+          // A routine has no Run snapshot or destination-bound CLI transport. Never fall back to
+          // exporting its command credentials: refuse before waking the computer instead.
+          credentialsMode: "broker",
           registerRedactions: (values) => {
             for (const value of values) secrets.add(value);
           },

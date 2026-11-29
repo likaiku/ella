@@ -100,6 +100,70 @@ describe("ConnectorRegistry", () => {
     expect(provider.calls).toEqual([]);
   });
 
+  it("refuses a tool the selected account does not allow, and any tool no account allows", async () => {
+    const provider = new StubConnector("example", [tool("read"), tool("write")]);
+    const registry = new ConnectorRegistry([provider]);
+    const readOnly = {
+      id: "read-only",
+      connectorId: "example",
+      externalId: "mail",
+      displayName: "Read only",
+      allowedTools: ["read"],
+    };
+    const events: ConnectorEvent[] = [];
+    for await (const event of registry.execute(
+      {
+        tool: "write",
+        args: {},
+        executionId: "test",
+        route: { connectorId: "example", toolName: "write", connectionId: "read-only" },
+      },
+      { ...context, connectedConnections: [readOnly] },
+    ))
+      events.push(event);
+    expect(events).toEqual([
+      { type: "error", message: "The connected account does not allow that tool." },
+    ]);
+
+    // A call that names no account can only run on an account that offers the tool.
+    const unrestricted = { ...readOnly, id: "full", allowedTools: [] };
+    const results: ConnectorEvent[] = [];
+    for await (const event of registry.execute(
+      { tool: "write", args: {}, executionId: "test", route: { connectorId: "example" } },
+      { ...context, connectedConnections: [readOnly, unrestricted] },
+    ))
+      results.push(event);
+    expect(results).toEqual([{ type: "result", data: { connector: "example", tool: "write" } }]);
+    expect(provider.contexts.at(-1)?.connectedConnections).toEqual([unrestricted]);
+  });
+
+  it("refuses a tool when every account of its connector is limited to other tools", async () => {
+    const provider = new StubConnector("example", [tool("read"), tool("write")]);
+    const registry = new ConnectorRegistry([provider]);
+    const events: ConnectorEvent[] = [];
+    for await (const event of registry.execute(
+      { tool: "write", args: {}, executionId: "test", route: { connectorId: "example" } },
+      {
+        ...context,
+        connectedConnections: [
+          {
+            id: "read-only",
+            connectorId: "example",
+            externalId: "mail",
+            displayName: "Read only",
+            allowedTools: ["read"],
+          },
+        ],
+        connectedProviders: ["mail"],
+      },
+    ))
+      events.push(event);
+    expect(events).toEqual([
+      { type: "error", message: "The connected account does not allow that tool." },
+    ]);
+    expect(provider.calls).toEqual([]);
+  });
+
   it("preserves every colliding tool and routes through hidden source metadata", async () => {
     const first = new StubConnector("first", [tool("shared.tool")]);
     const second = new StubConnector("second", [tool("shared.tool")]);

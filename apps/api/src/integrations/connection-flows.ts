@@ -598,6 +598,7 @@ export async function completeConnection(
     displayName: row.displayName,
     status: row.status as "pending" | "connected" | "revoked" | "error",
     capabilities: [],
+    allowedTools: row.allowedTools,
     createdAt: row.createdAt.toISOString(),
   };
 }

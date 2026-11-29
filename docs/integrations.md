@@ -86,6 +86,11 @@ Bots pick the apps they need. To add an MCP server to the bot you're chatting wi
 When a bot wants a server it hasn't used before, it asks first in the chat. Choose **Approve**, or
 **Authorize** if the server needs you to sign in.
 
+To keep one connected account narrow, open the app's page in **Integrations** and choose **Tools**
+on that account. Unticked tools stay listed but a bot can't call them: the call is refused and the
+bot is told the account doesn't allow it. Leaving every tool ticked removes the limit. Accounts
+allow every tool until you choose otherwise.
+
 ## Available in
 
 If you have more than one [space](./spaces.md), each skill, MCP server and plugin you add has an

@@ -680,6 +680,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["connections/revoke", { connectionId: "missing-connection" }],
       ["connections/rename"],
       ["connections/tools"],
+      ["connections/setAllowedTools", { connectionId: "missing-connection", tools: [] }],
       ["approvalRules/list"],
       ["approvalRules/set", { effect: "deny", matchKind: "tool", matchValue: "gmail_send_email" }],
       ["approvalRules/remove", { id: "missing-rule" }],

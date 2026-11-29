@@ -82,6 +82,7 @@ const snapshot = {
       displayName: "Example",
       status: "connected" as const,
       capabilities: [],
+      allowedTools: [],
       createdAt: "2026-01-01",
     },
   ],

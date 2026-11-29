@@ -216,15 +216,29 @@ export const integrationsRpc = {
       )
       .output(ConnectionSchema),
     revoke: oc.input(z.object({ connectionId: Id })).output(z.object({ ok: z.literal(true) })),
-    /** Tools the connected provider exposes. Read-only; no per-tool allowlist yet. */
-    tools: oc.input(z.object({ connectorId: z.string(), provider: z.string() })).output(
-      z.array(
-        z.object({
-          name: z.string(),
-          description: z.string(),
-        }),
+    /** Tools the connected provider exposes, and whether this account may use each. */
+    tools: oc
+      .input(
+        z.object({ connectorId: z.string(), provider: z.string(), connectionId: Id.optional() }),
+      )
+      .output(
+        z.array(
+          z.object({
+            name: z.string(),
+            description: z.string(),
+            allowed: z.boolean(),
+          }),
+        ),
       ),
-    ),
+    /** Limits one connected account to some of its app's tools; an empty list allows them all. */
+    setAllowedTools: oc
+      .input(
+        z.object({
+          connectionId: Id,
+          tools: z.array(z.string().trim().min(1).max(200)).max(500),
+        }),
+      )
+      .output(z.object({ allowedTools: z.array(z.string()) })),
   },
   /** External messaging surface: link state, group channels, agent connections. */
   messaging: {

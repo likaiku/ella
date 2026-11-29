@@ -244,6 +244,7 @@ export async function loadRunRecords(
         providerRef: true,
         displayName: true,
         status: true,
+        allowedTools: true,
         updatedAt: true,
       },
     }),

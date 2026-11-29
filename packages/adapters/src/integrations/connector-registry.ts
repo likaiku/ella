@@ -1,5 +1,6 @@
 import type {
   AdapterContext,
+  ConnectedConnector,
   ConnectorCall,
   ConnectorEvent,
   ConnectorProvider,
@@ -105,29 +106,51 @@ export class ConnectorRegistry implements ConnectorProvider {
       return;
     }
     const connectionId = call.route?.connectionId ?? call.connectionId;
+    const tool = call.route?.toolName ?? call.tool;
+    const connections = context.connectedConnections ?? [];
     if (
       connectionId &&
-      !context.connectedConnections?.some(
+      !connections.some(
         (connection) => connection.id === connectionId && connection.connectorId === connectorId,
       )
     ) {
       yield { type: "error", message: "The selected connected account is unavailable." };
       return;
     }
+    // An account may be restricted to some of its app's tools. A run using any account of this
+    // connector must have one that offers this tool, and a named account must offer it itself.
+    const offered = connections.filter((connection) => toolOffered(connection, tool));
+    const account = connectionId
+      ? connections.find((connection) => connection.id === connectionId)
+      : undefined;
+    if (
+      (account && !toolOffered(account, tool)) ||
+      (!connectionId &&
+        connections.some((connection) => connection.connectorId === connectorId) &&
+        !offered.some((connection) => connection.connectorId === connectorId))
+    ) {
+      yield { type: "error", message: "The connected account does not allow that tool." };
+      return;
+    }
     const scopedContext = connectionId
       ? {
           ...context,
-          connectedConnections: context.connectedConnections!.filter(
+          connectedConnections: offered.filter(
             (connection) =>
               connection.id === connectionId && connection.connectorId === connectorId,
           ),
           connectedProviders: undefined,
         }
-      : context;
-    yield* provider.execute(
-      { ...call, connectionId, tool: call.route?.toolName ?? call.tool },
-      scopedContext,
-    );
+      : connections.length > 0
+        ? {
+            ...context,
+            connectedConnections: offered,
+            connectedProviders: context.connectedProviders?.filter((externalId) =>
+              offered.some((connection) => connection.externalId === externalId),
+            ),
+          }
+        : context;
+    yield* provider.execute({ ...call, connectionId, tool }, scopedContext);
   }
 
   async resolveCall(
@@ -145,6 +168,11 @@ export class ConnectorRegistry implements ConnectorProvider {
     const provider = this.providers.get(connectorId);
     return provider?.resolveCall?.({ ...call, tool: call.route?.toolName ?? call.tool }, context);
   }
+}
+
+/** Whether one connected account lets a run use this tool; an empty list allows every tool. */
+function toolOffered(connection: ConnectedConnector, tool: string): boolean {
+  return !connection.allowedTools?.length || connection.allowedTools.includes(tool);
 }
 
 function isManagedConnectorProvider(

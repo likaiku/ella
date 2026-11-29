@@ -178,6 +178,7 @@ export function connectionsRoutes(ctx: RouterContext) {
           displayName: row.displayName,
           status: row.status as "pending" | "connected" | "revoked" | "error",
           capabilities: [],
+          allowedTools: row.allowedTools,
           createdAt: row.createdAt.toISOString(),
         }));
       }),
@@ -207,6 +208,7 @@ export function connectionsRoutes(ctx: RouterContext) {
           displayName: row.displayName,
           status: row.status as "pending" | "connected" | "revoked" | "error",
           capabilities: [],
+          allowedTools: row.allowedTools,
           createdAt: row.createdAt.toISOString(),
         };
       }),
@@ -223,7 +225,9 @@ export function connectionsRoutes(ctx: RouterContext) {
             connectorId: input.connectorId,
             provider: input.provider,
             status: "connected",
+            ...(input.connectionId ? { id: input.connectionId } : {}),
           },
+          orderBy: { createdAt: "asc" },
         });
         if (!row) return [];
         try {
@@ -243,9 +247,12 @@ export function connectionsRoutes(ctx: RouterContext) {
           const tools = connector.listAppTools
             ? await connector.listAppTools(adapterContext, input.provider)
             : await connector.discoverTools(adapterContext);
+          const allowed = (tool: string) =>
+            row.allowedTools.length === 0 || row.allowedTools.includes(tool);
           return tools.map((tool) => ({
             name: tool.name,
             description: tool.description,
+            allowed: allowed(tool.name),
           }));
         } catch (error) {
           const fields = { connectorId: input.connectorId, provider: input.provider };
@@ -258,6 +265,21 @@ export function connectionsRoutes(ctx: RouterContext) {
           else getLogger().error("connections.tools failed", error, fields);
           return [];
         }
+      }),
+      setAllowedTools: authed.connections.setAllowedTools.handler(async ({ context, input }) => {
+        const existing = await deps.prisma.connection.findFirst({
+          where: {
+            id: input.connectionId,
+            spaceId: context.actor.spaceId,
+            userId: context.actor.userId,
+          },
+        });
+        if (!existing) throw new IsolationError();
+        const row = await deps.prisma.connection.update({
+          where: { id: existing.id },
+          data: { allowedTools: [...new Set(input.tools)] },
+        });
+        return { allowedTools: row.allowedTools };
       }),
     },
   };

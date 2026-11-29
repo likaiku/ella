@@ -1,9 +1,11 @@
-import type { ConnectionCatalogItem } from "@ella/contracts";
+import type { Connection, ConnectionCatalogItem } from "@ella/contracts";
 import { CONNECTION_LABEL_MAX_LENGTH } from "@ella/contracts";
 import { appToolLabel, catalogItemAccounts, catalogItemKey } from "@ella/core";
 import { Badge, Button, Disclosure, Input } from "@ella/ui-web";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { ChevronLeft, Plus } from "lucide-react";
+import { useState } from "react";
+import { ConnectionToolsDialog } from "./connection-tools-dialog";
 import { ChatAppLink } from "./parts";
 import type { PluginConnections } from "./use-plugin-connections";
 
@@ -33,6 +35,7 @@ export function ConnectorDetail({
     renameAccount,
   } = state;
   const accounts = catalogItemAccounts(connections, item);
+  const [toolsFor, setToolsFor] = useState<Connection | null>(null);
   const key = catalogItemKey(item);
   const connecting = pending === key;
   const uninstalling = pending === `uninstall:${key}`;
@@ -107,6 +110,15 @@ export function ConnectorDetail({
             <Button
               type="button"
               variant="ghost"
+              className="shrink-0 px-2.5 text-label text-muted-foreground"
+              disabled={pending === row.id || uninstalling || row.status !== "connected"}
+              onClick={() => setToolsFor(row)}
+            >
+              {row.allowedTools.length > 0 ? t`${row.allowedTools.length} tools` : t`Tools`}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
               className="shrink-0 px-2.5 text-label text-muted-foreground pointer-fine:opacity-0 pointer-fine:group-focus-within/account:opacity-100 pointer-fine:group-hover/account:opacity-100"
               disabled={pending === row.id || uninstalling}
               onClick={() => void revokeAccount(row, item)}
@@ -160,6 +172,16 @@ export function ConnectorDetail({
         <p data-testid="chat-app-hint" className="px-2 text-body-sm">
           <ChatAppLink name={item.name} onOpen={onOpenChatApp} />
         </p>
+      ) : null}
+
+      {toolsFor ? (
+        <ConnectionToolsDialog
+          item={item}
+          connection={toolsFor}
+          open
+          onClose={() => setToolsFor(null)}
+          onSaved={() => void state.refresh()}
+        />
       ) : null}
     </div>
   );

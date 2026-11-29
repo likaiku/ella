@@ -13,7 +13,14 @@ import type {
   ToolQuestionAnswer,
   VoiceAccountErrorCode,
 } from "@ella/contracts";
-import type { SandboxPolicyCapabilities } from "./sandbox-policy.js";
+import type {
+  SandboxPolicy,
+  SandboxPolicyCapabilities,
+  SandboxPolicyEvidence,
+} from "./sandbox-policy.js";
+
+export type { SandboxPolicy, SandboxPolicyCapabilities, SandboxPolicyEvidence };
+
 import type { ToolManifest } from "./tool-manifest.js";
 
 export interface AdapterContext {
@@ -68,6 +75,8 @@ export interface ConnectedConnector {
   externalId: string;
   displayName: string;
   providerRef?: string;
+  /** The tools of this account a run may use; empty or absent allows the app's every tool. */
+  allowedTools?: string[];
 }
 
 export interface AdapterDescriptor<TCapabilities> {
