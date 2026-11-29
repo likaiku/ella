@@ -25,8 +25,10 @@ import { socialAuthFromFields } from "@ella/auth";
 import type { LabFeature, MinimumClientBuilds, NavLink } from "@ella/contracts";
 import { isPrivateNetworkHost, parseMinimumClientBuilds, parseNavLinks } from "@ella/contracts";
 import { parseCrispWebsiteId } from "@ella/contracts/content-security-policy";
+import type { OrganizationIntegrationRelease } from "@ella/core";
 import {
   attachmentCountFromEnv,
+  organizationIntegrationReleaseFromSource,
   parseEnvFlag,
   phoneCallSettings,
   runLifetimeTimeoutFromSource,
@@ -113,6 +115,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   maxAttachmentsPerMessage: number;
   /** Bot replies longer than this are read aloud as a summary; unset reads every reply in full. */
   voiceSummaryMinChars: number | undefined;
+  /** Private supervisor capability for the fixed host-side secret broker endpoint. */
+  secretBrokerToken: string | undefined;
   sandboxSupervisorUrl: string;
   sandboxSupervisorToken: string | undefined;
   screenProxySecret: string;
@@ -176,6 +180,8 @@ export interface AppEnv extends MessagingEnvironmentValues {
   mcpStdio: ReturnType<typeof mcpStdioOptionsFromEnv>;
   /** Deployment-owner escape for remote MCP on RFC1918 / Docker-network hosts. */
   mcpAllowPrivateEndpoint: boolean;
+  /** How much of the organization integration hub this deployment runs. */
+  integrationHub: OrganizationIntegrationRelease;
   port: number;
   gitSha: string | undefined;
   /** Oldest client build per kind the API still serves (ELLA_MIN_CLIENT_BUILD). */
@@ -270,6 +276,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const scimBearerToken = optional(source.SCIM_BEARER_TOKEN);
   if (scimBearerToken && (scimBearerToken.length < 32 || /\s/.test(scimBearerToken)))
     throw new Error("SCIM_BEARER_TOKEN must be at least 32 characters with no spaces");
+  const secretBrokerToken = source.SECRET_BROKER_TOKEN || undefined;
+  if (secretBrokerToken && (secretBrokerToken.length < 32 || /\s/.test(secretBrokerToken)))
+    throw new Error("SECRET_BROKER_TOKEN must be at least 32 characters with no whitespace");
   const authSecret = resolveAuthSecret(source);
   const webOrigin = resolveWebOrigin(source.WEB_ORIGIN, DEFAULT_WEB_ORIGIN, "WEB_ORIGIN");
   const sandboxProvider = resolveSandboxProvider(source);
@@ -327,6 +336,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
     ),
     voiceSummaryMinChars: voiceSummaryMinCharsFromEnv(source.VOICE_SUMMARY_MIN_CHARS),
+    secretBrokerToken,
     sandboxSupervisorUrl: source.SANDBOX_SUPERVISOR_URL ?? "http://127.0.0.1:7091",
     sandboxSupervisorToken:
       sandboxProvider === "docker" ? resolveSupervisorToken(source) : undefined,
@@ -387,6 +397,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       .filter(Boolean),
     mcpStdio: mcpStdioOptionsFromEnv(source),
     mcpAllowPrivateEndpoint: source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
+    integrationHub: organizationIntegrationReleaseFromSource(source),
     port: Number(source.API_PORT ?? 3100),
     gitSha: optional(source.GIT_SHA) ?? optional(source.ELLA_GIT_SHA),
     minimumClientBuilds: parseMinimumClientBuilds(source.ELLA_MIN_CLIENT_BUILD),

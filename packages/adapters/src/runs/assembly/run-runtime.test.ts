@@ -1,4 +1,8 @@
-import { phoneCallSettings, uploadSizeFromEnv } from "@ella/core";
+import {
+  organizationIntegrationReleaseFromSource,
+  phoneCallSettings,
+  uploadSizeFromEnv,
+} from "@ella/core";
 import { resolveEncryptionKey } from "@ella/core/node/secrets-guard";
 import { describe, expect, it } from "vitest";
 import { mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
@@ -29,6 +33,7 @@ function previousWorkerValues(source: NodeJS.ProcessEnv) {
       .filter(Boolean),
     mcpStdio: mcpStdioOptionsFromEnv(source),
     mcpAllowPrivateEndpoint: source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
+    integrationHub: organizationIntegrationReleaseFromSource(source),
     pipedreamClientId: source.PIPEDREAM_CLIENT_ID,
     pipedreamClientSecret: source.PIPEDREAM_CLIENT_SECRET,
     pipedreamProjectId: source.PIPEDREAM_PROJECT_ID,

@@ -1,15 +1,19 @@
+import type { OrganizationIntegrationRelease } from "@ella/core";
 import {
   organizationIntegrationExecutionSupported,
   organizationIntegrationIdForTool,
+  organizationIntegrationModeFor,
   organizationIntegrationToolName,
 } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import { resolveOrganizationIntegrationGrantForSubject } from "@ella/db";
+import { getLogger } from "@ella/logging";
 
 type OrganizationIntegrationDb = Pick<PrismaClient, "organizationIntegrationResource"> &
   Parameters<typeof resolveOrganizationIntegrationGrantForSubject>[0];
 
 export type OrganizationIntegrationDenial =
+  | "integration_hub_off"
   | "integration_unavailable"
   | "integration_grant_denied"
   | "provider_organization_unsupported";
@@ -24,12 +28,16 @@ export function organizationSharingForKind(kind: string): "supported" | "refused
 }
 
 /**
- * Whether this run's agent may execute an organization integration's tool. A tool that does
- * not name an integration is not this check's business and is allowed here; the caller's own
+ * Whether one tool call may use an organization integration. The tool name is the only thing
+ * that says so; a tool that names no integration is left to V3 and never reads this data.
+ *
  * V3 authorization still governs it.
  *
  * The decision is read on every call: a revoked grant, a disabled integration or a credential
  * that is no longer active takes effect on the next tool call, before any effect is claimed.
+ * The deployment's switch decides first: `off` refuses without reading anything, `gray` does
+ * so for organizations it does not name, and `shadow` records what enforcement would decide
+ * and lets V3 govern as it did before the hub.
  */
 export async function authorizeOrganizationIntegrationTool(
   prisma: OrganizationIntegrationDb,
@@ -39,10 +47,38 @@ export async function authorizeOrganizationIntegrationTool(
     spaceId: string;
     userId: string;
     botId?: string;
+    release?: OrganizationIntegrationRelease;
   },
 ): Promise<OrganizationIntegrationToolDecision> {
   const integrationId = organizationIntegrationIdForTool(input.toolName);
   if (!integrationId) return { allowed: true };
+  const mode = organizationIntegrationModeFor(input.release, input.organizationId);
+  if (mode === "off") return { allowed: false, reasonCode: "integration_hub_off", integrationId };
+  const decision = await decide(prisma, input, integrationId);
+  if (mode !== "shadow") return decision;
+  // Shadow is read-only: the answer is kept for the operator and never becomes the outcome.
+  getLogger().info("organization integration shadow decision", {
+    organizationId: input.organizationId,
+    spaceId: input.spaceId,
+    integrationId,
+    toolName: input.toolName,
+    wouldAllow: decision.allowed,
+    reasonCode: decision.allowed ? null : decision.reasonCode,
+  });
+  return { allowed: true, integrationId };
+}
+
+async function decide(
+  prisma: OrganizationIntegrationDb,
+  input: {
+    toolName: string;
+    organizationId: string;
+    spaceId: string;
+    userId: string;
+    botId?: string;
+  },
+  integrationId: string,
+): Promise<OrganizationIntegrationToolDecision> {
   const integration = await prisma.organizationIntegrationResource.findFirst({
     where: { id: integrationId, organizationId: input.organizationId },
     select: { kind: true, status: true },

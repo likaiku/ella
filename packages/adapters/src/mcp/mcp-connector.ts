@@ -17,6 +17,8 @@ import {
   resolveMcpOAuthEnv,
   resolveMcpOAuthFileTemplate,
 } from "@ella/contracts";
+import type { OrganizationIntegrationRelease } from "@ella/core";
+import { organizationIntegrationModeFor } from "@ella/core";
 import type { McpServer, PrismaClient, ThreadEvents } from "@ella/db";
 import {
   availableInSpace,
@@ -263,6 +265,8 @@ export type McpConnectorOptions = {
   /** Audit sink for failed discovery. Without it the log line stays the only trace. */
   events?: Pick<ThreadEvents, "append">;
   allowPrivateEndpoint?: boolean;
+  /** The deployment's organization integration switch, so discovery hides what it refuses. */
+  integrationHub?: OrganizationIntegrationRelease;
   /** Where `npx` packages are installed; see `defaultMcpPackagesRoot`. */
   packagesDir?: string;
   /** Upper bound for installing an `npx` package. */
@@ -1024,6 +1028,10 @@ export class McpConnector implements ConnectorProvider {
     context: AdapterContext,
   ): Promise<boolean> {
     if (!context.botId || !server.integrationId) return false;
+    // A switch that is off hides the tools instead of failing them one by one.
+    const mode = organizationIntegrationModeFor(this.options.integrationHub, organizationId);
+    if (mode === "off") return false;
+    if (mode === "shadow") return true;
     const key = `${server.integrationId} ${context.botId} ${context.spaceId} ${context.userId}`;
     const known = this.organizationAccessByRun.get(context.signal)?.get(key);
     if (known !== undefined) return known;

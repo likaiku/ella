@@ -19,6 +19,7 @@ import type {
   WebProvider,
 } from "@ella/adapter-kit";
 import type { LabFeature } from "@ella/contracts";
+import type { OrganizationIntegrationRelease } from "@ella/core";
 import type { PrismaClient, RunLease, ThreadEvents } from "@ella/db";
 import type {
   CloudAgentConnection,
@@ -29,7 +30,9 @@ import type { RemoteTransportDependencies } from "../../mcp/remote-mcp.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { CodexLiveCatalog } from "../../runtime/pi/models/pi-codex-catalog.js";
+import type { SecretBroker } from "../../secrets/broker/secret-broker.js";
 import type { TicketChangeNotifier } from "../../tasks/ticket-changes.js";
+import type { SafeWebFetchOptions } from "../../web/web-ssrf.js";
 
 export interface ExecutorDeps {
   /** The present moment the agent is told; evals move it to a follow-up's due time. */
@@ -53,6 +56,7 @@ export interface ExecutorDeps {
   };
   secrets: string[];
   secretStore: SecretStore;
+  secretBroker?: SecretBroker;
   billingEnabled?: boolean;
   deploymentModelKey?: string;
   /** The deployment default model can run; see resolveDeploymentModel. */
@@ -91,12 +95,15 @@ export interface ExecutorDeps {
   secretHttp?: RemoteTransportDependencies;
   /** Allow RFC1918 / Docker-network MCP URLs when the operator enabled the escape. */
   mcpAllowPrivateEndpoint?: boolean;
+  /** How much of the organization integration hub this deployment runs; absent means enforced. */
+  integrationHub?: OrganizationIntegrationRelease;
   /** Remote cloud coding agents. Null/omit means tools stay uninjected. */
   cloudAgent?: CloudAgentConnection | null;
   /** Environments users connected themselves; a run uses its user's before the deployment's. */
   userCloudAgents?: UserCloudAgents;
   /** The deployment's payment wallet. Null/omit means purchase tools stay uninjected. */
   paymentWallet?: PaymentWalletProvider | null;
+  paidRequestFetch?: Pick<SafeWebFetchOptions, "fetch" | "resolveHostname">;
   /** Optional Auto Review verifier. When omitted, the factory selects from env (llm | jev | scripted). */
   autoReview?: AutoReviewProvider;
   /**

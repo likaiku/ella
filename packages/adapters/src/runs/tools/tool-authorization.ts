@@ -26,6 +26,7 @@ export interface ToolAuthorizationDecision {
     | AuthorizationReasonCode
     | "authorization_unavailable"
     | "authorization_snapshot_invalid"
+    | "integration_hub_off"
     | "integration_unavailable"
     | "integration_grant_denied"
     | "provider_organization_unsupported";
@@ -431,6 +432,7 @@ export async function authorizeToolCall(
           spaceId: run.spaceId,
           userId: run.userId,
           botId: bot.id,
+          release: ctx.deps.integrationHub,
         }),
     );
     if (!integration.allowed) return denied(integration.reasonCode, liveMetadata);
