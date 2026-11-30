@@ -22,6 +22,8 @@
 - Agent V7（E0 ADR，PROPOSED，待评审）：[Revision 与生命周期 ADR](./adr-agent-revision-and-lifecycle.md)
 - Agent V7（E2.0 审计，CURRENT）：[Draft / Revision 现有实现审计](./agent-v7-e2-existing-implementation-audit.md)
 - Agent V7（E2 ADR，PROPOSED，待评审）：[Agent Draft / Revision ADR](./adr-agent-draft-revision.md)
+- Agent V7（E3.0 审计，CURRENT）：[Config Compiler / Dependency Resolver 现有实现审计](./agent-v7-e3-existing-implementation-audit.md)
+- Agent V7（E3 ADR，PROPOSED，待评审）：[Config Compiler / Dependency Resolver ADR](./adr-agent-config-compiler-resolver.md)
 - Workflow V6（E0 审计，CURRENT）：[现有运行时审计](./workflow-v6-existing-runtime-audit.md)
 - Workflow V6（E0 ADR，PROPOSED，待评审）：[Orchestration ADR](./adr-workflow-orchestration.md)
 - 工具 / 插件 / MCP：[05](./05-Tool-Plugin-MCP架构设计.md)
