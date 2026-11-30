@@ -18,6 +18,8 @@
 按主题：
 
 - 多 Agent / 编排：[04](./04-多Agent协作架构设计.md)
+- Agent V7（E0 审计，CURRENT）：[现有实现审计](./agent-v7-existing-implementation-audit.md)
+- Agent V7（E0 ADR，PROPOSED，待评审）：[Revision 与生命周期 ADR](./adr-agent-revision-and-lifecycle.md)
 - Workflow V6（E0 审计，CURRENT）：[现有运行时审计](./workflow-v6-existing-runtime-audit.md)
 - Workflow V6（E0 ADR，PROPOSED，待评审）：[Orchestration ADR](./adr-workflow-orchestration.md)
 - 工具 / 插件 / MCP：[05](./05-Tool-Plugin-MCP架构设计.md)
@@ -39,18 +41,18 @@
 
 ## 统一术语
 
-| 术语 | 含义 |
-| --- | --- |
-| Run | 一次持久执行单元，唯一对外状态源 |
-| Attempt | 一次执行尝试（租约/fence） |
-| AgentEvent | 版本化运行时事件信封（`version: 1`） |
-| AgentRunState | 9 状态投影（PENDING…CANCELLED） |
-| ToolManifest | 工具的版本化元数据 |
-| ToolRegistry / ToolRuntime | 工具解析 / 统一执行管线 |
-| SkillManifest | 可执行技能定义 |
-| Orchestrator | 图编排抽象（可选；本轮不引入 LangGraph） |
-| MemoryRetriever | 记忆检索接口（pgvector 混合检索） |
-| MultimodalGateway | 统一多模态资产与处理器网关 |
+| 术语                       | 含义                                     |
+| -------------------------- | ---------------------------------------- |
+| Run                        | 一次持久执行单元，唯一对外状态源         |
+| Attempt                    | 一次执行尝试（租约/fence）               |
+| AgentEvent                 | 版本化运行时事件信封（`version: 1`）     |
+| AgentRunState              | 9 状态投影（PENDING…CANCELLED）          |
+| ToolManifest               | 工具的版本化元数据                       |
+| ToolRegistry / ToolRuntime | 工具解析 / 统一执行管线                  |
+| SkillManifest              | 可执行技能定义                           |
+| Orchestrator               | 图编排抽象（可选；本轮不引入 LangGraph） |
+| MemoryRetriever            | 记忆检索接口（pgvector 混合检索）        |
+| MultimodalGateway          | 统一多模态资产与处理器网关               |
 
 ## 核心原则
 
