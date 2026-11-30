@@ -9,6 +9,7 @@ import {
   IsolationError,
   loadMessageAuthor,
   readMessageBlocks,
+  readRunAgentBinding,
   runHoldsChat,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
@@ -248,6 +249,7 @@ async function startReactionTurn(
   });
   const run = await tx.run.create({
     data: {
+      ...(await readRunAgentBinding(tx, { botId, spaceId: actor.spaceId })),
       spaceId: actor.spaceId,
       botId,
       threadId,

@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -61,12 +62,16 @@ const rpc = vi.hoisted(() => ({
     dependencies: vi.fn(),
     configDiff: vi.fn(),
   },
+  runs: { list: vi.fn() },
 }));
 vi.mock("../../../lib/query/rpc", () => ({
   rpc,
   rpcForSpace: () => rpc,
   createSpaceRpc: () => rpc,
   selectedSpaceId: () => "space-1",
+}));
+vi.mock("@lingui/core/macro", () => ({
+  t: (parts: TemplateStringsArray) => parts.join(""),
 }));
 vi.mock("@lingui/react/macro", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -121,6 +126,7 @@ beforeEach(() => {
     },
   ]);
   rpc.agentConfig.configDiff.mockResolvedValue({ draft, published: null });
+  rpc.runs.list.mockResolvedValue({ runs: [] });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -287,5 +293,45 @@ describe("AgentConfigPanel", () => {
       revisionId: "revision-1",
       requestKey: expect.any(String),
     });
+  });
+
+  it("links a recent run to its detail page", async () => {
+    rpc.runs.list.mockResolvedValue({
+      runs: [
+        {
+          runId: "run-1",
+          botId: "bot-1",
+          botName: "Ada",
+          groupId: null,
+          groupName: null,
+          threadId: "thread-1",
+          status: "completed",
+          trigger: "routine",
+          notificationsEnabled: false,
+          promptSnippet: "Send the digest",
+          agentMessage: null,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+    await act(async () => {
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <MemoryRouter>
+            <QueryClientProvider client={client}>
+              <AgentConfigPanel botId="bot-1" />
+            </QueryClientProvider>
+          </MemoryRouter>
+        </I18nProvider>,
+      );
+    });
+    await until(() => {
+      const link = container.querySelector('a[href="/app/runs/run-1"]');
+      expect(link?.textContent).toContain("Done");
+    });
+    expect(rpc.runs.list).toHaveBeenCalledWith(
+      { filter: "recent", botId: "bot-1" },
+      expect.anything(),
+    );
   });
 });

@@ -8,7 +8,7 @@ vi.mock("../lifecycle/run-lifecycle.js", async (original) => ({
 }));
 
 import { failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
-import { preparePublishedAgent } from "./run-assembly.js";
+import { preparePublishedAgent, runRevisionId } from "./run-assembly.js";
 
 const compiledConfig = {
   schemaVersion: 1,
@@ -30,6 +30,8 @@ function fixture(status: "READY" | "BLOCKED") {
     status,
     ...(status === "READY" ? { compiledConfig } : {}),
     dependencySummary: { total: 0, resolved: 0, failed: 0 },
+    dependencySnapshot: [],
+    dependencyResolutionDigest: "c".repeat(64),
     report: {
       status,
       total: 1,
@@ -48,15 +50,20 @@ function fixture(status: "READY" | "BLOCKED") {
     },
   }));
   const services = { prepareExecution } as unknown as RunExecutorServices;
+  const prisma = {
+    attempt: { update: vi.fn(async () => ({})) },
+    run: { updateMany: vi.fn(async () => ({ count: 1 })) },
+  };
+  const events = { append: vi.fn(async () => ({})) };
   const hold = {
-    deps: {},
+    deps: { prisma, events },
     run: { botId: "bot", spaceId: "space", userId: "user" },
     runId: "run",
     attempt: { id: "attempt" },
     workerId: "worker",
     fence: 1,
   } as unknown as RunHold;
-  return { services, hold, prepareExecution };
+  return { services, hold, prepareExecution, prisma };
 }
 
 describe("preparePublishedAgent", () => {
@@ -104,5 +111,42 @@ describe("preparePublishedAgent", () => {
     const { services, hold, prepareExecution } = fixture("BLOCKED");
     expect(await preparePublishedAgent(services, hold, null)).toBeUndefined();
     expect(prepareExecution).not.toHaveBeenCalled();
+  });
+  it("runs a pinned run on its own revision instead of the current publication", () => {
+    expect(
+      runRevisionId(
+        { agentRevisionId: "revision-pinned" },
+        { publishedRevisionId: "revision-newer" },
+      ),
+    ).toBe("revision-pinned");
+    expect(
+      runRevisionId({ agentRevisionId: null }, { publishedRevisionId: "revision-published" }),
+    ).toBe("revision-published");
+  });
+  it("records what the attempt executed on every ready preparation", async () => {
+    const { services, hold, prisma } = fixture("READY");
+    await preparePublishedAgent(services, hold, "revision");
+    expect(prisma.attempt.update).toHaveBeenCalledWith({
+      where: { id: "attempt" },
+      data: {
+        agentRevisionId: "revision",
+        agentCompiledDigest: compiledConfig.compiledDigest,
+        dependencyResolutionDigest: "c".repeat(64),
+      },
+    });
+    // A legacy run was never pinned, so its execution facts stay on the attempt.
+    expect(prisma.run.updateMany).not.toHaveBeenCalled();
+  });
+  it("records run execution facts once for a pinned run", async () => {
+    const { services, hold, prisma } = fixture("READY");
+    (hold.run as { agentRevisionId?: string }).agentRevisionId = "revision";
+    await preparePublishedAgent(services, hold, "revision");
+    expect(prisma.run.updateMany).toHaveBeenCalledWith({
+      where: { id: "run", agentCompiledDigest: null },
+      data: {
+        agentCompiledDigest: compiledConfig.compiledDigest,
+        agentDependencySnapshot: [],
+      },
+    });
   });
 });

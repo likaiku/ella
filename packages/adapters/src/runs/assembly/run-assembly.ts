@@ -1,4 +1,5 @@
 import type { ExecutionPreparationResult } from "@ella/contracts";
+import type { Prisma } from "@ella/db";
 import { bestEffort } from "@ella/logging";
 import { isMeetingChat, recentChatMeetings } from "../../meetings/meeting-chat.js";
 import { recentMeetingContext } from "../../meetings/meeting-chat.prompt.js";
@@ -28,7 +29,11 @@ import { connectRun, loadRunRecords, loadSavedTurn } from "./run-assembly-record
 export async function assembleRunTurn(services: RunExecutorServices, hold: RunHold) {
   const saved = await loadSavedTurn(services, hold);
   let records = await loadRunRecords(services, hold, { saved });
-  const prepared = await preparePublishedAgent(services, hold, records.bot.publishedRevisionId);
+  const prepared = await preparePublishedAgent(
+    services,
+    hold,
+    runRevisionId(hold.run, records.bot),
+  );
   if (!prepared) return;
   if (prepared.compiledConfig) records = applyCompiledAgentConfig(records, prepared.compiledConfig);
   const connected = await connectRun(services, hold, { records });
@@ -114,6 +119,14 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
   };
 }
 
+/** A pinned run keeps its own revision; a legacy run follows the bot's publication pointer. */
+export function runRevisionId(
+  run: { agentRevisionId: string | null },
+  bot: { publishedRevisionId: string | null },
+): string | null {
+  return run.agentRevisionId ?? bot.publishedRevisionId;
+}
+
 export async function preparePublishedAgent(
   services: RunExecutorServices,
   hold: RunHold,
@@ -137,7 +150,12 @@ export async function preparePublishedAgent(
     actorUserId: hold.run.userId,
     runId: hold.runId,
   });
-  if (prepared.status === "READY") return prepared;
+  if (prepared.status === "READY") {
+    await stampExecutionFacts(hold, revisionId, prepared);
+    await recordExecutionTrace(hold, "agent.execution.prepared", revisionId, prepared);
+    return prepared;
+  }
+  await recordExecutionTrace(hold, "agent.dependency.blocked", revisionId, prepared);
   const issue = prepared.report.issues.find(
     ({ severity }) => severity === "ERROR" || severity === "CRITICAL",
   );
@@ -149,6 +167,78 @@ export async function preparePublishedAgent(
     issue?.message ?? "The published agent configuration is no longer ready to run",
   );
   return undefined;
+}
+
+/**
+ * One trace event per preparation. Payload names only ids, digests, dependency counts and the
+ * time; a superseded attempt's write is rejected by its lease and only logged.
+ */
+async function recordExecutionTrace(
+  hold: RunHold,
+  type: "agent.execution.prepared" | "agent.dependency.blocked",
+  revisionId: string,
+  prepared: ExecutionPreparationResult,
+) {
+  await bestEffort(
+    "record agent execution trace",
+    hold.deps.events.append({
+      spaceId: hold.run.spaceId,
+      threadId: hold.run.threadId,
+      botId: hold.run.botId,
+      type,
+      runId: hold.runId,
+      lease: { owner: hold.workerId, fence: hold.fence },
+      payload: {
+        runId: hold.runId,
+        attemptId: hold.attempt.id,
+        botId: hold.run.botId,
+        revisionId,
+        ...(prepared.compiledConfig
+          ? { compiledDigest: prepared.compiledConfig.compiledDigest }
+          : {}),
+        dependencyResolutionDigest: prepared.dependencyResolutionDigest,
+        dependencySummary: prepared.dependencySummary,
+        preparedAt: prepared.report.checkedAt,
+      },
+    }),
+  );
+}
+
+/**
+ * Records what this attempt actually executed: its revision, the compiled digest and the
+ * dependency resolution. A failure here leaves the attempt's revision in place and must not
+ * stop the turn, so each write is best effort.
+ */
+async function stampExecutionFacts(
+  hold: RunHold,
+  revisionId: string,
+  prepared: ExecutionPreparationResult,
+) {
+  const { deps, runId, attempt } = hold;
+  const agentCompiledDigest = prepared.compiledConfig?.compiledDigest;
+  await bestEffort(
+    "record attempt execution facts",
+    deps.prisma.attempt.update({
+      where: { id: attempt.id },
+      data: {
+        agentRevisionId: revisionId,
+        ...(agentCompiledDigest ? { agentCompiledDigest } : {}),
+        dependencyResolutionDigest: prepared.dependencyResolutionDigest,
+      },
+    }),
+  );
+  // A legacy run was never pinned, so its timeline lives on attempts, not the run.
+  if (!hold.run.agentRevisionId) return;
+  await bestEffort(
+    "record run execution facts",
+    deps.prisma.run.updateMany({
+      where: { id: runId, agentCompiledDigest: null },
+      data: {
+        agentCompiledDigest,
+        agentDependencySnapshot: prepared.dependencySnapshot as Prisma.InputJsonValue,
+      },
+    }),
+  );
 }
 
 export type AssembledTurn = NonNullable<Awaited<ReturnType<typeof assembleRunTurn>>>;

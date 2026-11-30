@@ -16,7 +16,7 @@ import {
   routineScheduleDelayed,
 } from "@ella/core";
 import type { Prisma, PrismaClient } from "@ella/db";
-import { IsolationError } from "@ella/db";
+import { IsolationError, readRunAgentBinding } from "@ella/db";
 import { ORPCError } from "@orpc/server";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
@@ -291,6 +291,7 @@ export async function createRoutineTestRun(
   if (!currentModel) throw new IsolationError();
   return tx.run.create({
     data: {
+      ...(await readRunAgentBinding(tx, { botId, spaceId: actor.spaceId })),
       spaceId: actor.spaceId,
       botId,
       threadId,

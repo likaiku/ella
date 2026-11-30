@@ -1,5 +1,6 @@
 import type {
   Actor,
+  RunAgentBindingView,
   RunChildrenPage,
   RunChildSummary,
   RunEventsPage,
@@ -7,11 +8,14 @@ import type {
   RunStatus,
   RunView,
 } from "@ella/contracts";
+import { AgentDependencySnapshotSchema, RunAgentBindingViewSchema } from "@ella/contracts";
 import { projectRunView } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import {
   IsolationError,
   mapRunEventRows,
+  normalizeRunAgentBindingStatus,
+  readJsonColumn,
   readRunDetailChildren,
   readRunDetailEvents,
 } from "@ella/db";
@@ -110,5 +114,79 @@ export async function getSpaceRunChildren(
     runId: input.runId,
     cursor: input.cursor,
     limit: input.limit,
+  });
+}
+
+export async function getSpaceRunAgentBinding(
+  prisma: PrismaClient,
+  actor: Actor,
+  runId: string,
+): Promise<RunAgentBindingView> {
+  const run = await prisma.run.findFirst({
+    where: {
+      id: runId,
+      spaceId: actor.spaceId,
+      bot: { spaceId: actor.spaceId },
+      thread: { spaceId: actor.spaceId },
+    },
+    select: {
+      id: true,
+      botId: true,
+      status: true,
+      agentRevisionId: true,
+      agentRevisionNumber: true,
+      agentConfigDigest: true,
+      agentConfigSchemaVersion: true,
+      agentBindingStatus: true,
+      agentBoundAt: true,
+      agentCompiledDigest: true,
+      agentDependencySnapshot: true,
+      attempts: {
+        orderBy: [{ startedAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          fence: true,
+          status: true,
+          agentRevisionId: true,
+          agentCompiledDigest: true,
+          dependencyResolutionDigest: true,
+          startedAt: true,
+          finishedAt: true,
+        },
+      },
+    },
+  });
+  if (!run) throw new IsolationError();
+  const dependencySnapshot =
+    run.agentDependencySnapshot === null
+      ? null
+      : readJsonColumn(
+          AgentDependencySnapshotSchema,
+          run.agentDependencySnapshot,
+          { table: "runs", column: "agentDependencySnapshot", id: run.id },
+          { fallback: [] },
+        );
+  return RunAgentBindingViewSchema.parse({
+    runId: run.id,
+    botId: run.botId,
+    status: run.status as RunStatus,
+    bindingStatus: normalizeRunAgentBindingStatus(run.agentBindingStatus),
+    agentRevisionId: run.agentRevisionId,
+    agentRevisionNumber: run.agentRevisionNumber,
+    agentConfigDigest: run.agentConfigDigest,
+    agentConfigSchemaVersion: run.agentConfigSchemaVersion,
+    agentBoundAt: run.agentBoundAt?.toISOString() ?? null,
+    agentCompiledDigest: run.agentCompiledDigest,
+    dependencySnapshot,
+    attempts: run.attempts.map((attempt) => ({
+      id: attempt.id,
+      fence: attempt.fence,
+      status: attempt.status,
+      agentRevisionId: attempt.agentRevisionId,
+      agentCompiledDigest: attempt.agentCompiledDigest,
+      dependencyResolutionDigest: attempt.dependencyResolutionDigest,
+      startedAt: attempt.startedAt.toISOString(),
+      finishedAt: attempt.finishedAt?.toISOString() ?? null,
+    })),
   });
 }

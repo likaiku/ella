@@ -1290,6 +1290,7 @@ model BotRevision {
   createdAt          DateTime               @default(now())
   baseForDrafts      BotDraft[]             @relation("BotDraftBaseRevision")
   publishedByBots    Bot[]                  @relation("BotPublishedRevision")
+  runs               Run[]                  @relation("RunAgentRevision")
   operations         BotRevisionOperation[]
 
   @@unique([botId, revisionNumber])
@@ -1555,6 +1556,18 @@ model Run {
   groupReplyOptional   Boolean           @default(false)
   // The prompt and history replay version the run's latest attempt used, to compare outcomes across releases.
   promptVersion        String?
+  // The published agent revision this run was created with; immutable once set.
+  agentRevisionId      String?
+  agentRevision        BotRevision?      @relation("RunAgentRevision", fields: [agentRevisionId, botId, spaceId], references: [id, botId, spaceId], onDelete: NoAction)
+  agentConfigDigest    String?
+  agentConfigSchemaVersion Int?
+  agentRevisionNumber  Int?
+  // PINNED / LEGACY_UNPINNED / INVALID; legacy runs are never backfilled.
+  agentBindingStatus   String            @default("LEGACY_UNPINNED")
+  agentBoundAt         DateTime?
+  // Execution facts from the first successful preparation; the revision itself stays fixed.
+  agentCompiledDigest  String?
+  agentDependencySnapshot Json?
   policySnapshot       Json?
   authorizationSnapshot Json?
   sandboxPolicySnapshot Json?
@@ -1608,6 +1621,7 @@ model Run {
   @@index([threadId, status, createdAt])
   @@index([threadId, createdAt, id])
   @@index([userId, status, createdAt])
+  @@index([botId, agentRevisionId, createdAt])
   // Partial index runs_recent_activity_idx (recent foreground activity) is created in SQL.
   // Partial index runs_bot_outcome_pending_idx (unreturned bot-message outcomes) is created in SQL.
   // Partial index runs_helper_outcome_pending_idx (unreturned background-helper outcomes) is created in SQL.
@@ -1666,6 +1680,10 @@ model Attempt {
   fence      Int
   status     String
   error      String?
+  // What this attempt actually executed with; legacy runs record it here only.
+  agentRevisionId           String?
+  agentCompiledDigest       String?
+  dependencyResolutionDigest String?
   startedAt  DateTime  @default(now())
   finishedAt DateTime?
 

@@ -15,6 +15,7 @@ import {
   createDelegatedRunAuthorizationSnapshotInTransaction,
   createDelegatedRunToolPolicySnapshotInTransaction,
   createThreadMessageInTransaction,
+  readRunAgentBinding,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@ella/db";
@@ -218,6 +219,7 @@ export async function startBackgroundHelper(
     });
     const helperRun = await tx.run.create({
       data: {
+        ...(await readRunAgentBinding(tx, { botId: bot.id, spaceId: run.spaceId })),
         spaceId: run.spaceId,
         botId: bot.id,
         threadId: helperThread.id,
@@ -430,6 +432,7 @@ export async function returnHelperOutcome(
     });
     const wake = await tx.run.create({
       data: {
+        ...(await readRunAgentBinding(tx, { botId: run.botId, spaceId: run.spaceId })),
         spaceId: run.spaceId,
         botId: run.botId,
         threadId: card.threadId,

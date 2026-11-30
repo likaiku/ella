@@ -13,6 +13,7 @@ import {
   createThreadMessageInTransaction,
   crossSpaceCommunicationAllowed,
   isUniqueViolation,
+  readRunAgentBinding,
   runAsSystem,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@ella/db";
@@ -416,6 +417,10 @@ async function deliverToConnectedAgent(
       });
       const nextRun = await tx.run.create({
         data: {
+          ...(await readRunAgentBinding(tx, {
+            botId: target.id,
+            spaceId: targetIdentity.spaceId,
+          })),
           spaceId: targetIdentity.spaceId,
           botId: target.id,
           threadId: targetThreadId,

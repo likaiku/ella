@@ -6,6 +6,7 @@ import type {
 } from "@ella/adapter-kit";
 import { mediaPollJob } from "@ella/adapter-kit";
 import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
+import { readRunAgentBinding } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -316,6 +317,7 @@ async function queueWake(
   });
   const wake = await tx.run.create({
     data: {
+      ...(await readRunAgentBinding(tx, { botId: run.botId, spaceId: run.spaceId })),
       spaceId: run.spaceId,
       botId: run.botId,
       threadId: run.threadId,

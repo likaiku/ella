@@ -29,6 +29,7 @@ import {
   isUniqueViolation,
   loadMessageAuthor,
   lockSpaceGroup,
+  readRunAgentBinding,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
   withTransactionRetry,
@@ -480,6 +481,10 @@ export function threadsRoutes(ctx: RouterContext) {
             });
             run = await tx.run.create({
               data: {
+                ...(await readRunAgentBinding(tx, {
+                  botId,
+                  spaceId: context.actor.spaceId,
+                })),
                 spaceId: context.actor.spaceId,
                 botId,
                 threadId: target.threadId,
@@ -623,6 +628,10 @@ export function threadsRoutes(ctx: RouterContext) {
             });
             const run = await tx.run.create({
               data: {
+                ...(await readRunAgentBinding(tx, {
+                  botId,
+                  spaceId: context.actor.spaceId,
+                })),
                 spaceId: context.actor.spaceId,
                 botId,
                 threadId,

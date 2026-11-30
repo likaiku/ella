@@ -14,6 +14,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "../database/transaction-retry.js";
+import { readRunAgentBinding } from "../runs/agent-binding.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
 import { appendEventInTransaction } from "./events.js";
 import { mayBeChannelMessage, readMessageBlocks, storedMessageBlocks } from "./message-blocks.js";
@@ -326,6 +327,7 @@ export async function createPendingSteeringRun(
   });
   const run = await tx.run.create({
     data: {
+      ...(await readRunAgentBinding(tx, { botId: input.botId, spaceId: input.spaceId })),
       spaceId: input.spaceId,
       botId: input.botId,
       threadId: input.threadId,

@@ -1,12 +1,8 @@
 import type { JobPublisher } from "@ella/adapter-kit";
 import type { LabFeature } from "@ella/contracts";
-import {
-  hasLab,
-  isTicketCompletedStatus,
-  resolveLabs,
-  TicketStatusSchema,
-} from "@ella/contracts";
+import { hasLab, isTicketCompletedStatus, resolveLabs, TicketStatusSchema } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
+import { readRunAgentBinding } from "@ella/db";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { ticketWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 
@@ -42,6 +38,7 @@ export async function wakeTicketAssignee(
     });
     return tx.run.create({
       data: {
+        ...(await readRunAgentBinding(tx, { botId: bot.id, spaceId: input.spaceId })),
         spaceId: input.spaceId,
         botId: bot.id,
         threadId: bot.thread.id,

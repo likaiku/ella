@@ -13,6 +13,7 @@ import {
   changeMessageBlocks,
   LeaseHeldError,
   Prisma,
+  readRunAgentBinding,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withLease,
 } from "@ella/db";
@@ -371,6 +372,7 @@ async function finishPoll(
         });
         const run = await tx.run.create({
           data: {
+            ...(await readRunAgentBinding(tx, { botId: agent.botId, spaceId: agent.spaceId })),
             spaceId: agent.spaceId,
             botId: agent.botId,
             threadId: agent.threadId,

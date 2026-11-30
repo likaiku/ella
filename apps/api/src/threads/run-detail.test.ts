@@ -1,7 +1,12 @@
 import type { Actor, RunEvent } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
-import { getSpaceRunChildren, getSpaceRunDetail, getSpaceRunEvents } from "./run-detail.js";
+import {
+  getSpaceRunAgentBinding,
+  getSpaceRunChildren,
+  getSpaceRunDetail,
+  getSpaceRunEvents,
+} from "./run-detail.js";
 
 const actor: Actor = { userId: "member-2", spaceId: "space-1" } as Actor;
 const createdAt = new Date("2026-11-01T10:00:00.000Z");
@@ -171,6 +176,155 @@ describe("Space run detail", () => {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: 6,
         select: { id: true, threadId: true, status: true, createdAt: true, completedAt: true },
+      },
+    });
+  });
+});
+
+describe("Space run agent binding", () => {
+  const boundAt = new Date("2026-11-01T09:59:00.000Z");
+  const finishedAt = new Date("2026-11-01T10:05:00.000Z");
+  const snapshot = [
+    {
+      dependencyId: "dependency-1",
+      type: "SKILL",
+      resourceId: "skill-1",
+      resolvedVersion: "2",
+      resourceDigest: "c".repeat(64),
+      status: "RESOLVED",
+    },
+  ];
+  const pinnedRun = {
+    id: "run-1",
+    botId: "bot-1",
+    status: "completed",
+    agentRevisionId: "revision-1",
+    agentRevisionNumber: 3,
+    agentConfigDigest: "a".repeat(64),
+    agentConfigSchemaVersion: 1,
+    agentBindingStatus: "PINNED",
+    agentBoundAt: boundAt,
+    agentCompiledDigest: "b".repeat(64),
+    agentDependencySnapshot: snapshot,
+    attempts: [
+      {
+        id: "attempt-1",
+        fence: 0,
+        status: "succeeded",
+        agentRevisionId: "revision-1",
+        agentCompiledDigest: "b".repeat(64),
+        dependencyResolutionDigest: "d".repeat(64),
+        startedAt: createdAt,
+        finishedAt,
+      },
+    ],
+  };
+
+  it("returns the pinned revision, dependency snapshot and attempt facts", async () => {
+    const { prisma, calls } = client({ run: pinnedRun });
+    await expect(getSpaceRunAgentBinding(prisma, actor, "run-1")).resolves.toEqual({
+      runId: "run-1",
+      botId: "bot-1",
+      status: "completed",
+      bindingStatus: "PINNED",
+      agentRevisionId: "revision-1",
+      agentRevisionNumber: 3,
+      agentConfigDigest: "a".repeat(64),
+      agentConfigSchemaVersion: 1,
+      agentBoundAt: "2026-11-01T09:59:00.000Z",
+      agentCompiledDigest: "b".repeat(64),
+      dependencySnapshot: snapshot,
+      attempts: [
+        {
+          id: "attempt-1",
+          fence: 0,
+          status: "succeeded",
+          agentRevisionId: "revision-1",
+          agentCompiledDigest: "b".repeat(64),
+          dependencyResolutionDigest: "d".repeat(64),
+          startedAt: "2026-11-01T10:00:00.000Z",
+          finishedAt: "2026-11-01T10:05:00.000Z",
+        },
+      ],
+    });
+    expect(calls[0]).toEqual({
+      model: "run.findFirst",
+      args: {
+        where: {
+          id: "run-1",
+          spaceId: "space-1",
+          bot: { spaceId: "space-1" },
+          thread: { spaceId: "space-1" },
+        },
+        select: {
+          id: true,
+          botId: true,
+          status: true,
+          agentRevisionId: true,
+          agentRevisionNumber: true,
+          agentConfigDigest: true,
+          agentConfigSchemaVersion: true,
+          agentBindingStatus: true,
+          agentBoundAt: true,
+          agentCompiledDigest: true,
+          agentDependencySnapshot: true,
+          attempts: {
+            orderBy: [{ startedAt: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              fence: true,
+              status: true,
+              agentRevisionId: true,
+              agentCompiledDigest: true,
+              dependencyResolutionDigest: true,
+              startedAt: true,
+              finishedAt: true,
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it("reports a legacy run as unpinned without inventing a revision", async () => {
+    const { prisma } = client({
+      run: {
+        id: "run-1",
+        botId: "bot-1",
+        status: "completed",
+        agentRevisionId: null,
+        agentRevisionNumber: null,
+        agentConfigDigest: null,
+        agentConfigSchemaVersion: null,
+        agentBindingStatus: null,
+        agentBoundAt: null,
+        agentCompiledDigest: null,
+        agentDependencySnapshot: null,
+        attempts: [],
+      },
+    });
+    await expect(getSpaceRunAgentBinding(prisma, actor, "run-1")).resolves.toMatchObject({
+      bindingStatus: "LEGACY_UNPINNED",
+      agentRevisionId: null,
+      agentRevisionNumber: null,
+      agentBoundAt: null,
+      dependencySnapshot: null,
+      attempts: [],
+    });
+  });
+
+  it("refuses another space's run without reading attempts", async () => {
+    const { prisma, calls } = client({ run: null });
+    await expect(getSpaceRunAgentBinding(prisma, actor, "run-other")).rejects.toThrow(
+      "Resource not found",
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args).toMatchObject({
+      where: {
+        id: "run-other",
+        spaceId: "space-1",
+        bot: { spaceId: "space-1" },
+        thread: { spaceId: "space-1" },
       },
     });
   });

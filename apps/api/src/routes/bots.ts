@@ -51,6 +51,7 @@ import {
   commitBotUpdate,
   IsolationError,
   isRecordNotFound,
+  readRunAgentBinding,
   recordSecurityEvent,
   restoreBotUnderComputerQuota,
   settingsTarget,
@@ -320,6 +321,7 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
     });
     return tx.run.create({
       data: {
+        ...(await readRunAgentBinding(tx, { botId: bot.id, spaceId: actor.spaceId })),
         spaceId: actor.spaceId,
         botId: bot.id,
         threadId,

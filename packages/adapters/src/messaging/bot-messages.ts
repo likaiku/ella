@@ -17,6 +17,7 @@ import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
   isUniqueViolation,
+  readRunAgentBinding,
   spaceTakesWork,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -292,6 +293,7 @@ export async function messageBot(
         });
         const nextRun = await tx.run.create({
           data: {
+            ...(await readRunAgentBinding(tx, { botId: target.id, spaceId: run.spaceId })),
             spaceId: run.spaceId,
             botId: target.id,
             threadId: targetThreadId,

@@ -13,6 +13,8 @@ type Procedure = {
 const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   runs: [
     ["runs", "list"],
+    ["runs", "get"],
+    ["runs", "agentBinding"],
     ["routines", "history"],
     ["usage", "breakdown"],
   ],

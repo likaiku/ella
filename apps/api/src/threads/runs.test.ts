@@ -1,5 +1,7 @@
+import type { Actor } from "@ella/contracts";
+import type { PrismaClient } from "@ella/db";
 import { describe, expect, it } from "vitest";
-import { activityNotificationsEnabled, activityPreview } from "./runs.js";
+import { activityNotificationsEnabled, activityPreview, listSpaceRuns } from "./runs.js";
 
 describe("run activity copy", () => {
   it.each([
@@ -125,6 +127,42 @@ describe("run activity notification preference", () => {
   it("silences only direct messages", () => {
     expect(activityNotificationsEnabled(null, false)).toBe(false);
     expect(activityNotificationsEnabled("group-1", false)).toBe(true);
+  });
+});
+
+describe("Space run list scoping", () => {
+  const actor: Actor = { userId: "member-1", spaceId: "space-1" } as Actor;
+
+  it("keeps a bot-filtered list inside the actor's space", async () => {
+    const calls: unknown[] = [];
+    const prisma = {
+      run: {
+        findMany: async (args: unknown) => {
+          calls.push(args);
+          return [];
+        },
+      },
+    } as unknown as PrismaClient;
+    await expect(listSpaceRuns(prisma, actor, "active", undefined, "bot-1")).resolves.toEqual([]);
+    expect(calls[0]).toMatchObject({
+      where: { spaceId: "space-1", bot: { archivedAt: null, id: "bot-1" } },
+    });
+  });
+
+  it("leaves the bot scope open when no bot is named", async () => {
+    const calls: unknown[] = [];
+    const prisma = {
+      run: {
+        findMany: async (args: unknown) => {
+          calls.push(args);
+          return [];
+        },
+      },
+    } as unknown as PrismaClient;
+    await listSpaceRuns(prisma, actor, "active");
+    expect(calls[0]).toMatchObject({
+      where: { spaceId: "space-1", bot: { archivedAt: null } },
+    });
   });
 });
 

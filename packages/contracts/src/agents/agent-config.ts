@@ -382,6 +382,8 @@ export const ExecutionPreparationResultSchema = z
       resolved: z.number().int().nonnegative(),
       failed: z.number().int().nonnegative(),
     }),
+    dependencySnapshot: AgentDependencySnapshotSchema,
+    dependencyResolutionDigest: DigestSchema,
     report: CompileReportSchema,
   })
   .superRefine((result, ctx) => {

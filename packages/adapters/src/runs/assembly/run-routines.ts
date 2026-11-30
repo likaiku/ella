@@ -18,7 +18,9 @@ import {
 import type { PrismaClient, ThreadEvents } from "@ella/db";
 import {
   accountDeactivated,
+  copyRunAgentBinding,
   isUniqueViolation,
+  readRunAgentBinding,
   SpaceDeletionInProgressError,
   spaceTakesWork,
 } from "@ella/db";
@@ -314,6 +316,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     });
     const run = await tx.run.create({
       data: {
+        ...(await readRunAgentBinding(tx, { botId: bot.id, spaceId: routine.spaceId })),
         spaceId: routine.spaceId,
         botId: bot.id,
         threadId: thread.id,
@@ -496,6 +499,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
       });
       return tx.run.create({
         data: {
+          ...copyRunAgentBinding(failed),
           spaceId: failed.spaceId,
           botId: failed.botId,
           threadId: failed.threadId,

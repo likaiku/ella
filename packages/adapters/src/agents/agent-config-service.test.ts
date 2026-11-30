@@ -42,7 +42,7 @@ const reader: AgentDependencyReader = {
   }),
 };
 
-function services(overrides: Record<string, unknown> = {}) {
+function services(overrides: Record<string, unknown> = {}, runRow: unknown = null) {
   const draft = {
     id: "draft-1",
     botId: input.botId,
@@ -69,7 +69,7 @@ function services(overrides: Record<string, unknown> = {}) {
   };
   const authorizeBot = vi.fn(async () => undefined);
   const service = createAgentConfigService({
-    prisma: { run: { findFirst: vi.fn(async () => null) } } as never,
+    prisma: { run: { findFirst: vi.fn(async () => runRow) } } as never,
     repository: repository as never,
     reader,
     authorizeBot,
@@ -180,5 +180,58 @@ describe("agent config service", () => {
     const result = await service.prepareExecution(input);
     expect(result.status).toBe("BLOCKED");
     expect(result.report.issues.some(({ code }) => code === "CONFIG_DIGEST_MISMATCH")).toBe(true);
+  });
+
+  const runId = "run-1";
+  const pinned = (overrides: Record<string, unknown> = {}) => ({
+    agentRevisionId: input.revisionId,
+    agentConfigDigest: agentConfigDigest(config),
+    agentBindingStatus: "PINNED",
+    bot: { publishedRevisionId: input.revisionId },
+    ...overrides,
+  });
+
+  it("prepares a pinned run on its own revision after the bot published another", async () => {
+    const { service } = services({}, pinned({ bot: { publishedRevisionId: "revision-2" } }));
+    const result = await service.prepareExecution({ ...input, runId });
+    expect(result.status).toBe("READY");
+  });
+
+  it("blocks a pinned run whose recorded config digest no longer matches", async () => {
+    const { service } = services({}, pinned({ agentConfigDigest: "b".repeat(64) }));
+    const result = await service.prepareExecution({ ...input, runId });
+    expect(result.status).toBe("BLOCKED");
+    expect(result.report.issues.some(({ code }) => code === "RUN_REVISION_MISMATCH")).toBe(true);
+  });
+
+  it("blocks a legacy run that is no longer on the published revision", async () => {
+    const { service } = services(
+      {},
+      {
+        agentRevisionId: null,
+        agentConfigDigest: null,
+        agentBindingStatus: "LEGACY_UNPINNED",
+        bot: { publishedRevisionId: "revision-2" },
+      },
+    );
+    const result = await service.prepareExecution({ ...input, runId });
+    expect(result.status).toBe("BLOCKED");
+    expect(result.report.issues.some(({ code }) => code === "RUN_REVISION_MISMATCH")).toBe(true);
+  });
+
+  it("blocks a run whose agent binding became invalid", async () => {
+    const { service } = services({}, pinned({ agentBindingStatus: "INVALID" }));
+    const result = await service.prepareExecution({ ...input, runId });
+    expect(result.status).toBe("BLOCKED");
+    expect(result.report.issues.some(({ code }) => code === "RUN_BINDING_INVALID")).toBe(true);
+  });
+
+  it("returns the non-sensitive dependency snapshot with its digest", async () => {
+    const { service } = services();
+    const result = await service.prepareExecution(input);
+    expect(result.dependencySnapshot).toEqual([
+      expect.objectContaining({ dependencyId: "model", status: "RESOLVED" }),
+    ]);
+    expect(result.dependencyResolutionDigest).toMatch(/^[0-9a-f]{64}$/);
   });
 });

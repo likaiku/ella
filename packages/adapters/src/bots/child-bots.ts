@@ -29,6 +29,7 @@ import {
   draftRecordingsOfLeaseInTransaction,
   expireComputerExecutionLeases,
   legacyTeamHomeKey,
+  readRunAgentBinding,
   recordComputerRunEnd,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
@@ -241,6 +242,10 @@ async function ensureSpawnRun(
       });
       return tx.run.create({
         data: {
+          ...(await readRunAgentBinding(tx, {
+            botId: input.botId,
+            spaceId: input.spaceId,
+          })),
           spaceId: input.spaceId,
           botId: input.botId,
           threadId: input.threadId,

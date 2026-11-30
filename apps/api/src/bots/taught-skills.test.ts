@@ -84,7 +84,10 @@ it("starts a skill test run even when waking it fails", async () => {
         playbook: null,
       })),
     },
-    bot: { findUnique: vi.fn(async () => ({ id: "bot-1", thread: { id: "thread-1" } })) },
+    bot: {
+      findUnique: vi.fn(async () => ({ id: "bot-1", thread: { id: "thread-1" } })),
+      findFirst: vi.fn(async () => ({ publishedRevision: null })),
+    },
     task: { create: vi.fn(async () => ({ id: "task-1" })) },
     run: {
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {

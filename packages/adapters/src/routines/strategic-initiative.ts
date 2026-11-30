@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient } from "@ella/db";
 import {
   isUniqueViolation,
   memberHasModelAccess,
+  readRunAgentBinding,
   STRATEGIC_INITIATIVE_NONCE_PREFIX,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@ella/db";
@@ -244,6 +245,7 @@ async function queueStrategicInitiativeRun(
       });
       const run = await tx.run.create({
         data: {
+          ...(await readRunAgentBinding(tx, { botId: bot.id, spaceId: bot.spaceId })),
           spaceId: bot.spaceId,
           botId: bot.id,
           threadId: bot.thread!.id,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   AgentBehaviorConfigV1,
   AgentDependency,
@@ -11,6 +12,7 @@ import type {
 } from "@ella/contracts";
 import { AgentBehaviorConfigV1Schema, CompiledAgentConfigSchema } from "@ella/contracts";
 import { agentConfigDigest } from "@ella/core/node/agent-config-digest";
+import { stableJsonValue } from "@ella/core/node/approval-effect-key";
 import { z } from "zod";
 import type { AgentDependencyReader } from "./agent-config-resolver.js";
 import { resolveAgentDependencies } from "./agent-config-resolver.js";
@@ -317,6 +319,11 @@ export function compiledConfigDigest(config: Omit<CompiledAgentConfig, "compiled
     ...config,
     compiledDigest: "0".repeat(64),
   } as unknown as AgentBehaviorConfigV1);
+}
+
+/** Stable digest of a dependency snapshot, so an attempt's resolution can be matched later. */
+export function dependencySnapshotDigest(snapshot: readonly ResolvedDependency[]): string {
+  return createHash("sha256").update(stableJsonValue(snapshot)).digest("hex");
 }
 
 function readModelMetadata(entry: ResolvedDependency | undefined, issues: CompileIssue[]) {

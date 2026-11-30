@@ -524,7 +524,7 @@ describe.skipIf(!enabled)("single-run controls (PostgreSQL)", () => {
     );
     const actor: Actor = { ...identity, email: "fixture@example.test", isDeploymentOwner: false };
     try {
-      const source = await runAsTenant(actor, async () => {
+      const { run: source, currentRevisionId } = await runAsTenant(actor, async () => {
         const scope = {
           spaceId: identity.spaceId,
           botId: identity.botId,
@@ -543,7 +543,36 @@ describe.skipIf(!enabled)("single-run controls (PostgreSQL)", () => {
             authorUserId: identity.userId,
           },
         });
-        return prisma.run.create({
+        // The run was created while revision 1 was published; revision 2 is current by retry time.
+        const boundRevision = await prisma.botRevision.create({
+          data: {
+            id: crypto.randomUUID(),
+            spaceId: identity.spaceId,
+            botId: identity.botId,
+            revisionNumber: 1,
+            schemaVersion: 1,
+            config: {},
+            configDigest: "a".repeat(64),
+            publishedByUserId: identity.userId,
+          },
+        });
+        const currentRevision = await prisma.botRevision.create({
+          data: {
+            id: crypto.randomUUID(),
+            spaceId: identity.spaceId,
+            botId: identity.botId,
+            revisionNumber: 2,
+            schemaVersion: 1,
+            config: {},
+            configDigest: "b".repeat(64),
+            publishedByUserId: identity.userId,
+          },
+        });
+        await prisma.bot.update({
+          where: { id: identity.botId },
+          data: { publishedRevisionId: currentRevision.id },
+        });
+        const run = await prisma.run.create({
           data: {
             ...scope,
             taskId: task.id,
@@ -554,8 +583,15 @@ describe.skipIf(!enabled)("single-run controls (PostgreSQL)", () => {
             modelId: "fixture-model",
             thinkingLevel: "high",
             modelPinned: true,
+            agentRevisionId: boundRevision.id,
+            agentConfigDigest: boundRevision.configDigest,
+            agentConfigSchemaVersion: 1,
+            agentRevisionNumber: 1,
+            agentBindingStatus: "PINNED",
+            agentBoundAt: new Date(),
           },
         });
+        return { run, currentRevisionId: currentRevision.id };
       });
       const request = { runId: source.id, idempotencyKey: crypto.randomUUID() };
       const onCommitted = vi.fn(async () => undefined);
@@ -587,7 +623,15 @@ describe.skipIf(!enabled)("single-run controls (PostgreSQL)", () => {
           modelId: "fixture-model",
           thinkingLevel: "high",
           modelPinned: true,
+          agentRevisionId: source.agentRevisionId,
+          agentConfigDigest: source.agentConfigDigest,
+          agentConfigSchemaVersion: 1,
+          agentRevisionNumber: 1,
+          agentBindingStatus: "PINNED",
+          agentBoundAt: source.agentBoundAt,
         });
+        // Retrying keeps the revision the run was created with, not the one published since.
+        expect(retry.agentRevisionId).not.toBe(currentRevisionId);
         expect(await prisma.task.findUniqueOrThrow({ where: { id: retry.taskId } })).toMatchObject({
           prompt: "Retry this exact request",
           status: "queued",

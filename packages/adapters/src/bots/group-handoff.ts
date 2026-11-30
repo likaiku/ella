@@ -15,6 +15,7 @@ import {
   createThreadMessageInTransaction,
   IsolationError,
   lockSpaceGroup,
+  readRunAgentBinding,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
 } from "@ella/db";
@@ -190,6 +191,7 @@ export async function handoffToGroupBot(
     });
     const nextRun = await tx.run.create({
       data: {
+        ...(await readRunAgentBinding(tx, { botId: targetId, spaceId: run.spaceId })),
         spaceId: run.spaceId,
         botId: targetId,
         threadId: targetThreadId,

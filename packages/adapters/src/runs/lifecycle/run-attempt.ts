@@ -161,7 +161,12 @@ export async function claimRunAttempt(
     const attempt = await retryWhileDatabaseUnavailable(
       () =>
         deps.prisma.attempt.create({
-          data: { runId: run.id, fence: claimed.fence, status: "running" },
+          data: {
+            runId: run.id,
+            fence: claimed.fence,
+            status: "running",
+            agentRevisionId: run.agentRevisionId,
+          },
         }),
       { source: "expired run attempt", signal: deps.shutdownSignal },
     );
@@ -198,7 +203,12 @@ export async function claimRunAttempt(
             where: { runId: run.id, fence: claimed.fence },
           })) ??
           (await deps.prisma.attempt.create({
-            data: { runId: run.id, fence: claimed.fence, status: "running" },
+            data: {
+              runId: run.id,
+              fence: claimed.fence,
+              status: "running",
+              agentRevisionId: run.agentRevisionId,
+            },
           })),
         { source: "run setup", signal: deps.shutdownSignal },
       ),
@@ -360,7 +370,7 @@ async function startClaimedAttempt(
       ...(await readRunTimingFields(deps.prisma, runId)),
     });
     attempt = await deps.prisma.attempt.create({
-      data: { runId, fence, status: "running" },
+      data: { runId, fence, status: "running", agentRevisionId: run.agentRevisionId },
     });
   } catch (error) {
     await bestEffort(

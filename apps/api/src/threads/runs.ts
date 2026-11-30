@@ -77,6 +77,7 @@ export async function listSpaceRuns(
   actor: Actor,
   filter: "active" | "recent",
   status?: RunStatus,
+  botId?: string,
 ): Promise<RunActivityRow[]> {
   const sectionStatuses: readonly RunStatus[] =
     filter === "active" ? ACTIVE_RUN_STATUSES : TERMINAL_STATUSES;
@@ -85,7 +86,7 @@ export async function listSpaceRuns(
   const rows = await prisma.run.findMany({
     where: {
       spaceId: actor.spaceId,
-      bot: { archivedAt: null },
+      bot: { archivedAt: null, ...(botId ? { id: botId } : {}) },
       trigger: { notIn: [...ACTIVITY_HIDDEN_TRIGGERS] },
       status: { in: statuses },
       ...(filter === "recent"

@@ -42,6 +42,8 @@ export const ProductEventType = z.enum([
   "effect.recorded",
   "agent.tool.called",
   "agent.tool.completed",
+  "agent.execution.prepared",
+  "agent.dependency.blocked",
   "effect.reconciled",
   "usage.recorded",
   "bot.spawned",

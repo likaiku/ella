@@ -1,5 +1,3 @@
-import { createRouterClient } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import { SAVED_LOGIN_UNREADABLE, VaultItemRefusedError, VaultRetryError } from "@ella/adapters";
 import type { Actor, ProductEvent } from "@ella/contracts";
 import { BLOCKED_ITEM_ANSWER, UNCHOSEN_ITEM_ANSWER } from "@ella/contracts";
@@ -8,6 +6,8 @@ import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import { AnswerTooLongError } from "@ella/db";
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
+import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { HEARTBEAT_MS, SESSION_RECHECK_MS } from "../router.js";
@@ -595,6 +595,7 @@ describe("threads.endCall", () => {
     const tx = {
       $queryRaw: vi.fn(async () => []),
       $executeRaw: vi.fn(async () => 0),
+      bot: { findFirst: vi.fn().mockResolvedValue({ publishedRevision: null }) },
       thread: { update: vi.fn().mockResolvedValue({ nextMessageSeq: 3, nextEventSeq: 5 }) },
       message: {
         findUnique: vi.fn().mockResolvedValue(null),

@@ -2,6 +2,7 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { Id, RunStatus } from "../ids.js";
 import {
+  RunAgentBindingViewSchema,
   RunChildrenCursorSchema,
   RunChildrenPageSchema,
   RunEventsPageSchema,
@@ -47,9 +48,16 @@ const RunResumeResultSchema = z.object({
 export const runsRpc = {
   runs: {
     list: oc
-      .input(z.object({ filter: z.enum(["active", "recent"]), status: RunStatus.optional() }))
+      .input(
+        z.object({
+          filter: z.enum(["active", "recent"]),
+          status: RunStatus.optional(),
+          botId: Id.optional(),
+        }),
+      )
       .output(RunsListOutputSchema),
     get: oc.input(runId).output(RunViewSchema),
+    agentBinding: oc.input(runId).output(RunAgentBindingViewSchema),
     events: oc
       .input(runId.extend({ cursor: z.number().int().nonnegative().optional(), limit: pageLimit }))
       .output(RunEventsPageSchema),

@@ -40,6 +40,7 @@ import {
   IsolationError,
   loadMessageAuthor,
   lockSpaceGroup,
+  readRunAgentBinding,
   retireWaitingQuestionInTransaction,
   runHoldsChat,
   SpaceDeletionInProgressError,
@@ -869,6 +870,10 @@ export async function sendThreadMessage(
         });
         const run = await tx.run.create({
           data: {
+            ...(await readRunAgentBinding(tx, {
+              botId: target.botId,
+              spaceId: actor.spaceId,
+            })),
             spaceId: actor.spaceId,
             botId: target.botId,
             threadId: target.threadId,
@@ -1122,6 +1127,7 @@ export async function sendThreadMessage(
         });
         const run = await tx.run.create({
           data: {
+            ...(await readRunAgentBinding(tx, { botId, spaceId: actor.spaceId })),
             spaceId: actor.spaceId,
             botId,
             threadId: target.threadId,

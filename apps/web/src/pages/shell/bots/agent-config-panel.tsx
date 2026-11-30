@@ -3,9 +3,13 @@ import { AgentBehaviorConfigV1Schema } from "@ella/contracts";
 import { Button, SectionHeading, Textarea } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
+import { Link } from "react-router-dom";
+import { formatRelativeTime } from "../../../lib/locale/relative-time";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
+import { statusLabel, statusTone } from "../../space/ActivityList";
 
 export function AgentConfigPanel({ botId }: { botId: string }) {
   const { t } = useLingui();
@@ -15,6 +19,9 @@ export function AgentConfigPanel({ botId }: { botId: string }) {
   const revisionsQuery = useQuery(queries.agentConfig.revisions.queryOptions({ input: { botId } }));
   const healthQuery = useQuery(queries.agentConfig.health.queryOptions({ input: { botId } }));
   const diffQuery = useQuery(queries.agentConfig.configDiff.queryOptions({ input: { botId } }));
+  const recentRunsQuery = useQuery(
+    queries.runs.list.queryOptions({ input: { filter: "recent", botId } }),
+  );
   const publishedRevisionId =
     healthQuery.data?.publishedRevisionId ?? diffQuery.data?.published?.id;
   const dependenciesQuery = useQuery({
@@ -93,7 +100,8 @@ export function AgentConfigPanel({ botId }: { botId: string }) {
     draftQuery.error ??
     healthQuery.error ??
     dependenciesQuery.error ??
-    diffQuery.error;
+    diffQuery.error ??
+    recentRunsQuery.error;
   const pending = save.pending || check.pending || publish.pending || rollback.pending;
   const canPublish = Boolean(
     parsed.config && preflight?.canPublish && checkedText === text && !pending,
@@ -239,6 +247,29 @@ export function AgentConfigPanel({ botId }: { botId: string }) {
             </li>
           ))}
         </ul>
+      ) : null}
+      {recentRunsQuery.data?.runs.length ? (
+        <section className="space-y-1">
+          <SectionHeading variant="label">
+            <Trans>Recent runs</Trans>
+          </SectionHeading>
+          <ul className="divide-y divide-border border-t border-border">
+            {recentRunsQuery.data.runs.map((run) => (
+              <li key={run.runId}>
+                <Link
+                  to={`/app/runs/${encodeURIComponent(run.runId)}`}
+                  className="flex min-h-11 items-center justify-between gap-3 text-body-sm"
+                >
+                  <span className={statusTone(run.status)}>{statusLabel(run.status)}</span>
+                  <span className="flex items-center gap-1 text-muted-foreground">
+                    {formatRelativeTime(run.updatedAt)}
+                    <ChevronRight className="size-4 rtl:rotate-180" strokeWidth={1.75} />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       {error ? (
         <p role="alert" className="text-body-sm text-destructive">

@@ -44,6 +44,7 @@ import {
   expireComputerExecutionLeases,
   IsolationError,
   isUniqueViolation,
+  readRunAgentBinding,
   storedMessageBlocks,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
@@ -531,6 +532,10 @@ export function createTaughtSkillsService(deps: TaughtSkillsDeps) {
       });
       const run = await deps.prisma.run.create({
         data: {
+          ...(await readRunAgentBinding(deps.prisma, {
+            botId: bot.id,
+            spaceId: actor.spaceId,
+          })),
           spaceId: actor.spaceId,
           botId: bot.id,
           threadId: bot.thread.id,

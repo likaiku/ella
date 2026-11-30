@@ -8,6 +8,7 @@ import type { Prisma, PrismaClient } from "@ella/db";
 import {
   appendEventInTransaction,
   cancelRunsInTransaction,
+  copyRunAgentBinding,
   IsolationError,
   isUniqueViolation,
   lockRunBots,
@@ -381,6 +382,12 @@ export async function retrySpaceRun(
         modelId: true,
         thinkingLevel: true,
         modelPinned: true,
+        agentRevisionId: true,
+        agentConfigDigest: true,
+        agentConfigSchemaVersion: true,
+        agentRevisionNumber: true,
+        agentBindingStatus: true,
+        agentBoundAt: true,
       },
     });
     if (!run) throw new IsolationError();
@@ -449,6 +456,7 @@ export async function retrySpaceRun(
     });
     const retryRun = await tx.run.create({
       data: {
+        ...copyRunAgentBinding(run),
         spaceId: run.spaceId,
         userId: run.userId,
         botId: run.botId,

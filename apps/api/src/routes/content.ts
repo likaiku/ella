@@ -34,6 +34,7 @@ import {
   retrySpaceRun,
 } from "../threads/run-controls.js";
 import {
+  getSpaceRunAgentBinding,
   getSpaceRunChildren,
   getSpaceRunDetail,
   getSpaceRunEvents,
@@ -565,10 +566,19 @@ export function contentRoutes(ctx: RouterContext) {
     },
     runs: {
       list: authed.runs.list.handler(async ({ context, input }) => ({
-        runs: await listSpaceRuns(deps.prisma, context.actor, input.filter, input.status),
+        runs: await listSpaceRuns(
+          deps.prisma,
+          context.actor,
+          input.filter,
+          input.status,
+          input.botId,
+        ),
       })),
       get: authed.runs.get.handler(async ({ context, input }) =>
         getSpaceRunDetail(deps.prisma, context.actor, input.runId),
+      ),
+      agentBinding: authed.runs.agentBinding.handler(async ({ context, input }) =>
+        getSpaceRunAgentBinding(deps.prisma, context.actor, input.runId),
       ),
       events: authed.runs.events.handler(async ({ context, input }) =>
         getSpaceRunEvents(deps.prisma, context.actor, input),

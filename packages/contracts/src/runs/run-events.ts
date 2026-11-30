@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { AgentDependencySnapshotSchema } from "../agents/agent-config.js";
 import { Id, IsoDate, RunStatus } from "../ids.js";
 
 export const RUN_ERROR_KINDS = [
@@ -198,6 +199,42 @@ export const RunViewSchema = z
   })
   .strict();
 export type RunView = z.infer<typeof RunViewSchema>;
+
+export const RunBindingStatusSchema = z.enum(["PINNED", "LEGACY_UNPINNED", "INVALID"]);
+export type RunBindingStatus = z.infer<typeof RunBindingStatusSchema>;
+
+export const RunAttemptViewSchema = z
+  .object({
+    id: Id,
+    fence: z.number().int().nonnegative(),
+    status: z.string().min(1),
+    agentRevisionId: Id.nullable(),
+    agentCompiledDigest: z.string().nullable(),
+    dependencyResolutionDigest: z.string().nullable(),
+    startedAt: IsoDate,
+    finishedAt: IsoDate.nullable(),
+  })
+  .strict();
+export type RunAttemptView = z.infer<typeof RunAttemptViewSchema>;
+
+/** What a run executed with and every attempt it made; never holds secrets or credentials. */
+export const RunAgentBindingViewSchema = z
+  .object({
+    runId: Id,
+    botId: Id,
+    status: RunStatus,
+    bindingStatus: RunBindingStatusSchema,
+    agentRevisionId: Id.nullable(),
+    agentRevisionNumber: z.number().int().positive().nullable(),
+    agentConfigDigest: z.string().nullable(),
+    agentConfigSchemaVersion: z.number().int().positive().nullable(),
+    agentBoundAt: IsoDate.nullable(),
+    agentCompiledDigest: z.string().nullable(),
+    dependencySnapshot: AgentDependencySnapshotSchema.nullable(),
+    attempts: z.array(RunAttemptViewSchema),
+  })
+  .strict();
+export type RunAgentBindingView = z.infer<typeof RunAgentBindingViewSchema>;
 
 export const RunEventsPageSchema = z
   .object({

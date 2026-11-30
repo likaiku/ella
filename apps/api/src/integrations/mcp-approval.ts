@@ -7,6 +7,7 @@ import {
   changeMessageBlocks,
   HOLDS_CHAT,
   IsolationError,
+  readRunAgentBinding,
   storedMessageBlocks,
   withTransactionRetry,
 } from "@ella/db";
@@ -272,6 +273,7 @@ export async function queueMcpConnectedRun(
   });
   const run = await tx.run.create({
     data: {
+      ...(await readRunAgentBinding(tx, { botId: input.botId, spaceId: actor.spaceId })),
       spaceId: actor.spaceId,
       botId: input.botId,
       threadId: thread.id,

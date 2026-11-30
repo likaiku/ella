@@ -1,6 +1,7 @@
 import type { AdapterContext, PurchaseSnapshot, PurchaseStatus } from "@ella/adapter-kit";
 import { PaymentWalletDisconnected, PaymentWalletRequestRejected } from "@ella/adapter-kit";
 import type { Purchase } from "@ella/db";
+import { readRunAgentBinding } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { releaseUnpaidPurchase } from "../billing/spending-gate.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -150,6 +151,10 @@ async function settle(
     });
     const run = await tx.run.create({
       data: {
+        ...(await readRunAgentBinding(tx, {
+          botId: purchase.botId,
+          spaceId: purchase.spaceId,
+        })),
         spaceId: purchase.spaceId,
         botId: purchase.botId,
         threadId: purchase.threadId,

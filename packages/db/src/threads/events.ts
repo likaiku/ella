@@ -43,6 +43,7 @@ import {
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 import { contentEncryptionOf, loadSpaceContentKeys } from "../encryption/content-encryption.js";
+import { readRunAgentBinding } from "../runs/agent-binding.js";
 import {
   cancelRunsInTransaction,
   conversationRunsWhere,
@@ -584,6 +585,10 @@ export async function sendUserMessage(
         });
         run = await tx.run.create({
           data: {
+            ...(await readRunAgentBinding(tx, {
+              botId: input.botId,
+              spaceId: input.spaceId,
+            })),
             spaceId: input.spaceId,
             botId: input.botId,
             threadId: input.threadId,

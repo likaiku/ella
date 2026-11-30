@@ -25,7 +25,11 @@ import type {
 } from "@ella/db";
 import { mapLegacyBotConfig, readJsonColumn } from "@ella/db";
 import { z } from "zod";
-import { compileAgentConfigWithDependencies, compileReport } from "./agent-config-compiler.js";
+import {
+  compileAgentConfigWithDependencies,
+  compileReport,
+  dependencySnapshotDigest,
+} from "./agent-config-compiler.js";
 import type { AgentDependencyReader } from "./agent-config-resolver.js";
 
 export interface AgentConfigRepository {
@@ -267,6 +271,8 @@ export function createAgentConfigService(deps: AgentConfigServiceDeps) {
           resolved: dependencies.filter(({ status }) => status === "RESOLVED").length,
           failed: dependencies.filter(({ status }) => status !== "RESOLVED").length,
         },
+        dependencySnapshot: dependencies,
+        dependencyResolutionDigest: dependencySnapshotDigest(dependencies),
         report: compiled.report,
       });
     },
@@ -280,16 +286,40 @@ async function checkRunBinding(
 ): Promise<CompileReport["issues"][number] | undefined> {
   const run = await prisma.run.findFirst({
     where: { id: input.runId, botId: input.botId, spaceId: input.spaceId },
-    select: { bot: { select: { publishedRevisionId: true } } },
+    select: {
+      agentRevisionId: true,
+      agentConfigDigest: true,
+      agentBindingStatus: true,
+      bot: { select: { publishedRevisionId: true } },
+    },
   });
   if (!run) throw new ClientError("NOT_FOUND", "Run not found");
-  if (run.bot.publishedRevisionId === revision.id) return undefined;
-  return {
+  const mismatch = (message: string): CompileReport["issues"][number] => ({
     code: "RUN_REVISION_MISMATCH",
     severity: "CRITICAL",
     category: "COMPATIBILITY",
     resourceId: revision.id,
-    message: "The run is not bound to the bot's current published revision",
+    message,
     autoFixable: false,
-  };
+  });
+  if (run.agentBindingStatus === "INVALID") {
+    return {
+      code: "RUN_BINDING_INVALID",
+      severity: "CRITICAL",
+      category: "COMPATIBILITY",
+      resourceId: revision.id,
+      message: "The run's agent revision binding is no longer valid",
+      autoFixable: false,
+    };
+  }
+  // A pinned run executes the revision it was created with, even after the bot publishes again.
+  if (run.agentRevisionId) {
+    if (run.agentRevisionId !== revision.id || run.agentConfigDigest !== revision.configDigest) {
+      return mismatch("The run is bound to a different agent revision than the one being prepared");
+    }
+    return undefined;
+  }
+  // Legacy runs were never pinned; they follow the bot's current published revision.
+  if (run.bot.publishedRevisionId === revision.id) return undefined;
+  return mismatch("The run is not bound to the bot's current published revision");
 }
