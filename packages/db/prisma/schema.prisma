@@ -1209,6 +1209,11 @@ model Bot {
   dailyCheckIns Boolean @default(true)
   fleetManagement        Boolean @default(true)
   replyMode              String  @default("chat")
+  publishedRevisionId    String?
+  publishedRevision      BotRevision? @relation("BotPublishedRevision", fields: [publishedRevisionId, id, spaceId], references: [id, botId, spaceId], onDelete: Restrict)
+  publishedAt            DateTime?
+  draft                  BotDraft?
+  revisions              BotRevision[]
   routines          Routine[]
   scratchpadItems   ScratchpadItem[]
   taughtSkills      TaughtSkill[]
@@ -1237,6 +1242,7 @@ model Bot {
   emailMessages     BotEmailMessage[]
 
   @@unique([spaceId, spawnKey])
+  @@unique([id, spaceId])
   @@index([spaceId, userId, archivedAt, pinned, updatedAt])
   @@index([sectionId])
   @@index([computerId])
@@ -1244,6 +1250,69 @@ model Bot {
   @@map("bots")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+}
+
+model BotDraft {
+  id              String       @id @default(cuid())
+  spaceId         String
+  botId           String
+  bot             Bot          @relation(fields: [botId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  updatedByUserId String
+  revisionCounter Int          @default(0)
+  config          Json
+  baseRevisionId  String?
+  baseRevision    BotRevision? @relation("BotDraftBaseRevision", fields: [baseRevisionId, botId, spaceId], references: [id, botId, spaceId], onDelete: Cascade)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@unique([botId])
+  @@unique([botId, spaceId])
+  @@unique([id, botId, spaceId])
+  @@index([spaceId, botId])
+  @@map("bot_drafts")
+}
+
+model BotRevision {
+  id                 String                 @id @default(cuid())
+  spaceId            String
+  botId              String
+  bot                Bot                    @relation(fields: [botId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  revisionNumber     Int
+  schemaVersion      Int
+  config             Json
+  configDigest       String
+  dependencySnapshot Json?
+  validationReport   Json?
+  changeSummary      String?
+  publishedByUserId  String
+  publishedAt        DateTime               @default(now())
+  status             String                 @default("published")
+  createdAt          DateTime               @default(now())
+  baseForDrafts      BotDraft[]             @relation("BotDraftBaseRevision")
+  publishedByBots    Bot[]                  @relation("BotPublishedRevision")
+  operations         BotRevisionOperation[]
+
+  @@unique([botId, revisionNumber])
+  @@unique([id, botId, spaceId])
+  @@index([spaceId, botId, publishedAt])
+  @@map("bot_revisions")
+}
+
+model BotRevisionOperation {
+  id          String      @id @default(cuid())
+  spaceId     String
+  botId       String
+  revisionId  String
+  revision    BotRevision @relation(fields: [revisionId, botId, spaceId], references: [id, botId, spaceId], onDelete: Cascade)
+  operation   String
+  actorUserId String
+  requestKey  String
+  createdAt   DateTime    @default(now())
+
+  @@unique([botId, requestKey])
+  @@unique([id, botId, spaceId])
+  @@index([spaceId, botId, createdAt])
+  @@map("bot_revision_operations")
 }
 
 model BotSection {
