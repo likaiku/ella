@@ -20,6 +20,8 @@
 - 多 Agent / 编排：[04](./04-多Agent协作架构设计.md)
 - Agent V7（E0 审计，CURRENT）：[现有实现审计](./agent-v7-existing-implementation-audit.md)
 - Agent V7（E0 ADR，PROPOSED，待评审）：[Revision 与生命周期 ADR](./adr-agent-revision-and-lifecycle.md)
+- Agent V7（E2.0 审计，CURRENT）：[Draft / Revision 现有实现审计](./agent-v7-e2-existing-implementation-audit.md)
+- Agent V7（E2 ADR，PROPOSED，待评审）：[Agent Draft / Revision ADR](./adr-agent-draft-revision.md)
 - Workflow V6（E0 审计，CURRENT）：[现有运行时审计](./workflow-v6-existing-runtime-audit.md)
 - Workflow V6（E0 ADR，PROPOSED，待评审）：[Orchestration ADR](./adr-workflow-orchestration.md)
 - 工具 / 插件 / MCP：[05](./05-Tool-Plugin-MCP架构设计.md)
