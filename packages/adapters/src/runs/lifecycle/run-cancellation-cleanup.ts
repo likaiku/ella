@@ -1,7 +1,7 @@
 import type { JobPublisher, SandboxProvider } from "@ella/adapter-kit";
 import type { Actor } from "@ella/contracts";
 import { humanizeToolName } from "@ella/core";
-import type { AuditEventInput, PrismaClient, ThreadEvents } from "@ella/db";
+import type { PrismaClient, ThreadEvents } from "@ella/db";
 import {
   completeRunCancellationCleanup,
   expireComputerExecutionLeases,
@@ -9,7 +9,7 @@ import {
   JsonColumnMismatchError,
   Prisma,
   readJsonColumn,
-  recordAuditEvent,
+  recordAuditEventInTransaction,
   reportJsonColumnOnce,
   runAsSystem,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -21,6 +21,12 @@ import { cancelComputerRunWork } from "../../computers/computer-idle.js";
 import { screenLeaseIdForRun } from "../../computers/computer-lifecycle.js";
 import { toComputerRef } from "../../computers/screens/computer-support.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import type {
+  ToolAuditContext,
+  ToolExecutionAuditAction,
+  ToolExecutionAuditStage,
+} from "../tools/run-tool-audit.js";
+import { toolAuditContextMetadata } from "../tools/run-tool-audit.js";
 import { wakeRun } from "../wakeups/wake-run.js";
 import { startRunsWaitingOnChat } from "./chat-wait.js";
 import { startNextWaitingRun } from "./run-lifecycle.js";
@@ -215,21 +221,33 @@ export async function finishRunCancellation(
     (result): result is PromiseRejectedResult => result.status === "rejected",
   );
   if (failedTeardown) throw failedTeardown.reason;
-  // A failed teardown keeps the lease live so no later run can claim the screen.
-  await expireComputerExecutionLeases(deps.prisma, { runId: { in: cleanup.runIds } });
-  const continuationRunId = controlRequestId
-    ? await withTransactionRetry(() =>
-        deps.prisma.$transaction(
-          (tx) =>
-            completeRunCancellationCleanup(tx, {
-              controlRequestId,
-              spaceId: actor.spaceId,
-            }),
-          THREAD_LOCK_TRANSACTION_OPTIONS,
-        ),
-      )
-    : null;
-  await recordCancelledEffectAudits(deps, actor, cleanup.runIds);
+  // A failed teardown or audit write keeps the lease live so no later run can claim the screen.
+  let continuationRunId: string | null = null;
+  if (controlRequestId) {
+    continuationRunId = await withTransactionRetry(() =>
+      deps.prisma.$transaction(
+        (tx) =>
+          completeRunCancellationCleanup(tx, {
+            controlRequestId,
+            spaceId: actor.spaceId,
+            beforeComplete: async (cleanupTx) => {
+              await expireComputerExecutionLeases(cleanupTx, {
+                runId: { in: cleanup.runIds },
+              });
+              await recordCancelledEffectAudits(cleanupTx, actor, cleanup.runIds);
+            },
+          }),
+        THREAD_LOCK_TRANSACTION_OPTIONS,
+      ),
+    );
+  } else {
+    await withTransactionRetry(() =>
+      deps.prisma.$transaction(async (tx) => {
+        await expireComputerExecutionLeases(tx, { runId: { in: cleanup.runIds } });
+        await recordCancelledEffectAudits(tx, actor, cleanup.runIds);
+      }),
+    );
+  }
   const jobs = deps.jobs;
   if (jobs) {
     const released = await deps.prisma.run.findMany({
@@ -252,64 +270,99 @@ export async function finishRunCancellation(
 
 /**
  * What happened to a cancelled run's tool calls: a call that never started is cancelled, and one
- * whose work was torn down is cleaned. Best effort: stopping the run must not wait on the audit
- * store, and no side effect runs here — the rows describe effects that will never run or have
- * already stopped.
+ * whose work was torn down is cleaned. A refused write rolls back lease release and cleanup
+ * completion, leaving the durable cleanup request available for recovery.
  */
 async function recordCancelledEffectAudits(
-  deps: CleanupDeps,
+  tx: Prisma.TransactionClient,
   actor: Pick<Actor, "spaceId" | "userId">,
   runIds: readonly string[],
 ): Promise<void> {
   if (runIds.length === 0) return;
-  await bestEffort(
-    "cancelled tool audits",
-    (async () => {
-      const effects = await deps.prisma.externalEffect.findMany({
-        where: {
-          runId: { in: [...runIds] },
-          spaceId: actor.spaceId,
-          status: { in: ["intended", "approved", "executing"] },
-        },
-        select: {
-          id: true,
-          runId: true,
-          kind: true,
-          idempotencyKey: true,
-          status: true,
-          approvalDestination: true,
-          approvalManifestVersion: true,
-          approvalRequestHash: true,
-          run: { select: { botId: true, threadId: true } },
+  const effects = await tx.externalEffect.findMany({
+    where: {
+      runId: { in: [...runIds] },
+      spaceId: actor.spaceId,
+      status: { in: ["intended", "approved", "executing"] },
+    },
+    select: {
+      id: true,
+      runId: true,
+      kind: true,
+      idempotencyKey: true,
+      status: true,
+      approvalDestination: true,
+      approvalManifestVersion: true,
+      approvalRequestHash: true,
+      run: { select: { botId: true, threadId: true } },
+    },
+  });
+  for (const effect of effects) {
+    const cleaned = effect.status === "executing";
+    const settled = await tx.externalEffect.updateMany({
+      where: { id: effect.id, status: effect.status },
+      data: {
+        status: cleaned ? "uncertain" : "cancelled",
+        result: cleaned
+          ? {
+              error: "Tool execution was stopped during cancellation; its outcome is unknown.",
+              uncertain: true,
+            }
+          : {
+              error: "Tool execution was cancelled during run cancellation.",
+              cancelled: true,
+            },
+      },
+    });
+    // Completion and cancellation race on this row. Only the transition that won describes the
+    // terminal lifecycle; a late handler cannot append a second one.
+    if (settled.count !== 1) continue;
+    const details: ToolAuditContext = {
+      effectId: effect.id,
+      effectKey: effect.idempotencyKey,
+      cleanupState: cleaned ? "cleaned" : "cancelled",
+      ...(effect.approvalManifestVersion !== null && {
+        manifestVersion: effect.approvalManifestVersion,
+        approvalManifestVersion: effect.approvalManifestVersion,
+      }),
+      ...(effect.approvalRequestHash && {
+        requestHash: effect.approvalRequestHash,
+        approvalRequestHash: effect.approvalRequestHash,
+      }),
+      ...(effect.approvalDestination && { destination: effect.approvalDestination }),
+      ...(effect.approvalDestination && { approvalDestination: effect.approvalDestination }),
+      approvalBotId: effect.run.botId,
+      approvalToolName: effect.kind,
+    };
+    // Fixed summaries describe only the observed lifecycle transition, never arguments or results.
+    const writeStage = async (action: ToolExecutionAuditAction) =>
+      recordAuditEventInTransaction(tx, {
+        action,
+        actor: { type: "system", label: "run cancellation" },
+        spaceId: actor.spaceId,
+        target: { type: "tool", id: effect.kind, label: humanizeToolName(effect.kind) },
+        outcome: "failure",
+        runId: effect.runId,
+        threadId: effect.run.threadId,
+        metadata: {
+          ...toolAuditContextMetadata(
+            details,
+            [],
+            {
+              botId: effect.run.botId,
+              summary: cleaned
+                ? "Tool execution was stopped during run cancellation."
+                : "Tool execution was cancelled during run cancellation.",
+            },
+            action.slice("tool.".length) as ToolExecutionAuditStage,
+          ),
         },
       });
-      for (const effect of effects) {
-        const cleaned = effect.status === "executing";
-        const row: Omit<AuditEventInput, "action"> = {
-          actor: { type: "system", label: "run cancellation" },
-          spaceId: actor.spaceId,
-          target: { type: "tool", id: effect.kind, label: humanizeToolName(effect.kind) },
-          outcome: "failure",
-          runId: effect.runId,
-          threadId: effect.run.threadId,
-          metadata: {
-            effectId: effect.id,
-            effectKey: effect.idempotencyKey,
-            cleanup: cleaned ? "cleaned" : "cancelled",
-            ...(effect.approvalManifestVersion !== null && {
-              manifestVersion: effect.approvalManifestVersion,
-            }),
-            ...(effect.approvalRequestHash && { requestHash: effect.approvalRequestHash }),
-            ...(effect.approvalDestination && { destination: effect.approvalDestination }),
-          },
-        };
-        // Every cancelled call leaves a cancelled row; one that had started also leaves the
-        // row saying its work was torn down.
-        await recordAuditEvent({ action: "tool.cancelled", ...row });
-        if (cleaned) await recordAuditEvent({ action: "tool.cleaned", ...row });
-      }
-    })(),
-  );
+    // Every cancelled call leaves a cancelled row; one that had started also leaves the
+    // row saying its work was torn down.
+    await writeStage("tool.cancelled");
+    if (cleaned) await writeStage("tool.cleaned");
+  }
 }
 
 /** At-least-once housekeeping for cancellations whose post-commit callback was lost. */

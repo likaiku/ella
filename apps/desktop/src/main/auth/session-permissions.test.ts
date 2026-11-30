@@ -93,23 +93,21 @@ describe("desktop session permissions", () => {
     expect(policy.check("notifications", { embeddingOrigin: url }, null)).toBe(false);
   });
 
-  it.each([
-    "ella-model-oauth",
-    "ella-mcp-oauth",
-    "ella-app-connect",
-    "ella-plugin-connect",
-  ])("allows %s navigation without granting permissions to its popup", (name) => {
-    const policy = policyFixture();
-    expect(shouldOpenInAppPopup(new URL(appUrl).origin, providerUrl, name)).toBe(true);
-    const popup = { ...policy.contents, getURL: () => providerUrl } as WebContents;
-    for (const permission of ["media", "notifications", "clipboard-sanitized-write"] as const) {
-      expect(policy.request(permission, { requestingUrl: providerUrl }, popup)).toBe(false);
-      expect(policy.check(permission, { requestingUrl: providerUrl }, popup)).toBe(false);
-      // A same-origin callback or forged first-party URL does not turn a popup into the app.
-      expect(policy.request(permission, {}, popup)).toBe(false);
-      expect(policy.check(permission, {}, popup)).toBe(false);
-    }
-  });
+  it.each(["ella-model-oauth", "ella-mcp-oauth", "ella-app-connect", "ella-plugin-connect"])(
+    "allows %s navigation without granting permissions to its popup",
+    (name) => {
+      const policy = policyFixture();
+      expect(shouldOpenInAppPopup(new URL(appUrl).origin, providerUrl, name)).toBe(true);
+      const popup = { ...policy.contents, getURL: () => providerUrl } as WebContents;
+      for (const permission of ["media", "notifications", "clipboard-sanitized-write"] as const) {
+        expect(policy.request(permission, { requestingUrl: providerUrl }, popup)).toBe(false);
+        expect(policy.check(permission, { requestingUrl: providerUrl }, popup)).toBe(false);
+        // A same-origin callback or forged first-party URL does not turn a popup into the app.
+        expect(policy.request(permission, {}, popup)).toBe(false);
+        expect(policy.check(permission, {}, popup)).toBe(false);
+      }
+    },
+  );
 
   it("denies both same-origin and third-party subframes", () => {
     const policy = policyFixture();
@@ -142,16 +140,26 @@ describe("desktop session permissions", () => {
     expect(policy.check("media", { embeddingOrigin: url })).toBe(false);
   });
 
-  it.each<MediaAccessPermissionRequest["mediaTypes"]>([
-    undefined,
-    [],
-    ["video"],
-    ["audio", "video"],
-  ])("rejects camera and ambiguous media requests: %j", (mediaTypes) => {
-    expect(policyFixture().request("media", { mediaTypes })).toBe(false);
+  it.each<[MediaAccessPermissionRequest["mediaTypes"]]>([
+    [["audio"]],
+    [["video"]],
+    [["audio", "video"]],
+  ])("allows microphone and camera media requests: %j", (mediaTypes) => {
+    expect(policyFixture().request("media", { mediaTypes })).toBe(true);
   });
 
-  it.each([undefined, "video", "unknown"] as const)("rejects media checks for %s", (mediaType) => {
+  it.each<[MediaAccessPermissionRequest["mediaTypes"]]>([[undefined], [[]]])(
+    "rejects media requests that name no device: %j",
+    (mediaTypes) => {
+      expect(policyFixture().request("media", { mediaTypes })).toBe(false);
+    },
+  );
+
+  it.each(["audio", "video"] as const)("allows media checks for %s", (mediaType) => {
+    expect(policyFixture().check("media", { mediaType })).toBe(true);
+  });
+
+  it.each([undefined, "unknown"] as const)("rejects media checks for %s", (mediaType) => {
     expect(policyFixture().check("media", { mediaType })).toBe(false);
   });
 

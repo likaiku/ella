@@ -7,8 +7,11 @@ import {
   screenPorts,
 } from "@ella/core/node/desktop-runtime";
 import type Docker from "dockerode";
+import { BROWSER_PROXY_PAC_ENV } from "./browser-proxy-pac.js";
 import type { ComputerLocale } from "./computer-locale.js";
 import { computerLocaleEnv } from "./computer-locale.js";
+import type { StrictPolicy } from "./strict-policy.js";
+import { BROWSER_EGRESS_CA_ENV, validateEgressCaCertificate } from "./strict-policy.js";
 
 /**
  * The computer image. ELLA_COMPUTER_IMAGE_TAG is appended the way Compose does, so a
@@ -36,6 +39,7 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
   "start.sh",
   "user-env.sh",
   "control.py",
+  "ella-secret",
   "xcapture.c",
   "ella-browser",
   "ella-focus-or-launch",
@@ -248,54 +252,6 @@ export function computerDnsMatches(current: string[] | null | undefined, desired
   const have = current ?? [];
   const want = desired ?? [];
   return have.length === want.length && have.every((server, index) => server === want[index]);
-}
-
-/** The computer environment variable ella-browser reads for --proxy-pac-url. */
-export const BROWSER_PROXY_PAC_ENV = "ELLA_BROWSER_PROXY_PAC_URL";
-// Chromium takes the PAC script as one argument; a data: URL holds the whole script.
-const MAX_BROWSER_PROXY_PAC_URL_LENGTH = 64 * 1024;
-const BROWSER_PROXY_PAC_PROTOCOLS: Record<string, true> = {
-  "http:": true,
-  "https:": true,
-  "data:": true,
-};
-
-/**
- * Proxy auto-config (PAC) script for the bot browser, from SANDBOX_COMPUTER_BROWSER_PROXY_PAC_URL:
- * an absolute http://, https:// or data: URL. The script decides per request which sites go
- * through a proxy and which connect directly. Unset leaves the browser's connections as they are.
- */
-export function resolveComputerBrowserProxyPacUrl(
-  value = process.env.SANDBOX_COMPUTER_BROWSER_PROXY_PAC_URL,
-): string | undefined {
-  const raw = (value ?? "").trim();
-  if (!raw) return undefined;
-  const fail = (reason: string) =>
-    new Error(`Unsupported SANDBOX_COMPUTER_BROWSER_PROXY_PAC_URL: ${reason}`);
-  if (raw.length > MAX_BROWSER_PROXY_PAC_URL_LENGTH) throw fail("longer than 64 KiB");
-  // The browser launcher passes it as a single flag, so it cannot hold spaces.
-  if (/\s/.test(raw) || [...raw].some((char) => char <= " " || char === "\u007f"))
-    throw fail("contains whitespace or control characters (base64-encode a data: URL)");
-  let protocol: string;
-  try {
-    protocol = new URL(raw).protocol;
-  } catch {
-    throw fail("expected an absolute http://, https:// or data: URL");
-  }
-  if (!BROWSER_PROXY_PAC_PROTOCOLS[protocol])
-    throw fail(`expected an http://, https:// or data: URL, received ${protocol}`);
-  return raw;
-}
-
-/** Whether a computer's environment carries the configured PAC URL (none configured: none set). */
-export function computerBrowserProxyPacMatches(
-  env: string[] | null | undefined,
-  desired?: string,
-): boolean {
-  const prefix = `${BROWSER_PROXY_PAC_ENV}=`;
-  const have = (env ?? []).filter((entry) => entry.startsWith(prefix));
-  if (desired === undefined) return have.length === 0;
-  return have.length === 1 && have[0] === `${prefix}${desired}`;
 }
 
 /**
@@ -659,6 +615,8 @@ export interface ComputerCreateInput {
   homeVolume?: { name: string; subpath: string };
   user?: string;
   controlToken?: string;
+  secretBrokerToken?: string;
+  secretBrokerSocket?: string;
   networkMode?: string;
   publishControlPort?: boolean;
   dns?: string[];
@@ -668,6 +626,12 @@ export interface ComputerCreateInput {
   /** PAC URL for the bot browser (see resolveComputerBrowserProxyPacUrl). */
   browserProxyPacUrl?: string;
   locale?: ComputerLocale;
+  strictPolicy?: StrictPolicy;
+  egressProxyUrl?: string;
+  /** Public CA the browser trusts for the Run-scoped TLS terminator. */
+  egressCaCertificate?: string;
+  /** Binds a disposable strict computer to the Run whose frozen policy created it. */
+  runId?: string;
 }
 
 interface PointerInput {
@@ -684,8 +648,22 @@ export type SandboxInput =
   | { kind: "clipboard"; text: string };
 
 export function containerCreateOptions(input: ComputerCreateInput) {
+  if (input.strictPolicy && (!input.secretBrokerToken || !input.secretBrokerSocket || !input.runId))
+    throw new Error("strict computers require the Run identity and secret broker control socket");
+  const egressCaCertificate = input.strictPolicy
+    ? validateEgressCaCertificate(input.egressCaCertificate)
+    : undefined;
   const ports = computerPortBindings(input.publishControlPort);
-  const extraMounts = (input.mounts ?? []).map(computerMountSettings);
+  const extraMounts = input.strictPolicy ? [] : (input.mounts ?? []).map(computerMountSettings);
+  const strict = input.strictPolicy
+    ? {
+        ReadonlyRootfs: true,
+        Tmpfs: {
+          "/tmp": "rw,noexec,nosuid,size=64m",
+          "/home/ella": `rw,nosuid,size=${input.strictPolicy.resources.diskMb}m`,
+        },
+      }
+    : {};
   return {
     Image: input.image,
     name: input.name,
@@ -699,18 +677,42 @@ export function containerCreateOptions(input: ComputerCreateInput) {
       "NPM_CONFIG_PREFIX=/home/ella/.local",
       "PIP_USER=1",
       ...(input.controlToken ? [`ELLA_COMPUTER_CONTROL_TOKEN=${input.controlToken}`] : []),
+      ...(input.strictPolicy
+        ? [
+            `ELLA_SECRET_BROKER_TOKEN=${input.secretBrokerToken}`,
+            `ELLA_BOT_ID=${input.botId}`,
+            "ELLA_SECRET_BROKER_URL=http://127.0.0.1:7070/v1/secrets",
+          ]
+        : []),
       ...computerLocaleEnv(input.locale),
       ...(input.browserProxyPacUrl ? [`${BROWSER_PROXY_PAC_ENV}=${input.browserProxyPacUrl}`] : []),
+      ...(egressCaCertificate ? [`${BROWSER_EGRESS_CA_ENV}=${egressCaCertificate}`] : []),
+      ...(input.strictPolicy
+        ? [
+            "ELLA_STRICT_EGRESS=1",
+            `HTTP_PROXY=${input.egressProxyUrl}`,
+            `HTTPS_PROXY=${input.egressProxyUrl}`,
+            `http_proxy=${input.egressProxyUrl}`,
+            `https_proxy=${input.egressProxyUrl}`,
+            "NO_PROXY=",
+            "no_proxy=",
+          ]
+        : []),
     ],
     Labels: {
       "ella.managed": "true",
       "ella.botId": input.botId,
       "ella.spaceId": input.spaceId,
-      ...(input.mounts?.length ? { [MOUNT_SOURCES_LABEL]: mountSourcesLabel(input.mounts) } : {}),
+      ...(input.strictPolicy
+        ? { "ella.strictPolicy": JSON.stringify(input.strictPolicy), "ella.runId": input.runId! }
+        : {}),
+      ...(!input.strictPolicy && input.mounts?.length
+        ? { [MOUNT_SOURCES_LABEL]: mountSourcesLabel(input.mounts) }
+        : {}),
     },
     ExposedPorts: ports.ExposedPorts,
     HostConfig: {
-      ...(input.homeVolume
+      ...(!input.strictPolicy && input.homeVolume
         ? {
             Binds: undefined,
             Mounts: [
@@ -727,15 +729,35 @@ export function containerCreateOptions(input: ComputerCreateInput) {
               ...extraMounts,
             ],
           }
-        : {
-            Binds: [`${input.homePath}:/home/ella`],
-            Mounts: extraMounts.length ? extraMounts : undefined,
-          }),
+        : input.strictPolicy
+          ? {
+              Binds: undefined,
+              Mounts: [
+                {
+                  Type: "bind" as const,
+                  Source: input.secretBrokerSocket!,
+                  Target: "/tmp/ella-secret-broker.sock",
+                  ReadOnly: true,
+                },
+              ],
+            }
+          : {
+              Binds: [`${input.homePath}:/home/ella`],
+              Mounts: extraMounts.length ? extraMounts : undefined,
+            }),
       PortBindings: ports.PortBindings,
       ShmSize: 256 * 1024 * 1024,
       CapDrop: ["ALL"],
       SecurityOpt: ["no-new-privileges:true"],
-      ...computerResourceLimits(),
+      ...(input.strictPolicy
+        ? {
+            Memory: input.strictPolicy.resources.memoryMb * 1024 ** 2,
+            MemorySwap: input.strictPolicy.resources.memoryMb * 1024 ** 2,
+            NanoCpus: input.strictPolicy.resources.cpuCount * 1e9,
+            PidsLimit: input.strictPolicy.resources.pids,
+          }
+        : computerResourceLimits()),
+      ...strict,
       ReadonlyPaths: ["/usr/share/novnc"],
       AutoRemove: false,
       NetworkMode: input.networkMode ?? "bridge",
@@ -746,7 +768,7 @@ export function containerCreateOptions(input: ComputerCreateInput) {
         : {}),
     },
     WorkingDir: "/home/ella",
-  };
+  } satisfies Docker.ContainerCreateOptions;
 }
 
 export function sanitizeIdentifier(botId: string) {

@@ -21,6 +21,7 @@ import type {
   PluginRepoFetcher,
   PluginTextReader,
   RemoteConnectorDependencies,
+  SafeWebFetchOptions,
   UserDeviceGateway,
 } from "@ella/adapters";
 import {
@@ -40,6 +41,7 @@ import {
   createProductAnalytics,
   createRunReconciler,
   createRunSecretWriter,
+  createSecretBroker,
   createTicketChangeNotifier,
   EmailEmulator,
   ExpoPushProvider,
@@ -167,6 +169,7 @@ type CreateAppOverrides = Partial<AppEnv> & {
   pluginRepoFetcher?: PluginRepoFetcher;
   pluginMarketplaceRead?: PluginTextReader;
   modelConnectionFetch?: typeof fetch;
+  paidRequestFetch?: Pick<SafeWebFetchOptions, "fetch" | "resolveHostname">;
   logger?: Logger;
   runtime?: AgentRuntime;
   contextStrategy?: AgentContextStrategy;
@@ -206,6 +209,7 @@ async function buildAppWithResources(
     billing: billingOverride,
     remoteConnectors,
     modelConnectionFetch,
+    paidRequestFetch,
     pluginRepoFetcher,
     pluginMarketplaceRead,
     logger: loggerOverride,
@@ -252,6 +256,8 @@ async function buildAppWithResources(
     analytics,
     runSecretWriter: createRunSecretWriter(secrets),
   });
+  // One broker serves the executor and the fixed host endpoint in this process.
+  const secretBroker = createSecretBroker({ prisma, secretStore: secrets });
   const boardEvents = createBoardEvents(realtime);
 
   const { jobKind, inMemoryJobs, ownedJobPool, shutdown, runDrain, runs, jobs } = createJobServices(
@@ -269,15 +275,17 @@ async function buildAppWithResources(
     prisma,
     deploymentLabs: env.deploymentLabs,
   });
-  const { sandbox, memoryProviders, oauthLogins, home, artifacts, memory } =
+  const { sandbox, memoryProviders, oauthLogins, home, artifacts, memory, egressProxy } =
     await createAgentFoundation({
       env,
       prisma,
       secrets,
       jobs,
       analytics,
+      realtime,
       sandbox: sandboxOverride,
     });
+  if (egressProxy) started.push({ name: "sandbox egress proxy", close: () => egressProxy.close() });
   // This process registers the inbound sink, so it must hold Telegram's getUpdates connection.
   const messagingPlatforms = messagingPlatformsFromEnv(env, { pollInboundMessages: true }).filter(
     (platform) => platform.provider !== "slack" || !env.slackClientId,
@@ -580,6 +588,7 @@ async function buildAppWithResources(
         home,
         artifacts,
         secretStore: secrets,
+        secretBroker,
         secretHttp: remoteConnectors,
         notifications,
         jobs,
@@ -605,6 +614,7 @@ async function buildAppWithResources(
             token: env.sandboxOptions.hostComputerToken,
           }),
         paymentWallet,
+        paidRequestFetch,
         web,
         stoppingSignal: shutdown.signal,
         shutdownSignal: runDrain.signal,
@@ -710,6 +720,8 @@ async function buildAppWithResources(
     prisma,
     realtime,
     secrets,
+    secretBroker,
+    secretBrokerToken: env.secretBrokerToken,
     jobs,
     jobKind,
     sandbox,
@@ -779,6 +791,7 @@ async function buildAppWithResources(
     botEmail,
     email,
     jobs,
+    egressProxy,
     secrets,
     realtime,
     mcp,

@@ -1,5 +1,6 @@
 import type { AgentToolExecutionObserver } from "@ella/adapter-kit";
 import { BACKGROUND_HELPER_TRIGGER, toolResultTaintsRun } from "@ella/core";
+import { bestEffort } from "@ella/logging";
 import {
   isInternalTermination,
   isTerminatingReplyResult,
@@ -20,7 +21,6 @@ import { markReadOutsideContent } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
 import { refusal } from "../turn/tool-refusal.js";
-import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolHandler } from "./run-tool-gate.js";
 import { gateToolCall } from "./run-tool-gate.js";
 import { prepareToolRequest, resolveToolRequest } from "./run-tool-request.js";
@@ -294,6 +294,9 @@ async function dispatchTool(
     try {
       result = await toolHandler(gate.call.name)(ctx, gate.call);
       return result;
+    } catch (error) {
+      await bestEffort(`record ${gate.call.name} failure`, gate.call.fail(error));
+      throw error;
     } finally {
       // Editing its own profile returns only what this run wrote; a child's profile is another
       // bot's.
@@ -301,30 +304,8 @@ async function dispatchTool(
       if (toolResultTaintsRun(name) && !ownProfile) await markReadOutsideContent(ctx, result);
     }
   };
-  if (!gate.call.applied) return runHandler();
-  let outcome: "success" | "failure" = "failure";
-  try {
-    const result = await runHandler();
-    if (!isToolError(result)) outcome = "success";
-    return result;
-  } finally {
-    const route = gate.call.connectorCall.route;
-    await auditToolCall(
-      ctx,
-      gate.call.name,
-      outcome,
-      {
-        effectId: gate.call.applied.effect.id,
-        autoApproved: gate.call.bypassApproval,
-        ...(route?.connectionId && {
-          connectorId: route.connectorId,
-          connectionId: route.connectionId,
-        }),
-      },
-      undefined,
-      { ...gate.call.audit, effectKey: gate.call.effectKey },
-    );
-  }
+  // The call's lifecycle writer records completion or failure with the effect transaction.
+  return runHandler();
 }
 
 export function isToolError(result: unknown): boolean {

@@ -556,6 +556,8 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "image") {
+            // A call's frame is a visual for the bot, not a picture the thread shows.
+            if (block.imageHandling === "frame") return null;
             return (
               <div
                 key={i}

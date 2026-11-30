@@ -51,11 +51,13 @@ export async function connectMcpOauth(serverId: string): Promise<McpOauthResult>
 }
 
 /** Adds a remote MCP server by URL, or reuses the one already added, and signs in to it. The
- * bot gets the server once the sign-in finishes, even when it finishes in this tab instead. */
+ * bot gets the server once the sign-in finishes, even when it finishes in this tab instead.
+ * `botOnly` keeps a newly added server with that bot instead of sharing it with every bot. */
 export async function connectMcpEndpoint(input: {
   name: string;
   endpoint: string;
   botId?: string;
+  botOnly?: boolean;
 }): Promise<McpOauthResult> {
   const { server, signIn } = await rpc.mcp.servers.connect({
     ...input,

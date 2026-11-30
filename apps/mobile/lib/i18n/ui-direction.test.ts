@@ -43,8 +43,7 @@ describe("mobile ui direction", () => {
     expect(applyMobileUiDirection("he-IL")).toBe(true);
     expect(I18nManager.allowRTL).toHaveBeenCalledWith(true);
     expect(I18nManager.forceRTL).toHaveBeenCalledWith(true);
-    await Promise.resolve();
-    expect(reloadAppAsync).toHaveBeenCalledWith("ui-direction");
+    await vi.waitFor(() => expect(reloadAppAsync).toHaveBeenCalledWith("ui-direction"));
   });
 
   it("forces ltr and reloads when the runtime is still rtl", async () => {
@@ -56,8 +55,7 @@ describe("mobile ui direction", () => {
     expect(applyMobileUiDirection("en-US")).toBe(false);
     expect(I18nManager.allowRTL).toHaveBeenCalledWith(true);
     expect(I18nManager.forceRTL).toHaveBeenCalledWith(false);
-    await Promise.resolve();
-    expect(reloadAppAsync).toHaveBeenCalledWith("ui-direction");
+    await vi.waitFor(() => expect(reloadAppAsync).toHaveBeenCalledWith("ui-direction"));
   });
 
   it("skips forceRTL and reload when layout already matches the locale", async () => {
@@ -86,7 +84,6 @@ describe("mobile ui direction", () => {
 
     expect(applyMobileUiDirection()).toBe(false);
     expect(I18nManager.forceRTL).toHaveBeenCalledWith(false);
-    await Promise.resolve();
-    expect(reloadAppAsync).toHaveBeenCalledWith("ui-direction");
+    await vi.waitFor(() => expect(reloadAppAsync).toHaveBeenCalledWith("ui-direction"));
   });
 });

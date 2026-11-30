@@ -78,6 +78,60 @@ afterEach(async () => {
 });
 
 describe("computer loopback provision lifecycle", () => {
+  it("reports strict enforcement using the inspected container's Run label", async () => {
+    const { supervisorApp } = await import("./index.js");
+    const policy = {
+      policyVersion: 1,
+      profile: "strict",
+      providerKind: "docker",
+      providerCapabilityVersion: 2,
+      isolation: "run",
+      files: {
+        roots: [
+          { path: "workspace", access: "write" },
+          { path: "home", access: "read" },
+        ],
+        denyOutsideRoots: true,
+      },
+      network: { default: "deny", allowedTargets: [] },
+      resources: { cpuCount: 2, memoryMb: 2048, diskMb: 8192, pids: 512 },
+      identity: { uid: 1000, gid: 1000, noNewPrivileges: true },
+      forbiddenMounts: ["/var/run/docker.sock", "/proc/sys", "/sys"],
+      credentials: { mode: "broker" },
+      capturedAt: "2026-11-28T00:00:00.000Z",
+    };
+    const container = {
+      inspect: vi.fn().mockResolvedValue({
+        Config: {
+          Image: COMPUTER_IMAGE,
+          Labels: {
+            "ella.managed": "true",
+            "ella.botId": "bot",
+            "ella.spaceId": "space",
+            "ella.strictPolicy": JSON.stringify(policy),
+            "ella.runId": "run-1",
+          },
+        },
+        HostConfig: { NetworkMode: "ella-strict" },
+        State: { Running: true },
+      }),
+    };
+    mocks.docker.getContainer.mockReturnValue(container);
+    mocks.docker.getNetwork.mockReturnValue({ inspect: vi.fn(async () => ({ Internal: true })) });
+    const response = await supervisorApp.request("/computers/strict-inspect", {
+      headers: {
+        authorization: `Bearer ${resolveSupervisorToken(process.env)}`,
+        "x-ella-bot-id": "bot",
+        "x-ella-space-id": "space",
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      running: true,
+      enforcement: { runId: "run-1", internalNetwork: true },
+    });
+  });
+
   it.each([
     { error: new Error("daemon unavailable"), status: 500 },
     { error: Object.assign(new Error("permission denied"), { statusCode: 403 }), status: 500 },
@@ -850,7 +904,7 @@ describe("restricted egress rekeying", () => {
     let seen = 0;
     existing.inspect.mockImplementation(async () => {
       seen += 1;
-      if (seen > 2) throw new Error("inspect failed");
+      if (seen > 3) throw new Error("inspect failed");
       return info;
     });
     const stop = vi.fn().mockResolvedValue(undefined);
@@ -1547,6 +1601,7 @@ describe("computer deletion", () => {
     mocks.docker.getContainer.mockReturnValue(container);
     mocks.docker.getNetwork.mockReturnValue({
       inspect: vi.fn().mockRejectedValue(dockerError(404)),
+      remove: vi.fn().mockRejectedValue(dockerError(404)),
     });
     const resets = () =>
       commands.filter((command) => command.includes("for marker in /tmp/ella/browser-profile-*"))
@@ -2422,7 +2477,12 @@ describe("computer network reclaim", () => {
     mocks.docker.getNetwork.mockImplementation((name: string) =>
       name === botNet
         ? network
-        : { inspect: vi.fn().mockRejectedValue(new Error("no such network")) },
+        : {
+            inspect: vi.fn().mockRejectedValue(new Error("no such network")),
+            remove: vi
+              .fn()
+              .mockRejectedValue(Object.assign(new Error("no such network"), { statusCode: 404 })),
+          },
     );
     const { supervisorApp } = await import("./index.js");
 

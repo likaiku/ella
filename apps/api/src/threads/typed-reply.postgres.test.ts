@@ -8,10 +8,10 @@ import {
   createDb,
   createPendingSteeringRun,
   createThreadMessage,
-  createRunAuthorizationSnapshot,
   provisionMessagingIdentity,
   resolveAuthorizationContext,
   runAsSystem,
+  createRunAuthorizationSnapshot,
   runAsTenant,
   SpaceDeletionInProgressError,
 } from "@ella/db";
@@ -134,9 +134,10 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     const run = await system.run.findUniqueOrThrow({ where: { id: result.runId! } });
     expect(run.sandboxPolicySnapshot).toMatchObject({
       policyVersion: 1,
-      profile: "standard",
+      profile: "strict",
       providerKind: "docker",
-      isolation: "persistent",
+      isolation: "run",
+      credentials: { mode: "broker" },
       capturedAt: expect.any(String),
     });
   });
@@ -630,6 +631,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           request: originalRequest,
           approvalBotId: botId,
           approvalToolName: "send_email",
+          approvalManifestDigest: "a".repeat(64),
           approvalManifestVersion: 1,
           approvalRequestedToolName: "send_email",
           approvalRequestedManifestVersion: 1,

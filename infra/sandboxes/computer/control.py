@@ -4,22 +4,31 @@
 import base64
 import ctypes
 import hmac
+import http.client
 import json
 import os
 import re
+import socket
 import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = os.environ.get("ELLA_COMPUTER_CONTROL_TOKEN", "")
+BROKER_TOKEN = os.environ.get("ELLA_SECRET_BROKER_TOKEN", "")
+BROKER_SOCKET = "/tmp/ella-secret-broker.sock"
+MAX_BROKER_BYTES = 64 * 1024
 # Commands this server starts are found only in the image's folders, never in the user's
 # ~/.local/bin, and never get the control token.
 CHILD_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 
 def child_env(display):
-    env = {key: value for key, value in os.environ.items() if key != "ELLA_COMPUTER_CONTROL_TOKEN"}
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in ("ELLA_COMPUTER_CONTROL_TOKEN", "ELLA_SECRET_BROKER_TOKEN")
+    }
     return {**env, "PATH": CHILD_PATH, "DISPLAY": display}
 MAX_BODY_BYTES = 256 * 1024
 MAX_ARGV = 32
@@ -33,6 +42,10 @@ KNOWN_LAUNCH = frozenset(
 # Focus-or-launch wraps KNOWN_LAUNCH launchers: ella-focus-or-launch <launcher> [uri].
 FOCUS_OR_LAUNCH = "ella-focus-or-launch"
 CONTROL_TIMEOUT_SEC = 10
+# The broker's host request may take 35 seconds. Keep a little room for the local hop while
+# ensuring a client that stalls mid-headers or mid-body cannot occupy a worker forever.
+CONTROL_SOCKET_TIMEOUT_SEC = 40
+MAX_CONTROL_CONNECTIONS = 16
 LAUNCH_SPAWN_POLL_SEC = 0.2
 # A live browser opens a URL in this process, then exits. ella-browser caps the
 # profile scan at 0.4s and that forward at 1.6s. This poll outlasts both, plus a
@@ -355,11 +368,99 @@ def capture(display):
     }
 
 
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, socket_path):
+        super().__init__("localhost", timeout=35)
+        self.socket_path = socket_path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.socket_path)
+
+
+def forward_secret_request(body):
+    connection = UnixHTTPConnection(BROKER_SOCKET)
+    try:
+        connection.request(
+            "POST",
+            f"/secret-broker/bots/{os.environ.get('ELLA_BOT_ID', '')}/requests",
+            body=body,
+            headers={"Authorization": f"Bearer {BROKER_TOKEN}", "Content-Type": "application/json"},
+        )
+        response = connection.getresponse()
+        payload = response.read(1024 * 1024 + 1)
+        if len(payload) > 1024 * 1024:
+            raise RuntimeError("broker response too large")
+        return response.status, payload
+    finally:
+        connection.close()
+
+
+class ControlServer(ThreadingHTTPServer):
+    daemon_threads = True
+    block_on_close = False
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.connections = threading.BoundedSemaphore(MAX_CONTROL_CONNECTIONS)
+
+    def process_request(self, request, client_address):
+        if not self.connections.acquire(blocking=False):
+            request.close()
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.connections.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.connections.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(CONTROL_SOCKET_TIMEOUT_SEC)
+
+    def handle_secret_request(self):
+        supplied = self.headers.get("Authorization", "").removeprefix("Bearer ")
+        if not BROKER_TOKEN or not hmac.compare_digest(supplied, BROKER_TOKEN):
+            self.send_error(401)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length < 0 or length > MAX_BROKER_BYTES:
+                raise RuntimeError("request body too large")
+            body = self.rfile.read(length)
+            json.loads(body)
+            status, payload = forward_secret_request(body)
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+        except Exception:
+            payload = json.dumps({"error": "Secret broker request failed."}).encode("utf-8")
+            self.send_response(502)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
     def do_POST(self):
+        if self.path == "/v1/secrets":
+            self.handle_secret_request()
+            return
         if self.path != "/v1/desktop" or not TOKEN or not hmac.compare_digest(
             self.headers.get("Authorization", "").removeprefix("Bearer "), TOKEN
         ):
@@ -404,4 +505,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", 7070), Handler).serve_forever()
+    ControlServer(("0.0.0.0", 7070), Handler).serve_forever()

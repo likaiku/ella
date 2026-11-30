@@ -17,6 +17,13 @@ vi.mock("../../lib/native/haptics", () => ({
   hapticSuccess: vi.fn(),
 }));
 
+// The call card mounts its camera preview only when the camera is on; tests never open a device.
+vi.mock("expo-camera", () => ({
+  CameraView: () => null,
+  Camera: {},
+  useCameraPermissions: () => [{ granted: false }, async () => ({ granted: false })],
+}));
+
 const { activeTags, platform, sessionChange, startBackground, stopBackground, useKeepAwake } =
   vi.hoisted(() => ({
     activeTags: new Set<string>(),
@@ -177,6 +184,7 @@ const deps: CallDeps = {
   record: vi.fn(),
   transcribe: vi.fn(),
   send: vi.fn(),
+  frame: async () => null,
   answer: vi.fn(),
   followUp: vi.fn(),
   endCall: async () => undefined,

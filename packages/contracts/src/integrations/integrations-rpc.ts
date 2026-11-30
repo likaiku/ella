@@ -20,6 +20,7 @@ import {
   IntegrationSetupStateSchema,
 } from "./integration-settings.js";
 import {
+  BotMcpServerEntrySchema,
   BotMcpServerSchema,
   McpRemoteEndpointSchema,
   McpServerConfigInput,
@@ -113,19 +114,31 @@ export const integrationsRpc = {
   mcp: {
     servers: {
       list: oc.output(z.array(McpServerSchema)),
+      /** The servers one agent reaches, with how it reaches each. */
+      forBot: oc
+        .input(z.object({ botId: Id }))
+        .output(z.object({ servers: z.array(BotMcpServerEntrySchema) })),
       create: oc.input(McpServerConfigInput).output(McpServerSchema),
       /** Adds a remote server by URL, or reuses the one already added, and starts its sign-in.
        * The bot gets the server once the sign-in finishes, or at once when none is needed. */
       connect: oc
         .input(
-          z.object({
-            name: z.string().trim().min(1).max(120),
-            endpoint: McpRemoteEndpointSchema,
-            botId: Id.optional(),
-            redirectUri: z.string().url().optional(),
-            client: McpOAuthClientKindSchema,
-            capturesLoopback: McpCapturesLoopbackSchema,
-          }),
+          z
+            .object({
+              name: z.string().trim().min(1).max(120),
+              endpoint: McpRemoteEndpointSchema,
+              botId: Id.optional(),
+              /** A server added from one agent's settings is new to that agent only; shared
+               * servers reach every agent unless they are narrowed. */
+              botOnly: z.boolean().optional(),
+              redirectUri: z.string().url().optional(),
+              client: McpOAuthClientKindSchema,
+              capturesLoopback: McpCapturesLoopbackSchema,
+            })
+            .refine((value) => !value.botOnly || value.botId !== undefined, {
+              message: "A bot-only server needs the agent it belongs to",
+              path: ["botId"],
+            }),
         )
         .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
       update: oc
@@ -152,6 +165,10 @@ export const integrationsRpc = {
         .output(BotMcpServerSchema),
       dismiss: oc
         .input(z.object({ botId: Id, serverId: Id, threadId: Id.optional() }))
+        .output(z.object({ ok: z.literal(true) })),
+      /** Stops this agent using a server, leaving its own assignment record as it was. */
+      remove: oc
+        .input(z.object({ botId: Id, serverId: Id }))
         .output(z.object({ ok: z.literal(true) })),
       replace: oc
         .input(

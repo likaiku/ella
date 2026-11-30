@@ -30,6 +30,7 @@ import { useSpaceQueries } from "../../../lib/query/query";
 import { errorText } from "../../../lib/query/user-error";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
+import { BotMcpServers } from "./bot-mcp-servers";
 import { BotServerSettings } from "./bot-server-settings";
 import {
   DescriptionGroup,
@@ -585,6 +586,7 @@ export function BotSettings({
             <PanelSection label={<Trans>Computer</Trans>}>{computer}</PanelSection>
           ) : null}
           <BotServerSettings botId={bot.id} />
+          <BotMcpServers botId={bot.id} />
           {routines ? (
             <PanelSection
               label={

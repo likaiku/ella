@@ -14,7 +14,7 @@ export function mcpToolFields(
   return {
     inputSchema: tool.inputSchema as Record<string, unknown>,
     manifest: mcpToolManifest(serverId, tool.name, tool.annotations),
-    readOnly: tool.annotations?.readOnlyHint,
+    readOnly: tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true,
     ...composioMcpToolFields(tool.name, endpoint),
   };
 }

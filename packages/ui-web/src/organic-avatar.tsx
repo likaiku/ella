@@ -18,9 +18,9 @@ import {
   shippedHash,
   shippedRandom,
 } from "@ella/core";
-import { motion } from "motion/react";
 import { memo, useMemo } from "react";
 import { EASE_IN_OUT } from "./beui/ease.js";
+import { beuiMotion } from "./beui/motion.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { cn } from "./lib/utils.js";
 
@@ -121,7 +121,7 @@ export const OrganicAvatar = memo(function OrganicAvatar({
       data-paused={!running}
       style={{ width: size, height: size, flex: "none" }}
     >
-      <motion.g
+      <beuiMotion.g
         className="ella-organic-avatar-body"
         style={{ transformOrigin: "60px 60px" }}
         initial={false}
@@ -151,14 +151,14 @@ export const OrganicAvatar = memo(function OrganicAvatar({
           }}
         />
         <g className={eyeColor ? undefined : eyeFill(color)} transform={`rotate(${tilt})`}>
-          <motion.g
+          <beuiMotion.g
             initial={false}
             animate={running ? { x: track.eyeX, y: track.eyeY } : { x: 0, y: 0 }}
             transition={transition}
           >
             {avatarEyeRects(eyes).map((rect) =>
               running ? (
-                <motion.rect
+                <beuiMotion.rect
                   key={rect.x}
                   {...rect}
                   fill={eyeColor}
@@ -170,9 +170,9 @@ export const OrganicAvatar = memo(function OrganicAvatar({
                 <rect key={rect.x} {...rect} fill={eyeColor} />
               ),
             )}
-          </motion.g>
+          </beuiMotion.g>
         </g>
-      </motion.g>
+      </beuiMotion.g>
     </svg>
   );
 });

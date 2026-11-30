@@ -3,6 +3,7 @@ import {
   approvalEffectKey,
   approvalRequestHash,
   isToolEffectIdempotencyKey,
+  legacyApprovalRequestHash,
   legacyScopedToolEffectIdempotencyKey,
   stableJsonValue,
   toolEffectIdempotencyKey,
@@ -55,6 +56,7 @@ describe("approvalRequestHash", () => {
       runId: "run-1",
       toolName: "write_file",
       manifestVersion: 1,
+      manifestDigest: "a".repeat(64),
       requestedToolName: "write_file",
       requestedManifestVersion: 1,
       destination: "workspace/notes.md",
@@ -72,6 +74,7 @@ describe("approvalRequestHash", () => {
       { ...request, runId: "run-2" },
       { ...request, toolName: "shell" },
       { ...request, manifestVersion: 2 },
+      { ...request, manifestDigest: "b".repeat(64) },
       { ...request, requestedToolName: "installed_execute_tool" },
       { ...request, requestedManifestVersion: 2 },
       { ...request, destination: "workspace/other.md" },
@@ -79,6 +82,36 @@ describe("approvalRequestHash", () => {
     ]) {
       expect(approvalRequestHash(changed)).not.toBe(hash);
     }
+  });
+  it("keeps the pre-digest hash readable without weakening new approval bindings", () => {
+    const { manifestDigest: _digest, ...legacyRequest } = {
+      actorUserId: "user-1",
+      botId: "bot-1",
+      runId: "run-1",
+      toolName: "write_file",
+      manifestVersion: 1,
+      manifestDigest: "a".repeat(64),
+      requestedToolName: "write_file",
+      requestedManifestVersion: 1,
+      destination: "workspace/notes.md",
+      request: { path: "notes.md", content: "private draft" },
+    };
+    const legacyHash = legacyApprovalRequestHash(legacyRequest);
+
+    expect(legacyHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(legacyHash).not.toBe(approvalRequestHash({ ...legacyRequest, manifestDigest: _digest }));
+    expect(
+      legacyApprovalRequestHash({
+        ...legacyRequest,
+        request: { content: "private draft", path: "notes.md" },
+      }),
+    ).toBe(legacyHash);
+    expect(
+      legacyApprovalRequestHash({
+        ...legacyRequest,
+        request: { path: "notes.md", content: "changed" },
+      }),
+    ).not.toBe(legacyHash);
   });
 });
 

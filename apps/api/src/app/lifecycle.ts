@@ -32,6 +32,7 @@ export interface LifecycleDependencies {
   botEmail?: { drain?: () => Promise<unknown> };
   email?: { drain?: () => Promise<unknown> };
   jobs: { close: () => Promise<unknown> };
+  egressProxy?: { close: () => Promise<unknown> };
   secrets: { close: () => Promise<unknown> };
   realtime: { close: () => Promise<unknown> };
   mcp: { close: () => Promise<unknown> };
@@ -108,6 +109,7 @@ export function createLifecycle(
       await deps.botEmail?.drain?.();
       await deps.email?.drain?.();
       await deps.jobs.close();
+      await deps.egressProxy?.close();
       await deps.secrets.close();
       await deps.realtime.close();
       await deps.mcp.close();

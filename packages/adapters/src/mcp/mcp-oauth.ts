@@ -1,5 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import type { SecretStore } from "@ella/adapter-kit";
+import { SecretStoreUnavailableError } from "@ella/adapter-kit";
+import type { McpOAuthClientKind } from "@ella/contracts";
+import {
+  isLocalhostOrLoopbackIp,
+  MCP_OAUTH_CLIENT_REQUIRED,
+  MOBILE_MCP_OAUTH_STATE_PREFIX,
+  mcpOAuthEnvReferences,
+  parseMcpOAuthAuthorizationParams,
+} from "@ella/contracts";
+import { ClientError, readBoundedResponseBytes } from "@ella/core";
+import type { Prisma, PrismaClient } from "@ella/db";
+import { availableInSpace, itemSecretIn, runAsSystem } from "@ella/db";
+import { bestEffort, getLogger } from "@ella/logging";
 import type {
   OAuthClientProvider,
   OAuthDiscoveryState,
@@ -18,20 +32,6 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { SecretStore } from "@ella/adapter-kit";
-import { SecretStoreUnavailableError } from "@ella/adapter-kit";
-import type { McpOAuthClientKind } from "@ella/contracts";
-import {
-  isLocalhostOrLoopbackIp,
-  MCP_OAUTH_CLIENT_REQUIRED,
-  MOBILE_MCP_OAUTH_STATE_PREFIX,
-  mcpOAuthEnvReferences,
-  parseMcpOAuthAuthorizationParams,
-} from "@ella/contracts";
-import { ClientError, readBoundedResponseBytes } from "@ella/core";
-import type { Prisma, PrismaClient } from "@ella/db";
-import { availableInSpace, itemSecretIn, runAsSystem } from "@ella/db";
-import { bestEffort, getLogger } from "@ella/logging";
 import { sanitizeConnectorError } from "../integrations/connector-safety.js";
 import { isUnreachableHost } from "../integrations/connector-source.js";
 import { advisoryLock } from "../locks/advisory-lock.js";

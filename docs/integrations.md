@@ -80,8 +80,9 @@ and a message an app suggests goes into the message box for you to send.
 
 ## Choose which bots use what
 
-Bots pick the apps they need. To add an MCP server to the bot you're chatting with, open it in
-**Integrations** and choose **Use in this bot**.
+Bots pick the apps they need. Open a bot's settings and choose **MCP servers** to see what it
+uses, connect a server for this bot alone, or stop using one. From **Integrations**, a server's
+page also offers **Use in this bot**.
 
 When a bot wants a server it hasn't used before, it asks first in the chat. Choose **Approve**, or
 **Authorize** if the server needs you to sign in.

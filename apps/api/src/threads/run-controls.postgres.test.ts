@@ -1287,9 +1287,36 @@ describe.skipIf(!enabled)("run cancellation cleanup recovery (PostgreSQL)", () =
   it("keeps a partial lease-expiry failure pending and completes it on a later pass", async () => {
     const fixture = await createFixture();
     await fixture.cancel();
-    const expiry = vi
-      .spyOn(prisma.computerExecutionLease, "updateMany")
-      .mockRejectedValueOnce(new Error("lease expiry unavailable"));
+    const transaction = prisma.$transaction.bind(prisma);
+    let failExpiry = true;
+    const expiry = vi.spyOn(prisma, "$transaction").mockImplementationOnce((async (
+      input: Parameters<typeof prisma.$transaction>[0],
+      options?: Parameters<typeof prisma.$transaction>[1],
+    ) => {
+      if (typeof input !== "function") return transaction(input, options);
+      return transaction(async (tx) => {
+        return input(
+          new Proxy(tx, {
+            get(target, property, receiver) {
+              if (property !== "computerExecutionLease")
+                return Reflect.get(target, property, receiver);
+              return new Proxy(target.computerExecutionLease, {
+                get(leases, key) {
+                  if (key === "updateMany" && failExpiry) {
+                    failExpiry = false;
+                    return async () => {
+                      throw new Error("lease expiry unavailable");
+                    };
+                  }
+                  const value = Reflect.get(leases, key);
+                  return typeof value === "function" ? value.bind(leases) : value;
+                },
+              });
+            },
+          }),
+        );
+      }, options);
+    }) as typeof prisma.$transaction);
     try {
       await recoverRunCancellationCleanups(fixture.deps);
       const pending = await runAsSystem("assert pending cleanup", () =>

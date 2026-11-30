@@ -21,6 +21,21 @@ export async function findBotContainer(botId: string, spaceId: string) {
   return undefined;
 }
 
+export async function managedBotContainer(botId: string) {
+  const listed = await docker.listContainers({
+    all: true,
+    filters: { label: [`ella.botId=${botId}`] },
+  });
+  for (const item of listed) {
+    const container = docker.getContainer(item.Id);
+    const info = await container.inspect();
+    const labels = info.Config?.Labels ?? {};
+    const spaceId = labels["ella.spaceId"] ?? labels["ella.workspaceId"];
+    if (spaceId && isEllaContainer(info, botId, spaceId)) return container;
+  }
+  return undefined;
+}
+
 /** Count managed computers for a space, including legacy workspaceId / unlabeled-managed. */
 export async function countSpaceContainers(spaceId: string): Promise<number> {
   // Do not filter by ella.managed=true: legacy computers are still managed via

@@ -12,6 +12,18 @@ export const incusComputer: ComputerProviderDefinition = {
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
+    sandboxPolicy: {
+      contractVersion: 1,
+      profiles: ["standard"],
+      isolation: "persistent",
+      fileRoots: false,
+      networkEgressBoundary: false,
+      resourceLimits: false,
+      executionIdentity: false,
+      mountDenylist: false,
+      credentialBroker: false,
+      providerCapabilityVersion: 1,
+    },
   },
   env: {
     incusUrl: { name: "INCUS_SANDBOX_URL", required: true },
@@ -37,6 +49,7 @@ export const incusComputer: ComputerProviderDefinition = {
       memoryLimit: opts.incusMemoryLimit,
       processLimit: opts.incusProcessLimit,
       unreferencedMachines: opts.unreferencedMachines,
+      resolvePolicy: opts.resolvePolicy,
     });
   },
 };

@@ -1,3 +1,4 @@
+import { beuiMotion } from "@ella/ui-web/beui/motion";
 import type { CSSProperties, ReactNode } from "react";
 import { Fragment } from "react";
 import type { Formatter, LegendItem } from "./dataviz.js";
@@ -238,7 +239,14 @@ export function LineChart({
           ) : null}
           {series.map((s, index) => (
             <g key={index} style={{ "--rk-series": seriesColor(index) } as CSSProperties}>
-              <path className="rk-line rk-draw" pathLength={1} d={linePath(s.values, x, y)} />
+              <beuiMotion.path
+                className="rk-line rk-draw"
+                pathLength={1}
+                d={linePath(s.values, x, y)}
+                style={{ strokeDasharray: 1, strokeDashoffset: 1 }}
+                animate={{ strokeDashoffset: 0 }}
+                transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+              />
               {s.values.map((v, i) => {
                 // A point with no neighbour draws no line, so it gets a dot; one alone, its value.
                 const alone = !finite(s.values[i - 1]) && !finite(s.values[i + 1]);

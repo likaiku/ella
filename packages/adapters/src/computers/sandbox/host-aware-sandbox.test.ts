@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ComputerRef, SandboxProvider } from "@ella/adapter-kit";
+import type { ComputerRef, SandboxPolicyEvidence, SandboxProvider } from "@ella/adapter-kit";
 import type { PrismaClient } from "@ella/db";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
@@ -59,6 +59,37 @@ describe("host-aware sandbox", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it("routes per-run inspection to the provider that owns the computer", async () => {
+    const inspectPolicy = vi.fn(
+      async (): Promise<SandboxPolicyEvidence> => ({
+        runId: "run",
+        providerKind: "fake",
+        policyDigest: "digest",
+        boundaries: {
+          runScoped: true,
+          fileRoots: true,
+          networkEgressBoundary: true,
+          resourceLimits: true,
+          executionIdentity: true,
+          mountDenylist: true,
+          credentialBroker: true,
+        },
+        unsupported: [],
+        observed: {},
+      }),
+    );
+    const isolated = Object.assign(new FakeSandboxProvider(), { inspectPolicy });
+    const host = Object.assign(new FakeSandboxProvider(), { inspectPolicy });
+    const sandbox = new HostAwareSandbox(isolated, host, async () => true);
+    const policy = { profile: "strict" } as never;
+    const docker = { kind: "docker" } as ComputerRef;
+    const desktop = { kind: "desktop" } as ComputerRef;
+    await sandbox.inspectPolicy!(docker, ctx, policy);
+    await sandbox.inspectPolicy!(desktop, ctx, policy);
+    expect(isolated.inspectPolicy).toHaveBeenCalledWith(docker, ctx, policy);
+    expect(host.inspectPolicy).toHaveBeenCalledWith(desktop, ctx, policy);
+  });
+
   it("exposes and routes page commands through the production Docker wrapper", async () => {
     const result = {
       ok: true,
@@ -91,6 +122,37 @@ describe("host-aware sandbox", () => {
     const hostResult = await browser.snapshot({ ...computer, kind: "desktop" }, {}, ctx);
     expect(hostResult.fallback).toBe("computer_act");
     expect(pageBrowser).not.toHaveBeenCalled();
+  });
+
+  it("exposes the broker transport through the production Docker wrapper", async () => {
+    const environment = vi
+      .spyOn(DockerSandboxProvider.prototype, "secretBrokerEnvironment")
+      .mockReturnValue({
+        ELLA_SECRET_BROKER_TOKEN: "opaque-computer-capability",
+        ELLA_SECRET_BROKER_URL: "http://127.0.0.1:7070/v1/secrets",
+      });
+    const redeemSecret = vi
+      .spyOn(DockerSandboxProvider.prototype, "redeemSecret")
+      .mockResolvedValue({ status: 200, body: "ok" });
+    const sandbox = await createRunSandbox("docker", {
+      prisma: { deploymentSettings: { findUnique: vi.fn() } } as unknown as PrismaClient,
+    });
+    const computer: ComputerRef = {
+      id: "computer",
+      providerRef: "computer",
+      botId: "home",
+      kind: "docker",
+    };
+    expect(await sandbox.secretBrokerEnvironment?.(computer)).toEqual({
+      ELLA_SECRET_BROKER_TOKEN: "opaque-computer-capability",
+      ELLA_SECRET_BROKER_URL: "http://127.0.0.1:7070/v1/secrets",
+    });
+    await expect(sandbox.redeemSecret?.(computer, { handle: "sb_opaque" }, ctx)).resolves.toEqual({
+      status: 200,
+      body: "ok",
+    });
+    expect(environment).toHaveBeenCalledWith(computer);
+    expect(redeemSecret).toHaveBeenCalledWith(computer, { handle: "sb_opaque" }, ctx);
   });
 
   it("routes billing capability by computer kind rather than the current host setting", () => {

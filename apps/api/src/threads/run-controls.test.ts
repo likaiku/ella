@@ -182,6 +182,8 @@ describe("cancellation cleanup", () => {
     const complete = vi.fn(async () => ({ count: 1 }));
     const tx = {
       $queryRaw: vi.fn(async () => [{ id: "bot-1", archivedAt: null }]),
+      computerExecutionLease: { updateMany },
+      externalEffect: { findMany: vi.fn(async () => []) },
       runControlRequest: {
         findFirst: vi.fn(async () => ({
           action: "cancel",
@@ -308,14 +310,28 @@ describe("cancellation cleanup", () => {
 
   it("does not mark cleanup complete when lease expiry fails", async () => {
     const complete = vi.fn(async () => ({ count: 1 }));
+    const tx = {
+      $queryRaw: vi.fn(async () => [{ id: "bot-1", archivedAt: null }]),
+      computerExecutionLease: {
+        updateMany: vi.fn(async () => {
+          throw new Error("lease expiry unavailable");
+        }),
+      },
+      externalEffect: { findMany: vi.fn(async () => []) },
+      runControlRequest: {
+        findFirst: vi.fn(async () => ({
+          action: "cancel",
+          cleanupCompletedAt: null,
+          run: { botId: "bot-1", threadId: "thread-1", spaceId: "space-1" },
+        })),
+        updateMany: complete,
+      },
+    };
     const deps = {
       prisma: {
-        computerExecutionLease: {
-          updateMany: vi.fn(async () => {
-            throw new Error("lease expiry unavailable");
-          }),
-        },
+        computerExecutionLease: tx.computerExecutionLease,
         runControlRequest: { updateMany: complete },
+        $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
       },
       sandbox: {},
       events: { notify: vi.fn(), publishSpaceChange: vi.fn() },

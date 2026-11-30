@@ -32,6 +32,26 @@ describe("remote MCP tool provenance", () => {
       "MCP tool discovery requires a server identity",
     );
   });
+
+  it("does not offer contradictory read-only and destructive annotations as read-only", () => {
+    expect(
+      mcpToolFields(
+        {
+          ...tool,
+          annotations: { readOnlyHint: true, destructiveHint: true },
+        },
+        undefined,
+        "server-1",
+      ).readOnly,
+    ).toBe(false);
+    expect(
+      mcpToolFields(
+        { ...tool, annotations: { readOnlyHint: true, destructiveHint: false } },
+        undefined,
+        "server-1",
+      ).readOnly,
+    ).toBe(true);
+  });
 });
 
 describe("remote MCP URL policy", () => {

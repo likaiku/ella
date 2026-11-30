@@ -11,6 +11,18 @@ export const appleContainerComputer: ComputerProviderDefinition = {
     serverHomeMount: "never",
     serverOwnsStoredTeamHome: true,
     storedHomeIsBackup: false,
+    sandboxPolicy: {
+      contractVersion: 1,
+      profiles: ["standard"],
+      isolation: "run",
+      fileRoots: false,
+      networkEgressBoundary: false,
+      resourceLimits: false,
+      executionIdentity: false,
+      mountDenylist: false,
+      credentialBroker: false,
+      providerCapabilityVersion: 1,
+    },
   },
   env: {
     localVmCli: { name: "LOCAL_VM_CLI" },
@@ -25,6 +37,7 @@ export const appleContainerComputer: ComputerProviderDefinition = {
       computerImage: opts.localVmComputerImage,
       cpus: opts.localVmCpus,
       memory: opts.localVmMemory,
+      resolvePolicy: opts.resolvePolicy,
     });
   },
 };

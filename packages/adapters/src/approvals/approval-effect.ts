@@ -2,7 +2,10 @@ import type { AgentToolExecutionResult, ToolApprovalRequestBinding } from "@ella
 import { ModelOutputError } from "@ella/adapter-kit";
 import { FLEET_WRITE_TOOL_NAMES } from "@ella/contracts";
 import { APPROVED_ACTION_NOT_RUN_ERROR } from "@ella/core";
-import { approvalRequestHash } from "@ella/core/node/approval-effect-key";
+import {
+  approvalRequestHash,
+  legacyApprovalRequestHash,
+} from "@ella/core/node/approval-effect-key";
 import { APPROVAL_EXPIRED_RESULT } from "@ella/db";
 import { argumentGiven } from "../bots/update-bot-patch.js";
 
@@ -42,6 +45,7 @@ export interface ApprovedEffectReplay {
   approvalBotId?: string | null;
   approvalToolName?: string | null;
   approvalManifestVersion?: number | null;
+  approvalManifestDigest?: string | null;
   approvalRequestedToolName?: string | null;
   approvalRequestedManifestVersion?: number | null;
   approvalRequestHash?: string | null;
@@ -50,8 +54,9 @@ export interface ApprovedEffectReplay {
 
 export type ApprovedEffectReplayBinding = Omit<
   ToolApprovalRequestBinding,
-  "actorUserId" | "requestHash"
+  "actorUserId" | "requestHash" | "manifestDigest"
 > & {
+  manifestDigest?: string;
   request: unknown;
   requestHash: string;
 };
@@ -76,6 +81,7 @@ export function approvedEffectReplayBinding(
     botId: effect.approvalBotId,
     toolName: effect.approvalToolName,
     manifestVersion: effect.approvalManifestVersion,
+    manifestDigest: effect.approvalManifestDigest ?? undefined,
     requestedToolName: effect.approvalRequestedToolName,
     requestedManifestVersion: effect.approvalRequestedManifestVersion,
     requestHash: effect.approvalRequestHash,
@@ -480,6 +486,7 @@ export type ExternalEffectStore = {
         approvalBotId?: string;
         approvalToolName?: string;
         approvalManifestVersion?: number;
+        approvalManifestDigest?: string | null;
         approvalRequestedToolName?: string;
         approvalRequestedManifestVersion?: number;
         approvalRequestHash?: string;
@@ -499,6 +506,7 @@ type StoredApprovalBinding = {
   approvalBotId: string | null;
   approvalToolName: string | null;
   approvalManifestVersion: number | null;
+  approvalManifestDigest: string | null;
   approvalRequestedToolName: string | null;
   approvalRequestedManifestVersion: number | null;
   approvalRequestHash: string | null;
@@ -536,13 +544,15 @@ export function validateApprovedEffectBinding(
     stored.approvalBotId !== expected.botId ||
     stored.approvalToolName !== expected.toolName ||
     stored.approvalManifestVersion !== expected.manifestVersion ||
+    (stored.approvalManifestDigest !== null &&
+      stored.approvalManifestDigest !== expected.manifestDigest) ||
     stored.approvalRequestedToolName !== expected.requestedToolName ||
     stored.approvalRequestedManifestVersion !== expected.requestedManifestVersion ||
     stored.approvalDestination !== expected.destination ||
     stored.approvalRequestHash !== expected.requestHash
   )
     return "binding_mismatch";
-  return approvalRequestHash({
+  const canonicalRequest = {
     actorUserId: expected.actorUserId,
     botId: expected.botId,
     runId: stored.runId,
@@ -552,9 +562,12 @@ export function validateApprovedEffectBinding(
     requestedManifestVersion: expected.requestedManifestVersion,
     destination: expected.destination,
     request: stored.request,
-  }) === stored.approvalRequestHash
-    ? undefined
-    : "binding_mismatch";
+  };
+  const actualHash =
+    stored.approvalManifestDigest === null
+      ? legacyApprovalRequestHash(canonicalRequest)
+      : approvalRequestHash({ ...canonicalRequest, manifestDigest: expected.manifestDigest });
+  return actualHash === stored.approvalRequestHash ? undefined : "binding_mismatch";
 }
 
 function isExpiredResult(result: unknown): boolean {
@@ -654,24 +667,33 @@ export async function claimApprovedEffect(
   effectId: string,
   expected: ToolApprovalRequestBinding,
 ): Promise<boolean> {
+  const binding = {
+    id: effectId,
+    status: "approved",
+    approvalBotId: expected.botId,
+    approvalToolName: expected.toolName,
+    approvalManifestVersion: expected.manifestVersion,
+    approvalManifestDigest: expected.manifestDigest,
+    approvalRequestedToolName: expected.requestedToolName,
+    approvalRequestedManifestVersion: expected.requestedManifestVersion,
+    approvalRequestHash: expected.requestHash,
+    approvalDestination: expected.destination,
+    approvedByUserId: { not: null },
+    approvedAt: { not: null },
+    expiresAt: { gt: new Date() },
+  };
   const claimed = await store.externalEffect.updateMany({
-    where: {
-      id: effectId,
-      status: "approved",
-      approvalBotId: expected.botId,
-      approvalToolName: expected.toolName,
-      approvalManifestVersion: expected.manifestVersion,
-      approvalRequestedToolName: expected.requestedToolName,
-      approvalRequestedManifestVersion: expected.requestedManifestVersion,
-      approvalRequestHash: expected.requestHash,
-      approvalDestination: expected.destination,
-      approvedByUserId: { not: null },
-      approvedAt: { not: null },
-      expiresAt: { gt: new Date() },
-    },
+    where: binding,
     data: { status: "executing" },
   });
-  return claimed.count === 1;
+  if (claimed.count === 1) return true;
+  // A pre-digest approval carries its legacy canonical hash. The exact hash and every other
+  // binding still have to match; new effects cannot take this path because their hash differs.
+  const legacyClaimed = await store.externalEffect.updateMany({
+    where: { ...binding, approvalManifestDigest: null },
+    data: { status: "executing" },
+  });
+  return legacyClaimed.count === 1;
 }
 
 export async function claimIntendedEffect(

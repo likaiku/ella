@@ -1461,7 +1461,7 @@ describe("moving vault values to the envelope keys", () => {
 describe("shellCommandEnvironment credential modes", () => {
   const token = { name: "token", origin: "", auth: { type: "command" } } as BotSecretDestination;
 
-  it("exports a command variable for the legacy environment mode", async () => {
+  it("never exports plaintext command variables, including legacy environment mode", async () => {
     const db = encryptedDatabase();
     await save(db, token, "fake-command-value");
     const commandEnvironment = await shellCommandEnvironment({
@@ -1469,25 +1469,37 @@ describe("shellCommandEnvironment credential modes", () => {
       secretStore,
       scope,
       registerRedactions: vi.fn(),
+      credentialsMode: "legacy_env",
     });
-    expect(commandEnvironment).toMatchObject({
-      env: { TOKEN: "fake-command-value" },
-      used: [{ kind: "command" }],
-    });
+    expect(commandEnvironment).toEqual({ env: {}, unsetEnv: ["TOKEN"], used: [] });
   });
 
-  it("keeps a broker-mode Run's value out of the sandbox and unsets its name", async () => {
+  it("refuses plaintext export when the Run's credential mode is missing", async () => {
     const db = encryptedDatabase();
     await save(db, token, "fake-command-value");
     const registerRedactions = vi.fn();
-    const commandEnvironment = await shellCommandEnvironment({
+    const environment = await shellCommandEnvironment({
+      prisma: db.prisma,
+      secretStore,
+      scope,
+      registerRedactions,
+    });
+    expect(environment).toEqual({ env: {}, unsetEnv: ["TOKEN"], used: [] });
+    expect(registerRedactions).toHaveBeenCalledWith(expect.arrayContaining(["fake-command-value"]));
+  });
+
+  it("unsets a broker-mode Run's command variable without blocking the command", async () => {
+    const db = encryptedDatabase();
+    await save(db, token, "fake-command-value");
+    const registerRedactions = vi.fn();
+    const environment = await shellCommandEnvironment({
       prisma: db.prisma,
       secretStore,
       scope,
       registerRedactions,
       credentialsMode: "broker",
     });
-    expect(commandEnvironment).toEqual({ env: {}, unsetEnv: ["TOKEN"], used: [] });
+    expect(environment).toEqual({ env: {}, unsetEnv: ["TOKEN"], used: [] });
     // The value still can't reach output through a file an earlier run wrote.
     expect(registerRedactions).toHaveBeenCalledWith(expect.arrayContaining(["fake-command-value"]));
   });

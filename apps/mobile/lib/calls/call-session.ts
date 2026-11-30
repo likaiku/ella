@@ -1,4 +1,3 @@
-import { ph, t } from "@lingui/core/macro";
 import type { BotAvatarSet } from "@ella/contracts";
 import type { CallExchange } from "@ella/core";
 import {
@@ -6,7 +5,9 @@ import {
   AiConsentBlocked,
   abortableDelay,
   CALL_FAREWELL_TIMEOUT_MS,
+  CALL_FRAME_NAME,
   callClientNonce,
+  callFrameNonce,
   callRunStatus,
   callTurn,
   createCallReplySpeech,
@@ -29,6 +30,7 @@ import {
   WAITING_ON_USER_RUN_STATUSES,
   withBotSpeech,
 } from "@ella/core";
+import { ph, t } from "@lingui/core/macro";
 import type { AudioRecorder } from "expo-audio";
 import { File } from "expo-file-system";
 import { useSyncExternalStore } from "react";
@@ -64,6 +66,8 @@ import {
   startWaitSound,
   stopWaitSound,
 } from "./call-sounds";
+import { captureCallFrame, requestCallCamera } from "./camera";
+import { createMobileCallMedia } from "./realtime";
 
 export type CallPhase = "listening" | "thinking" | "speaking";
 
@@ -74,6 +78,11 @@ export type CallState = {
   botAvatarSet?: BotAvatarSet;
   phase: CallPhase;
   muted: boolean;
+  /** The camera is on: the call shows the caller and sends a still frame with each turn. */
+  cameraOn: boolean;
+  cameraError: string | null;
+  /** The bot's picture is live: the far end of the call is being shown. */
+  mediaLive: boolean;
   transcriptOpen: boolean;
   caption: string;
   heard: string;
@@ -100,7 +109,14 @@ export type CallDeps = {
   record: (signal: AbortSignal) => Promise<CallClip | null>;
   transcribe: (clip: CallClip, signal: AbortSignal) => Promise<string>;
   /** Resolves with the run the message started, so only that run's reply is spoken. */
-  send: (botId: string, text: string, clientNonce: string) => Promise<string | undefined>;
+  send: (
+    botId: string,
+    text: string,
+    clientNonce: string,
+    frame?: CallClip | null,
+  ) => Promise<string | undefined>;
+  /** One still frame of the caller's camera for this turn, when the camera is on. */
+  frame: () => Promise<CallClip | null>;
   /** Answers the open question the bot's waiting run asked. */
   answer: (
     botId: string,
@@ -166,6 +182,11 @@ let state: CallState | null = null;
 let callSessionGeneration = 0;
 /** Shared by every message this call sends, so the thread can group one call's exchange. */
 let callId = "";
+/** Numbers this call's camera frames, so each turn's upload has its own nonce. */
+let frameSeq = 0;
+/** The call's media session, whose far end is the bot's avatar. */
+let media: ReturnType<typeof createMobileCallMedia> | null = null;
+let unsubMedia: (() => void) | null = null;
 /** Requests for this call that must persist before its server-side hang-up. */
 const callSends = createCallSendTracker();
 /** Hang-ups this session still owes its server; a sign-out waits briefly for them to land. */
@@ -259,6 +280,7 @@ function set(patch: Partial<CallState>) {
   if (patch.phase && patch.phase !== "thinking" && state.phase === "thinking") {
     deps.waitSound("stop");
   }
+  if (patch.phase) media?.setActivity({ phase: patch.phase, level: 0 });
   state = { ...state, ...patch };
   emit();
 }
@@ -287,6 +309,7 @@ export function startCall(
   endCall();
   callSessionGeneration = currentSessionGeneration();
   callId = call.answered?.callId ?? newClientId();
+  frameSeq = 0;
   deps = { ...productionDeps(call.requestContext), ...overrides };
   switchBot = call.switchBot;
   callRunId = null;
@@ -305,6 +328,9 @@ export function startCall(
     botAvatarSet: call.botAvatarSet,
     phase: "listening",
     muted: false,
+    cameraOn: false,
+    cameraError: null,
+    mediaLive: false,
     transcriptOpen: false,
     caption: "",
     heard: "",
@@ -312,6 +338,14 @@ export function startCall(
   };
   // An ended call's watcher can still deliver a buffered snapshot; it must not reach this call.
   const watchedCallId = callId;
+  unsubMedia?.();
+  media = createMobileCallMedia();
+  const openedMedia = media;
+  unsubMedia = media.subscribe(() => {
+    if (media !== openedMedia) return;
+    set({ mediaLive: openedMedia.getSnapshot().status === "live" });
+  });
+  media.start();
   unwatch = deps.watch(call.botId, onReply, onCallEnded, (next) => {
     if (callId === watchedCallId) onThread(next);
   });
@@ -395,6 +429,10 @@ export function endCall(): void {
   switching = false;
   interim.clear();
   spokenMemory.clear();
+  unsubMedia?.();
+  unsubMedia = null;
+  media?.stop();
+  media = null;
   if (!state) return;
   state = null;
   emit();
@@ -467,6 +505,25 @@ export function toggleMute(): void {
 export function toggleTranscript(): void {
   if (!state) return;
   set({ transcriptOpen: !state.transcriptOpen });
+}
+
+/**
+ * Turns the caller's camera on or off. The call screen renders the preview while it is on, and
+ * each spoken turn then carries a still frame the bot can look at.
+ */
+export async function toggleCamera(): Promise<void> {
+  if (!state) return;
+  if (state.cameraOn) {
+    set({ cameraOn: false, cameraError: null });
+    return;
+  }
+  const granted = await requestCallCamera().catch(() => false);
+  if (!state) return;
+  set(
+    granted
+      ? { cameraOn: true, cameraError: null }
+      : { cameraOn: false, cameraError: t`Allow camera access to show video.` },
+  );
 }
 
 async function listen(): Promise<void> {
@@ -660,6 +717,10 @@ async function handleTranscript(raw: string): Promise<void> {
   if (next.kind === "answer") callRunId = next.runId;
   else if (next.kind === "follow_up") callRunId = null;
   try {
+    // A camera frame is this turn's picture; a failed capture never holds the words back.
+    const frame =
+      next.kind === "send" && state.cameraOn ? await deps.frame().catch(() => null) : null;
+    if (!state || state.botId !== botId || callId !== turnCallId) return;
     const clientNonce = callClientNonce(turnCallId);
     const sendRequest =
       next.kind === "answer"
@@ -672,7 +733,9 @@ async function handleTranscript(raw: string): Promise<void> {
             .then(() => next.runId)
         : next.kind === "follow_up"
           ? deps.followUp(botId, text, clientNonce).then(() => undefined)
-          : deps.send(botId, text, clientNonce);
+          : frame
+            ? deps.send(botId, text, clientNonce, frame)
+            : deps.send(botId, text, clientNonce);
     releasePendingSend = callSends.track(turnCallId, sendRequest);
     const runId = await sendRequest;
     if (state?.botId === botId && callId === turnCallId) {
@@ -996,13 +1059,26 @@ function productionDeps(requestContext?: ApiRequestContext): CallDeps {
     },
     transcribe: async (clip, signal) =>
       transcribeClip(clip, signal, await callContext(), sessionCallId),
-    send: (botId, text, clientNonce) =>
+    send: (botId, text, clientNonce, frame) =>
       endOnUnauthorized(
         callContext().then(async (requestContext) => {
-          const sent = await rpc("threads/send", { botId, clientNonce, text }, { requestContext });
+          const artifactId = frame
+            ? await uploadCallFrame(botId, frame, sessionCallId, requestContext)
+            : undefined;
+          const sent = await rpc(
+            "threads/send",
+            {
+              botId,
+              clientNonce,
+              text,
+              ...(artifactId ? { artifactIds: [artifactId], imageHandling: "frame" } : {}),
+            },
+            { requestContext },
+          );
           return sent.runId;
         }),
       ),
+    frame: captureCallFrame,
     answer: (botId, ask, clientNonce) =>
       endOnUnauthorized(
         callContext().then(async (requestContext) => {
@@ -1186,6 +1262,36 @@ export async function transcribeClip(
     );
   }
   return body.text ?? "";
+}
+
+/**
+ * Uploads one camera frame as the call's hidden artifact. A picture that cannot be uploaded
+ * costs the turn nothing: it is sent without it.
+ */
+async function uploadCallFrame(
+  botId: string,
+  frame: CallClip,
+  call: string,
+  requestContext: ApiRequestContext,
+): Promise<string | undefined> {
+  frameSeq += 1;
+  try {
+    const artifact = await rpc(
+      "artifacts/create",
+      {
+        botId,
+        name: CALL_FRAME_NAME,
+        mimeType: frame.mimeType,
+        contentBase64: frame.base64,
+        clientNonce: callFrameNonce(call, frameSeq),
+      },
+      { requestContext },
+    );
+    return artifact.id;
+  } catch (error) {
+    reportMobileError(error, "voice.turn");
+    return undefined;
+  }
 }
 
 async function closeCall(

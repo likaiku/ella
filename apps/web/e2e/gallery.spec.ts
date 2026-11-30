@@ -18,11 +18,12 @@ test("gallery keeps a paginated call closed and its follow-up visible", async ({
 
 test("gallery shows a tool's question as plain text with its form", async ({ page }, testInfo) => {
   await page.goto("/e2e/fixtures/gallery.html?scenario=approvals&theme=light");
+  await expect(page.getByTestId("tool-question-card")).toHaveCount(2);
   const [open, declined] = await page.getByTestId("tool-question-card").all();
   await expect(open!.getByText("Run **send_email** to sam@example.test?")).toBeVisible();
   await expect(open!.getByRole("checkbox", { name: "Approve this call" })).toBeVisible();
   await expect(open!.getByRole("textbox", { name: "Reason" })).toBeVisible();
-  await expect(open!.getByText("This call")).toBeVisible();
+  await expect(open!.getByRole("combobox", { name: "Scope" })).toHaveText("This call");
   await expect(open!.getByRole("button", { name: "Accept" })).toBeEnabled();
   await expect(open!.getByRole("button", { name: "Decline" })).toBeEnabled();
   await expect(declined!.getByText("Declined", { exact: true })).toBeVisible();
@@ -49,6 +50,7 @@ test("gallery renders every chat scenario in both themes", async ({ page }, test
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/e2e/fixtures/gallery.html?theme=light");
   const nav = page.getByRole("navigation");
+  await expect(nav.locator("button:not([aria-pressed])").first()).toBeVisible();
   const scenarios = await nav.locator("button:not([aria-pressed])").all();
   expect(scenarios.length).toBeGreaterThan(5);
 

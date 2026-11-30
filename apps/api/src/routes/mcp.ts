@@ -156,6 +156,96 @@ export function mcpRoutes(ctx: RouterContext) {
   return {
     mcp: {
       servers: {
+        forBot: authed.mcp.servers.forBot.handler(async ({ context, input }) => {
+          const { actor } = context;
+          const bot = await deps.prisma.bot.findFirst({
+            where: { id: input.botId, spaceId: actor.spaceId },
+            select: { id: true },
+          });
+          if (!bot) throw new IsolationError();
+          // Personal servers the member can use here; organization servers are matched by
+          // the agent's assignment, as the connector does when it lists tools.
+          const usable = { integrationId: null, ...availableInSpace(actor) };
+          const [assigned, shared, available, organization] = await Promise.all([
+            deps.prisma.botMcpServer.findMany({
+              where: {
+                botId: bot.id,
+                spaceId: actor.spaceId,
+                userId: actor.userId,
+                server: usable,
+              },
+              include: { server: true },
+              orderBy: { createdAt: "asc" },
+            }),
+            deps.prisma.mcpServer.findMany({
+              where: {
+                ...usable,
+                enabled: true,
+                allBots: true,
+                assignments: { none: { botId: bot.id } },
+              },
+            }),
+            deps.prisma.mcpServer.findMany({
+              where: {
+                ...usable,
+                enabled: true,
+                allBots: false,
+                assignments: { none: { botId: bot.id } },
+              },
+            }),
+            deps.prisma.botMcpServer.findMany({
+              where: {
+                botId: bot.id,
+                spaceId: actor.spaceId,
+                server: { enabled: true, integrationId: { not: null } },
+              },
+              include: { server: true },
+              orderBy: { createdAt: "asc" },
+            }),
+          ]);
+          const entries = [
+            // A shared server stays usable by every agent even when this one is also assigned.
+            ...assigned.map((row) => ({
+              server: row.server,
+              access: row.server.allBots ? ("all_bots" as const) : ("bot" as const),
+            })),
+            ...shared.map((server) => ({ server, access: "all_bots" as const })),
+            ...organization.map((row) => ({ server: row.server, access: "organization" as const })),
+            ...available.map((server) => ({ server, access: "available" as const })),
+          ];
+          const secretIds = entries.flatMap((entry) =>
+            entry.server.secretId ? [entry.server.secretId] : [],
+          );
+          const ciphertextById = new Map(
+            (secretIds.length
+              ? await deps.prisma.secret.findMany({
+                  where: { id: { in: secretIds }, ...itemSecretIn(actor) },
+                  select: { id: true, ciphertext: true },
+                })
+              : []
+            ).map((secret) => [secret.id, secret.ciphertext]),
+          );
+          const rank = { bot: 0, all_bots: 1, organization: 2, available: 3 } as const;
+          const servers = [...entries].sort(
+            (left, right) =>
+              rank[left.access] - rank[right.access] ||
+              left.server.name.localeCompare(right.server.name),
+          );
+          return {
+            servers: await Promise.all(
+              servers.map(async ({ server, access }) => ({
+                server: mcpServerDto(
+                  server,
+                  await mcpOAuth.summaryForCiphertext(
+                    server.secretId ? ciphertextById.get(server.secretId) : undefined,
+                    server.secretId ?? undefined,
+                  ),
+                ),
+                access,
+              })),
+            ),
+          };
+        }),
         list: authed.mcp.servers.list.handler(async ({ context }) => {
           const rows = await deps.prisma.mcpServer.findMany({
             where: { integrationId: null, ...availableInSpace(context.actor) },
@@ -206,6 +296,7 @@ export function mcpRoutes(ctx: RouterContext) {
           );
           // The same address in another form ("https://host/" for "https://host") is the same server.
           const endpoint = new URL(input.endpoint).href;
+          const botOnly = input.botOnly === true && input.botId !== undefined;
           const stored = await prepareMcpServer(actor, config);
           const { row, created } = await persistPreparedSecret(
             deps.prisma,
@@ -230,7 +321,15 @@ export function mcpRoutes(ctx: RouterContext) {
                 );
                 if (existing) return { row: existing, created: false };
                 return {
-                  row: await insertMcpServer(tx, actor, config, stored, { everywhere: true }),
+                  row: await insertMcpServer(
+                    tx,
+                    actor,
+                    config,
+                    stored,
+                    // Added from one agent's settings: this space and the agent it was added
+                    // for, until someone widens it. A reused server keeps its own reach.
+                    botOnly ? {} : { everywhere: true },
+                  ),
                   created: true,
                 };
               }),
@@ -599,6 +698,33 @@ export function mcpRoutes(ctx: RouterContext) {
             status: "dismissed",
             threadId: input.threadId,
           });
+          return { ok: true as const };
+        }),
+        remove: authed.mcp.assignments.remove.handler(async ({ context, input }) => {
+          const seqs = await deps.prisma.$transaction(async (tx) => {
+            const bot = await tx.bot.findFirst({
+              where: { id: input.botId, spaceId: context.actor.spaceId },
+              select: { id: true },
+            });
+            if (!bot) throw new IsolationError();
+            // Only this agent's own assignment goes; other agents and the server stay as they are.
+            const removed = await tx.botMcpServer.deleteMany({
+              where: {
+                botId: bot.id,
+                serverId: input.serverId,
+                spaceId: context.actor.spaceId,
+                userId: context.actor.userId,
+              },
+            });
+            if (removed.count === 0) throw new IsolationError();
+            return revertConnectedMcpApprovals(
+              onboardingDeps,
+              context.actor,
+              { botId: bot.id, serverId: input.serverId, status: "pending" },
+              tx,
+            );
+          });
+          for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
           return { ok: true as const };
         }),
         replace: authed.mcp.assignments.replace.handler(async ({ context, input }) => {

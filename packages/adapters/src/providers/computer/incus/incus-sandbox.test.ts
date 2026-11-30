@@ -36,6 +36,28 @@ async function collect(events: AsyncIterable<ProcessEvent>) {
 }
 
 describe("IncusSandboxProvider", () => {
+  it("reports inspected instance settings without claiming unproven strict boundaries", async () => {
+    const fake = new FakeIncus();
+    fake.instances.set("box", running("bot-a"));
+    const provider = providerFor(fake);
+    const policy = { profile: "strict", providerKind: "incus" } as never;
+    await expect(
+      provider.inspectPolicy(computer, { ...context, runId: "run-1" }, policy),
+    ).resolves.toMatchObject({
+      providerKind: "incus",
+      unsupported: expect.arrayContaining([
+        "runScoped",
+        "fileRoots",
+        "networkEgressBoundary",
+        "resourceLimits",
+        "credentialBroker",
+      ]),
+      boundaries: { runScoped: false, credentialBroker: false },
+      observed: expect.objectContaining({ status: "Running" }),
+    });
+    expect(fake.requests.some((entry) => entry.path.startsWith("/1.0/instances/"))).toBe(true);
+  });
+
   it("creates an unprivileged, capped, ephemeral instance from the computer image", async () => {
     const fake = new FakeIncus();
     const provider = providerFor(fake, {
@@ -447,6 +469,26 @@ describe("IncusSandboxProvider", () => {
       expect(fake.instances.get("box")?.status).toBe("Running");
     },
   );
+
+  it("does not abandon a stopped instance when its cleanup fails", async () => {
+    const fake = new FakeIncus();
+    fake.instances.set("box", { ...running(), status: "Stopped", ephemeral: false });
+    const send = fake.request.bind(fake);
+    vi.spyOn(fake, "request").mockImplementation(async (method, path, body, signal) => {
+      if (method === "DELETE") throw new Error("cleanup unavailable");
+      return send(method, path, body, signal);
+    });
+    const provider = providerFor(fake);
+
+    await expect(
+      provider.provision(
+        { botId: "bot-a", homePath: "/unused", providerKind: "incus", providerRef: "box" },
+        context,
+      ),
+    ).rejects.toThrow("cleanup unavailable");
+    expect(fake.instances.has("box")).toBe(true);
+    expect(fake.requests.some(({ method }) => method === "POST")).toBe(false);
+  });
 
   it("removes this bot's instances that no saved reference points to before starting", async () => {
     const fake = new FakeIncus();

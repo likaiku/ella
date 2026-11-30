@@ -28,6 +28,7 @@ let session: CallState | null = null;
 vi.mock("../../lib/calls/call-session", () => ({
   endCall: vi.fn(),
   setCallMinimized: vi.fn(),
+  toggleCamera: vi.fn(),
   toggleMute: vi.fn(),
   toggleTranscript: vi.fn(),
   useCallSession: () => session,

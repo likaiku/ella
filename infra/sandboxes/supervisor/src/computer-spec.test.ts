@@ -21,11 +21,14 @@ import {
 import type Docker from "dockerode";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  computerBrowserProxyPacMatches,
+  resolveComputerBrowserProxyPacUrl,
+} from "./browser-proxy-pac.js";
+import {
   assertVolumeSubpathSupport,
   COMPUTER_IMAGE,
   COMPUTER_IMAGE_CONTEXT_FILES,
   computerBridgeNameFor,
-  computerBrowserProxyPacMatches,
   computerComputeGpusMatch,
   computerDnsMatches,
   computerHomeStorage,
@@ -44,7 +47,6 @@ import {
   legacyNetworkOwnedSolelyBy,
   parseMemoryBytes,
   publishedLoopbackControlHostPort,
-  resolveComputerBrowserProxyPacUrl,
   resolveComputerComputeGpus,
   resolveComputerControlEndpoint,
   resolveComputerDns,
@@ -1203,6 +1205,107 @@ describe("graphical computer spec", () => {
         expect(run("data:text/*")).toEqual(["--proxy-pac-url=data:text/*"]);
         for (const value of [`${url} --no-sandbox`, `${url}\tx`, `${url}\nx`])
           expect(run(value)).toEqual([]);
+      } finally {
+        rmSync(temp, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "installs the Run CA in the computer user's NSS database before starting Chromium",
+    () => {
+      const root = path.resolve(import.meta.dirname, "../../computer");
+      const temp = mkdtempSync(path.join(tmpdir(), "ella-browser-trust-"));
+      const bin = path.join(temp, "bin");
+      const capture = path.join(temp, "certutil-call");
+      const caInput = path.join(temp, "certutil-input");
+      const browserArgs = path.join(temp, "browser-args");
+      const profile = path.join(temp, "profile");
+      mkdirSync(bin);
+      writeFileSync(
+        path.join(bin, "chromium"),
+        '#!/bin/sh\nprintf "%s\\n" "$@" > "$ELLA_TEST_BROWSER_ARGS"\n',
+      );
+      writeFileSync(
+        path.join(bin, "certutil"),
+        `#!/bin/sh
+printf "%s\\n" "$@" > "$ELLA_TEST_CERTUTIL_CALL"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -i ]; then shift; cp "$1" "$ELLA_TEST_CERTUTIL_INPUT"; fi
+  shift
+done
+`,
+      );
+      chmodSync(path.join(bin, "chromium"), 0o755);
+      chmodSync(path.join(bin, "certutil"), 0o755);
+      const caCertificate =
+        "-----BEGIN CERTIFICATE-----\ntest-only-public-ca\n-----END CERTIFICATE-----\n";
+      try {
+        const result = spawnSync(
+          "sh",
+          [path.join(root, "ella-browser"), `--user-data-dir=${profile}`, "https://example.test"],
+          {
+            env: {
+              ...process.env,
+              HOME: temp,
+              PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+              ELLA_EGRESS_CA_CERTIFICATE: caCertificate,
+              ELLA_TEST_CERTUTIL_CALL: capture,
+              ELLA_TEST_CERTUTIL_INPUT: caInput,
+              ELLA_TEST_BROWSER_ARGS: browserArgs,
+            },
+            encoding: "utf8",
+            timeout: 5_000,
+          },
+        );
+        expect(result.status, result.stderr).toBe(0);
+        const call = readFileSync(capture, "utf8").trim().split("\n");
+        expect(call).toContain(`sql:${temp}/.pki/nssdb`);
+        expect(call).toContain("Ella Run Egress CA");
+        expect(call[call.indexOf("-i") + 1]).toMatch(/\/\.ella-egress-ca\.[^/]+$/);
+        expect(readFileSync(caInput, "utf8")).toBe(caCertificate);
+        expect(existsSync(call[call.indexOf("-i") + 1]!)).toBe(false);
+        const args = readFileSync(browserArgs, "utf8");
+        expect(args).toContain(`--user-data-dir=${profile}`);
+        expect(args).not.toContain("--ignore-certificate-errors");
+        expect(result.stdout + result.stderr).not.toContain(caCertificate);
+      } finally {
+        rmSync(temp, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "fails closed when the Run CA cannot be installed",
+    () => {
+      const root = path.resolve(import.meta.dirname, "../../computer");
+      const temp = mkdtempSync(path.join(tmpdir(), "ella-browser-trust-failure-"));
+      const bin = path.join(temp, "bin");
+      const browserArgs = path.join(temp, "browser-args");
+      mkdirSync(bin);
+      writeFileSync(
+        path.join(bin, "chromium"),
+        '#!/bin/sh\nprintf "%s\\n" "$@" > "$ELLA_TEST_BROWSER_ARGS"\n',
+      );
+      writeFileSync(path.join(bin, "certutil"), "#!/bin/sh\nexit 1\n");
+      chmodSync(path.join(bin, "chromium"), 0o755);
+      chmodSync(path.join(bin, "certutil"), 0o755);
+      try {
+        const result = spawnSync("sh", [path.join(root, "ella-browser")], {
+          env: {
+            ...process.env,
+            HOME: temp,
+            PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+            ELLA_BROWSER_PROFILE: path.join(temp, "profile"),
+            ELLA_EGRESS_CA_CERTIFICATE: "invalid CA",
+            ELLA_TEST_BROWSER_ARGS: browserArgs,
+          },
+          encoding: "utf8",
+          timeout: 5_000,
+        });
+        expect(result.status).not.toBe(0);
+        expect(existsSync(browserArgs)).toBe(false);
+        expect(result.stdout + result.stderr).not.toContain("invalid CA");
       } finally {
         rmSync(temp, { recursive: true, force: true });
       }

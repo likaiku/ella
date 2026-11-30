@@ -1,2 +1,3 @@
 "NSMicrophoneUsageDescription" = "Ella używa mikrofonu do dyktowania i rozmów głosowych z Twoimi botami.";
+"NSCameraUsageDescription" = "Ella używa kamery do rozmów wideo z Twoimi botami.";
 "NSSpeechRecognitionUsageDescription" = "Ella zamienia mowę na tekst podczas dyktowania i rozmów głosowych z Twoimi botami.";

@@ -27,7 +27,11 @@ chmod +x "$tmp/bin/docker" "$tmp/bin/curl"
 cp "$root/docker-compose.images.yml" "$root/.env.images.example" "$tmp/cwd/"
 
 run_install() {
-  (cd "$tmp/cwd" && PATH="$tmp/bin:$PATH" bash "$src" --local --prepare-only 2>&1)
+  local out
+  if ! out="$(cd "$tmp/cwd" && PATH="$tmp/bin:$PATH" bash "$src" --local --prepare-only 2>&1)"; then
+    fail "installer failed: $out"
+  fi
+  printf '%s\n' "$out"
 }
 
 out="$(run_install)" || fail "first run failed: $out"
@@ -41,7 +45,10 @@ key="$(sed -n 's/^ENCRYPTION_KEY=//p' "$tmp/cwd/.env")"
 updater_token="$(sed -n 's/^ELLA_UPDATER_TOKEN=//p' "$tmp/cwd/.env")"
 [[ ${#updater_token} -eq 64 ]] || fail "dedicated updater token was not generated"
 [[ "$out" != *"$updater_token"* ]] || fail "the installer printed the updater token"
-for name in BETTER_AUTH_SECRET ENCRYPTION_KEY SCREEN_PROXY_SECRET SANDBOX_SUPERVISOR_TOKEN; do
+broker_token="$(sed -n 's/^SECRET_BROKER_TOKEN=//p' "$tmp/cwd/.env")"
+[[ ${#broker_token} -eq 64 ]] || fail "dedicated secret broker token was not generated"
+[[ "$out" != *"$broker_token"* ]] || fail "the installer printed the broker token"
+for name in BETTER_AUTH_SECRET ENCRYPTION_KEY SCREEN_PROXY_SECRET SANDBOX_SUPERVISOR_TOKEN SECRET_BROKER_TOKEN; do
   existing="$(sed -n "s/^${name}=//p" "$tmp/cwd/.env")"
   [[ "$existing" != "$updater_token" ]] || fail "updater token reuses an application secret"
 done

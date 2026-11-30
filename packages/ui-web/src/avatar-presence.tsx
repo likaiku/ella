@@ -1,9 +1,9 @@
 import type { AvatarPresence } from "@ella/core";
 import { avatarPresenceDotCount } from "@ella/core";
-import { motion, useInView, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { EASE_IN_OUT, EASE_OUT } from "./beui/ease.js";
 import { BeuiPulse } from "./beui/feedback.js";
+import { beuiMotion, useInView, useReducedMotion } from "./beui/motion.js";
 import { cn } from "./lib/utils.js";
 
 const listeners = new Set<() => void>();
@@ -83,7 +83,7 @@ export function AvatarPresenceOverlay({
         style={{ fontSize: Math.max(9, Math.round(size * 0.34)) }}
       >
         {[0, 1].map((index) => (
-          <motion.span
+          <beuiMotion.span
             key={index}
             style={{ left: index * 0.42, opacity: reduce ? 0.65 : 0 }}
             animate={
@@ -98,7 +98,7 @@ export function AvatarPresenceOverlay({
             }
           >
             z
-          </motion.span>
+          </beuiMotion.span>
         ))}
       </span>
     );

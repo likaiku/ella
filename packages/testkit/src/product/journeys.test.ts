@@ -54,6 +54,26 @@ const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABAS
 const describeJourneys = hasDb ? describe : describe.skip;
 let botIntroHarness: BotIntroHarness | undefined;
 
+function paidRequestApi() {
+  return {
+    resolveHostname: async () => [{ address: "203.0.113.10", family: 4 as const }],
+    fetch: (async (_input: string | URL | Request, init?: RequestInit) => {
+      if (new Headers(init?.headers).has("authorization")) {
+        return new Response('{"price":42}', {
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("Payment required", {
+        status: 402,
+        headers: {
+          "www-authenticate":
+            'Payment id="challenge-1", realm="api.example.test", method="stripe", intent="charge", request="eyJhbW91bnQiOiI1MDAiLCJjdXJyZW5jeSI6InVzZCIsIm1ldGhvZERldGFpbHMiOnsibmV0d29ya0lkIjoibmV0X2Zha2UifX0"',
+        },
+      });
+    }) as typeof fetch,
+  };
+}
+
 describeJourneys("required product journeys", () => {
   let app: App;
   let stop: () => Promise<void>;
@@ -157,6 +177,8 @@ describeJourneys("required product journeys", () => {
       dataDir,
       sandboxProvider: "fake",
       agentRuntime: "scripted",
+      paymentWalletProvider: "emulator",
+      paidRequestFetch: paidRequestApi(),
       composio: new ComposioConnector({ client: new FakeComposioClient() }),
       connectors: [connector],
     });
@@ -4024,6 +4046,15 @@ describeJourneys("required product journeys", () => {
 
   it("20e: always allowing a paid request's site stops asking for that site, and only that site", async () => {
     const cookie = await signup(app, `always-site-j-${stamp}@ella.test`, "Always Site");
+    await rpc(app, cookie, "paymentWallet/connect", {});
+    await vi.waitFor(
+      async () => {
+        expect(await rpc(app, cookie, "paymentWallet/status", {})).toMatchObject({
+          status: "connected",
+        });
+      },
+      { timeout: 5_000, interval: 100 },
+    );
     const bot = await rpc<Bot>(app, cookie, "bots/create", {
       name: "Chief",
       title: "",
@@ -4347,11 +4378,7 @@ describeJourneys("required product journeys", () => {
 
   describe("bot management", () => {
     async function fleetOwner(label: string) {
-      const cookie = await signup(
-        app,
-        `bot-management-${label}-${stamp}@ella.test`,
-        "Bot Manager",
-      );
+      const cookie = await signup(app, `bot-management-${label}-${stamp}@ella.test`, "Bot Manager");
       const me = await rpc<Me>(app, cookie, "me");
       const chief = await createBot(cookie, "Chief");
       await rpc(app, cookie, "bots/update", { botId: chief.id, fleetManagement: true });

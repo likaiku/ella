@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { boundedSandboxCommandTimeoutMs } from "@ella/core/node/sandbox-command";
@@ -8,6 +8,7 @@ import type Docker from "dockerode";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
+import { computerBrowserProxyPacMatches } from "./browser-proxy-pac.js";
 import { computerControlEndpoint, controlDesktop } from "./computer-control.js";
 import {
   computerLocaleFields,
@@ -22,7 +23,6 @@ import {
   COMPUTER_UID,
   COMPUTER_USER,
   computerBridgeNameFor,
-  computerBrowserProxyPacMatches,
   computerComputeGpusMatch,
   computerDnsMatches,
   computerHomeStorage,
@@ -49,6 +49,9 @@ import {
   docker,
   inspectSupervisorContainer,
   screenNetworkMode,
+  secretBrokerApiToken,
+  secretBrokerApiUrl,
+  secretBrokerSocket,
   supervisorToken,
 } from "./context.js";
 import { computerEgressMode, computerEgressReport, ensureComputerEgress } from "./egress.js";
@@ -69,8 +72,10 @@ import {
 } from "./identity.js";
 import { withBotLifecycleLock, withComputerScreenLock, withSpaceComputerLock } from "./locks.js";
 import {
+  cleanupStrictBotNetwork,
   computerNetworkName,
   ensureBotNetwork,
+  ensureStrictBotNetwork,
   inspectNetworkIfPresent,
   reclaimComputerNetwork,
   reconnectBotComputer,
@@ -86,6 +91,13 @@ import {
   managedScreen,
   setInteractiveScreen,
 } from "./screens.js";
+import { forwardSecretBrokerRequest, secretBrokerCapability } from "./secret-broker.js";
+import {
+  inspectStrictEnforcement,
+  parseStrictPolicy,
+  STRICT_POLICY_LABEL,
+  strictContainerOptions,
+} from "./strict-policy.js";
 import {
   assertRequestIdentity,
   attemptComputerControl,
@@ -113,6 +125,7 @@ import {
   toSandboxInput,
   workspaceTarget,
 } from "./supervisor-logic.js";
+import { containerWorkspaceListScript, containerWorkspaceReadScript } from "./workspace-files.js";
 
 const app = new Hono();
 
@@ -136,6 +149,7 @@ export const SUPERVISOR_PUBLIC_PATHS: ReadonlySet<string> = new Set(["/health"])
 app.use("*", async (c, next) => {
   if (
     !SUPERVISOR_PUBLIC_PATHS.has(c.req.path) &&
+    !/^\/secret-broker\/bots\/[^/]+\/requests$/.test(c.req.path) &&
     !hasValidBearerToken(c.req.header("authorization"), supervisorToken)
   ) {
     return c.json({ error: "unauthorized" }, 401);
@@ -144,6 +158,13 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/health", (c) => c.json({ ok: true, image: COMPUTER_IMAGE }));
+app.post("/secret-broker/bots/:botId/requests", (c) =>
+  forwardSecretBrokerRequest(c, {
+    supervisorToken,
+    apiUrl: secretBrokerApiUrl,
+    apiToken: secretBrokerApiToken,
+  }),
+);
 app.get("/diagnostics/egress", (c) => c.text(computerEgressReport()));
 
 app.use("/computers", limitSupervisorRequestBody);
@@ -157,9 +178,25 @@ app.post("/computers", async (c) => {
       homePath: z.string().min(1),
       spaceId: z.string().min(1),
       ...computerLocaleFields,
+      policy: z.unknown().optional(),
+      runId: z.string().min(1).optional(),
+      egressProxyUrl: z.string().url().optional(),
+      egressCaCertificate: z
+        .string()
+        .max(16 * 1024)
+        .optional(),
     })
     .parse(await c.req.json());
   const locale = resolveComputerLocale(body);
+  const strictPolicy = body.policy === undefined ? undefined : parseStrictPolicy(body.policy);
+  if (strictPolicy && !body.runId) throw new Error("strict computer requires a Run identity");
+  const strict = strictPolicy
+    ? strictContainerOptions(strictPolicy, body.egressProxyUrl ?? "", body.egressCaCertificate)
+    : undefined;
+  let strictNetworkOwner: string | undefined;
+  let strictRuntimeInfo: Docker.ContainerInspectInfo | undefined;
+  let container: Docker.Container | undefined;
+  let strictStarted = false;
   try {
     assertRequestIdentity(headers.botId, headers.spaceId, {
       botId: body.botId,
@@ -173,8 +210,12 @@ app.post("/computers", async (c) => {
         computerMounts,
         (runtimeInfo?.Mounts ?? []).map((mount) => mount.Source),
       );
-      const networkMode = computerNetworkName(body.botId, runtimeInfo);
       const networkOwner = computerNetworkOwnerFor(dataDir, runtimeInfo);
+      strictNetworkOwner = networkOwner;
+      strictRuntimeInfo = runtimeInfo;
+      const networkMode = strictPolicy
+        ? await ensureStrictBotNetwork(body.botId, networkOwner, runtimeInfo)
+        : computerNetworkName(body.botId, runtimeInfo);
       const serviceHomePath = path.resolve(body.homePath);
       assertBotHomePath(serviceHomePath, body.botId);
       const hostUid = process.getuid?.();
@@ -188,7 +229,17 @@ app.post("/computers", async (c) => {
         assertVolumeSubpathSupport((await docker.version()).ApiVersion);
       }
       const computerUser = runtimeInfo ? COMPUTER_USER : hostComputerUser(hostUid, hostGid);
-      const existing = await findBotContainer(body.botId, body.spaceId);
+      let existing = await findBotContainer(body.botId, body.spaceId);
+      if (existing && strictPolicy) {
+        // A strict computer is run-scoped and disposable; never resume a standard or prior Run's.
+        await existing.remove({ force: true });
+        clearComputerScreenRegistry(computerScreens, computerScreenBoots, existing.id);
+        existing = undefined;
+      } else if (existing && (await existing.inspect()).Config.Labels?.[STRICT_POLICY_LABEL]) {
+        await existing.remove({ force: true });
+        clearComputerScreenRegistry(computerScreens, computerScreenBoots, existing.id);
+        existing = undefined;
+      }
       if (existing) {
         const info = await existing.inspect();
         const desired = await docker.getImage(COMPUTER_IMAGE).inspect();
@@ -291,6 +342,9 @@ app.post("/computers", async (c) => {
         if (!existing && spaceComputerLimit > 0) {
           const currentCount = await countSpaceContainers(body.spaceId);
           if (currentCount >= spaceComputerLimit) {
+            if (strictPolicy) {
+              await cleanupStrictBotNetwork(body.botId, networkOwner, runtimeInfo?.Id ?? "");
+            }
             return c.json(
               { error: `Computer limit reached for space (max: ${spaceComputerLimit})` },
               429,
@@ -310,10 +364,11 @@ app.post("/computers", async (c) => {
           runtimeInfo || hostUid === undefined || hostGid === undefined || hostUid === 0
             ? COMPUTER_GID
             : hostGid;
-        await assertComputerHomeWritable(serviceHomePath, effectiveUid, effectiveGid);
+        if (!strictPolicy)
+          await assertComputerHomeWritable(serviceHomePath, effectiveUid, effectiveGid);
         const name = containerNameFor(body.botId);
         const createdNetwork =
-          screenNetworkMode === "internal"
+          screenNetworkMode === "internal" || strictPolicy
             ? undefined
             : await ensureBotNetwork(body.botId, networkOwner);
         const options = containerCreateOptions({
@@ -321,18 +376,33 @@ app.post("/computers", async (c) => {
           image: COMPUTER_IMAGE,
           botId: body.botId,
           spaceId: body.spaceId,
-          ...storage,
-          user: computerUser,
+          ...(strictPolicy ? { homePath: serviceHomePath } : storage),
+          user: strictPolicy
+            ? `${strictPolicy.identity.uid}:${strictPolicy.identity.gid}`
+            : computerUser,
           networkMode,
           controlToken: randomUUID(),
+          ...(strictPolicy
+            ? {
+                secretBrokerToken: secretBrokerCapability(supervisorToken, body.botId),
+                secretBrokerSocket,
+              }
+            : {}),
           publishControlPort: controlViaLoopback,
-          dns: computerDns,
-          mounts: computerMounts,
-          computeGpus: computerComputeGpus,
-          browserProxyPacUrl: computerBrowserProxyPacUrl,
+          dns: strictPolicy ? undefined : computerDns,
+          mounts: strictPolicy ? [] : computerMounts,
+          computeGpus: strictPolicy ? undefined : computerComputeGpus,
+          browserProxyPacUrl: strict ? strict.pacUrl : computerBrowserProxyPacUrl,
           locale,
+          ...(strictPolicy
+            ? {
+                strictPolicy,
+                egressProxyUrl: body.egressProxyUrl,
+                egressCaCertificate: strict?.caCertificate,
+                runId: body.runId,
+              }
+            : {}),
         });
-        let container: Docker.Container | undefined;
         const removeNamedComputer = () =>
           removeOwnedComputer(
             docker.getContainer(name),
@@ -360,12 +430,56 @@ app.post("/computers", async (c) => {
             removeNamedComputer,
           );
           await container.start();
+          if (strictPolicy) strictStarted = true;
         } catch (error) {
           // Never force removal: a lost start response may hide a running computer.
-          // Docker also refuses network removal while any endpoint is attached.
-          await container?.remove().catch(() => undefined);
-          await createdNetwork?.remove().catch(() => undefined);
+          // Strict rollback below applies the same rule under one bounded deadline.
+          if (!strictPolicy) {
+            await container?.remove().catch(() => undefined);
+            await createdNetwork?.remove().catch(() => undefined);
+          }
           throw error;
+        }
+        if (strictPolicy) {
+          const created = await container.inspect();
+          const network = await docker.getNetwork(networkMode!).inspect();
+          const evidence = inspectStrictEnforcement(
+            created,
+            strictPolicy,
+            network.Internal === true,
+            body.runId,
+          );
+          const expected = {
+            cpuCount: strictPolicy.resources.cpuCount,
+            memoryMb: strictPolicy.resources.memoryMb,
+            diskMb: strictPolicy.resources.diskMb,
+            pids: strictPolicy.resources.pids,
+          };
+          if (
+            !evidence.internalNetwork ||
+            !evidence.networkExclusive ||
+            !evidence.hostNamespacesDenied ||
+            !evidence.devicesDenied ||
+            evidence.runId !== body.runId ||
+            !evidence.fileRoots ||
+            !evidence.credentialBroker ||
+            !evidence.proxyEnforced ||
+            !strict ||
+            evidence.browserCaCertificateDigest !==
+              createHash("sha256").update(strict.caCertificate).digest("hex") ||
+            !evidence.readOnlyRootfs ||
+            !evidence.forbiddenMountsAbsent ||
+            !evidence.homeIsTmpfs ||
+            !evidence.noNewPrivileges ||
+            !evidence.capabilitiesDropped ||
+            evidence.uid !== String(strictPolicy.identity.uid) ||
+            evidence.gid !== String(strictPolicy.identity.gid) ||
+            Object.entries(expected).some(
+              ([key, value]) => evidence[key as keyof typeof expected] !== value,
+            )
+          ) {
+            throw new Error("strict computer failed Docker enforcement verification");
+          }
         }
         return c.json({
           id: container.id,
@@ -380,6 +494,15 @@ app.post("/computers", async (c) => {
       return await createComputer();
     });
   } catch (error) {
+    if (strictPolicy && strictNetworkOwner !== undefined) {
+      await cleanupStrictBotNetwork(
+        body.botId,
+        strictNetworkOwner,
+        strictRuntimeInfo?.Id ?? "",
+        container?.id,
+        strictStarted,
+      );
+    }
     const message = error instanceof Error ? error.message : String(error);
     return c.json({ error: message }, 500);
   }
@@ -390,10 +513,19 @@ app.get("/computers/:id", async (c) => {
   const id = c.req.param("id");
   try {
     const { info } = await managedContainer(id, headers.botId, headers.spaceId);
+    const stored = info.Config.Labels?.[STRICT_POLICY_LABEL];
+    let enforcement: unknown;
+    if (stored) {
+      const runId = info.Config.Labels?.["ella.runId"];
+      const policy = parseStrictPolicy(JSON.parse(stored));
+      const network = await docker.getNetwork(info.HostConfig.NetworkMode!).inspect();
+      enforcement = inspectStrictEnforcement(info, policy, network.Internal === true, runId);
+    }
     return c.json({
       id,
       running: Boolean(info.State.Running),
       image: info.Config.Image,
+      ...(enforcement ? { enforcement } : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -411,14 +543,23 @@ app.post("/computers/:id/exec", async (c) => {
       argv: z.array(z.string()),
       cwd: z.string().optional(),
       env: z.record(z.string(), z.string()).optional(),
+      unsetEnv: z.array(z.string()).optional(),
       timeoutMs: z.number().int().positive().optional(),
     })
     .parse(await c.req.json());
   const timeoutMs = boundedSandboxCommandTimeoutMs(body.timeoutMs);
   let container: Docker.Container;
   let layout: ReturnType<typeof screenPorts>;
+  let strict = false;
+  let proxyEnv: string[] = [];
   try {
     const managed = await managedContainer(id, headers.botId, headers.spaceId);
+    strict = Boolean(managed.info.Config.Labels?.[STRICT_POLICY_LABEL]);
+    proxyEnv = (managed.info.Config.Env ?? []).filter((entry) =>
+      /^(http_proxy|https_proxy|no_proxy)=/i.test(entry),
+    );
+    if (strict && Object.keys(body.env ?? {}).some((key) => key !== "ELLA_SECRET_HANDLES"))
+      return c.json({ error: "strict commands accept only opaque credential broker handles" }, 400);
     // Docker would fail the exec inside the stream; answer up front so the caller can boot it.
     if (!managed.info.State.Running) return c.json({ error: "computer is not running" }, 409);
     container = managed.container;
@@ -469,9 +610,14 @@ app.post("/computers/:id/exec", async (c) => {
           container,
           body.argv.length ? body.argv : ["/bin/echo", "ready"],
           {
-            workingDir: body.cwd ?? "/home/ella",
+            workingDir: strict
+              ? workspaceTarget(
+                  normalizeWorkspaceRelative((body.cwd ?? "").replace(/^\/home\/ella\/?/, "")),
+                )
+              : (body.cwd ?? "/home/ella"),
             env: [
               ...computerCommandEnv(layout),
+              ...proxyEnv,
               ...Object.entries(body.env ?? {}).map(([k, v]) => `${k}=${v}`),
             ],
             timeoutMs,
@@ -642,8 +788,9 @@ app.post("/computers/:id/browser", async (c) => {
       true,
       reuseRecent,
     );
-  const runHelper = ({ container, layout }: Awaited<ReturnType<typeof screen>>) =>
-    runContainerCommand(
+  const runHelper = async ({ container, layout }: Awaited<ReturnType<typeof screen>>) => {
+    const info = await container.inspect();
+    return runContainerCommand(
       container,
       // Arguments go over stdin: origin-bound fills carry saved logins and cards, and argv is
       // readable by any process in the computer, including the bot's own shell. Other commands
@@ -662,6 +809,9 @@ app.post("/computers/:id/browser", async (c) => {
           "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
           "ELLA_BROWSER_WATCH_STDIN=1",
           "ELLA_BROWSER_ARGS_STDIN=1",
+          ...(info.Config.Env ?? []).filter((entry) =>
+            /^(http_proxy|https_proxy|no_proxy|ella_browser_proxy_pac_url)=/i.test(entry),
+          ),
           ...(process.env.ELLA_BROWSER_UPLOAD_MAX_BYTES !== undefined
             ? [`ELLA_BROWSER_UPLOAD_MAX_BYTES=${process.env.ELLA_BROWSER_UPLOAD_MAX_BYTES}`]
             : []),
@@ -671,6 +821,7 @@ app.post("/computers/:id/browser", async (c) => {
         stdin: `${JSON.stringify(body)}\n`,
       },
     );
+  };
   try {
     const reusable = await screen(true);
     let result = await runHelper(reusable);
@@ -806,26 +957,18 @@ app.get("/computers/:id/files", async (c) => {
   try {
     const { container } = await managedContainer(c.req.param("id"), headers.botId, headers.spaceId);
     const relative = normalizeWorkspaceRelative(c.req.query("path") ?? "");
-    const target = workspaceTarget(relative);
     if (c.req.query("mode") === "read") {
       const maxBytesRaw = c.req.query("maxBytes");
       const maxBytes = maxBytesRaw === undefined ? undefined : Number(maxBytesRaw);
       if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
         return c.json({ error: "invalid maxBytes" }, 400);
       }
-      const script = [
-        "import base64, sys",
-        "target, limit = sys.argv[1], int(sys.argv[2])",
-        "with open(target, 'rb') as source:",
-        "  content = source.read() if limit < 0 else source.read(limit + 1)",
-        "if limit >= 0 and len(content) > limit: sys.exit(42)",
-        "sys.stdout.write(base64.b64encode(content).decode())",
-      ].join("\n");
       const result = await runContainerCommand(container, [
         "python3",
         "-c",
-        script,
-        target,
+        containerWorkspaceReadScript,
+        "/home/ella",
+        relative,
         String(maxBytes ?? -1),
       ]);
       if (result.code === 42) {
@@ -834,22 +977,11 @@ app.get("/computers/:id/files", async (c) => {
       if (result.code !== 0) return c.json({ error: result.stderr || "file not found" }, 404);
       return c.json({ content: result.stdout.trim() });
     }
-    const script = [
-      "import json, os, stat, sys",
-      "root, rel = sys.argv[1], sys.argv[2]",
-      "out = []",
-      "for item in os.scandir(root):",
-      "  if item.is_symlink(): continue",
-      "  info = item.stat(follow_symlinks=False)",
-      "  child = '/'.join(x for x in (rel, item.name) if x)",
-      "  out.append({'path': child, 'kind': 'dir' if item.is_dir(follow_symlinks=False) else 'file', 'size': info.st_size, **({'executable': True} if item.is_file(follow_symlinks=False) and bool(info.st_mode & stat.S_IXUSR) else {})})",
-      "print(json.dumps(sorted(out, key=lambda x: x['path'])))",
-    ].join("\n");
     const result = await runContainerCommand(container, [
       "python3",
       "-c",
-      script,
-      target,
+      containerWorkspaceListScript,
+      "/home/ella",
       relative,
     ]);
     if (result.code !== 0) return c.json({ error: result.stderr || "directory not found" }, 404);
@@ -865,10 +997,10 @@ app.post("/computers/:id/files", async (c) => {
   const body = supervisorFileWriteSchema().parse(await c.req.json());
   try {
     const { container } = await managedContainer(c.req.param("id"), headers.botId, headers.spaceId);
-    const target = workspaceTarget(normalizeWorkspaceRelative(body.path));
+    const relative = normalizeWorkspaceRelative(body.path);
     await writeContainerFile(
       container,
-      target,
+      relative,
       Buffer.from(body.content, "base64"),
       body.executable,
     );

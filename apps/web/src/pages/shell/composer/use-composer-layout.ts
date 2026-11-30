@@ -1,3 +1,5 @@
+import { EASE_OUT } from "@ella/ui-web/beui/ease";
+import { beuiAnimate } from "@ella/ui-web/beui/motion";
 import type { UIEvent } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 
@@ -60,7 +62,7 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
   const composerFieldRef = useRef<HTMLDivElement>(null);
   const composerLayoutRef = useRef<ComposerLayout | null>(null);
   const previousExpandedRef = useRef(false);
-  const composerAnimationsRef = useRef<Animation[]>([]);
+  const composerAnimationsRef = useRef<ReturnType<typeof beuiAnimate>[]>([]);
   const expanded = composerExpanded || hasChips;
 
   useLayoutEffect(() => {
@@ -139,33 +141,44 @@ export function useComposerLayout(draft: string, hasChips: boolean) {
     if (!resting) return;
     composerLayoutRef.current = resting;
     // Grow from the fixed bottom edge so the controls stay put, on BEUI's ease-out.
-    const timing = { duration: 120, easing: "cubic-bezier(0.16, 1, 0.3, 1)" };
+    const timing = { duration: 0.12, ease: EASE_OUT };
+    const reset = () => {
+      bar.style.height = "";
+      bar.style.overflow = "";
+      field.style.transform = "";
+    };
+    let remaining = 2;
+    const finish = () => {
+      remaining -= 1;
+      if (remaining === 0) reset();
+    };
+    bar.style.overflow = "hidden";
     composerAnimationsRef.current = [
-      bar.animate(
-        [
-          { height: `${start.barHeight}px`, overflow: "hidden" },
-          { height: `${resting.barHeight}px`, overflow: "hidden" },
-        ],
-        timing,
+      beuiAnimate(
+        bar,
+        { height: [`${start.barHeight}px`, `${resting.barHeight}px`] },
+        { ...timing, onComplete: finish },
       ),
-      field.animate(
-        [
-          {
-            transform: `translate(${start.fieldX - resting.fieldX}px, ${start.fieldY - resting.fieldY}px)`,
-          },
-          { transform: "none" },
-        ],
-        timing,
+      beuiAnimate(
+        field,
+        {
+          transform: [
+            `translate(${start.fieldX - resting.fieldX}px, ${start.fieldY - resting.fieldY}px)`,
+            "none",
+          ],
+        },
+        { ...timing, onComplete: finish },
       ),
     ];
     return () => {
       const animations = composerAnimationsRef.current;
       // A chip removed mid-transition must shrink from the box on screen, not the finished target.
-      if (animations.some((animation) => animation.playState === "running")) {
+      if (animations.some((animation) => animation.state === "running")) {
         const onScreen = readComposerLayout(composerBarRef.current, composerFieldRef.current);
         if (onScreen) composerLayoutRef.current = onScreen;
       }
-      for (const animation of animations) animation.cancel();
+      for (const animation of animations) animation.stop();
+      reset();
       composerAnimationsRef.current = [];
     };
   }, [expanded]);

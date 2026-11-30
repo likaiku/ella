@@ -7,6 +7,8 @@ import type {
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
+  SandboxPolicy,
+  SandboxPolicyEvidence,
   SandboxProvider,
   ScreenRequest,
   SecretStore,
@@ -25,8 +27,8 @@ import {
 } from "../computer-provider-registry.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
 import { sandboxNotFoundError } from "./sandbox-errors.js";
-import { innerSandbox } from "./sandbox-inner.js";
 import { createSandboxProvider } from "./sandbox-factory.js";
+import { innerSandbox } from "./sandbox-inner.js";
 
 export const COMPUTER_PROVIDER_SECRET_KIND = "computer-provider";
 /** Record id binding the deployment's encrypted computer settings to its settings row. */
@@ -375,6 +377,16 @@ export class ConfiguredSandbox implements SandboxProvider {
     return provider.environment?.(computer, context);
   }
 
+  async secretBrokerEnvironment(computer: ComputerRef) {
+    return (await this.route(computer)).secretBrokerEnvironment?.(computer) ?? {};
+  }
+
+  async redeemSecret(computer: ComputerRef, request: unknown, context: AdapterContext) {
+    const provider = await this.route(computer);
+    if (!provider.redeemSecret) throw new Error("This sandbox cannot redeem credentials.");
+    return provider.redeemSecret(computer, request, context);
+  }
+
   async workspaceDirectories(
     computer: ComputerRef,
     request: WorkspaceDirectoryRequest,
@@ -386,6 +398,17 @@ export class ConfiguredSandbox implements SandboxProvider {
       request,
       context,
     );
+  }
+
+  async inspectPolicy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    policy: SandboxPolicy,
+  ): Promise<SandboxPolicyEvidence> {
+    const provider = await this.route(computer);
+    if (!provider.inspectPolicy)
+      throw new Error(`Provider ${computer.kind} cannot inspect per-run sandbox evidence`);
+    return provider.inspectPolicy(computer, context, policy);
   }
 
   async prepare(computer: ComputerRef, context: AdapterContext) {

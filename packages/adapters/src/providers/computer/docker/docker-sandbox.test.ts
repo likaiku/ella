@@ -1,4 +1,5 @@
-import type { ProcessEvent } from "@ella/adapter-kit";
+import { createHash, createHmac } from "node:crypto";
+import type { ProcessEvent, SandboxPolicy } from "@ella/adapter-kit";
 import {
   SandboxDamagedError,
   SandboxFileTooLargeError,
@@ -10,6 +11,8 @@ import { COMPUTER_UNRESPONSIVE_ERROR } from "@ella/contracts";
 import type { Deferred } from "@ella/core/test-async";
 import { deferred } from "@ella/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { sandboxEgressToken } from "../../../computers/sandbox/egress-proxy.js";
+import { resolveRunSandboxPolicy } from "../../../computers/sandbox/run-sandbox-policy.js";
 import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 import { assertSandboxReadLimit } from "../../../computers/sandbox/sandbox-test-support.js";
 import {
@@ -18,6 +21,7 @@ import {
   MAX_SANDBOX_ERROR_RESPONSE_BYTES,
   MAX_SANDBOX_SUCCESS_RESPONSE_BYTES,
   SCREEN_RELEASE_TIMEOUT_MS,
+  strictEvidenceMatches,
 } from "./docker-sandbox.js";
 
 const context = {
@@ -1369,5 +1373,301 @@ describe("Docker sandbox stopped containers", () => {
       await expect(exported.next()).rejects.toBeInstanceOf(WorkspaceTooLargeError);
       expect(reads(fetch)).toBe(0);
     });
+  });
+});
+
+describe("strict Docker sandbox", () => {
+  const policy: SandboxPolicy = resolveRunSandboxPolicy({
+    providerKind: "docker",
+    profile: "strict",
+    capturedAt: new Date(0),
+  });
+  const runContext = { ...context, runId: "run-1" };
+  const computer = {
+    id: "computer",
+    botId: "bot",
+    kind: "docker" as const,
+    providerRef: "computer",
+  };
+  const caCertificate =
+    "-----BEGIN CERTIFICATE-----\ntest-only-public-ca\n-----END CERTIFICATE-----\n";
+  const evidence = {
+    profile: "strict",
+    policyDigest: createHash("sha256").update(JSON.stringify(policy)).digest("hex"),
+    runId: "run-1",
+    internalNetwork: true,
+    networkExclusive: true,
+    hostNamespacesDenied: true,
+    devicesDenied: true,
+    proxyEnforced: true,
+    browserCaTrusted: true,
+    browserCaCertificateDigest: createHash("sha256").update(caCertificate).digest("hex"),
+    readOnlyRootfs: true,
+    fileRoots: true,
+    credentialBroker: true,
+    uid: "1000",
+    gid: "1000",
+    noNewPrivileges: true,
+    capabilitiesDropped: true,
+    forbiddenMountsAbsent: true,
+    homeIsTmpfs: true,
+    cpuCount: policy.resources.cpuCount,
+    memoryMb: policy.resources.memoryMb,
+    diskMb: policy.resources.diskMb,
+    pids: policy.resources.pids,
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("requires every inspected boundary and rejects a weaker or different policy", () => {
+    expect(strictEvidenceMatches(evidence, policy, "run-1", caCertificate)).toBe(true);
+    for (const changed of [
+      { internalNetwork: false },
+      { networkExclusive: false },
+      { browserCaTrusted: false },
+      { browserCaCertificateDigest: "different" },
+      { hostNamespacesDenied: false },
+      { devicesDenied: false },
+      { runId: "run-2" },
+      { fileRoots: false },
+      { credentialBroker: false },
+      { uid: "0" },
+      { readOnlyRootfs: false },
+      { memoryMb: 4096 },
+      { policyDigest: "different" },
+    ]) {
+      expect(
+        strictEvidenceMatches({ ...evidence, ...changed }, policy, "run-1", caCertificate),
+      ).toBe(false);
+    }
+  });
+
+  it("returns common per-run evidence from the supervisor inspection", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ enforcement: evidence }));
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+    await expect(provider.inspectPolicy!(computer, runContext, policy)).resolves.toMatchObject({
+      runId: "run-1",
+      providerKind: "docker",
+      policyDigest: evidence.policyDigest,
+      unsupported: [],
+      boundaries: {
+        runScoped: true,
+        fileRoots: true,
+        networkEgressBoundary: true,
+        resourceLimits: true,
+        executionIdentity: true,
+        mountDenylist: true,
+        credentialBroker: true,
+      },
+    });
+  });
+
+  it("reports every failed strict boundary instead of claiming unsupported success", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ enforcement: { ...evidence, internalNetwork: false } })),
+    );
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+    await expect(provider.inspectPolicy!(computer, runContext, policy)).resolves.toMatchObject({
+      boundaries: { networkEgressBoundary: false },
+      unsupported: ["networkEgressBoundary"],
+    });
+  });
+
+  it("forwards the frozen policy and Run-scoped proxy capability, then verifies evidence", async () => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === "POST"
+        ? Response.json({ id: "computer", resumed: false })
+        : Response.json({ enforcement: evidence }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new DockerSandboxProvider(
+      "http://supervisor.test",
+      "test-token",
+      "http://proxy.test:7092/",
+      async () => policy,
+      caCertificate,
+    );
+    await expect(
+      provider.provision({ botId: "bot", homePath: "/home" }, runContext),
+    ).resolves.toMatchObject({
+      id: "computer",
+      fresh: true,
+    });
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(body).toMatchObject({ policy, runId: "run-1", egressCaCertificate: caCertificate });
+    const proxy = new URL(body.egressProxyUrl);
+    expect(proxy.searchParams.get("run")).toBe("run-1");
+    expect(proxy.searchParams.get("token")).toBe(sandboxEgressToken("test-token", "run-1"));
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("http://supervisor.test/computers/computer");
+  });
+
+  it("refuses strict provisioning without the proxy public CA", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new DockerSandboxProvider(
+      "http://supervisor.test",
+      "test-token",
+      "http://proxy.test:7092/",
+      async () => policy,
+    );
+    await expect(
+      provider.provision({ botId: "bot", homePath: "/home" }, runContext),
+    ).rejects.toThrow("CA certificate");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a resumed strict computer even when its evidence matches", async () => {
+    const methods: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        methods.push(init?.method ?? "GET");
+        if (init?.method === "POST") return Response.json({ id: "computer", resumed: true });
+        if (init?.method === "DELETE") return Response.json({});
+        return Response.json({ enforcement: evidence });
+      }),
+    );
+    const provider = new DockerSandboxProvider(
+      "http://supervisor.test",
+      "test-token",
+      "http://proxy.test:7092/",
+      async () => policy,
+      caCertificate,
+    );
+    await expect(
+      provider.provision({ botId: "bot", homePath: "/home" }, runContext),
+    ).rejects.toThrow("fresh");
+    expect(methods).toEqual(["POST", "DELETE"]);
+  });
+
+  it("destroys a strict computer whose inspected evidence fails", async () => {
+    const methods: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        methods.push(init?.method ?? "GET");
+        if (init?.method === "POST") return Response.json({ id: "computer" });
+        if (init?.method === "DELETE") return Response.json({});
+        return Response.json({ enforcement: { ...evidence, internalNetwork: false } });
+      }),
+    );
+    const provider = new DockerSandboxProvider(
+      "http://supervisor.test",
+      "test-token",
+      "http://proxy.test:7092/",
+      async () => policy,
+      caCertificate,
+    );
+    await expect(
+      provider.provision({ botId: "bot", homePath: "/home" }, runContext),
+    ).rejects.toThrow("failed enforcement verification");
+    expect(methods).toEqual(["POST", "GET", "DELETE"]);
+  });
+
+  it("derives a separate Broker capability for each Bot without exposing the service token", () => {
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+    const environment = provider.secretBrokerEnvironment(computer);
+    expect(environment).toEqual({
+      ELLA_SECRET_BROKER_TOKEN: createHmac("sha256", "test-token")
+        .update("ella-secret-broker:bot")
+        .digest("base64url"),
+      ELLA_SECRET_BROKER_URL: "http://127.0.0.1:7070/v1/secrets",
+    });
+    expect(environment.ELLA_SECRET_BROKER_TOKEN).not.toBe("test-token");
+    expect(
+      provider.secretBrokerEnvironment({ ...computer, botId: "another-bot" })
+        .ELLA_SECRET_BROKER_TOKEN,
+    ).not.toBe(environment.ELLA_SECRET_BROKER_TOKEN);
+  });
+
+  it("redeems through the authenticated Supervisor route for the computer's Bot", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ status: 200, body: "ok" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+    const request = {
+      handle: "sb_opaque",
+      request: { name: "service", url: "https://service.example/path" },
+    };
+    await expect(provider.redeemSecret(computer, request, context)).resolves.toEqual({
+      status: 200,
+      body: "ok",
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://supervisor.test/secret-broker/bots/bot/requests",
+      expect.objectContaining({
+        method: "POST",
+        redirect: "error",
+        body: JSON.stringify(request),
+        headers: expect.objectContaining({
+          authorization: `Bearer ${createHmac("sha256", "test-token")
+            .update("ella-secret-broker:bot")
+            .digest("base64url")}`,
+          "x-ella-bot-id": "bot",
+          "x-ella-space-id": "workspace",
+        }),
+      }),
+    );
+  });
+
+  it("allows only the three opaque Broker environment keys in strict commands", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ stdout: "", stderr: "", code: 0 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new DockerSandboxProvider(
+      "http://supervisor.test",
+      "test-token",
+      "http://proxy.test:7092/",
+      async () => policy,
+    );
+    const env = {
+      ELLA_SECRET_BROKER_TOKEN: "bot-capability",
+      ELLA_SECRET_BROKER_URL: "http://127.0.0.1:7070/v1/secrets",
+      ELLA_SECRET_HANDLES: JSON.stringify({ service: { handle: "sb_opaque" } }),
+    };
+    for await (const _event of provider.execute(computer, { argv: ["true"], env }, runContext)) {
+      // Consume the command so its environment reaches the Supervisor.
+    }
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)).env).toEqual(env);
+    await expect(
+      provider
+        .execute(
+          computer,
+          { argv: ["true"], env: { ...env, HTTP_PROXY: "http://attacker.example" } },
+          runContext,
+        )
+        [Symbol.asyncIterator]()
+        .next(),
+    ).rejects.toThrow("opaque credential broker handles");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("refuses strict provisioning without a proxy and plaintext command environment", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const unproxied = new DockerSandboxProvider(
+      "http://supervisor.test",
+      "test-token",
+      undefined,
+      async () => policy,
+    );
+    await expect(
+      unproxied.provision({ botId: "bot", homePath: "/home" }, runContext),
+    ).rejects.toThrow("authenticated egress proxy");
+    const provider = new DockerSandboxProvider(
+      "http://supervisor.test",
+      "test-token",
+      "http://proxy.test:7092/",
+      async () => policy,
+    );
+    await expect(
+      provider
+        .execute(computer, { argv: ["true"], env: { API_KEY: "plaintext" } }, runContext)
+        [Symbol.asyncIterator]()
+        .next(),
+    ).rejects.toThrow("opaque credential broker handles");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { createRouterClient } from "@orpc/server";
 import { EncryptedSecretStore, withSecretPersistence } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import { createDb, runAsSystem, runAsTenant } from "@ella/db";
+import { createRouterClient } from "@orpc/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -113,6 +113,40 @@ describe.skipIf(!enabled)("MCP server agents (PostgreSQL)", () => {
   );
 
   it(
+    "lists a server for each agent with how that agent reaches it",
+    asActor(async () => {
+      const [server] = await client().mcp.servers.list();
+      await client().mcp.servers.agents({ id: server!.id, allBots: false, botIds: [botIds.chief] });
+      const assigned = await client().mcp.servers.forBot({ botId: botIds.chief });
+      expect(assigned.servers.map((entry) => entry.access)).toEqual(["bot"]);
+      const writer = await client().mcp.servers.forBot({ botId: botIds.writer });
+      expect(writer.servers.map((entry) => entry.access)).toEqual(["available"]);
+
+      // Removing one agent's own assignment leaves the other agent's alone.
+      await client().mcp.servers.agents({
+        id: server!.id,
+        allBots: false,
+        botIds: [botIds.chief, botIds.writer],
+      });
+      await client().mcp.assignments.remove({ botId: botIds.chief, serverId: server!.id });
+      expect(
+        (await client().mcp.servers.forBot({ botId: botIds.chief })).servers.map(
+          (entry) => entry.access,
+        ),
+      ).toEqual(["available"]);
+      expect(
+        (await client().mcp.servers.forBot({ botId: botIds.writer })).servers.map(
+          (entry) => entry.access,
+        ),
+      ).toEqual(["bot"]);
+
+      await client().mcp.servers.agents({ id: server!.id, allBots: true });
+      const shared = await client().mcp.servers.forBot({ botId: botIds.writer });
+      expect(shared.servers.map((entry) => entry.access)).toEqual(["all_bots"]);
+    }),
+  );
+
+  it(
     "refuses agents and servers the user does not own",
     asActor(async () => {
       const [server] = await client().mcp.servers.list();
@@ -122,6 +156,7 @@ describe.skipIf(!enabled)("MCP server agents (PostgreSQL)", () => {
       await expect(
         client().mcp.servers.agents({ id: "other-server", allBots: true }),
       ).rejects.toThrow();
+      await expect(client().mcp.servers.forBot({ botId: "other-bot" })).rejects.toThrow();
       expect((await client().mcp.servers.list())[0]?.allBots).toBe(true);
     }),
   );

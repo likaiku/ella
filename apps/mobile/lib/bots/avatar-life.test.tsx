@@ -283,13 +283,13 @@ describe("avatar motion on mobile", () => {
     expect(motion.springs.at(-1)?.[0]).toBe(0);
   });
 
-  it("holds a photo's place with a plain circle while the photo loads", () => {
+  it("draws a shipped shape for an old photo avatar value", () => {
     render(<BotAvatar color="data:image/png;base64,AAAA" identity="bot-p" size={28} />);
-    const circle = container.querySelector('[data-bg="#EEE"]');
-    expect(circle?.getAttribute("data-width")).toBe("28");
+    expect(container.querySelector("[data-fill]")).not.toBeNull();
+    expect(container.querySelector("img")).toBeNull();
   });
 
-  it("keeps tiny and photo avatars still", () => {
+  it("keeps tiny avatars still", () => {
     render(
       <>
         <BotAvatar
@@ -302,7 +302,7 @@ describe("avatar motion on mobile", () => {
         <BotAvatar
           color="data:image/png;base64,AAAA"
           identity="bot-2"
-          size={62}
+          size={AVATAR_STILL_MAX_SIZE}
           status="running"
           motion="lazy"
         />

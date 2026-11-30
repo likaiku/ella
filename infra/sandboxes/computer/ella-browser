@@ -67,6 +67,42 @@ for arg in "$@"; do
   esac
 done
 
+mkdir -p "$ACTUAL_PROFILE"
+
+# Strict Runs terminate HTTPS at their authenticated egress proxy. Trust that
+# public CA in this computer user's NSS database; never disable Chromium verification.
+CA_TEMP=""
+cleanup_ca() {
+  if [ -n "$CA_TEMP" ]; then rm -f "$CA_TEMP"; fi
+}
+trap cleanup_ca EXIT
+trap 'cleanup_ca; exit 1' INT TERM
+if [ -n "${ELLA_EGRESS_CA_CERTIFICATE:-}" ]; then
+  if ! command -v certutil >/dev/null 2>&1; then
+    echo "cannot install the Run CA: certutil is missing" >&2
+    exit 1
+  fi
+  NSS_DB="sql:$ELLA_HOME/.pki/nssdb"
+  mkdir -p "$ELLA_HOME/.pki/nssdb"
+  if [ ! -f "$ELLA_HOME/.pki/nssdb/cert9.db" ]; then
+    certutil -N -d "$NSS_DB" --empty-password >/dev/null 2>&1 || {
+      echo "cannot initialize the browser trust store" >&2
+      exit 1
+    }
+  fi
+  CA_TEMP=$(mktemp "$ACTUAL_PROFILE/.ella-egress-ca.XXXXXX") || exit 1
+  chmod 600 "$CA_TEMP"
+  printf '%s' "$ELLA_EGRESS_CA_CERTIFICATE" > "$CA_TEMP"
+  certutil -D -d "$NSS_DB" -n "Ella Run Egress CA" >/dev/null 2>&1 || true
+  if ! certutil -A -d "$NSS_DB" -n "Ella Run Egress CA" -t "C,," -i "$CA_TEMP" >/dev/null 2>&1; then
+    echo "cannot install the Run CA in the browser trust store" >&2
+    exit 1
+  fi
+  cleanup_ca
+  CA_TEMP=""
+  unset ELLA_EGRESS_CA_CERTIFICATE
+fi
+
 clear_crash_state() {
   f="$1"
   [ -f "$f" ] || return 0

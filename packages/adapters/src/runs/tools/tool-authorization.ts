@@ -7,11 +7,13 @@ import type {
   AuthorizationSubject,
 } from "@ella/contracts";
 import { evaluateAuthorization, resolveBotAddress } from "@ella/core";
+import type { Prisma } from "@ella/db";
 import {
   RunAuthorizationError,
   readRunAuthorizationSnapshot,
   resolveAuthorizationContext,
   runAsSystem,
+  runAsSystemInTransaction,
   runInheritsAuthorization,
 } from "@ella/db";
 import { authorizeOrganizationIntegrationTool } from "../../integrations/organization-integration-runtime.js";
@@ -186,12 +188,13 @@ async function resourceFor(
   request: ToolRequest,
   manifest: ToolManifest,
   requirement: Requirement,
+  db: Prisma.TransactionClient,
 ): Promise<AuthorizationResource | null> {
-  const { run, bot, deps } = ctx;
+  const { run, bot } = ctx;
   const base = { organizationId, spaceId: run.spaceId };
   const ownedResource = async (ownerUserId: string) => ({
     departmentIds: (
-      await deps.prisma.authorizationMemberDepartment.findMany({
+      await db.authorizationMemberDepartment.findMany({
         where: {
           organizationId,
           member: { userId: ownerUserId },
@@ -222,7 +225,7 @@ async function resourceFor(
           id: bot.id,
           ownerUserId: bot.userId,
         };
-      const rows = await deps.prisma.bot.findMany({
+      const rows = await db.bot.findMany({
         where: { spaceId: run.spaceId },
         select: { id: true, name: true, userId: true, spaceId: true },
       });
@@ -248,7 +251,7 @@ async function resourceFor(
           id: request.name,
           ownerUserId: run.userId,
         };
-      const row = await deps.prisma.routine.findFirst({
+      const row = await db.routine.findFirst({
         where: { spaceId: run.spaceId, id: target },
         select: { id: true, userId: true, spaceId: true },
       });
@@ -285,7 +288,7 @@ async function resourceFor(
           id: request.name,
           ownerUserId: run.userId,
         };
-      const row = await deps.prisma.connection.findFirst({
+      const row = await db.connection.findFirst({
         where: { spaceId: run.spaceId, id: target },
         select: { id: true, userId: true, spaceId: true },
       });
@@ -305,7 +308,7 @@ async function resourceFor(
       if (!computer && !bot.computerId) return null;
       const row =
         computer ??
-        (await deps.prisma.computer.findFirst({
+        (await db.computer.findFirst({
           where: { spaceId: run.spaceId, id: bot.computerId! },
           select: { id: true, userId: true, spaceId: true },
         }));
@@ -345,12 +348,16 @@ export async function authorizeToolCall(
   ctx: RunContext,
   request: ToolRequest,
   manifest: ToolManifest,
+  transaction?: Prisma.TransactionClient,
 ): Promise<ToolAuthorizationDecision> {
   const { run, runId, bot, deps } = ctx;
+  const db = transaction ?? deps.prisma;
+  const read = <T>(reason: string, fn: () => Promise<T>): Promise<T> =>
+    transaction ? runAsSystemInTransaction(transaction, reason, fn) : runAsSystem(reason, fn);
   let snapshot: ReturnType<typeof readRunAuthorizationSnapshot>;
   try {
-    const space = await runAsSystem(`resolve Tool ${request.name} organization`, () =>
-      deps.prisma.space.findUniqueOrThrow({
+    const space = await read(`resolve Tool ${request.name} organization`, () =>
+      db.space.findUniqueOrThrow({
         where: { id: run.spaceId },
         select: { organizationId: true },
       }),
@@ -379,8 +386,8 @@ export async function authorizeToolCall(
   }
   let current: AuthorizationSubject | null;
   try {
-    current = await runAsSystem(`authorize Tool ${request.name} in Run ${runId}`, () =>
-      resolveAuthorizationContext(deps.prisma, {
+    current = await read(`authorize Tool ${request.name} in Run ${runId}`, () =>
+      resolveAuthorizationContext(db, {
         userId: run.userId,
         workspaceId: run.spaceId,
         organizationId: snapshot.organizationId,
@@ -423,17 +430,15 @@ export async function authorizeToolCall(
   // An organization integration's tools are refused here, before approval or an effect claim:
   // its status, the caller's grant and the provider's sharing capability decide, not the model.
   try {
-    const integration = await runAsSystem(
-      `authorize ${request.name} organization integration`,
-      () =>
-        authorizeOrganizationIntegrationTool(deps.prisma, {
-          toolName: request.name,
-          organizationId: snapshot.organizationId,
-          spaceId: run.spaceId,
-          userId: run.userId,
-          botId: bot.id,
-          release: ctx.deps.integrationHub,
-        }),
+    const integration = await read(`authorize ${request.name} organization integration`, () =>
+      authorizeOrganizationIntegrationTool(db, {
+        toolName: request.name,
+        organizationId: snapshot.organizationId,
+        spaceId: run.spaceId,
+        userId: run.userId,
+        botId: bot.id,
+        release: ctx.deps.integrationHub,
+      }),
     );
     if (!integration.allowed) return denied(integration.reasonCode, liveMetadata);
   } catch {
@@ -447,6 +452,7 @@ export async function authorizeToolCall(
         request,
         manifest,
         requirement,
+        db,
       );
       const authorizationRequest: AuthorizationRequest = {
         action: requirement.action,

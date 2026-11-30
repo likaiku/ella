@@ -50,22 +50,28 @@ function resolveDestinationGroup(
 }
 
 function resolvedDestination(request: ToolPolicyRequest): string | null {
-  if (request.route?.connectorId && request.route.resourceId) {
-    // A resource without a revision is still the one resource the call reaches.
-    return request.route.resourceRevision === undefined
-      ? `${request.route.connectorId}/${request.route.resourceId}`
-      : `${request.route.connectorId}/${request.route.resourceId}@${request.route.resourceRevision}`;
-  }
-  const required = resolveDestinationGroup(request.destinations, request.args, true);
-  if (!required) return null;
-  if (request.destinationAlternatives) {
-    return (
-      request.destinationAlternatives
-        .map((group) => resolveDestinationGroup(group, request.args, false))
-        .find((destination) => destination !== null) ?? null
-    );
-  }
-  return required;
+  const destination = (() => {
+    if (request.route?.connectorId && request.route.resourceId) {
+      // A resource without a revision is still the one resource the call reaches.
+      return request.route.resourceRevision === undefined
+        ? `${request.route.connectorId}/${request.route.resourceId}`
+        : `${request.route.connectorId}/${request.route.resourceId}@${request.route.resourceRevision}`;
+    }
+    const required = resolveDestinationGroup(request.destinations, request.args, true);
+    if (!required) return null;
+    if (request.destinationAlternatives) {
+      return (
+        request.destinationAlternatives
+          .map((group) => resolveDestinationGroup(group, request.args, false))
+          .find((value) => value !== null) ?? null
+      );
+    }
+    return required;
+  })();
+  if (!destination) return null;
+  return request.browserPageUrl
+    ? `${destination},browser-page/${request.browserPageUrl}`
+    : destination;
 }
 
 /** Pure authorization floor. The runtime's existing gate may make this stricter, never looser. */
@@ -78,15 +84,21 @@ export function evaluateToolPolicy(
   if (request.control) {
     return { ...base, decision: "allow", reasonCode: "side_effect_free_control" };
   }
-  // A builtin or skill that changes something without declaring it is a broken or unclassified
-  // capability, so it cannot run. Tools reached through a connected protocol (MCP, OpenAPI,
-  // GraphQL, integration) cannot declare an effect in their manifest, so their calls carry
-  // `unknown`; they leave through a connector route, where the runtime's own taxonomy makes every
-  // one consequential (`connectorToolRequiresApproval`), so this floor defers to that gate rather
-  // than refusing the whole connector surface.
-  const source = request.provenance.source;
-  if (request.effect === "unknown" && (source === "builtin" || source === "skill")) {
-    return { ...base, decision: "deny", reasonCode: "unknown_effect" };
+  if (request.effect === "unknown") {
+    const provenance = request.provenance;
+    const contradictoryMcpAnnotations =
+      provenance.source === "mcp" &&
+      provenance.annotations.readOnlyHint === true &&
+      provenance.annotations.destructiveHint === true;
+    if (contradictoryMcpAnnotations) {
+      return { ...base, decision: "deny", reasonCode: "unknown_effect" };
+    }
+    const declaredReadOnly =
+      request.readOnly ??
+      (provenance.source === "mcp" && provenance.annotations.readOnlyHint === true);
+    if (request.readOnly !== true && !declaredReadOnly) {
+      return { ...base, decision: "deny", reasonCode: "unknown_effect" };
+    }
   }
   if (!destination) return { ...base, decision: "deny", reasonCode: "destination_missing" };
   const resolved = resolveActionApprovalDetail({

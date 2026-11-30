@@ -1,6 +1,3 @@
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { ClientCapabilities, ElicitResult } from "@modelcontextprotocol/sdk/types.js";
-import { ElicitRequestSchema, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { ToolAsk } from "@ella/adapter-kit";
 import type { ToolQuestion, ToolQuestionField } from "@ella/contracts";
 import {
@@ -12,6 +9,9 @@ import {
   TOOL_QUESTION_TEXT_MAX,
 } from "@ella/contracts";
 import { bestEffort, getLogger } from "@ella/logging";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { ClientCapabilities, ElicitResult } from "@modelcontextprotocol/sdk/types.js";
+import { ElicitRequestSchema, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { MCP_APP_CLIENT_CAPABILITIES } from "./mcp-app.js";
 import { createMcpClient } from "./mcp-output-schema.js";
 

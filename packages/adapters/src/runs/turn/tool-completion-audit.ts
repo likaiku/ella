@@ -1,6 +1,6 @@
 import type { AgentToolCompletion } from "@ella/adapter-kit";
 import { redactSecrets } from "@ella/core";
-import type { ThreadEvents } from "@ella/db";
+import type { AppendEventInput, ThreadEvents } from "@ella/db";
 import { RunHistoryWriteError } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
@@ -57,6 +57,10 @@ export function toolCompletionOutcome(
   return code === undefined || code === 0 ? "succeeded" : "failed";
 }
 
+function boundedCompletionText(value: string, secrets: readonly string[], limit = 256): string {
+  return redactSecrets(value, secrets).slice(0, limit);
+}
+
 export function toolCompletionAuditPayload(
   completion: AgentToolCompletion,
   secrets: string[] = [],
@@ -67,8 +71,8 @@ export function toolCompletionAuditPayload(
   const error =
     completion.error === undefined ? toolResultError(completion.result) : completion.error;
   const payload: Record<string, unknown> = {
-    name: redactSecrets(completion.name, secrets),
-    executionId: redactSecrets(completion.executionId, secrets),
+    name: boundedCompletionText(completion.name, secrets),
+    executionId: boundedCompletionText(completion.executionId, secrets),
     durationMs,
     outcome: completion.paused ? "paused" : error === undefined ? "succeeded" : "error",
   };
@@ -77,21 +81,25 @@ export function toolCompletionAuditPayload(
   }
   if (!isAuditableToolResult(completion.result)) return payload;
 
-  payload.contentTypes = completion.result.content.flatMap((part) => {
-    if (!part || typeof part !== "object") return [];
-    const type = (part as { type?: unknown }).type;
-    return type === "text" || type === "image" ? [type] : [];
-  });
+  payload.contentTypes = [
+    ...new Set(
+      completion.result.content.flatMap((part) => {
+        if (!part || typeof part !== "object") return [];
+        const type = (part as { type?: unknown }).type;
+        return type === "text" || type === "image" ? [type] : [];
+      }),
+    ),
+  ];
   const details = completion.result.details;
   if (!details || typeof details !== "object" || Array.isArray(details)) {
     return payload;
   }
   const record = details as Record<string, unknown>;
   if (typeof record.frameId === "string") {
-    payload.frameId = redactSecrets(record.frameId, secrets);
+    payload.frameId = boundedCompletionText(record.frameId, secrets);
   }
   if (typeof record.capturedAt === "string") {
-    payload.capturedAt = record.capturedAt;
+    payload.capturedAt = boundedCompletionText(record.capturedAt, secrets, 64);
   }
   if (typeof record.width === "number" && Number.isFinite(record.width)) {
     payload.width = record.width;
@@ -102,9 +110,71 @@ export function toolCompletionAuditPayload(
   return payload;
 }
 
+export type ToolCompletionTarget = {
+  spaceId: string;
+  threadId: string;
+  botId: string;
+  runId: string;
+};
+
+type CompletionWriteState = "recorded" | "failed";
+
+/**
+ * The runtime reports completion again after the handler returns. This only coordinates that
+ * observer; the database transaction remains the sole lifecycle record. Entries live until the
+ * runtime's final observer consumes them.
+ */
+const completionWrites = new WeakMap<object, Map<string, CompletionWriteState>>();
+
+function completionKey(target: ToolCompletionTarget, executionId: string): string {
+  return JSON.stringify([target.runId, executionId]);
+}
+
+function completionStates(events: object): Map<string, CompletionWriteState> {
+  let states = completionWrites.get(events);
+  if (!states) {
+    states = new Map();
+    completionWrites.set(events, states);
+  }
+  return states;
+}
+
+export function markToolCompletionWritten(
+  events: object,
+  target: ToolCompletionTarget,
+  executionId: string,
+  written: boolean,
+): void {
+  completionStates(events).set(completionKey(target, executionId), written ? "recorded" : "failed");
+}
+
+function consumeTrackedCompletion(
+  events: object,
+  target: ToolCompletionTarget,
+  executionId: string,
+): CompletionWriteState | undefined {
+  const states = completionStates(events);
+  const key = completionKey(target, executionId);
+  const state = states.get(key);
+  states.delete(key);
+  return state;
+}
+
+export function toolCompletionEventInput(
+  target: ToolCompletionTarget,
+  completion: AgentToolCompletion,
+  secrets: string[] = [],
+): AppendEventInput {
+  return {
+    ...target,
+    type: "agent.tool.completed",
+    payload: toolCompletionAuditPayload(completion, secrets),
+  };
+}
+
 export async function appendToolCompletionAudit(
   deps: { events: Pick<ThreadEvents, "append"> },
-  target: { spaceId: string; threadId: string; botId: string; runId: string },
+  target: ToolCompletionTarget,
   completion: AgentToolCompletion,
   secrets: string[] = [],
 ): Promise<void> {
@@ -118,23 +188,19 @@ export async function appendToolCompletionAudit(
     "tool.outcome": payload.outcome,
     "tool.duration_ms": payload.durationMs,
   });
+  const tracked = consumeTrackedCompletion(deps.events, target, completion.executionId);
+  // The lifecycle transaction already wrote this event, or rolled it back with the effect.
+  if (tracked === "recorded" || tracked === "failed") return;
   try {
-    await deps.events.append({
-      spaceId: target.spaceId,
-      threadId: target.threadId,
-      botId: target.botId,
-      runId: target.runId,
-      type: "agent.tool.completed",
-      payload,
-    });
+    await deps.events.append(toolCompletionEventInput(target, completion, secrets));
   } catch (error) {
     // A tool that finishes after its run was cancelled has no history to join.
     if (error instanceof RunHistoryWriteError) return;
     // Audit persistence must not change the tool result or strand the run.
     getLogger().warn("agent tool completion audit append failed", {
       "error.detail": sanitizeConnectorError(error, secrets),
-      tool: redactSecrets(completion.name, secrets),
-      executionId: redactSecrets(completion.executionId, secrets),
+      tool: boundedCompletionText(completion.name, secrets),
+      executionId: boundedCompletionText(completion.executionId, secrets),
     });
   }
 }

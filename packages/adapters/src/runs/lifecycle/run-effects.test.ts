@@ -137,6 +137,39 @@ describe("executor tool effect ownership", () => {
     expect(f.create).toHaveBeenCalledTimes(3);
     expect(f.append).not.toHaveBeenCalled();
   });
+  it("persists the manifest digest with the approval binding on the effect", async () => {
+    const f = fixture();
+    await recordEffect(
+      f.deps,
+      run("one"),
+      "write_fixture",
+      "approval-key",
+      { path: "notes.md" },
+      undefined,
+      undefined,
+      undefined,
+      {
+        actorUserId: "user-1",
+        botId: "bot-1",
+        toolName: "write_fixture",
+        manifestVersion: 1,
+        manifestDigest: "a".repeat(64),
+        requestedToolName: "write_fixture",
+        requestedManifestVersion: 1,
+        requestHash: "b".repeat(64),
+        destination: "workspace/notes.md",
+      },
+    );
+    expect(f.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        approvalManifestVersion: 1,
+        approvalManifestDigest: "a".repeat(64),
+        approvalRequestHash: "b".repeat(64),
+        status: "intended",
+      }),
+    });
+  });
+
   it("reconciles a same-run retry without recording another effect", async () => {
     const f = fixture();
     const key = runScopedToolExecutionId("one", "call_1");

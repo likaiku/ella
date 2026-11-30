@@ -2,9 +2,14 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { AdapterContext, ComputerRef } from "@ella/adapter-kit";
+import type {
+  AdapterContext,
+  ComputerRef,
+  SandboxPolicy,
+  SandboxPolicyEvidence,
+} from "@ella/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@ella/core/node/desktop-runtime";
-import { getLogger } from "@ella/logging";
+import { bestEffort, getLogger } from "@ella/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
 import {
   RawExecChannel,
@@ -15,7 +20,9 @@ import {
   ImageComputerSandbox,
   READY_PORT,
 } from "../../../computers/sandbox/image-computer-sandbox.js";
+import type { RunSandboxPolicyResolver } from "../../../computers/sandbox/run-sandbox-policy-resolver.js";
 import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import { unprovenSandboxPolicyEvidence } from "../../../computers/sandbox/sandbox-policy-evidence.js";
 
 const DEFAULT_COMPUTER_IMAGE = "ghcr.io/likaiku/ella/computer:edge";
 const DEFAULT_CPUS = "2";
@@ -36,6 +43,7 @@ export interface AppleContainerSandboxOptions {
   cpus?: string;
   memory?: string;
   readyTimeoutMs?: number;
+  resolvePolicy?: RunSandboxPolicyResolver;
 }
 
 interface ContainerRecord {
@@ -89,6 +97,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
   private readonly cpus: string;
   private readonly memory: string;
   private readonly readyTimeoutMs: number;
+  private readonly resolvePolicy: RunSandboxPolicyResolver | undefined;
 
   constructor(options: AppleContainerSandboxOptions = {}) {
     super(KIND, "VM");
@@ -97,6 +106,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     this.cpus = options.cpus?.trim() || DEFAULT_CPUS;
     this.memory = options.memory?.trim() || DEFAULT_MEMORY;
     this.readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
+    this.resolvePolicy = options.resolvePolicy;
   }
 
   async provision(
@@ -110,6 +120,9 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
   ): Promise<ComputerRef> {
     const { signal } = context;
     signal.throwIfAborted();
+    if ((await this.resolvePolicy?.(context))?.profile === "strict") {
+      throw new Error("local-vm does not prove the strict sandbox profile");
+    }
     if (request.providerKind === KIND && request.providerRef) {
       const name = request.providerRef;
       const existing = await this.inspect(name, signal);
@@ -118,13 +131,13 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
         try {
           await this.lockDown(name, signal);
         } catch (error) {
-          await this.remove(name).catch(() => {});
+          await bestEffort("remove a VM whose firewall could not be applied", this.remove(name));
           throw error;
         }
         await this.waitForReady(name, request.botId, context);
         return { id: name, botId: request.botId, kind: KIND, providerRef: name, fresh: false };
       }
-      if (existing) await this.remove(name).catch(() => {});
+      if (existing) await this.remove(name);
     }
     await this.removeOrphans(request.botId, request.providerRef, signal);
     const name = `ella-${randomUUID()}`;
@@ -136,7 +149,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       await this.lockDown(name, signal);
       await this.waitForReady(name, request.botId, context);
     } catch (error) {
-      await this.remove(name).catch(() => {});
+      await bestEffort("remove a VM left by a failed start", this.remove(name));
       throw error;
     }
     return { id: name, botId: request.botId, kind: KIND, providerRef: name, fresh: true };
@@ -177,6 +190,33 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       "--",
       ...IMAGE_COMMAND,
     ];
+  }
+
+  async inspectPolicy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    policy: SandboxPolicy,
+  ): Promise<SandboxPolicyEvidence> {
+    if (computer.kind !== KIND) throw new Error("not a VM computer");
+    if (!context.runId) throw new Error("VM sandbox policy evidence requires a run id");
+    const record = await this.inspect(containerName(computer), context.signal);
+    if (!record) throw sandboxNotFoundError(`VM computer ${containerName(computer)} is gone`);
+    this.assertOwner(record, containerName(computer), computer.botId);
+    return unprovenSandboxPolicyEvidence(
+      policy,
+      KIND,
+      {
+        state: record.status?.state ?? "unknown",
+        owner: computer.botId,
+        networkCount: record.status?.networks?.length ?? 0,
+        runLabel: record.configuration?.labels?.["ella.run-id"] ?? "absent",
+        strictEgressAllowlist: false,
+        diskLimit: "unproven",
+        pidsLimit: "unproven",
+        credentialBroker: false,
+      },
+      context.runId,
+    );
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
@@ -223,14 +263,40 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
 
   /** Removes the VM and its network; either may already be gone. */
   private async remove(name: string) {
+    const failures: unknown[] = [];
     try {
-      await this.cliRun(["rm", "--force", name], AbortSignal.timeout(CLI_TIMEOUT_MS), {
-        allowFailure: true,
-      });
-    } finally {
-      await this.cliRun(["network", "rm", name], AbortSignal.timeout(CLI_TIMEOUT_MS), {
-        allowFailure: true,
-      });
+      const removed = await this.cliRun(
+        ["rm", "--force", name],
+        AbortSignal.timeout(CLI_TIMEOUT_MS),
+        { allowFailure: true },
+      );
+      if (removed.code !== 0 && !/not found/i.test(removed.stderr)) {
+        throw new Error(`container rm failed: ${removed.stderr.trim() || `exit ${removed.code}`}`);
+      }
+    } catch (error) {
+      failures.push(error);
+    }
+    try {
+      const removed = await this.cliRun(
+        ["network", "rm", name],
+        AbortSignal.timeout(CLI_TIMEOUT_MS),
+        { allowFailure: true },
+      );
+      if (removed.code !== 0 && !/not found/i.test(removed.stderr)) {
+        throw new Error(
+          `container network rm failed: ${removed.stderr.trim() || `exit ${removed.code}`}`,
+        );
+      }
+    } catch (error) {
+      failures.push(error);
+    }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) {
+      const first = failures[0];
+      throw new AggregateError(
+        failures,
+        first instanceof Error ? first.message : "VM computer cleanup failed",
+      );
     }
   }
 

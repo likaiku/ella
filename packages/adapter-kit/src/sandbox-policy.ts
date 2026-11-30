@@ -39,6 +39,46 @@ export const SandboxPolicyCapabilitiesSchema = z
 
 export type SandboxPolicyCapabilities = z.infer<typeof SandboxPolicyCapabilitiesSchema>;
 
+export const STRICT_POLICY_BOUNDARIES = [
+  "runScoped",
+  "fileRoots",
+  "networkEgressBoundary",
+  "resourceLimits",
+  "executionIdentity",
+  "mountDenylist",
+  "credentialBroker",
+] as const;
+export type StrictPolicyBoundary = (typeof STRICT_POLICY_BOUNDARIES)[number];
+
+/**
+ * Provider-owned observations for one actual computer. A declaration says what a provider can
+ * enforce; this says what this Run's computer currently proves. Unsupported boundaries stay false
+ * and are named explicitly, so strict access fails closed instead of trusting a capability claim.
+ */
+export const SandboxPolicyEvidenceSchema = z
+  .object({
+    runId: z.string().min(1),
+    providerKind: z.string().min(1),
+    policyDigest: z.string().length(64),
+    boundaries: z
+      .object({
+        runScoped: z.boolean(),
+        fileRoots: z.boolean(),
+        networkEgressBoundary: z.boolean(),
+        resourceLimits: z.boolean(),
+        executionIdentity: z.boolean(),
+        mountDenylist: z.boolean(),
+        credentialBroker: z.boolean(),
+      })
+      .strict(),
+    /** Stable boundary names the provider cannot prove on this computer. */
+    unsupported: z.array(z.string()).max(32),
+    /** Non-secret scalar observations, never environment values or mounted source paths. */
+    observed: z.record(z.string(), z.union([z.string().max(256), z.number(), z.boolean()])),
+  })
+  .strict();
+export type SandboxPolicyEvidence = z.infer<typeof SandboxPolicyEvidenceSchema>;
+
 export const SandboxPolicySchema = z
   .object({
     policyVersion: z.literal(1),
@@ -97,7 +137,10 @@ export class SandboxPolicyViolationError extends Error {
       | "run_not_found"
       | "policy_missing"
       | "provider_mismatch"
-      | "profile_unsupported",
+      | "profile_unsupported"
+      | "capability_mismatch"
+      | "evidence_missing"
+      | "evidence_mismatch",
     message: string,
   ) {
     super(message);

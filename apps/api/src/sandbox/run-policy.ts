@@ -1,11 +1,15 @@
 import type { SandboxPolicy } from "@ella/adapter-kit";
-import { resolveRunSandboxPolicy } from "@ella/adapters";
+import { resolveRunSandboxPolicy, sandboxPolicyCapabilities } from "@ella/adapters";
 import type { Prisma, PrismaClient } from "@ella/db";
 
 type RunDatabase = Prisma.TransactionClient | PrismaClient;
 
 function snapshot(providerKind: string | null | undefined): SandboxPolicy {
-  return resolveRunSandboxPolicy({ providerKind: providerKind || "unknown" });
+  const kind = providerKind || "unknown";
+  const profile = sandboxPolicyCapabilities(kind).profiles.includes("strict")
+    ? "strict"
+    : "standard";
+  return resolveRunSandboxPolicy({ providerKind: kind, profile });
 }
 
 /**

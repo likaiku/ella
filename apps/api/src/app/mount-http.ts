@@ -18,6 +18,7 @@ import type {
   createRunExecutor,
   MeetingCalendarService,
   MeetingService,
+  SecretBroker,
   UserDeviceHub,
   UserDevices,
 } from "@ella/adapters";
@@ -79,6 +80,7 @@ import {
   handleRpcError,
   requestHitDatabaseOutage,
 } from "../rpc-errors.js";
+import { mountSecretBrokerRoute } from "../secrets/secret-broker-route.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
 import { cspReportRoutes } from "../telemetry/csp-report.js";
 import { monitoringRoutes } from "../telemetry/monitoring.js";
@@ -92,6 +94,8 @@ export interface HttpMountInput {
   prisma: PrismaClient;
   realtime: RealtimeFanout;
   secrets: SecretStore;
+  secretBroker?: SecretBroker;
+  secretBrokerToken?: string;
   jobs: JobPublisher & JobQueueOrder;
   jobKind: AppEnv["wakeupDriver"];
   sandbox: SandboxProvider;
@@ -161,6 +165,7 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
     prisma,
     realtime,
     secrets,
+    secretBroker,
     jobs,
     jobKind,
     sandbox,
@@ -426,6 +431,13 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
     }),
   );
   app.route("/", marketingEmailRoutes(prisma, env.authSecret));
+  if (secretBroker) {
+    mountSecretBrokerRoute(app, {
+      broker: secretBroker,
+      token: input.secretBrokerToken,
+      remote: remoteConnectors,
+    });
+  }
   mountApiRequestBodyLimits(app);
   mountScreenTarget(app, prisma, env.screenProxySecret);
   mountScriptAssets(app);

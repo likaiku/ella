@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll } from "vitest";
 import { pinLocalSecretStore } from "./pin-secret-store.js";
 
+// Metro defines this in the app bundle; modules that read it at import time (Expo's
+// async-require setup) need it under Node as well.
+(globalThis as typeof globalThis & { __DEV__?: boolean }).__DEV__ ??= false;
+
 const dom = (
   globalThis as typeof globalThis & {
     jsdom?: { window: { localStorage: unknown } };

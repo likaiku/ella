@@ -93,10 +93,6 @@ export const DATAVIZ_CSS = `
 .rk-crosshair{stroke:var(--rk-line);stroke-width:1;shape-rendering:crispEdges}
 .rk-focus-ring:focus-visible{outline:2px solid var(--ring);outline-offset:4px;border-radius:6px}
 .rk-chart [data-dim]{opacity:.45;transition:opacity .14s}
-@media (prefers-reduced-motion:no-preference){
-.rk-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:rk-draw .7s cubic-bezier(.16,1,.3,1) forwards}
-}
-@keyframes rk-draw{to{stroke-dashoffset:0}}
 @media (max-width:720px){
 .rk-matrix-plot{height:14rem}
 }
@@ -104,7 +100,7 @@ export const DATAVIZ_CSS = `
 :root,[data-theme]{--rk-fill-strong:${pageKitPalette.light.fillStrong};--rk-surface:${pageKitPalette.shared.paper}}
 .rk-tip,.rk-table-filter,.rk-table-more button{display:none}
 .rk-table-scroll{-webkit-mask-image:none;mask-image:none;max-height:none!important;overflow:visible}
-.rk-draw{animation:none!important;stroke-dasharray:none;stroke-dashoffset:0}
+.rk-draw{stroke-dasharray:none!important;stroke-dashoffset:0!important}
 .rk-heatmap-scroll,.rk-calendar-scroll{overflow:visible}
 .rk-frame,.rk-matrix,.rk-calendar,.rk-venn,.rk-stacked{break-inside:avoid}
 }

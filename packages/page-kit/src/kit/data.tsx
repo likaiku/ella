@@ -1,3 +1,4 @@
+import { beuiMotion } from "@ella/ui-web/beui/motion";
 import { Button as UiButton } from "@ella/ui-web/components/ui/button";
 import { Checkbox as UiCheckbox } from "@ella/ui-web/components/ui/checkbox";
 import { Input as UiInput } from "@ella/ui-web/components/ui/input";
@@ -76,19 +77,22 @@ function Sparkline({ values }: { values: number[] }) {
   const low = Math.min(...shown);
   const high = Math.max(...shown);
   const span = high - low || 1;
-  const points = shown
+  const path = shown
     .map(
       (v, i) =>
-        `${((i / (shown.length - 1)) * 100).toFixed(2)},${(22 - ((v - low) / span) * 20).toFixed(2)}`,
+        `${i === 0 ? "M" : "L"}${((i / (shown.length - 1)) * 100).toFixed(2)} ${(22 - ((v - low) / span) * 20).toFixed(2)}`,
     )
     .join(" ");
   return (
     <svg className="rk-spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
-      <polyline
+      <beuiMotion.path
         className="rk-draw"
         pathLength={1}
-        points={points}
+        d={path}
         vectorEffect="non-scaling-stroke"
+        style={{ strokeDasharray: 1, strokeDashoffset: 1 }}
+        animate={{ strokeDashoffset: 0 }}
+        transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
       />
     </svg>
   );

@@ -1,17 +1,22 @@
-import { createHash } from "node:crypto";
-import type { Readable } from "node:stream";
-import { PassThrough } from "node:stream";
+import { createHash, createHmac } from "node:crypto";
+import { PassThrough, Readable } from "node:stream";
+import type {
+  AdapterContext,
+  ComputerRef,
+  SandboxPolicy,
+  SandboxPolicyEvidence,
+} from "@ella/adapter-kit";
+import { COMPUTER_CACHE_ENV } from "@ella/core/node/desktop-runtime";
 import type * as KubernetesClient from "@kubernetes/client-node";
 import type {
   ConfigurationOptions,
   CoreV1Api,
   Exec,
+  NetworkingV1Api,
   V1Pod,
   V1PodSpec,
   V1Status,
 } from "@kubernetes/client-node";
-import type { AdapterContext, ComputerRef } from "@ella/adapter-kit";
-import { COMPUTER_CACHE_ENV } from "@ella/core/node/desktop-runtime";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
 import {
   RawExecChannel,
@@ -21,8 +26,10 @@ import {
   ImageComputerSandbox,
   READY_PORT,
 } from "../../../computers/sandbox/image-computer-sandbox.js";
+import type { RunSandboxPolicyResolver } from "../../../computers/sandbox/run-sandbox-policy-resolver.js";
 import { deleteUnreferencedMachine } from "../../../computers/sandbox/sandbox-cleanup.js";
 import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import { unprovenSandboxPolicyEvidence } from "../../../computers/sandbox/sandbox-policy-evidence.js";
 
 const DEFAULT_NAMESPACE = "ella-sandboxes";
 // The Compose stack's default image. Pin a digest with KUBERNETES_SANDBOX_COMPUTER_IMAGE in
@@ -34,6 +41,7 @@ const CONTAINER_NAME = "computer";
 // Names the bot that owns a computer pod. A pod carrying another bot's value is
 // never reused or replaced.
 const BOT_ID_LABEL = "ella-bot-id";
+const RUN_ID_LABEL = "ella-run-id";
 const HOME_VOLUME = "home";
 export interface KubernetesSandboxOptions {
   namespace?: string;
@@ -54,10 +62,14 @@ export interface KubernetesSandboxOptions {
   homeClaim?: string;
   homeColocateNamespace?: string;
   homeColocateLabels?: Record<string, string>;
+  resolvePolicy?: RunSandboxPolicyResolver;
+  supervisorToken?: string;
 }
 
 export interface KubernetesSandboxSdk {
   core: Pick<CoreV1Api, "createNamespacedPod" | "deleteNamespacedPod" | "readNamespacedPod">;
+  /** Only used to clean up NetworkPolicies left by the removed strict provisioner. */
+  networking?: Pick<NetworkingV1Api, "deleteNamespacedNetworkPolicy">;
   exec: Pick<Exec, "exec">;
 }
 
@@ -73,6 +85,8 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   private readonly homeClaim: string | undefined;
   private readonly homeColocateNamespace: string | undefined;
   private readonly homeColocateLabels: Record<string, string>;
+  private readonly resolvePolicy: RunSandboxPolicyResolver | undefined;
+  private readonly supervisorToken: string | undefined;
   private clientsValue: KubernetesSandboxSdk | undefined;
 
   constructor(options: KubernetesSandboxOptions = {}, clients?: KubernetesSandboxSdk) {
@@ -88,6 +102,8 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     this.homeClaim = options.homeClaim?.trim() || undefined;
     this.homeColocateNamespace = options.homeColocateNamespace?.trim() || undefined;
     this.homeColocateLabels = { ...options.homeColocateLabels };
+    this.resolvePolicy = options.resolvePolicy;
+    this.supervisorToken = options.supervisorToken;
     if (
       this.homeClaim &&
       (!this.homeColocateNamespace || Object.keys(this.homeColocateLabels).length === 0)
@@ -111,6 +127,9 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     context: AdapterContext,
   ): Promise<ComputerRef> {
     context.signal.throwIfAborted();
+    if ((await this.resolvePolicy?.(context))?.profile === "strict") {
+      throw new Error("the strict sandbox profile is not supported by kubernetes");
+    }
     const podName =
       request.providerKind === "kubernetes" && request.providerRef
         ? request.providerRef
@@ -118,6 +137,9 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     let pod = await this.readPod(podName, context.signal);
     if (pod && pod.metadata?.labels?.[BOT_ID_LABEL] !== request.botId) {
       throw new Error(`Kubernetes pod ${podName} belongs to another bot`);
+    }
+    if (pod?.metadata?.labels?.[RUN_ID_LABEL]) {
+      throw new Error(`Kubernetes pod ${podName} belongs to a strict Run and cannot be reused`);
     }
 
     if (pod?.metadata?.deletionTimestamp) {
@@ -136,16 +158,21 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     let fresh = false;
     if (!pod) {
       try {
-        await (await this.clients()).core.createNamespacedPod({
-          namespace: this.namespace,
-          body: this.pod(podName, request.botId),
-        });
+        await this.request(context.signal, (core, options) =>
+          core.createNamespacedPod(
+            { namespace: this.namespace, body: this.pod(podName, request.botId) },
+            options,
+          ),
+        );
         fresh = true;
       } catch (error) {
         if (!isApiStatus(error, 409)) throw error;
         const existing = await this.readPod(podName, context.signal);
         if (existing?.metadata?.labels?.[BOT_ID_LABEL] !== request.botId) {
           throw new Error(`Kubernetes pod ${podName} belongs to another bot`);
+        }
+        if (existing.metadata?.labels?.[RUN_ID_LABEL]) {
+          throw new Error(`Kubernetes pod ${podName} belongs to a strict Run and cannot be reused`);
         }
       }
     }
@@ -154,9 +181,6 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       await this.waitForReady(podName, context.signal);
     } catch (error) {
       if (fresh) {
-        // Not recorded for a later delete: the pod carries its bot's fixed name, so that bot's
-        // next start reuses or deletes it, and a late delete by name could take the pod that
-        // start is reusing.
         await deleteUnreferencedMachine(
           undefined,
           { provider: "kubernetes", machineId: podName },
@@ -172,6 +196,126 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       providerRef: podName,
       fresh,
     };
+  }
+
+  async inspectPolicy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    policy: SandboxPolicy,
+  ): Promise<SandboxPolicyEvidence> {
+    if (computer.kind !== "kubernetes") throw new Error("not a Kubernetes computer");
+    if (!context.runId) throw new Error("Kubernetes sandbox policy evidence requires a run id");
+    const pod = await this.readPod(this.podId(computer), context.signal);
+    if (!pod) throw sandboxNotFoundError(`Kubernetes pod ${this.podId(computer)} is gone`);
+    if (pod.metadata?.labels?.[BOT_ID_LABEL] !== computer.botId)
+      throw new Error(`Kubernetes pod ${this.podId(computer)} belongs to another bot`);
+    const container = pod.spec?.containers?.find((entry) => entry.name === CONTAINER_NAME);
+    const security = container?.securityContext;
+    return unprovenSandboxPolicyEvidence(
+      policy,
+      "kubernetes",
+      {
+        phase: pod.status?.phase ?? "unknown",
+        owner: computer.botId,
+        automountServiceAccountToken: pod.spec?.automountServiceAccountToken === true,
+        enableServiceLinks: pod.spec?.enableServiceLinks === true,
+        allowPrivilegeEscalation: security?.allowPrivilegeEscalation === true,
+        capabilitiesDropped: security?.capabilities?.drop?.includes("ALL") === true,
+        seccompProfile: security?.seccompProfile?.type ?? "unset",
+        readOnlyRootFilesystem: security?.readOnlyRootFilesystem === true,
+        cpuLimit: container?.resources?.limits?.cpu ?? "unset",
+        memoryLimit: container?.resources?.limits?.memory ?? "unset",
+        diskLimit: container?.resources?.limits?.["ephemeral-storage"] ?? "unset",
+        homeMounted: podMountsHome(pod, computer.botId, this.homeClaim),
+        networkPolicy: "unproven",
+        runLabel: pod.metadata?.labels?.[RUN_ID_LABEL] ?? "absent",
+        credentialBroker: false,
+      },
+      context.runId,
+    );
+  }
+
+  private secretBrokerToken(botId: string) {
+    return createHmac("sha256", this.supervisorToken!)
+      .update(`ella-secret-broker:${botId}`)
+      .digest("base64url");
+  }
+
+  secretBrokerEnvironment(computer: ComputerRef) {
+    if (!this.supervisorToken)
+      throw new Error("This Kubernetes sandbox has no credential broker token.");
+    return {
+      ELLA_SECRET_BROKER_TOKEN: this.secretBrokerToken(computer.botId),
+      ELLA_SECRET_BROKER_URL: "http://127.0.0.1:7070/v1/secrets",
+    };
+  }
+
+  async redeemSecret(computer: ComputerRef, request: unknown, context: AdapterContext) {
+    const environment = this.secretBrokerEnvironment(computer);
+    const answer = await this.runJson(
+      computer,
+      [
+        "curl",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--request",
+        "POST",
+        "--header",
+        `Authorization: Bearer ${environment.ELLA_SECRET_BROKER_TOKEN}`,
+        "--header",
+        "Content-Type: application/json",
+        "--data-binary",
+        "@-",
+        environment.ELLA_SECRET_BROKER_URL,
+      ],
+      JSON.stringify(request),
+      context,
+    );
+    return JSON.parse(answer) as unknown;
+  }
+
+  private async deleteNetworkPolicy(
+    podName: string,
+    signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  ) {
+    const networking = (await this.clients()).networking;
+    if (!networking) return;
+    try {
+      await this.apiRequest(signal, (clients, options) =>
+        clients.networking!.deleteNamespacedNetworkPolicy(
+          { name: networkPolicyName(podName), namespace: this.namespace },
+          options,
+        ),
+      );
+    } catch (error) {
+      if (!isApiStatus(error, 404)) throw error;
+    }
+  }
+
+  private async runJson(
+    computer: ComputerRef,
+    command: string[],
+    input: string | undefined,
+    context: AdapterContext,
+  ): Promise<string> {
+    let stdout = "";
+    let stderr = "";
+    let code: number | undefined;
+    for await (const event of this.execRaw(
+      computer,
+      command,
+      context.signal,
+      10_000,
+      input === undefined ? undefined : Readable.from([Buffer.from(input)]),
+    )) {
+      if (event.type === "stdout") stdout += event.data;
+      else if (event.type === "stderr") stderr += event.data;
+      else if (event.type === "exit") code = event.code;
+    }
+    if (code !== 0)
+      throw new Error(`Kubernetes command failed: ${stderr.trim() || `exit ${code}`}`);
+    return stdout;
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
@@ -215,12 +359,23 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     return sandboxGone(this.podId(computer), error);
   }
 
-  async stop(computer: ComputerRef, _context: AdapterContext): Promise<void> {
-    await this.deletePod(this.podId(computer));
+  async stop(computer: ComputerRef, context: AdapterContext): Promise<void> {
+    await this.deleteComputer(computer, context);
   }
 
-  async destroy(computer: ComputerRef, _context: AdapterContext): Promise<void> {
-    await this.deletePod(this.podId(computer));
+  async destroy(computer: ComputerRef, context: AdapterContext): Promise<void> {
+    await this.deleteComputer(computer, context);
+  }
+
+  private async deleteComputer(computer: ComputerRef, _context: AdapterContext) {
+    const name = this.podId(computer);
+    // Confirm ownership even after the caller cancels; deletion uses its own deadline too.
+    const pod = await this.readPod(name, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+    if (pod && pod.metadata?.labels?.[BOT_ID_LABEL] !== computer.botId) {
+      throw new Error(`Kubernetes pod ${name} belongs to another bot`);
+    }
+    await this.deletePod(name);
+    if (pod?.metadata?.labels?.[RUN_ID_LABEL]) await this.deleteNetworkPolicy(name);
   }
 
   private async clients(): Promise<KubernetesSandboxSdk> {
@@ -231,6 +386,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     config.loadFromDefault();
     this.clientsValue = {
       core: config.makeApiClient(kubernetes.CoreV1Api),
+      networking: config.makeApiClient(kubernetes.NetworkingV1Api),
       exec: new kubernetes.Exec(config),
     };
     return this.clientsValue;
@@ -332,15 +488,22 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     }
   }
 
-  private async request<T>(
+  private request<T>(
     signal: AbortSignal,
     call: (core: KubernetesSandboxSdk["core"], options: ConfigurationOptions) => Promise<T>,
+  ): Promise<T> {
+    return this.apiRequest(signal, (clients, options) => call(clients.core, options));
+  }
+
+  private async apiRequest<T>(
+    signal: AbortSignal,
+    call: (clients: KubernetesSandboxSdk, options: ConfigurationOptions) => Promise<T>,
   ): Promise<T> {
     signal.throwIfAborted();
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
     const request = Promise.all([loadKubernetes(), this.clients()]).then(
       ([{ Observable }, clients]) =>
-        call(clients.core, {
+        call(clients, {
           middlewareMergeStrategy: "append",
           middleware: [
             {
@@ -489,6 +652,10 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   }
 }
 
+function networkPolicyName(podName: string) {
+  return `${podName}-egress`;
+}
+
 /** A socket reports failure with an event whose fields are not enumerable, so it logs as `{}`. */
 function execSocketError(event: unknown): unknown {
   const { error, message } = event as { error?: unknown; message?: string };
@@ -503,14 +670,19 @@ function loadKubernetes(): Promise<typeof KubernetesClient> {
   return kubernetesModule;
 }
 
+function normalizedBotName(botId: string): string {
+  return (
+    botId
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9-]+/g, "-")
+      .replaceAll(/^-+|-+$/g, "")
+      .slice(0, 20) || "bot"
+  );
+}
+
 function podNameForBot(botId: string): string {
-  const normalized = botId
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9-]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "")
-    .slice(0, 40);
   const hash = createHash("sha256").update(botId).digest("hex").slice(0, 12);
-  return `ella-${normalized || "bot"}-${hash}`;
+  return `ella-${normalizedBotName(botId)}-${hash}`;
 }
 
 /** The data directory holds `homes/<bot id>`; a bot id must name exactly one folder. */

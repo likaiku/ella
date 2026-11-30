@@ -307,6 +307,7 @@ async function commitAnswerRunInput(
     approvalBotId: string | null;
     approvalToolName: string | null;
     approvalManifestVersion: number | null;
+    approvalManifestDigest: string | null;
     approvalRequestedToolName: string | null;
     approvalRequestedManifestVersion: number | null;
     approvalRequestHash: string | null;
@@ -367,6 +368,7 @@ async function commitAnswerRunInput(
         approvalEffect.approvalBotId !== run.botId ||
         !approvalEffect.approvalToolName ||
         approvalEffect.approvalManifestVersion === null ||
+        !approvalEffect.approvalManifestDigest ||
         !approvalEffect.approvalRequestedToolName ||
         approvalEffect.approvalRequestedManifestVersion === null ||
         !approvalEffect.approvalRequestHash ||
@@ -478,6 +480,7 @@ async function commitAnswerRunInput(
         runId: input.runId,
         toolName: approvalEffect!.approvalToolName!,
         manifestVersion: approvalEffect!.approvalManifestVersion!,
+        manifestDigest: approvalEffect!.approvalManifestDigest!,
         requestedToolName: approvalEffect!.approvalRequestedToolName!,
         requestedManifestVersion: approvalEffect!.approvalRequestedManifestVersion!,
         destination: approvalEffect!.approvalDestination!,
@@ -533,6 +536,7 @@ async function commitAnswerRunInput(
         requestHash: approvedRequestHash,
         destination: approvalEffect!.approvalDestination,
         manifestVersion: approvalEffect!.approvalManifestVersion,
+        manifestDigest: approvalEffect!.approvalManifestDigest,
         edited: approvedRequest !== undefined,
         ...(approvalAnswer === "always" ? { remember: true } : {}),
       },

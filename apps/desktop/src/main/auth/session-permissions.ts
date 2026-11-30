@@ -34,13 +34,14 @@ export function installSessionPermissions(
     }
 
     if (permission === "media") {
-      // Dictation needs only the microphone. OS consent still applies after this grant.
+      // Dictation and voice calls need the microphone; video calls also need the camera.
+      // OS consent still applies after this grant.
       callback(
         "securityOrigin" in details &&
           httpOrigin(details.securityOrigin) === app.origin &&
           "mediaTypes" in details &&
           (details.mediaTypes?.length ?? 0) > 0 &&
-          details.mediaTypes?.every((type) => type === "audio") === true,
+          details.mediaTypes?.every((type) => type === "audio" || type === "video") === true,
       );
       return;
     }
@@ -71,7 +72,8 @@ export function installSessionPermissions(
       return false;
     }
 
-    if (permission === "media") return details.mediaType === "audio";
+    if (permission === "media")
+      return details.mediaType === "audio" || details.mediaType === "video";
     return permission === "notifications" || permission === "clipboard-sanitized-write";
   });
 }

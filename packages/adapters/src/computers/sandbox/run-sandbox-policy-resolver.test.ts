@@ -1,8 +1,8 @@
 import type { AdapterContext } from "@ella/adapter-kit";
 import type { PrismaClient } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
-import { createRunSandboxPolicyResolver } from "./run-sandbox-policy-resolver.js";
 import { resolveRunSandboxPolicy } from "./run-sandbox-policy.js";
+import { createRunSandboxPolicyResolver } from "./run-sandbox-policy-resolver.js";
 
 const context: AdapterContext = {
   operationId: "op",
@@ -18,7 +18,6 @@ function fakeClient(run: unknown) {
     run: {
       findFirst: vi.fn(async () => run),
       updateMany: vi.fn(async () => ({ count: 1 })),
-      findUnique: vi.fn(async () => ({ sandboxPolicySnapshot: null })),
     },
   } as unknown as PrismaClient;
 }
@@ -41,20 +40,20 @@ describe("createRunSandboxPolicyResolver", () => {
     expect(prisma.run.updateMany).not.toHaveBeenCalled();
   });
 
-  it("freezes the standard profile on first use when no snapshot exists", async () => {
+  it("refuses to manufacture a standard profile when the Run has no snapshot", async () => {
     const prisma = fakeClient(storedRun);
-    const policy = await createRunSandboxPolicyResolver(prisma, "kubernetes")(context);
-    expect(policy).toMatchObject({ profile: "standard", providerKind: "docker" });
-    expect(prisma.run.updateMany).toHaveBeenCalledWith({
-      where: { id: "run", sandboxPolicySnapshot: { equals: expect.anything() } },
-      data: { sandboxPolicySnapshot: expect.objectContaining({ providerKind: "docker" }) },
-    });
+    await expect(
+      createRunSandboxPolicyResolver(prisma, "kubernetes")(context),
+    ).rejects.toMatchObject({ reason: "policy_missing" });
+    expect(prisma.run.updateMany).not.toHaveBeenCalled();
   });
 
-  it("uses the deployment provider when the bot has no computer", async () => {
+  it("does not use the deployment provider to replace a missing snapshot", async () => {
     const prisma = fakeClient({ ...storedRun, bot: { computer: null } });
-    const policy = await createRunSandboxPolicyResolver(prisma, "kubernetes")(context);
-    expect(policy?.providerKind).toBe("kubernetes");
+    await expect(
+      createRunSandboxPolicyResolver(prisma, "kubernetes")(context),
+    ).rejects.toMatchObject({ reason: "policy_missing" });
+    expect(prisma.run.updateMany).not.toHaveBeenCalled();
   });
 
   it("refuses a Run outside the caller's Space", async () => {
@@ -62,14 +61,6 @@ describe("createRunSandboxPolicyResolver", () => {
     await expect(createRunSandboxPolicyResolver(prisma, "docker")(context)).rejects.toMatchObject({
       reason: "run_not_found",
     });
-  });
-
-  it("returns nothing when the Run was deleted before a policy could be frozen", async () => {
-    const prisma = fakeClient(storedRun);
-    vi.mocked(prisma.run.updateMany).mockResolvedValue({ count: 0 } as never);
-    await expect(
-      createRunSandboxPolicyResolver(prisma, "docker")(context),
-    ).resolves.toBeUndefined();
   });
 
   it("reads a Run's frozen policy once per process", async () => {

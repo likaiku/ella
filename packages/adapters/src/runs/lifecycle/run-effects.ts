@@ -16,7 +16,6 @@ import {
   catalogIdForRoute,
   claimApprovedEffect,
   claimIntendedEffect,
-  completeExternalEffect,
   parseCatalogApprovalTarget,
 } from "../../approvals/approval-effect.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
@@ -293,6 +292,7 @@ export async function recordEffect(
               approvalBotId: approvalBinding.botId,
               approvalToolName: approvalBinding.toolName,
               approvalManifestVersion: approvalBinding.manifestVersion,
+              approvalManifestDigest: approvalBinding.manifestDigest,
               approvalRequestedToolName: approvalBinding.requestedToolName,
               approvalRequestedManifestVersion: approvalBinding.requestedManifestVersion,
               approvalRequestHash: approvalBinding.requestHash,
@@ -370,6 +370,19 @@ export async function completeEffect(
   /** Joins the completion: a record that must commit with the settled effect. */
   settled?: (tx: Prisma.TransactionClient) => Promise<void>,
 ) {
+  return settleEffect(deps, effectId, expectedStatus, result, "completed", settled);
+}
+
+/** The compare-and-set terminal transition shared by completion, uncertainty and cancellation. */
+export async function settleEffect(
+  deps: ExecutorDeps,
+  effectId: string,
+  expectedStatus: "intended" | "executing" | "approved",
+  result: unknown,
+  status: "completed" | "uncertain" | "cancelled",
+  /** Joins the terminal transition: a record that must commit with the settled effect. */
+  settled?: (tx: Prisma.TransactionClient) => Promise<void>,
+) {
   const storedResult =
     result &&
     typeof result === "object" &&
@@ -378,16 +391,20 @@ export async function completeEffect(
       ? (result as { details: unknown }).details
       : result;
   if (!settled)
-    return completeExternalEffect(deps.prisma, effectId, expectedStatus, storedResult as never);
+    return deps.prisma.externalEffect
+      .updateMany({
+        where: { id: effectId, status: expectedStatus },
+        data: { status, result: storedResult as never },
+      })
+      .then(({ count }) => count === 1);
   return deps.prisma.$transaction(async (tx) => {
-    const completed = await completeExternalEffect(
-      tx,
-      effectId,
-      expectedStatus,
-      storedResult as never,
-    );
-    if (completed) await settled(tx);
-    return completed;
+    const settledEffect = await tx.externalEffect.updateMany({
+      where: { id: effectId, status: expectedStatus },
+      data: { status, result: storedResult as never },
+    });
+    if (settledEffect.count !== 1) return false;
+    await settled(tx);
+    return true;
   });
 }
 

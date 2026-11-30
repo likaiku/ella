@@ -1,10 +1,9 @@
 import { cn } from "@ella/ui-web/lib/utils";
 import { CheckIcon } from "lucide-react";
-import { useReducedMotion } from "motion/react";
 import * as React from "react";
 import { BeuiButton } from "../../beui/button.js";
 import { EASE_OUT } from "../../beui/ease.js";
-import { beuiMotion } from "../../beui/motion.js";
+import { beuiMotion, useReducedMotion } from "../../beui/motion.js";
 import { TextShimmer } from "../../beui/text-shimmer.js";
 
 type StepperStatus = "complete" | "current" | "upcoming";

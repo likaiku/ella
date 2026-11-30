@@ -1,13 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import type { AdapterContext, ComputerRef, ProcessEvent } from "@ella/adapter-kit";
+import type { AdapterContext, ComputerRef, ProcessEvent, SandboxPolicy } from "@ella/adapter-kit";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   assertSandboxReadLimit,
   assertSandboxWorkspaceContract,
   provisionPrepared,
 } from "../../../computers/sandbox/sandbox-test-support.js";
+import { appleContainerComputer } from "./apple-container-computer.js";
 import { AppleContainerSandboxProvider, localVmFirewall } from "./apple-container-sandbox.js";
 import { fakeCli, removeFakeClis } from "./apple-container-sandbox.test-support.js";
 
@@ -39,6 +40,78 @@ async function collect(events: AsyncIterable<ProcessEvent>) {
 }
 
 describe("AppleContainerSandboxProvider", () => {
+  it("does not claim strict support and refuses a strict Run before creating a VM", async () => {
+    expect(appleContainerComputer.capabilities.sandboxPolicy).toMatchObject({
+      profiles: ["standard"],
+      isolation: "run",
+      fileRoots: false,
+      networkEgressBoundary: false,
+      resourceLimits: false,
+      executionIdentity: false,
+      mountDenylist: false,
+      credentialBroker: false,
+    });
+    const fake = fakeCli();
+    const provider = new AppleContainerSandboxProvider({
+      cli: fake.cli,
+      resolvePolicy: async () => ({ profile: "strict" }) as SandboxPolicy,
+    });
+    await expect(
+      provider.provision({ botId: "bot-a", homePath: "/unused" }, { ...context, runId: "run-1" }),
+    ).rejects.toThrow(/strict/i);
+    expect(fake.calls()).toEqual([]);
+  });
+
+  it("reports inspected VM settings without claiming a strict egress allowlist", async () => {
+    const { provider, calls } = fakeCli({ "ella-1": { botId: "bot-a" } });
+    const policy = { profile: "strict", providerKind: "local-vm" } as never;
+    await expect(
+      provider.inspectPolicy(ref("ella-1"), { ...context, runId: "run-1" }, policy),
+    ).resolves.toMatchObject({
+      providerKind: "local-vm",
+      unsupported: expect.arrayContaining([
+        "runScoped",
+        "fileRoots",
+        "networkEgressBoundary",
+        "resourceLimits",
+        "credentialBroker",
+      ]),
+      boundaries: { networkEgressBoundary: false, credentialBroker: false },
+      observed: { state: "running", owner: "bot-a" },
+    });
+    expect(calls().some((call) => call.argv[0] === "inspect")).toBe(true);
+  });
+
+  it("rejects evidence without the run id required by its contract", async () => {
+    const { provider } = fakeCli({ "ella-1": { botId: "bot-a" } });
+    const policy = { profile: "strict", providerKind: "local-vm" } as never;
+    await expect(provider.inspectPolicy(ref("ella-1"), context, policy)).rejects.toThrow(
+      /requires a run id/i,
+    );
+  });
+
+  it("reports a failed VM removal instead of claiming cleanup succeeded", async () => {
+    const fake = fakeCli({ "ella-1": { botId: "bot-a" } }, false, {}, true);
+    await expect(fake.provider.stop(ref("ella-1"))).rejects.toThrow(/remove failed/);
+    expect(Object.keys(fake.vms())).toEqual(["ella-1"]);
+  });
+
+  it("does not replace a stopped VM when its cleanup fails", async () => {
+    const fake = fakeCli({ "ella-old": { botId: "bot-a", state: "stopped" } }, false, {}, true);
+    await expect(
+      fake.provider.provision(
+        {
+          botId: "bot-a",
+          homePath: "/unused",
+          providerKind: "local-vm",
+          providerRef: "ella-old",
+        },
+        context,
+      ),
+    ).rejects.toThrow(/remove failed/);
+    expect(fake.calls().some((call) => call.argv[0] === "run")).toBe(false);
+  });
+
   it("starts the image command as the image user without privilege escalation", () => {
     const args = new AppleContainerSandboxProvider({ computerImage: "computer:test" }).runArgs(
       "ella-1",

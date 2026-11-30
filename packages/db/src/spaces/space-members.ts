@@ -14,6 +14,7 @@ import type { RunTeardownTarget } from "./groups.js";
 import { snapshotRunTeardownTargets } from "./groups.js";
 import {
   invitationEmailAllowance,
+  lockOrganizationMembers,
   normalizeEmail,
   OrganizationAdminRequiredError,
   organizationRole,
@@ -211,13 +212,14 @@ export async function addSpaceMember(
     if (!space || space.deletingAt) throw new SpaceNotFoundError();
     // Locked, so a removal from the organization either finishes first or waits for this. Both
     // people must still be full members: an owner whose removal is finishing adds nobody.
-    const rows = await tx.$queryRaw<Array<{ userId: string; role: string }>>`
-      SELECT "userId", role FROM "member"
-      WHERE "organizationId" = ${space.organizationId}
-        AND "userId" IN (${input.memberUserId}, ${input.userId})
-      ORDER BY "userId"
-      FOR UPDATE
-    `;
+    await lockOrganizationMembers(tx, space.organizationId);
+    const rows = await tx.member.findMany({
+      where: {
+        organizationId: space.organizationId,
+        userId: { in: [input.memberUserId, input.userId] },
+      },
+      select: { userId: true, role: true },
+    });
     const full = (userId: string) =>
       rows.some((row) => row.userId === userId && row.role !== GUEST_ROLE);
     if (!full(input.userId)) throw new SpaceOwnerRequiredError();
@@ -392,64 +394,67 @@ export async function acceptSpaceInvite(
   prisma: PrismaClient,
   input: { token: string; userId: string },
 ): Promise<{ spaceId: string; organizationId: string; joined: boolean }> {
-  return withTransactionRetry(() =>
-    prisma.$transaction(
-      async (tx) => {
-        const { invite, alreadyMember } = await findInvite(tx, input.token, input.userId);
-        const result = { spaceId: invite.spaceId, organizationId: invite.space.organizationId };
-        if (alreadyMember) return { ...result, joined: false };
-        await lockSpaceDeletion(tx, invite.spaceId);
-        const now = new Date();
-        const claimed = await tx.spaceInvite.updateMany({
-          where: { id: invite.id, acceptedAt: null, expiresAt: { gt: now } },
-          data: { acceptedAt: now, acceptedByUserId: input.userId },
-        });
-        const space = await tx.space.findUnique({
-          where: { id: invite.spaceId },
-          select: { deletingAt: true },
-        });
-        if (claimed.count !== 1 || !space || space.deletingAt) throw new SpaceInviteNotFoundError();
+  return runAsSystem("accept a Space invitation before the invitee belongs to it", () =>
+    withTransactionRetry(() =>
+      prisma.$transaction(
+        async (tx) => {
+          const { invite, alreadyMember } = await findInvite(tx, input.token, input.userId);
+          const result = { spaceId: invite.spaceId, organizationId: invite.space.organizationId };
+          if (alreadyMember) return { ...result, joined: false };
+          await lockSpaceDeletion(tx, invite.spaceId);
+          const now = new Date();
+          const claimed = await tx.spaceInvite.updateMany({
+            where: { id: invite.id, acceptedAt: null, expiresAt: { gt: now } },
+            data: { acceptedAt: now, acceptedByUserId: input.userId },
+          });
+          const space = await tx.space.findUnique({
+            where: { id: invite.spaceId },
+            select: { deletingAt: true },
+          });
+          if (claimed.count !== 1 || !space || space.deletingAt)
+            throw new SpaceInviteNotFoundError();
 
-        const organizationId = invite.space.organizationId;
-        const existing = await tx.member.findUnique({
-          where: { organizationId_userId: { organizationId, userId: input.userId } },
-          select: { id: true },
-        });
-        if (!existing) {
-          const memberId = randomUUID();
-          await tx.member.create({
-            data: {
-              id: memberId,
+          const organizationId = invite.space.organizationId;
+          const existing = await tx.member.findUnique({
+            where: { organizationId_userId: { organizationId, userId: input.userId } },
+            select: { id: true },
+          });
+          if (!existing) {
+            const memberId = randomUUID();
+            await tx.member.create({
+              data: {
+                id: memberId,
+                organizationId,
+                userId: input.userId,
+                role: GUEST_ROLE,
+                createdAt: now,
+              },
+            });
+            // A database trigger adds every new organization member to its default
+            // Space. An invite opens one Space only, so undo that for any other.
+            if (!invite.space.isDefault) {
+              await tx.spaceMember.deleteMany({
+                where: { id: `default-space-member:${memberId}`, userId: input.userId },
+              });
+            }
+          }
+          await tx.spaceMember.upsert({
+            where: { spaceId_userId: { spaceId: invite.spaceId, userId: input.userId } },
+            create: {
+              id: randomUUID(),
+              spaceId: invite.spaceId,
               organizationId,
               userId: input.userId,
-              role: GUEST_ROLE,
+              role: "member",
               createdAt: now,
             },
+            // An invite into the default Space finds the trigger's row, which copied the org role.
+            update: { role: "member" },
           });
-          // A database trigger adds every new organization member to its default
-          // Space. An invite opens one Space only, so undo that for any other.
-          if (!invite.space.isDefault) {
-            await tx.spaceMember.deleteMany({
-              where: { id: `default-space-member:${memberId}`, userId: input.userId },
-            });
-          }
-        }
-        await tx.spaceMember.upsert({
-          where: { spaceId_userId: { spaceId: invite.spaceId, userId: input.userId } },
-          create: {
-            id: randomUUID(),
-            spaceId: invite.spaceId,
-            organizationId,
-            userId: input.userId,
-            role: "member",
-            createdAt: now,
-          },
-          // An invite into the default Space finds the trigger's row, which copied the org role.
-          update: { role: "member" },
-        });
-        return { ...result, joined: true };
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+          return { ...result, joined: true };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
     ),
   );
 }
@@ -607,28 +612,30 @@ export async function leaveOrganizationSpaces(
   input: { organizationId: string; userId: string; removedBy: string },
   onDeparture: (departure: SpaceDeparture & { spaceId: string }) => Promise<void>,
 ): Promise<Array<SpaceDeparture & { spaceId: string }>> {
-  const memberships = await prisma.spaceMember.findMany({
-    where: { organizationId: input.organizationId, userId: input.userId },
-    select: { spaceId: true },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-  const departures: Array<SpaceDeparture & { spaceId: string }> = [];
-  for (const { spaceId } of memberships) {
-    const departure = await departSpace(prisma, {
-      spaceId,
-      userId: input.userId,
-      handOver: true,
-      fallbackOwnerId: input.removedBy,
-    }).catch((error: unknown) => {
-      // Already gone from it, by leaving or another removal.
-      if (error instanceof SpaceMemberNotFoundError) return null;
-      throw error;
+  return runAsSystem("remove a departing member from every Space in the organization", async () => {
+    const memberships = await prisma.spaceMember.findMany({
+      where: { organizationId: input.organizationId, userId: input.userId },
+      select: { spaceId: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
-    if (!departure) continue;
-    departures.push({ spaceId, ...departure });
-    await onDeparture({ spaceId, ...departure });
-  }
-  return departures;
+    const departures: Array<SpaceDeparture & { spaceId: string }> = [];
+    for (const { spaceId } of memberships) {
+      const departure = await departSpace(prisma, {
+        spaceId,
+        userId: input.userId,
+        handOver: true,
+        fallbackOwnerId: input.removedBy,
+      }).catch((error: unknown) => {
+        // Already gone from it, by leaving or another removal.
+        if (error instanceof SpaceMemberNotFoundError) return null;
+        throw error;
+      });
+      if (!departure) continue;
+      departures.push({ spaceId, ...departure });
+      await onDeparture({ spaceId, ...departure });
+    }
+    return departures;
+  });
 }
 
 /**

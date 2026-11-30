@@ -103,6 +103,7 @@ function approvalBinding(toolName: string) {
     approvalBotId: "bot-1",
     approvalToolName: toolName,
     approvalManifestVersion: 1,
+    approvalManifestDigest: "b".repeat(64),
     approvalRequestedToolName: toolName,
     approvalRequestedManifestVersion: 1,
     approvalRequestHash: "a".repeat(64),
@@ -2442,14 +2443,12 @@ describe("answerRunInput approvals", () => {
       },
       task: { updateMany: vi.fn() },
       externalEffect: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({
-            id: "effect-1",
-            kind: "connector_write",
-            status: "intended",
-            ...(options.bound === false ? {} : approvalBinding("connector_write")),
-          }),
+        findFirst: vi.fn().mockResolvedValue({
+          id: "effect-1",
+          kind: "connector_write",
+          status: "intended",
+          ...(options.bound === false ? {} : approvalBinding("connector_write")),
+        }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
@@ -2478,6 +2477,23 @@ describe("answerRunInput approvals", () => {
 
   it("refuses to approve an effect without a durable request binding", async () => {
     const { tx, answer } = expiringCard({ expired: false, bound: false });
+    await expect(answer("allow")).resolves.toBe(false);
+    expect(tx.externalEffect.update).not.toHaveBeenCalled();
+    expect(tx.run.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses to approve a legacy effect without a manifest digest", async () => {
+    const { tx, answer } = expiringCard({ expired: false });
+    const effect = await tx.externalEffect.findFirst();
+    const { approvalManifestDigest: _digest, ...legacy } = effect as ReturnType<
+      typeof approvalBinding
+    >;
+    vi.mocked(tx.externalEffect.findFirst).mockResolvedValueOnce({
+      id: "effect-1",
+      kind: "connector_write",
+      status: "intended",
+      ...legacy,
+    });
     await expect(answer("allow")).resolves.toBe(false);
     expect(tx.externalEffect.update).not.toHaveBeenCalled();
     expect(tx.run.updateMany).not.toHaveBeenCalled();
@@ -2543,14 +2559,12 @@ describe("answerRunInput approvals", () => {
       },
       task: { updateMany: vi.fn() },
       externalEffect: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({
-            id: "effect-1",
-            kind: "connector_write",
-            status: "intended",
-            ...approvalBinding("connector_write"),
-          }),
+        findFirst: vi.fn().mockResolvedValue({
+          id: "effect-1",
+          kind: "connector_write",
+          status: "intended",
+          ...approvalBinding("connector_write"),
+        }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },

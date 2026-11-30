@@ -555,6 +555,7 @@ export const computerTools: ToolHandlers = {
       keyOutage: "unset",
       credentialsMode: ctx.sandboxPolicy?.credentials.mode,
     });
+    const brokerEnvironment: Record<string, string> = {};
     ctx.computer.checkpoint.markDirty();
     const commandEvent = {
       executionId,
@@ -620,6 +621,21 @@ export const computerTools: ToolHandlers = {
         (sandboxKindCapabilities(computer.kind).nativeShell
           ? await deps.sandbox.environment?.(computer, context)
           : undefined);
+      if (ctx.sandboxPolicy?.credentials.mode === "broker") {
+        if (!deps.secretBroker || !deps.sandbox.redeemSecret)
+          throw new Error("This sandbox cannot redeem credentials under the strict policy.");
+        Object.assign(
+          brokerEnvironment,
+          (await deps.sandbox.secretBrokerEnvironment?.(computer)) ?? {},
+        );
+        if (
+          !brokerEnvironment.ELLA_SECRET_BROKER_TOKEN ||
+          !brokerEnvironment.ELLA_SECRET_BROKER_URL
+        )
+          throw new Error("This sandbox has no credential broker transport.");
+        const handles = await deps.secretBroker.issueAvailable({ scope: run, subject: runId });
+        if (handles.length > 0) brokerEnvironment.ELLA_SECRET_HANDLES = JSON.stringify(handles);
+      }
       // The computer is sent the command with its variables here, so each is a use from then on,
       // recorded once the command answers, fails or runs on. One stopped before this got none.
       const observed = await observeShellCommand(
@@ -642,7 +658,10 @@ export const computerTools: ToolHandlers = {
                 ],
             cwd,
             env:
-              Object.keys(commandEnvironment.env).length > 0 ? commandEnvironment.env : undefined,
+              Object.keys(commandEnvironment.env).length > 0 ||
+              Object.keys(brokerEnvironment).length > 0
+                ? { ...commandEnvironment.env, ...brokerEnvironment }
+                : undefined,
             unsetEnv: commandEnvironment.unsetEnv,
             timeoutMs: sandboxCommandTimeoutMs(),
           },

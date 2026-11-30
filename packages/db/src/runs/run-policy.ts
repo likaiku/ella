@@ -1,5 +1,6 @@
 import type { RunToolPolicySnapshot } from "@ella/adapter-kit";
 import { RunToolPolicySnapshotSchema } from "@ella/adapter-kit";
+import type { ModelRoleSettings } from "@ella/contracts";
 import { approvalModeFromPreference } from "@ella/core";
 import { findAutoReviewPreference, listApprovalRules } from "../bots/approval-settings.js";
 import type { PrismaClient } from "../database/client.js";
@@ -7,13 +8,17 @@ import { Prisma } from "../database/client.js";
 import { JsonColumnMismatchError, readJsonColumn } from "../database/json-column.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import { appliedModelRole } from "../models/model-roles.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
 
 export class RunToolPolicyError extends Error {}
 
 type Scope = { userId: string; spaceId: string };
 type PolicyRow = { table: "runs"; column: "policySnapshot"; id: string };
-
+type ApprovalDefaults = {
+  deployment: ModelRoleSettings;
+  includedApprovalChecker: { provider: string; model: string; included: true } | null;
+};
 type DelegatedPolicyInput = {
   parentRunId: string;
   parentBotId: string;
@@ -74,16 +79,31 @@ export async function resolveRunToolPolicy(
   scope: Scope,
   botId: string,
   capturedAt = new Date(),
+  approvalDefaults?: ApprovalDefaults,
 ): Promise<RunToolPolicySnapshot> {
   return withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
         await lockSpaceSettings(tx, scope);
         const target = await settingsTarget(tx, scope, "confirmations");
-        const [rules, preference] = await Promise.all([
+        const [rules, preference, memberModel] = await Promise.all([
           listApprovalRules(tx, scope, target),
           findAutoReviewPreference(tx, scope, target),
+          approvalDefaults ? appliedModelRole(tx, scope, "approval") : Promise.resolve(null),
         ]);
+        const deployment = approvalDefaults?.deployment;
+        const approvalModel =
+          memberModel && deployment
+            ? {
+                primary: memberModel.primary ?? deployment.primary,
+                backups: memberModel.backups.length ? memberModel.backups : deployment.backups,
+                primarySource: memberModel.primary
+                  ? ("member" as const)
+                  : deployment.primary
+                    ? ("deployment" as const)
+                    : null,
+              }
+            : undefined;
         return RunToolPolicySnapshotSchema.parse({
           policyVersion: 1,
           actorUserId: scope.userId,
@@ -99,6 +119,10 @@ export async function resolveRunToolPolicy(
             matchValue: rule.matchValue,
             createdAt: rule.createdAt.toISOString(),
           })),
+          ...(approvalModel ? { approvalModel } : {}),
+          ...(approvalDefaults?.includedApprovalChecker
+            ? { includedApprovalChecker: approvalDefaults.includedApprovalChecker }
+            : {}),
           capturedAt: capturedAt.toISOString(),
         });
       },

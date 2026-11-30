@@ -93,7 +93,23 @@ describe("sandbox kind capabilities", () => {
   });
 
   it.each(knownSandboxKinds)("%s declares the pinned values", (kind) => {
-    expect(sandboxKindCapabilities(kind)).toEqual(capabilities(EXPECTED[kind]));
+    const { sandboxPolicy: _sandboxPolicy, ...declared } = sandboxKindCapabilities(kind);
+    expect(declared).toEqual(capabilities(EXPECTED[kind]));
+  });
+
+  it("pins Docker's strict policy capability", () => {
+    expect(sandboxKindCapabilities("docker").sandboxPolicy).toEqual({
+      contractVersion: 1,
+      profiles: ["standard", "strict"],
+      isolation: "run",
+      fileRoots: true,
+      networkEgressBoundary: true,
+      resourceLimits: true,
+      executionIdentity: true,
+      mountDenylist: true,
+      credentialBroker: true,
+      providerCapabilityVersion: 2,
+    });
   });
 
   it.each(["unknown", "", null, undefined])("reads undeclared kind %j as before", (kind) => {

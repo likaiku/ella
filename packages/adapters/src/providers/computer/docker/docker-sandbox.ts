@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import type {
   AdapterContext,
   CommandRequest,
@@ -11,6 +12,8 @@ import type {
   PageBrowserResult,
   PortableFile,
   ProcessEvent,
+  SandboxPolicy,
+  SandboxPolicyEvidence,
   SandboxProvider,
   ScreenRequest,
   ScreenSession,
@@ -30,6 +33,13 @@ import { cancelResponseBody, ResponseTooLargeError, requestDeadline } from "@ell
 import { boundedSandboxCommandTimeoutMs } from "@ella/core/node/sandbox-command";
 import { resolveSupervisorToken } from "@ella/core/node/secrets-guard";
 import { outgoingCorrelationHeaders } from "@ella/logging";
+import { bestEffort } from "@ella/logging/best-effort";
+import {
+  dockerPolicyEvidence,
+  strictEvidenceMatches,
+} from "../../../computers/sandbox/docker-policy-evidence.js";
+import { sandboxEgressToken } from "../../../computers/sandbox/egress-proxy.js";
+import type { RunSandboxPolicyResolver } from "../../../computers/sandbox/run-sandbox-policy-resolver.js";
 import { sandboxCommandArgv } from "../../../computers/sandbox/sandbox-command-environment.js";
 import {
   isSandboxGoneError,
@@ -45,6 +55,8 @@ import {
 } from "../../../computers/screens/computer-support.js";
 import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
 import { readBodyCapped, withAbort } from "../../../web/web-ssrf.js";
+
+export { strictEvidenceMatches } from "../../../computers/sandbox/docker-policy-evidence.js";
 
 export const MAX_SANDBOX_ERROR_RESPONSE_BYTES = 8 * 1024;
 export const MAX_SANDBOX_SUCCESS_RESPONSE_BYTES = 16 * 1024 * 1024;
@@ -116,6 +128,12 @@ function sandboxGoneError(computer: ComputerRef): Error {
   return sandboxNotFoundError(`sandbox ${computer.id} is not running`);
 }
 
+const STRICT_BROKER_ENV = new Set([
+  "ELLA_SECRET_BROKER_TOKEN",
+  "ELLA_SECRET_BROKER_URL",
+  "ELLA_SECRET_HANDLES",
+]);
+
 export class DockerSandboxProvider implements SandboxProvider {
   private readonly supervisorToken: string;
   /**
@@ -130,8 +148,16 @@ export class DockerSandboxProvider implements SandboxProvider {
   constructor(
     private readonly supervisorUrl: string,
     supervisorToken?: string,
+    private readonly egressProxyUrl?: string,
+    private readonly resolvePolicy?: RunSandboxPolicyResolver,
+    private readonly egressCaCertificate?: string,
   ) {
     this.supervisorToken = supervisorToken ?? resolveSupervisorToken(process.env);
+  }
+
+  private async strictPolicy(context: AdapterContext): Promise<SandboxPolicy | undefined> {
+    const policy = await this.resolvePolicy?.(context);
+    return policy?.profile === "strict" ? policy : undefined;
   }
 
   describe() {
@@ -166,10 +192,69 @@ export class DockerSandboxProvider implements SandboxProvider {
     };
   }
 
+  private secretBrokerToken(botId: string) {
+    return createHmac("sha256", this.supervisorToken)
+      .update(`ella-secret-broker:${botId}`)
+      .digest("base64url");
+  }
+
+  secretBrokerEnvironment(computer: ComputerRef) {
+    return {
+      ELLA_SECRET_BROKER_TOKEN: this.secretBrokerToken(computer.botId),
+      ELLA_SECRET_BROKER_URL: "http://127.0.0.1:7070/v1/secrets",
+    };
+  }
+
+  async redeemSecret(computer: ComputerRef, request: unknown, context: AdapterContext) {
+    const response = await fetch(
+      this.url(`/secret-broker/bots/${encodeURIComponent(computer.botId)}/requests`),
+      {
+        method: "POST",
+        headers: {
+          ...this.headers(context, computer.botId),
+          authorization: `Bearer ${this.secretBrokerToken(computer.botId)}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(request),
+        redirect: "error",
+        signal: context.signal,
+      },
+    );
+    return readSandboxJson<unknown>(response, context.signal);
+  }
+
+  async inspectPolicy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    policy: SandboxPolicy,
+  ): Promise<SandboxPolicyEvidence> {
+    if (computer.kind !== "docker" || !context.runId) {
+      throw new Error("strict Docker inspection requires a Docker computer and Run identity");
+    }
+    const response = await fetch(this.url(`/computers/${computer.id}`), {
+      headers: this.headers(context, computer.botId),
+      signal: context.signal,
+      redirect: "error",
+    });
+    if (!response.ok) {
+      cancelResponseBody(response);
+      throw new Error(`strict Docker inspection failed: ${response.status}`);
+    }
+    const body = await readSandboxJson<{ enforcement?: unknown }>(response, context.signal);
+    return dockerPolicyEvidence(body.enforcement, policy, context.runId);
+  }
+
   async provision(
     request: { botId: string; homePath: string; timezone?: string; language?: string },
     context: AdapterContext,
   ): Promise<ComputerRef> {
+    const policy = this.resolvePolicy ? await this.strictPolicy(context) : undefined;
+    const runId = context.runId;
+    if (policy && !runId) throw new Error("strict Docker computers require a Run identity");
+    if (policy && !this.egressProxyUrl)
+      throw new Error("strict Docker computers require an authenticated egress proxy");
+    if (policy && !this.egressCaCertificate)
+      throw new Error("strict Docker computers require the egress proxy CA certificate");
     const res = await fetch(this.url("/computers"), {
       method: "POST",
       headers: { ...this.headers(context, request.botId), "content-type": "application/json" },
@@ -179,6 +264,20 @@ export class DockerSandboxProvider implements SandboxProvider {
         spaceId: context.spaceId,
         timezone: request.timezone,
         language: request.language,
+        ...(policy
+          ? {
+              policy,
+              runId,
+              egressCaCertificate: this.egressCaCertificate,
+              egressProxyUrl: append(
+                this.egressProxyUrl!,
+                "run",
+                runId!,
+                "token",
+                sandboxEgressToken(this.supervisorToken, context.runId!),
+              ),
+            }
+          : {}),
       }),
       signal: context.signal,
     });
@@ -195,7 +294,7 @@ export class DockerSandboxProvider implements SandboxProvider {
       res,
       context.signal,
     );
-    return {
+    const computer: ComputerRef = {
       id: body.id,
       botId: request.botId,
       kind: "docker",
@@ -203,6 +302,36 @@ export class DockerSandboxProvider implements SandboxProvider {
       fresh: body.resumed !== true,
       ...(body.started === true ? { started: true } : {}),
     };
+    if (policy) {
+      if (body.resumed === true) {
+        await bestEffort(
+          "destroy a resumed strict Docker computer",
+          this.destroy(computer, context),
+        );
+        throw new Error("strict Docker Runs require a fresh computer");
+      }
+      const inspection = await fetch(this.url(`/computers/${computer.id}`), {
+        headers: this.headers(context, request.botId),
+        signal: context.signal,
+      });
+      if (!inspection.ok) {
+        cancelResponseBody(inspection);
+        await bestEffort(
+          "destroy an unverifiable strict Docker computer",
+          this.destroy(computer, context),
+        );
+        throw new Error("strict Docker computer could not be verified");
+      }
+      const evidence = await readSandboxJson<{ enforcement?: unknown }>(inspection, context.signal);
+      if (!strictEvidenceMatches(evidence.enforcement, policy, runId!, this.egressCaCertificate)) {
+        await bestEffort(
+          "destroy a strict Docker computer that failed verification",
+          this.destroy(computer, context),
+        );
+        throw new Error("strict Docker computer failed enforcement verification");
+      }
+    }
+    return computer;
   }
 
   /** A command the computer never finished answering, unless the caller stopped waiting itself. */
@@ -236,7 +365,7 @@ export class DockerSandboxProvider implements SandboxProvider {
       });
       this.healthChecks.set(computer.id, check);
       // The check can fail after every caller has stopped waiting.
-      void check.catch(() => undefined);
+      void bestEffort("finish the Docker computer health check", check);
     }
     await withAbort(check, context.signal);
   }
@@ -287,6 +416,9 @@ export class DockerSandboxProvider implements SandboxProvider {
     context: AdapterContext,
   ): AsyncIterable<ProcessEvent> {
     const timeoutMs = boundedSandboxCommandTimeoutMs(request.timeoutMs);
+    const policy = this.resolvePolicy ? await this.strictPolicy(context) : undefined;
+    if (policy && Object.keys(request.env ?? {}).some((key) => !STRICT_BROKER_ENV.has(key)))
+      throw new Error("strict Docker commands accept only opaque credential broker handles");
     // The supervisor enforces timeoutMs; this only ends a command it never answers for.
     const streamSignal = AbortSignal.any([context.signal, AbortSignal.timeout(timeoutMs + 15_000)]);
     const res = await fetch(this.url(`/computers/${computer.id}/exec`), {
@@ -351,8 +483,9 @@ export class DockerSandboxProvider implements SandboxProvider {
     if (!res.ok) {
       // Only the supervisor's own refusal of a malformed request proves nothing ran.
       if (res.status === 400) {
-        const refused = await readSandboxJson<{ code?: unknown }>(res, context.signal, 4096).catch(
-          () => undefined,
+        const refused = await bestEffort(
+          "read a rejected page-browser response",
+          readSandboxJson<{ code?: unknown }>(res, context.signal, 4096),
         );
         if (refused?.code === INVALID_BROWSER_REQUEST) throw new SandboxRequestRejectedError();
       }
@@ -812,7 +945,7 @@ async function* readNdjsonProcessEvents(
     }
     if (!sawExit) yield { type: "exit", code: 1 };
   } finally {
-    void reader.cancel().catch(() => undefined);
+    void bestEffort("cancel the Docker process response reader", reader.cancel());
     reader.releaseLock();
   }
 }
@@ -849,6 +982,13 @@ function parseProcessLine(line: string): ProcessEvent | undefined {
     return { type: "exit", code: record.code };
   }
   return undefined;
+}
+
+function append(url: string, ...entries: string[]): string {
+  const parsed = new URL(url);
+  for (let index = 0; index < entries.length; index += 2)
+    parsed.searchParams.set(entries[index]!, entries[index + 1]!);
+  return parsed.href;
 }
 
 /** The supervisor refuses a screen with this text when a Team Computer has reached its screen cap. */

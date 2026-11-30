@@ -10,6 +10,7 @@ import {
   sandboxCommandTimedOut,
   sandboxTimeoutCommand,
 } from "./supervisor-logic.js";
+import { containerWorkspaceWriteScript } from "./workspace-files.js";
 
 export async function runContainerCommand(
   container: Docker.Container,
@@ -152,19 +153,19 @@ export async function observeContainer(container: Docker.Container, display = ":
 
 export async function writeContainerFile(
   container: Docker.Container,
-  target: string,
+  relative: string,
   content: Buffer,
   executable = false,
 ) {
-  const script = [
-    "import os, sys",
-    "target = sys.argv[1]",
-    "os.makedirs(os.path.dirname(target), exist_ok=True)",
-    "with open(target, 'wb') as f: f.write(sys.stdin.buffer.read())",
-    `os.chmod(target, ${executable ? "0o700" : "0o600"})`,
-  ].join("\n");
   const exec = await container.exec({
-    Cmd: ["python3", "-c", script, target],
+    Cmd: [
+      "python3",
+      "-c",
+      containerWorkspaceWriteScript,
+      "/home/ella",
+      relative,
+      String(executable),
+    ],
     AttachStdin: true,
     AttachStdout: true,
     AttachStderr: true,

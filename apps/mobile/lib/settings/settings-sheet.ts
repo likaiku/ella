@@ -27,6 +27,8 @@ const settingsScreens = new Set([
   "model-settings",
   "models",
   "organization",
+  "organization-authorization",
+  "organization-integrations",
   "organization-members",
   "plugin",
   "profile",

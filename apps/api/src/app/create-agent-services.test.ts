@@ -27,6 +27,7 @@ describe("createAgentFoundation", () => {
       secrets: {} as SecretStore,
       jobs: { enqueue: async () => undefined, cancel: async () => undefined },
       analytics: undefined,
+      realtime: { subscribe: async () => async () => undefined },
       sandbox,
     });
     expect(foundation.sandbox).toBe(sandbox);
@@ -35,6 +36,41 @@ describe("createAgentFoundation", () => {
     expect(foundation.home).toBeDefined();
     expect(foundation.artifacts).toBeDefined();
     expect(foundation.oauthLogins).toBeDefined();
+  });
+
+  it("shares one authenticated egress listener and leaves standard runs without one", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "ella-agent-foundation-"));
+    roots.push(dataDir);
+    const sandbox = {} as SandboxProvider;
+    const foundation = await createAgentFoundation({
+      env: {
+        dataDir,
+        sandboxProvider: "docker",
+        sandboxSupervisorToken: "test-only-supervisor-secret",
+        sandboxOptions: { sandboxEgressProxyUrl: "http://supervisor.test:0" },
+      } as AppEnv,
+      prisma: {} as PrismaClient,
+      secrets: {} as SecretStore,
+      jobs: { enqueue: async () => undefined, cancel: async () => undefined },
+      analytics: undefined,
+      realtime: { subscribe: async () => async () => undefined },
+      sandbox,
+    });
+    expect(foundation.sandbox).toBe(sandbox);
+    expect(foundation.egressProxy).toBeDefined();
+    expect(new URL(foundation.egressProxy!.url).hostname).toBe("supervisor.test");
+    await foundation.egressProxy!.close();
+
+    const standard = await createAgentFoundation({
+      env: { dataDir, sandboxProvider: "docker", sandboxOptions: {} } as AppEnv,
+      prisma: {} as PrismaClient,
+      secrets: {} as SecretStore,
+      jobs: { enqueue: async () => undefined, cancel: async () => undefined },
+      analytics: undefined,
+      realtime: { subscribe: async () => async () => undefined },
+      sandbox,
+    });
+    expect(standard.egressProxy).toBeUndefined();
   });
 });
 

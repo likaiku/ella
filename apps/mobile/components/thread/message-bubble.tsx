@@ -609,7 +609,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     );
   }
   const attachments = message.blocks.filter(
-    (block) => block.kind === "image" || block.kind === "file",
+    (block): block is Extract<MessageBlock, { kind: "image" | "file" }> =>
+      (block.kind === "image" && block.imageHandling !== "frame") || block.kind === "file",
   );
   const caption = message.blocks
     .flatMap((block) => {

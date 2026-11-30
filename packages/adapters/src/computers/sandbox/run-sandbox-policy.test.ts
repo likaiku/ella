@@ -1,18 +1,18 @@
 import { SandboxPolicyUnsupportedError } from "@ella/adapter-kit";
 import { describe, expect, it } from "vitest";
+import { provesStrictProfile } from "./policy-enforcing-sandbox.js";
 import { resolveRunSandboxPolicy } from "./run-sandbox-policy.js";
 import { knownSandboxKinds, sandboxPolicyCapabilities } from "./sandbox-kind-capabilities.js";
 
 describe("sandboxPolicyCapabilities", () => {
-  it("records only the boundaries Docker proves and never the strict profile", () => {
+  it("records the boundaries enforced by Docker strict computers", () => {
     const capabilities = sandboxPolicyCapabilities("docker");
-    expect(capabilities.profiles).toEqual(["standard"]);
+    expect(capabilities.profiles).toEqual(["standard", "strict"]);
     expect(capabilities).toMatchObject({
-      isolation: "persistent",
-      resourceLimits: true,
-      executionIdentity: true,
-      networkEgressBoundary: false,
-      credentialBroker: false,
+      isolation: "run",
+      providerCapabilityVersion: 2,
+      networkEgressBoundary: true,
+      credentialBroker: true,
     });
   });
 
@@ -25,11 +25,9 @@ describe("sandboxPolicyCapabilities", () => {
     });
   });
 
-  it("keeps every shipped provider on the standard profile until one proves strict", () => {
-    for (const kind of knownSandboxKinds) {
-      const capabilities = sandboxPolicyCapabilities(kind);
-      expect(capabilities.profiles, kind).not.toContain("strict");
-      expect(capabilities.isolation, kind).not.toBe("run");
+  it("does not prove a strict profile on any shipped provider except Docker", () => {
+    for (const kind of knownSandboxKinds.filter((kind) => kind !== "docker")) {
+      expect(provesStrictProfile(sandboxPolicyCapabilities(kind)), kind).toBe(false);
     }
   });
 });
@@ -50,11 +48,23 @@ describe("resolveRunSandboxPolicy", () => {
     expect(policy.credentials.mode).toBe("legacy_env");
   });
 
-  it("fails closed when no provider proves a strict profile", () => {
-    expect(() => resolveRunSandboxPolicy({ providerKind: "docker", profile: "strict" })).toThrow(
-      SandboxPolicyUnsupportedError,
-    );
+  it("selects the enforced strict Docker profile", () => {
+    expect(resolveRunSandboxPolicy({ providerKind: "docker", profile: "strict" })).toMatchObject({
+      profile: "strict",
+      isolation: "run",
+      providerCapabilityVersion: 2,
+      credentials: { mode: "broker" },
+    });
   });
+
+  it.each(["desktop", "local-vm", "kubernetes", "incus"])(
+    "fails closed on unproven provider %s",
+    (providerKind) => {
+      expect(() => resolveRunSandboxPolicy({ providerKind, profile: "strict" })).toThrow(
+        SandboxPolicyUnsupportedError,
+      );
+    },
+  );
 
   it("treats an unknown provider kind as unproven", () => {
     expect(() =>

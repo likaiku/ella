@@ -79,6 +79,7 @@
       "entitlementsInherit": "assets/entitlements.mac.plist",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Ella uses the microphone for dictation and voice calls with your bots.",
+        "NSCameraUsageDescription": "Ella uses the camera for video calls with your bots.",
         "NSSpeechRecognitionUsageDescription": "Ella turns what you say into text for dictation and voice calls with your bots."
       },
       "extraResources": [

@@ -1,8 +1,19 @@
 import type { ActionApprovalRule, ApprovalMode } from "@ella/contracts";
+import { ModelRoleSettingsSchema } from "@ella/contracts";
 import { z } from "zod";
 import type { ToolManifest } from "./tool-manifest.js";
 
 export const RUN_TOOL_POLICY_VERSION = 1;
+
+const FrozenApprovalCheckerSchema = z.strictObject({
+  provider: z.string().min(1),
+  model: z.string().min(1),
+  included: z.literal(true),
+});
+
+const FrozenApprovalModelSchema = ModelRoleSettingsSchema.extend({
+  primarySource: z.enum(["member", "deployment"]).nullable(),
+});
 
 export const RunToolPolicySnapshotSchema = z.strictObject({
   policyVersion: z.literal(RUN_TOOL_POLICY_VERSION),
@@ -18,6 +29,8 @@ export const RunToolPolicySnapshotSchema = z.strictObject({
       createdAt: z.string().min(1),
     }),
   ),
+  approvalModel: FrozenApprovalModelSchema.optional(),
+  includedApprovalChecker: FrozenApprovalCheckerSchema.optional(),
   capturedAt: z.string().datetime(),
 });
 
@@ -42,6 +55,8 @@ export interface ToolPolicyRequest {
     toolName?: string;
   };
   connectorKind?: string;
+  readOnly?: boolean;
+  browserPageUrl?: string;
   site?: string;
   control?: "ask_user" | "request_takeover" | "find_tool" | "catalog_read";
 }
@@ -51,6 +66,7 @@ export interface ToolApprovalRequestBinding {
   botId: string;
   toolName: string;
   manifestVersion: number;
+  manifestDigest: string;
   requestedToolName: string;
   requestedManifestVersion: number;
   requestHash: string;

@@ -67,6 +67,8 @@ import type {
   PortableFile,
   ProcessEvent,
   SandboxCapabilities,
+  SandboxPolicy,
+  SandboxPolicyEvidence,
   ScreenRequest,
   ScreenSession,
   SecretChangeListener,
@@ -124,6 +126,16 @@ export interface SandboxProvider {
     computer: ComputerRef,
     context: AdapterContext,
   ): Promise<{ platform: string; home: string; shell: string } | undefined>;
+  /** Narrow per-computer environment for the provider's host credential boundary. */
+  secretBrokerEnvironment?(
+    computer: ComputerRef,
+  ): Record<string, string> | Promise<Record<string, string>>;
+  /** Redeem an opaque vault handle through the provider's authenticated host boundary. */
+  redeemSecret?(
+    computer: ComputerRef,
+    request: unknown,
+    context: AdapterContext,
+  ): Promise<unknown>;
   /** Optional live browser on the same leased screen as observe/act. */
   pageBrowser?(
     computer: ComputerRef,
@@ -165,6 +177,15 @@ export interface SandboxProvider {
    * choice can depend on whose it is.
    */
   provisionKind?(homeKey?: string): Promise<ComputerRef["kind"]>;
+  /**
+   * Reads the actual computer's enforcement state. Strict Runs require this on every guarded
+   * operation; returning no evidence is a refusal, never an assumption from describe().
+   */
+  inspectPolicy?(
+    computer: ComputerRef,
+    context: AdapterContext,
+    policy: SandboxPolicy,
+  ): Promise<SandboxPolicyEvidence>;
   /**
    * Read-only probe that never starts or resumes anything. Resolves true only when the provider
    * reports this exact reference running, and false only when it reports it not running or gone;

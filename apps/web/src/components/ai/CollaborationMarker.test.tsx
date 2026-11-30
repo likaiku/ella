@@ -20,7 +20,7 @@ describe("collaboration transcript markers", () => {
     expect(html).toContain('class="flex min-w-0 max-w-full justify-center"');
     expect(html).toContain("max-w-full");
     expect(html).toContain("truncate font-medium");
-    expect(html).toContain("ella-organic-avatar");
+    expect(html).toContain("ella-shape-avatar");
     expect(html).toContain("Message from Research");
     expect(html).not.toContain("{peer}");
     expect(html).not.toContain("peer-replies-toggle");
@@ -36,7 +36,7 @@ describe("collaboration transcript markers", () => {
 
     expect(html).toContain('role="status"');
     expect(html).toContain('data-working="true"');
-    expect(html).toContain('data-activity="working"');
+    expect(html).toContain('data-presence="working"');
     expect(html).toContain("beui-text-shimmer");
   });
 });

@@ -1,5 +1,14 @@
 import type { HTMLMotionProps, SVGMotionProps } from "motion/react";
-import { motion } from "motion/react";
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useInView,
+  useMotionValue,
+  useReducedMotion,
+  useReducedMotionConfig,
+  useSpring,
+} from "motion/react";
 import type { ComponentPropsWithRef, ReactElement, ReactNode, Ref, RefAttributes } from "react";
 import { createElement } from "react";
 
@@ -102,6 +111,19 @@ export function createBeuiMotion(tag: BeuiTag): unknown {
 export const beuiMotion = {
   button: createBeuiMotion("button"),
   div: createBeuiMotion("div"),
+  g: createBeuiMotion("g"),
+  path: createBeuiMotion("path"),
+  rect: createBeuiMotion("rect"),
   span: createBeuiMotion("span"),
   svg: createBeuiMotion("svg"),
+};
+
+export {
+  AnimatePresence,
+  animate as beuiAnimate,
+  useInView,
+  useMotionValue,
+  useReducedMotion,
+  useReducedMotionConfig,
+  useSpring,
 };

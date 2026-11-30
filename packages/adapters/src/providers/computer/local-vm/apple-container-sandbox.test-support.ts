@@ -58,6 +58,7 @@ if (command === "exec") {
   } else if (command === "ls") {
     process.stdout.write(JSON.stringify(Object.values(state.vms)));
   } else if (command === "rm") {
+    if (state.failRemove) { process.stderr.write("remove failed"); process.exit(1); }
     delete state.vms[argv[2]];
     save();
   }
@@ -74,6 +75,7 @@ export function fakeCli(
   vms: Record<string, { botId: string; state?: string }> = {},
   nftMissing = false,
   files: Record<string, Uint8Array> = {},
+  failRemove = false,
 ) {
   const dir = mkdtempSync(path.join(tmpdir(), "ella-fake-container-"));
   fakes.push(dir);
@@ -97,6 +99,7 @@ export function fakeCli(
     JSON.stringify({
       vms: records,
       nftMissing,
+      failRemove,
       files: Object.fromEntries(
         Object.entries(files).map(([name, content]) => [
           name,
@@ -106,6 +109,7 @@ export function fakeCli(
     }),
   );
   return {
+    cli,
     provider: new AppleContainerSandboxProvider({
       cli,
       computerImage: "computer:test",

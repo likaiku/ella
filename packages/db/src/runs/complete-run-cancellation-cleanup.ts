@@ -15,7 +15,11 @@ const TimeoutControlResultSchema = z
 /** Completes teardown and creates at most one timeout continuation in the caller's transaction. */
 export async function completeRunCancellationCleanup(
   tx: Prisma.TransactionClient,
-  input: { controlRequestId: string; spaceId: string },
+  input: {
+    controlRequestId: string;
+    spaceId: string;
+    beforeComplete?: (tx: Prisma.TransactionClient) => Promise<void>;
+  },
 ): Promise<string | null> {
   const selected = await tx.runControlRequest.findFirst({
     where: { id: input.controlRequestId, spaceId: input.spaceId },
@@ -81,6 +85,7 @@ export async function completeRunCancellationCleanup(
     }
     if (request.cleanupCompletedAt) return result.continuationRunId ?? null;
 
+    await input.beforeComplete?.(tx);
     const continuationRunId = bot.archivedAt
       ? null
       : await createPendingSteeringRun(tx, {
@@ -101,6 +106,7 @@ export async function completeRunCancellationCleanup(
 
   if (request.action !== "cancel") throw new IsolationError();
   if (request.cleanupCompletedAt) return null;
+  await input.beforeComplete?.(tx);
   const completed = await tx.runControlRequest.updateMany({
     where: { id: input.controlRequestId, spaceId: input.spaceId, cleanupCompletedAt: null },
     data: { cleanupCompletedAt: new Date() },

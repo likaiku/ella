@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/client";
 import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@ella/contracts";
 import type * as CoreModule from "@ella/core";
 import {
@@ -10,10 +9,19 @@ import {
 } from "@ella/core";
 import type { Deferred } from "@ella/core/test-async";
 import { deferred } from "@ella/core/test-async";
+import { ORPCError } from "@orpc/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
 import { pickUp } from "./call-pickup.js";
-import { ECHO_GUARD_MS, endCall, getSnapshot, startCall, toggleMute } from "./call-session";
+import {
+  ECHO_GUARD_MS,
+  endCall,
+  getSnapshot,
+  startCall,
+  toggleCamera,
+  toggleMute,
+} from "./call-session";
+import { callCamera } from "./camera.js";
 import { dictation, usesServerDictation } from "./dictation.js";
 import { speaker } from "./tts.js";
 
@@ -29,6 +37,16 @@ vi.mock("@ella/core", async (importOriginal) => ({
 
 vi.mock("./call-pickup.js", () => ({
   pickUp: vi.fn(async () => undefined),
+}));
+
+vi.mock("./camera.js", () => ({
+  callCamera: {
+    start: vi.fn(async () => ({ stream: {} as MediaStream, error: null })),
+    stop: vi.fn(),
+    snapshotFrame: vi.fn(() => ({ base64: "aGk=", mimeType: "image/jpeg" })),
+    state: { stream: null, error: null },
+    active: false,
+  },
 }));
 
 vi.mock("./dictation.js", () => ({
@@ -57,6 +75,9 @@ vi.mock("./tts.js", () => ({
 vi.mock("../query/rpc.js", () => ({
   recheckSessionOnUnauthorized: vi.fn(),
   rpc: {
+    artifacts: {
+      create: vi.fn(),
+    },
     threads: {
       answer: vi.fn(),
       endCall: vi.fn(async () => ({ ok: true })),
@@ -78,6 +99,8 @@ const answer = vi.mocked(rpc.threads.answer);
 const followUp = vi.mocked(rpc.threads.followUp);
 const getThread = vi.mocked(rpc.threads.get);
 const endCallRpc = vi.mocked(rpc.threads.endCall);
+const createArtifact = vi.mocked(rpc.artifacts.create);
+const snapshotFrame = vi.mocked(callCamera.snapshotFrame);
 
 describe("call session", () => {
   beforeEach(() => {
@@ -93,6 +116,8 @@ describe("call session", () => {
     getThread.mockResolvedValue(snapshot([]) as never);
     send.mockResolvedValue({ runId: "run-1", taskId: "task-1" } as never);
     endCallRpc.mockResolvedValue({ ok: true } as never);
+    createArtifact.mockResolvedValue({ id: "frame-1" } as never);
+    snapshotFrame.mockReturnValue({ base64: "aGk=", mimeType: "image/jpeg" });
   });
 
   afterEach(() => {
@@ -111,6 +136,44 @@ describe("call session", () => {
       muted: false,
     });
     expect(listen).toHaveBeenCalledWith(expect.objectContaining({ transcribe: true }));
+  });
+
+  it("sends the caller's camera frame with the spoken turn while the camera is on", async () => {
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    await toggleCamera();
+    expect(getSnapshot()).toMatchObject({ cameraOn: true });
+
+    await heard("what do you see");
+
+    expect(createArtifact).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        botId: "call-bot",
+        name: "camera-frame.jpg",
+        mimeType: "image/jpeg",
+        contentBase64: "aGk=",
+        clientNonce: expect.stringContaining("call-frame:"),
+      }),
+    );
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        botId: "call-bot",
+        text: "what do you see",
+        artifactIds: ["frame-1"],
+        imageHandling: "frame",
+      }),
+    );
+  });
+
+  it("sends the words alone when the camera frame cannot be uploaded", async () => {
+    createArtifact.mockRejectedValueOnce(new Error("offline"));
+    await answeredCall({ botId: "call-bot", botName: "Ada", transcribe: false });
+    await toggleCamera();
+
+    await heard("what do you see");
+
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.not.objectContaining({ artifactIds: expect.anything() }),
+    );
   });
 
   it("releases the microphone after an empty give-up without retrying automatically", async () => {

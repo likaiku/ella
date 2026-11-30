@@ -76,6 +76,8 @@ function matches<T extends object>(
     if (field instanceof Date && value instanceof Date) return field.getTime() === value.getTime();
     if (value && typeof value === "object" && "gt" in value)
       return String(field) > String(value.gt);
+    if (value && typeof value === "object" && "lte" in value)
+      return String(field) <= String(value.lte);
     if (value && typeof value === "object" && "in" in value)
       return (value.in as unknown[]).includes(field);
     if (value && typeof value === "object" && "notIn" in value)
@@ -219,10 +221,35 @@ export function fakeDatabase() {
       return { count: fresh.length };
     }),
   };
+  const brokerHandles: Array<Record<string, unknown>> = [];
+  const secretBrokerHandle = {
+    create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      brokerHandles.push({ consumedAt: null, ...data });
+    }),
+    deleteMany: vi.fn(async ({ where }: { where: Where }) => {
+      const matched = brokerHandles.filter((row) => matches(row, where));
+      for (const row of matched) brokerHandles.splice(brokerHandles.indexOf(row), 1);
+      return { count: matched.length };
+    }),
+    updateMany: vi.fn(
+      async ({ where, data }: { where: Where; data: Partial<Record<string, unknown>> }) => {
+        const matched = brokerHandles.filter((row) => matches(row, where));
+        for (const row of matched) Object.assign(row, data);
+        return { count: matched.length };
+      },
+    ),
+    findUnique: vi.fn(async ({ where }: { where: Where }) => {
+      const row = brokerHandles.find((entry) => matches(entry, where));
+      return row ? { ...row } : null;
+    }),
+  };
   const client: Record<string, unknown> = {
     vaultCredential,
+    secretBrokerHandle,
     vaultCredentialBot,
     vaultCredentialLimit,
+    // The member's settings lock always finds the membership row, as the raw lock below does.
+    spaceMember: { findUnique: vi.fn(async () => ({ id: "membership-1" })) },
     bot: {
       count: vi.fn(
         async ({ where }: { where: Where }) => bots.filter((b) => matches(b, where)).length,
@@ -260,7 +287,7 @@ export function fakeDatabase() {
     botSecret: { count: vi.fn(async () => 0) },
     integrationProviderConfig: { count: vi.fn(async () => 0) },
     organizationIntegrationCredential: { count: vi.fn(async () => 0) },
-    // The member's settings lock always finds the membership row.
+    // The membership row lock.
     $queryRaw: vi.fn(async () => [{ locked: 1 }]),
   };
   // One transaction at a time, as the bot row lock serializes them in Postgres, and a failed

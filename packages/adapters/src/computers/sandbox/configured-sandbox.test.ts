@@ -1,4 +1,4 @@
-import type { ComputerRef } from "@ella/adapter-kit";
+import type { ComputerRef, SandboxPolicyEvidence } from "@ella/adapter-kit";
 import type { PrismaClient } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import { FakeSandboxProvider } from "../../providers/computer/fake/fake-sandbox.js";
@@ -86,6 +86,37 @@ function setup(initial: ComputerProviderSelection) {
 }
 
 describe("ConfiguredSandbox", () => {
+  it("forwards per-run evidence inspection to the routed provider", async () => {
+    const inspectPolicy = vi.fn(
+      async (): Promise<SandboxPolicyEvidence> => ({
+        runId: "run",
+        providerKind: "fake",
+        policyDigest: "digest",
+        boundaries: {
+          runScoped: true,
+          fileRoots: true,
+          networkEgressBoundary: true,
+          resourceLimits: true,
+          executionIdentity: true,
+          mountDenylist: true,
+          credentialBroker: true,
+        },
+        unsupported: [],
+        observed: {},
+      }),
+    );
+    const primary = Object.assign(new FakeSandboxProvider(), { inspectPolicy });
+    const sandbox = new ConfiguredSandbox(primary, async () => ({
+      provider: "default",
+      settings: null,
+    }));
+    await sandbox.refresh();
+    const computer = { kind: "fake" } as ComputerRef;
+    const policy = { profile: "strict" } as never;
+    await sandbox.inspectPolicy!(computer, ctx, policy);
+    expect(inspectPolicy).toHaveBeenCalledWith(computer, ctx, policy);
+  });
+
   it("sends new computers to the provider chosen in Settings", async () => {
     const { sandbox, select } = setup({ provider: "default", settings: null });
     await sandbox.refresh();

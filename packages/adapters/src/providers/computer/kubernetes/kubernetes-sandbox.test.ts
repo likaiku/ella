@@ -2,11 +2,11 @@ import { execFileSync } from "node:child_process";
 import { link, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Exec, V1Pod } from "@kubernetes/client-node";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@ella/adapter-kit";
 import { shellQuote } from "@ella/core/node/desktop-runtime";
 import type { Deferred } from "@ella/core/test-async";
 import { deferred } from "@ella/core/test-async";
+import type { Exec, V1Pod } from "@kubernetes/client-node";
 import { describe, expect, it, vi } from "vitest";
 import { encodeTarEntry, TarReader } from "../../../computers/sandbox/exec-computer.js";
 import { isSandboxGoneError } from "../../../computers/sandbox/sandbox-errors.js";
@@ -61,6 +61,44 @@ function successfulExec(stdoutText = "", stderrText = "", code = 0) {
 }
 
 describe("KubernetesSandboxProvider", () => {
+  it("reports inspected pod settings without claiming unproven strict boundaries", async () => {
+    const read = vi.fn().mockResolvedValue({
+      ...readyPod,
+      spec: {
+        automountServiceAccountToken: false,
+        containers: [
+          {
+            name: "computer",
+            securityContext: {
+              allowPrivilegeEscalation: false,
+              capabilities: { drop: ["ALL"] },
+            },
+          },
+        ],
+      },
+    });
+    const provider = providerFor({ readNamespacedPod: read });
+    const policy = {
+      profile: "strict",
+      providerKind: "kubernetes",
+    } as never;
+    await expect(
+      provider.inspectPolicy(computer, { ...context, runId: "run-1" }, policy),
+    ).resolves.toMatchObject({
+      providerKind: "kubernetes",
+      unsupported: expect.arrayContaining([
+        "runScoped",
+        "fileRoots",
+        "networkEgressBoundary",
+        "resourceLimits",
+        "credentialBroker",
+      ]),
+      boundaries: { runScoped: false, credentialBroker: false },
+      observed: { automountServiceAccountToken: false, capabilitiesDropped: true },
+    });
+    expect(read).toHaveBeenCalled();
+  });
+
   describe("when the exec connection is refused", () => {
     class SocketErrorEvent {
       readonly #status: number;
@@ -208,6 +246,32 @@ describe("KubernetesSandboxProvider", () => {
       expect.objectContaining({ name: computer.providerRef, namespace: "sandboxes" }),
       expect.anything(),
     );
+  });
+
+  it.each(["stop", "destroy"] as const)(
+    "%s never deletes a pod when its ownership cannot be confirmed",
+    async (method) => {
+      const readNamespacedPod = vi.fn().mockRejectedValue(new Error("API unavailable"));
+      const deleteNamespacedPod = vi.fn();
+      const provider = providerFor({ readNamespacedPod, deleteNamespacedPod });
+
+      await expect(provider[method](computer, context)).rejects.toThrow("API unavailable");
+      expect(deleteNamespacedPod).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["stop", "destroy"] as const)("%s never deletes another bot's pod", async (method) => {
+    const deleteNamespacedPod = vi.fn();
+    const provider = providerFor({
+      readNamespacedPod: vi.fn().mockResolvedValue({
+        ...readyPod,
+        metadata: { name: "pod", labels: { "ella-bot-id": "bot-b" } },
+      }),
+      deleteNamespacedPod,
+    });
+
+    await expect(provider[method](computer, context)).rejects.toThrow(/another bot/);
+    expect(deleteNamespacedPod).not.toHaveBeenCalled();
   });
 
   it("streams stdout and stderr and preserves the remote exit code", async () => {

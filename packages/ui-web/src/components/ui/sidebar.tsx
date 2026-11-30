@@ -19,10 +19,9 @@ import { cn } from "@ella/ui-web/lib/utils";
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import { PanelLeftIcon } from "lucide-react";
-import { useReducedMotion } from "motion/react";
 import * as React from "react";
 import { EASE_DRAWER, EASE_OUT, SPRING_LAYOUT, SPRING_PRESS } from "../../beui/ease.js";
-import { beuiMotion, createBeuiMotion } from "../../beui/motion.js";
+import { beuiMotion, createBeuiMotion, useReducedMotion } from "../../beui/motion.js";
 
 const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_MOBILE = "18rem";

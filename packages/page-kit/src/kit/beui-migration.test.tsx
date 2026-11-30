@@ -4,8 +4,10 @@ import type { ReactElement } from "react";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LineChart } from "./charts.js";
 import { Button, Checkbox, CONTROLS_CSS, Input, Select, Toggle } from "./controls.js";
-import { Checklist, Segmented, Table } from "./data.js";
+import { Checklist, Metrics, Segmented, Table } from "./data.js";
+import { DATAVIZ_CSS } from "./dataviz-styles.js";
 import { Section } from "./layout.js";
 import { Gallery, Image } from "./media.js";
 import { BackToTop, TableOfContents, TEXT_KIT_CSS } from "./text.js";
@@ -69,6 +71,22 @@ function styleRules(css: string): CSSStyleRule[] {
 }
 
 describe("BEUI-backed page controls", () => {
+  it("leaves chart line drawing to BEUI motion", async () => {
+    expect(DATAVIZ_CSS).not.toMatch(/@keyframes|animation\s*:/);
+    await render(
+      <>
+        <Metrics metrics={[{ value: 12, label: "Active", trend: [1, 3, 2] }]} />
+        <LineChart points={[{ value: 1 }, { value: 3 }, { value: 2 }]} legend={false} />
+      </>,
+    );
+    const lines = [...host.querySelectorAll<SVGPathElement>("path.rk-draw")];
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.style.strokeDasharray).toBe("1");
+      expect(line.style.strokeDashoffset).toBe("1");
+    }
+  });
+
   it("leaves competing motion on shared controls and disclosures to BEUI", () => {
     const rules = [...styleRules(CONTROLS_CSS), ...styleRules(TEXT_KIT_CSS)];
     const ownsMotion = (rule: CSSStyleRule) =>

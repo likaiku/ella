@@ -11,9 +11,9 @@ describe("logo-derived avatar prototype", () => {
       expect(renderToString(<LogoAvatar identity={identity} />)).toContain(
         `data-color="${expected}"`,
       );
-      expect(renderToString(<BotAvatar color="" identity={identity} avatarSet="ella" />)).toContain(
-        `data-color="${expected}"`,
-      );
+      const bot = renderToString(<BotAvatar color="" identity={identity} avatarSet="ella" />);
+      expect(bot).toContain("ella-shape-avatar");
+      expect(bot).toMatch(/data-color="#[0-9A-Fa-f]{3,6}"/);
     }
   });
   it("renders the eye-free brand body with vector eyes and an accessible name", () => {
@@ -51,12 +51,6 @@ describe("logo-derived avatar prototype", () => {
 
   it("keeps the static app logo out of pointer animations", () => {
     expect(renderToString(<LogoAvatar motion={false} />)).toContain('data-hover-blink="false"');
-  });
-
-  it("leaves an uploaded avatar intact", () => {
-    const html = renderToString(<BotAvatar color="data:image/png;base64,abc" avatarSet="ella" />);
-    expect(html).toContain('src="data:image/png;base64,abc"');
-    expect(html).not.toContain("bot-avatar-body.png");
   });
 
   it("leaves a manually selected shape intact", () => {

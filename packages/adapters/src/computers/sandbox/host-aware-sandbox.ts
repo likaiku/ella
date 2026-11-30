@@ -8,6 +8,8 @@ import type {
   ControlLeaseRef,
   PortableFile,
   ProcessEvent,
+  SandboxPolicy,
+  SandboxPolicyEvidence,
   SandboxProvider,
   ScreenRequest,
   SecretStore,
@@ -48,14 +50,11 @@ export async function createRunSandbox(
     secrets?: Pick<SecretStore, "load" | "onChange">;
   },
 ): Promise<SandboxProvider> {
-  const base = await createBaseRunSandbox(kind, opts);
+  const resolvePolicy =
+    opts.prisma && kind !== "fake" ? createRunSandboxPolicyResolver(opts.prisma, kind) : undefined;
+  const base = await createBaseRunSandbox(kind, { ...opts, resolvePolicy });
   const enforce = (provider: SandboxProvider) =>
-    opts.prisma && kind !== "fake"
-      ? withSandboxPolicy(
-          provider,
-          createRunSandboxPolicyResolver(opts.prisma, kind),
-        )
-      : provider;
+    resolvePolicy ? withSandboxPolicy(provider, resolvePolicy) : provider;
   // With the database at hand, Settings can send computers elsewhere: an admin's choice for
   // everyone, or an account's own provider.
   if (!opts.prisma || !opts.secrets || kind === "desktop" || kind === "fake") return enforce(base);
@@ -220,9 +219,30 @@ export class HostAwareSandbox implements SandboxProvider {
     return this.route(computer).isStopped?.(computer, context) ?? false;
   }
 
+  async inspectPolicy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    policy: SandboxPolicy,
+  ): Promise<SandboxPolicyEvidence> {
+    const provider = this.route(computer);
+    if (!provider.inspectPolicy)
+      throw new Error(`Provider ${computer.kind} cannot inspect per-run sandbox evidence`);
+    return provider.inspectPolicy(computer, context, policy);
+  }
+
   async environment(computer: ComputerRef, context: AdapterContext) {
     const provider = this.route(computer);
     return provider.environment?.(computer, context);
+  }
+
+  secretBrokerEnvironment(computer: ComputerRef) {
+    return this.route(computer).secretBrokerEnvironment?.(computer) ?? {};
+  }
+
+  redeemSecret(computer: ComputerRef, request: unknown, context: AdapterContext) {
+    const provider = this.route(computer);
+    if (!provider.redeemSecret) throw new Error("This sandbox cannot redeem credentials.");
+    return provider.redeemSecret(computer, request, context);
   }
 
   prepare(computer: ComputerRef, context: AdapterContext) {

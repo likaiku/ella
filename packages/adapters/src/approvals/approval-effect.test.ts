@@ -1,6 +1,10 @@
 import type { ToolApprovalRequestBinding } from "@ella/adapter-kit";
 import { APPROVAL_EXECUTION_TTL_MS } from "@ella/core";
-import { approvalEffectKey, approvalRequestHash } from "@ella/core/node/approval-effect-key";
+import {
+  approvalEffectKey,
+  approvalRequestHash,
+  legacyApprovalRequestHash,
+} from "@ella/core/node/approval-effect-key";
 import { APPROVAL_EXPIRED_RESULT } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -40,6 +44,7 @@ const approvalBinding: ToolApprovalRequestBinding = {
   botId: "bot-1",
   toolName: "destination.write",
   manifestVersion: 1,
+  manifestDigest: "a".repeat(64),
   requestedToolName: "destination.write",
   requestedManifestVersion: 1,
   requestHash: approvalRequestHash({
@@ -48,6 +53,7 @@ const approvalBinding: ToolApprovalRequestBinding = {
     runId: "run-1",
     toolName: "destination.write",
     manifestVersion: 1,
+    manifestDigest: "a".repeat(64),
     requestedToolName: "destination.write",
     requestedManifestVersion: 1,
     destination: "external_service/example",
@@ -65,6 +71,7 @@ function storedApproval(now = Date.parse("2026-11-28T00:00:00.000Z")) {
     approvalBotId: approvalBinding.botId,
     approvalToolName: approvalBinding.toolName,
     approvalManifestVersion: approvalBinding.manifestVersion,
+    approvalManifestDigest: approvalBinding.manifestDigest,
     approvalRequestedToolName: approvalBinding.requestedToolName,
     approvalRequestedManifestVersion: approvalBinding.requestedManifestVersion,
     approvalRequestHash: approvalRequestHash({
@@ -73,6 +80,7 @@ function storedApproval(now = Date.parse("2026-11-28T00:00:00.000Z")) {
       runId: "run-1",
       toolName: approvalBinding.toolName,
       manifestVersion: approvalBinding.manifestVersion,
+      manifestDigest: approvalBinding.manifestDigest,
       requestedToolName: approvalBinding.requestedToolName,
       requestedManifestVersion: approvalBinding.requestedManifestVersion,
       destination: approvalBinding.destination,
@@ -531,6 +539,49 @@ describe("validateApprovedEffectBinding", () => {
     ).toBe("expired");
   });
 
+  it("keeps a legacy approval executable while new effects still require a digest", () => {
+    const legacyRequest = {
+      actorUserId: approvalBinding.actorUserId,
+      botId: approvalBinding.botId,
+      runId: "run-1",
+      toolName: approvalBinding.toolName,
+      manifestVersion: approvalBinding.manifestVersion,
+      requestedToolName: approvalBinding.requestedToolName,
+      requestedManifestVersion: approvalBinding.requestedManifestVersion,
+      destination: approvalBinding.destination,
+      request: approvedRequest,
+    };
+    const legacyBinding = {
+      ...approvalBinding,
+      requestHash: legacyApprovalRequestHash(legacyRequest),
+    };
+    const legacy = {
+      ...storedApproval(now),
+      approvalManifestDigest: null,
+      approvalRequestHash: legacyBinding.requestHash,
+    };
+
+    expect(validateApprovedEffectBinding(legacy, legacyBinding, now)).toBeUndefined();
+    expect(
+      validateApprovedEffectBinding(
+        { ...legacy, request: { body: "tampered" } },
+        legacyBinding,
+        now,
+      ),
+    ).toBe("binding_mismatch");
+    expect(validateApprovedEffectBinding(legacy, approvalBinding, now)).toBe("binding_mismatch");
+  });
+
+  it("refuses changed manifest content even when its version is unchanged", () => {
+    expect(
+      validateApprovedEffectBinding(
+        storedApproval(now),
+        { ...approvalBinding, manifestDigest: "b".repeat(64) },
+        now,
+      ),
+    ).toBe("binding_mismatch");
+  });
+
   it.each([
     ["bot", { botId: "bot-2" }],
     ["tool", { toolName: "destination.delete" }],
@@ -568,7 +619,11 @@ describe("claimApprovedEffect", () => {
   it("claims approved effects exactly once", async () => {
     const store = {
       externalEffect: {
-        updateMany: vi.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 }),
+        updateMany: vi
+          .fn()
+          .mockResolvedValue({ count: 0 })
+          .mockResolvedValueOnce({ count: 1 })
+          .mockResolvedValueOnce({ count: 0 }),
       },
     };
 
@@ -581,6 +636,7 @@ describe("claimApprovedEffect", () => {
         approvalBotId: approvalBinding.botId,
         approvalToolName: approvalBinding.toolName,
         approvalManifestVersion: approvalBinding.manifestVersion,
+        approvalManifestDigest: approvalBinding.manifestDigest,
         approvalRequestedToolName: approvalBinding.requestedToolName,
         approvalRequestedManifestVersion: approvalBinding.requestedManifestVersion,
         approvalRequestHash: approvalBinding.requestHash,
@@ -591,6 +647,28 @@ describe("claimApprovedEffect", () => {
       },
       data: { status: "executing" },
     });
+  });
+  it("claims an exact legacy approval without backfilling its digest", async () => {
+    const store = {
+      externalEffect: {
+        updateMany: vi.fn().mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 }),
+      },
+    };
+    const legacyBinding = { ...approvalBinding, requestHash: "c".repeat(64) };
+
+    await expect(claimApprovedEffect(store, "effect-1", legacyBinding)).resolves.toBe(true);
+    expect(store.externalEffect.updateMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "effect-1",
+          status: "approved",
+          approvalManifestDigest: null,
+          approvalRequestHash: legacyBinding.requestHash,
+        }),
+        data: { status: "executing" },
+      }),
+    );
   });
 });
 

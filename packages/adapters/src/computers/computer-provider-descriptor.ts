@@ -6,12 +6,17 @@ import type {
 } from "@ella/adapter-kit";
 import type { ComputerProviderDescriptor, ComputerProviderField } from "@ella/contracts";
 import type { KubernetesSandboxOptions } from "../providers/computer/kubernetes/kubernetes-sandbox.js";
+import type { RunSandboxPolicyResolver } from "./sandbox/run-sandbox-policy-resolver.js";
 
 export interface SandboxProviderOptions {
   hostComputerUrl?: string;
   hostComputerToken?: string;
   supervisorUrl?: string;
   supervisorToken?: string;
+  /** Address a strict computer uses to reach the API's authenticated egress proxy. */
+  sandboxEgressProxyUrl?: string;
+  /** Public CA delivered to strict browsers for the proxy's TLS terminator. */
+  sandboxEgressCaCertificate?: string;
   e2bApiKey?: string;
   novitaApiKey?: string;
   sandboxTemplate?: string;
@@ -68,6 +73,7 @@ export interface SandboxProviderOptions {
   wuyingMcpUrl?: string;
   wuyingMcpToken?: string;
   dataDir?: string;
+  resolvePolicy?: RunSandboxPolicyResolver;
 }
 
 /** Options the process wires up itself rather than reading from a provider's settings. */
@@ -76,10 +82,13 @@ type WiredOption =
   | "hostComputerToken"
   | "supervisorUrl"
   | "supervisorToken"
+  | "sandboxEgressProxyUrl"
+  | "sandboxEgressCaCertificate"
   | "onUnsafeStop"
   | "referenceInUse"
   | "unreferencedMachines"
-  | "dataDir";
+  | "dataDir"
+  | "resolvePolicy";
 
 export type SandboxSettingOption = Exclude<keyof SandboxProviderOptions, WiredOption>;
 

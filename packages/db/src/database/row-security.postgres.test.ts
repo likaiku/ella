@@ -11,6 +11,7 @@ import {
 import {
   drainUnscopedDatabaseAccess,
   ROW_SECURITY_MODELS,
+  rlsBypassKey,
   runAsSystem,
   runAsSystemInTransaction,
   runAsTenant,
@@ -242,12 +243,14 @@ describePostgres("row-level security (PostgreSQL)", () => {
         await Reflect.get(o, table).create({ data });
       }
     }
+    drainUnscopedDatabaseAccess();
   });
 
   afterAll(async () => {
     if (!owner) return;
     await owner.prisma.organization.deleteMany({ where: { id: organizationId } });
     await owner.prisma.user.deleteMany({ where: { id: { in: tenants.map((t) => t.userId) } } });
+    drainUnscopedDatabaseAccess();
     for (const handle of [owner, app]) {
       await handle.prisma.$disconnect();
       await handle.pool.end();
@@ -636,6 +639,63 @@ describePostgres("row-level security (PostgreSQL)", () => {
       ).rejects.toThrow(/permission denied/);
     } finally {
       client.release(true);
+    }
+  });
+
+  it("requires the bypass key for system access to secret broker handles", async () => {
+    const tokenHashes = tenants.map((t) => `rls-broker-${t.name}-${suffix}`);
+    await owner.prisma.secretBrokerHandle.createMany({
+      data: tenants.map((t, index) => ({
+        tokenHash: tokenHashes[index]!,
+        userId: t.userId,
+        spaceId: t.spaceId,
+        botId: t.botId,
+        name: "api",
+        origin: "https://example.test",
+        subject: `rls-broker-${t.name}-${suffix}`,
+        expiresAt: new Date(Date.now() + 60_000),
+      })),
+    });
+    try {
+      expect(
+        await runAsSystem("row-level security test", () =>
+          db.secretBrokerHandle
+            .findMany({
+              where: { tokenHash: { in: tokenHashes } },
+              select: { tokenHash: true },
+            })
+            .then((rows) => rows.map((row) => row.tokenHash).sort()),
+        ),
+      ).toEqual([...tokenHashes].sort());
+
+      const client = await app.pool.connect();
+      try {
+        for (const key of ["", "guess"]) {
+          await client.query(
+            "SELECT set_config('app.space_id', $1, false), set_config('app.user_id', $2, false), set_config('app.rls_bypass', 'on', false), set_config('app.rls_bypass_key', $3, false), set_config('app.rls_version', '', false)",
+            [a.spaceId, a.userId, key],
+          );
+          const rows = await client.query(
+            'SELECT "tokenHash" FROM secret_broker_handles WHERE "tokenHash" = ANY($1)',
+            [tokenHashes],
+          );
+          expect(rows.rows.map((row) => row.tokenHash).sort()).toEqual([tokenHashes[0]]);
+        }
+        await client.query("SELECT set_config('app.rls_bypass_key', $1, false)", [
+          rlsBypassKey(runtimeUrl!),
+        ]);
+        const rows = await client.query(
+          'SELECT "tokenHash" FROM secret_broker_handles WHERE "tokenHash" = ANY($1)',
+          [tokenHashes],
+        );
+        expect(rows.rows.map((row) => row.tokenHash).sort()).toEqual([...tokenHashes].sort());
+      } finally {
+        client.release(true);
+      }
+    } finally {
+      await owner.prisma.secretBrokerHandle.deleteMany({
+        where: { tokenHash: { in: tokenHashes } },
+      });
     }
   });
 

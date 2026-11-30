@@ -64,6 +64,7 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
     websockify \
     python3 \
     libnss-wrapper \
+    libnss3-tools \
     ca-certificates \
     procps \
     bash \
@@ -195,6 +196,7 @@ WORKDIR /home/ella
 COPY --chmod=755 start.sh /usr/local/bin/ella-computer
 COPY --chmod=644 user-env.sh /usr/local/lib/ella-user-env.sh
 COPY --chmod=755 control.py /usr/local/bin/ella-computer-control
+COPY --chmod=755 ella-secret /usr/local/bin/ella-secret
 # Tells the supervisor this control service accepts scrolls aimed at a point and sideways
 # scrolls; it sends those to older images through its fallback instead.
 LABEL ella.control.aimedScroll="1"
@@ -220,7 +222,7 @@ COPY --chmod=644 mobile-keyboard.js /usr/share/novnc/mobile-keyboard.js
 COPY --chmod=644 ella-local-bin.sh /etc/profile.d/ella-local-bin.sh
 # Strip CR so shebangs work even if the build context came from a CRLF checkout.
 RUN ldconfig \
-  && sed -i 's/\r$//' /usr/local/bin/ella-computer /usr/local/lib/ella-user-env.sh /usr/local/bin/ella-computer-control /usr/local/bin/ella-browser /usr/local/bin/ella-focus-or-launch /usr/local/bin/ella-page-browser \
+  && sed -i 's/\r$//' /usr/local/bin/ella-computer /usr/local/lib/ella-user-env.sh /usr/local/bin/ella-computer-control /usr/local/bin/ella-secret /usr/local/bin/ella-browser /usr/local/bin/ella-focus-or-launch /usr/local/bin/ella-page-browser \
     /usr/local/lib/ella/page_secrets.py \
     /etc/ella/fluxbox/init /etc/ella/fluxbox/apps /etc/ella/fluxbox/menu \
     /etc/profile.d/ella-local-bin.sh

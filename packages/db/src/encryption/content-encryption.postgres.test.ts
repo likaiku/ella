@@ -113,8 +113,10 @@ describePostgres("content encryption (PostgreSQL)", () => {
       clients.push(restore);
       await rewrapSpaceKeys(restore.prisma, contentEncryptionOf(restore.prisma)!.ring);
     });
-    await prisma?.organization.deleteMany({ where: { id: organizationId } });
-    await prisma?.user.deleteMany({ where: { id: userId } });
+    await runAsSystem("test cleanup", async () => {
+      await prisma?.organization.deleteMany({ where: { id: organizationId } });
+      await prisma?.user.deleteMany({ where: { id: userId } });
+    });
     for (const db of clients) {
       await db.prisma.$disconnect();
       await db.pool.end();

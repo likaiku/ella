@@ -61,6 +61,7 @@ export * from "./computers/machine-cleanup.js";
 export * from "./computers/sandbox/agent-environment.js";
 export { formatAgentEnvironmentInstruction } from "./computers/sandbox/agent-environment.prompt.js";
 export * from "./computers/sandbox/configured-sandbox.js";
+export * from "./computers/sandbox/egress-proxy.js";
 export * from "./computers/sandbox/host-aware-sandbox.js";
 export * from "./computers/sandbox/policy-enforcing-sandbox.js";
 export * from "./computers/sandbox/run-sandbox-policy.js";
@@ -286,6 +287,8 @@ export {
   VaultItemRefusedError,
   VaultRetryError,
 } from "./secrets/bot-secrets.js";
+export * from "./secrets/broker/secret-broker.js";
+export * from "./secrets/broker/secret-broker-service.js";
 export * from "./secrets/key-provider-factory.js";
 export * from "./secrets/run-secret.js";
 export * from "./secrets/secret-cleanup.js";

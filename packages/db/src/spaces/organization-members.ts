@@ -109,7 +109,10 @@ export class OwnedOrganizationHasMembersError extends ClientError {
 }
 
 /** Serializes one organization's membership changes, so each check holds until it commits. */
-async function lockOrganizationMembers(tx: Prisma.TransactionClient, organizationId: string) {
+export async function lockOrganizationMembers(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+) {
   await lockKey(tx, `organization-members:${organizationId}`);
 }
 
@@ -293,11 +296,11 @@ export async function createOrganizationInvitation(
   send: boolean;
 }> {
   const email = normalizeEmail(input.email);
-  const recipient = input.recipientKey(email);
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       await lockOrganizationMembers(tx, input.organizationId);
       await requireManager(tx, input.organizationId, input.userId);
+      const recipient = input.recipientKey(email);
       const existing = await tx.member.findFirst({
         where: {
           organizationId: input.organizationId,

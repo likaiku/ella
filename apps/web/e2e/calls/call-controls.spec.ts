@@ -15,6 +15,7 @@ test("an ongoing call stays in reach on a page outside the shell", async ({ page
   await callButton.click();
   const call = page.getByTestId("call-view");
   await expect(call).toBeVisible();
+  await expect(call.getByRole("button", { name: "Turn camera on" })).toBeVisible();
 
   await page.getByTestId("user-menu-trigger").click();
   await page.getByRole("button", { name: "Artifacts", exact: true }).click();

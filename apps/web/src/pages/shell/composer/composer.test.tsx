@@ -366,9 +366,8 @@ describe("Composer", () => {
 
     const uploaded = "data:image/png;base64,bmV3";
     rerenderComposer({ mentionTargets: [{ ...bob, color: uploaded }] });
-    expect(container?.querySelector('[data-testid="mention-chip"] img')?.getAttribute("src")).toBe(
-      uploaded,
-    );
+    expect(container?.querySelector('[data-testid="mention-chip"] img')).toBeNull();
+    expect(container?.querySelector('[data-testid="mention-chip"] svg')).not.toBeNull();
   });
 
   it.each([

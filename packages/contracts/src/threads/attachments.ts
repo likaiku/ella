@@ -20,6 +20,7 @@ export const ATTACHMENT_IMAGE_MIME_TYPES = [
 
 export type AttachmentImageMimeType = (typeof ATTACHMENT_IMAGE_MIME_TYPES)[number];
 const STEP_SCREENSHOT_PROFILE = ";profile=step-screenshot";
+const CAMERA_FRAME_PROFILE = ";profile=camera-frame";
 /**
  * A screenshot a reply kept so its later turns can see it again. Stored and read like an image
  * attachment, but this type keeps it out of every file list, search and version history.
@@ -27,17 +28,33 @@ const STEP_SCREENSHOT_PROFILE = ";profile=step-screenshot";
 export const STEP_SCREENSHOT_MIME_TYPES = ATTACHMENT_IMAGE_MIME_TYPES.map(
   (type) => `${type}${STEP_SCREENSHOT_PROFILE}`,
 );
+/** A still frame a video call sent with one spoken turn; hidden like a kept screenshot. */
+export const CAMERA_FRAME_MIME_TYPES = ATTACHMENT_IMAGE_MIME_TYPES.map(
+  (type) => `${type}${CAMERA_FRAME_PROFILE}`,
+);
 export function stepScreenshotMimeType(imageType: AttachmentImageMimeType): string {
   return `${imageType}${STEP_SCREENSHOT_PROFILE}`;
 }
 export function isStepScreenshotMimeType(mimeType: string): boolean {
   return mimeType.endsWith(STEP_SCREENSHOT_PROFILE);
 }
-/** The image type a kept screenshot, or an image attachment, shows as; else undefined. */
+export function cameraFrameMimeType(imageType: AttachmentImageMimeType): string {
+  return `${imageType}${CAMERA_FRAME_PROFILE}`;
+}
+export function isCameraFrameMimeType(mimeType: string): boolean {
+  return mimeType.endsWith(CAMERA_FRAME_PROFILE);
+}
+/**
+ * A stored image the bot reads but no client lists or opens: a kept screenshot or a call frame.
+ */
+export function isHiddenStoredImageMimeType(mimeType: string): boolean {
+  return isStepScreenshotMimeType(mimeType) || isCameraFrameMimeType(mimeType);
+}
+const STORED_IMAGE_PROFILES = [STEP_SCREENSHOT_PROFILE, CAMERA_FRAME_PROFILE];
+/** The image type a kept screenshot, a call frame or an image attachment shows as. */
 export function storedImageMimeType(mimeType: string): AttachmentImageMimeType | undefined {
-  const type = mimeType.endsWith(STEP_SCREENSHOT_PROFILE)
-    ? mimeType.slice(0, -STEP_SCREENSHOT_PROFILE.length)
-    : mimeType;
+  const profile = STORED_IMAGE_PROFILES.find((suffix) => mimeType.endsWith(suffix));
+  const type = profile ? mimeType.slice(0, -profile.length) : mimeType;
   return (ATTACHMENT_IMAGE_MIME_TYPES as readonly string[]).includes(type)
     ? (type as AttachmentImageMimeType)
     : undefined;

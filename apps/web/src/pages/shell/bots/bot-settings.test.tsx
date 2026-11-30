@@ -23,6 +23,10 @@ vi.mock("../../../lib/query/rpc", () => {
     me: vi.fn(async () => ({})),
     // This server receives no email, so the panel offers no address.
     bots: { emailAddress: vi.fn(async () => null) },
+    // The bot reaches no MCP server yet.
+    mcp: {
+      servers: { forBot: vi.fn(async () => ({ servers: [] })) },
+    },
   };
   return {
     rpc,
@@ -52,6 +56,7 @@ vi.mock("@ella/ui-web", async (importOriginal) => ({
   }: ComponentProps<"button"> & { variant?: string; size?: string }) => <button {...props} />,
   Input: (props: ComponentProps<"input">) => <input {...props} />,
   Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
+  Spinner: (props: ComponentProps<"span">) => <span {...props} />,
   Switch: ({
     checked,
     onCheckedChange,

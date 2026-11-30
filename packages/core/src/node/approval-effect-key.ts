@@ -44,18 +44,32 @@ export function stableJsonValue(value: unknown): string {
   return serialize(value);
 }
 
-export function approvalRequestHash(request: {
+type ApprovalRequestHashInput = {
   actorUserId: string;
   botId: string;
   runId: string;
   toolName: string;
   manifestVersion: number;
+  manifestDigest: string;
   requestedToolName: string;
   requestedManifestVersion: number;
   destination: string;
   request: unknown;
-}): string {
+};
+
+function hashApprovalRequest(request: object): string {
   return createHash("sha256").update(stableJsonValue(request)).digest("hex");
+}
+
+export function approvalRequestHash(request: ApprovalRequestHashInput): string {
+  return hashApprovalRequest(request);
+}
+
+/** Reads approvals written before manifest content digests joined the canonical request hash. */
+export function legacyApprovalRequestHash(
+  request: Omit<ApprovalRequestHashInput, "manifestDigest">,
+): string {
+  return hashApprovalRequest(request);
 }
 
 export function approvalEffectKey(

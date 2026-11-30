@@ -10,10 +10,16 @@ import {
   logoAvatarPose,
   logoAvatarTraits,
 } from "@ella/core";
-import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring } from "motion/react";
 import type { CSSProperties } from "react";
 import { memo, useId, useMemo } from "react";
 import { EASE_IN_OUT, EASE_OUT, SPRING_LAYOUT } from "./beui/ease.js";
+import {
+  AnimatePresence,
+  beuiMotion,
+  useMotionValue,
+  useReducedMotion,
+  useSpring,
+} from "./beui/motion.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatarBody } from "./logo-avatar-body.js";
@@ -187,7 +193,7 @@ export const LogoAvatar = memo(function LogoAvatar({
       <g clipPath={`url(#logo-plate-${id})`}>
         <rect className="logo-avatar-plate" width="100" height="100" rx="23" />
         <AnimatePresence initial={false}>
-          <motion.g
+          <beuiMotion.g
             key={activity}
             className="logo-avatar-layer"
             data-logo-layer={activity}
@@ -197,7 +203,7 @@ export const LogoAvatar = memo(function LogoAvatar({
             exit={{ opacity: 0 }}
             transition={{ duration: running ? 0.18 : 0, ease: EASE_OUT }}
           >
-            <motion.g
+            <beuiMotion.g
               className="logo-avatar-body"
               style={{ transformOrigin: "50px 84px" }}
               initial={false}
@@ -218,11 +224,11 @@ export const LogoAvatar = memo(function LogoAvatar({
                     id={`${id}-${activity}`}
                     accent={avatarValue ? traits.color : undefined}
                   />
-                  <motion.g
+                  <beuiMotion.g
                     className="logo-avatar-gaze"
                     style={canMove && !reduce ? { x: gazeX, y: gazeY } : undefined}
                   >
-                    <motion.g
+                    <beuiMotion.g
                       className="logo-avatar-scan"
                       initial={false}
                       animate={
@@ -240,7 +246,7 @@ export const LogoAvatar = memo(function LogoAvatar({
                       }
                     >
                       {[eyes.leftCx, eyes.rightCx].map((x, index) => (
-                        <motion.g
+                        <beuiMotion.g
                           key={x}
                           className="logo-avatar-eye-hover"
                           style={{ transformOrigin: `${x}px ${eyes.cy}px` }}
@@ -259,7 +265,7 @@ export const LogoAvatar = memo(function LogoAvatar({
                               : { duration: 0 }
                           }
                         >
-                          <motion.g
+                          <beuiMotion.g
                             className={`logo-avatar-eye-lid logo-avatar-eye-${index}`}
                             style={{ transformOrigin: `${x}px ${eyes.cy}px` }}
                             initial={false}
@@ -289,11 +295,11 @@ export const LogoAvatar = memo(function LogoAvatar({
                                 ry="2.2"
                               />
                             </g>
-                          </motion.g>
-                        </motion.g>
+                          </beuiMotion.g>
+                        </beuiMotion.g>
                       ))}
-                    </motion.g>
-                  </motion.g>
+                    </beuiMotion.g>
+                  </beuiMotion.g>
                 </g>
               </g>
               <LogoAvatarTask
@@ -302,8 +308,8 @@ export const LogoAvatar = memo(function LogoAvatar({
                 running={running}
                 duration={period}
               />
-            </motion.g>
-          </motion.g>
+            </beuiMotion.g>
+          </beuiMotion.g>
         </AnimatePresence>
       </g>
       <rect className="logo-avatar-outline" x="0.5" y="0.5" width="99" height="99" rx="22.5" />
@@ -345,7 +351,7 @@ function LogoAvatarTask({
         <path d="M50 77V97" />
         <g className="logo-avatar-task-ink" clipPath={`url(#book-pages-${id})`}>
           <path d="M28 84H43M57 84H72" opacity="0.8" />
-          <motion.path
+          <beuiMotion.path
             className="logo-avatar-page-cursor logo-avatar-task-detail"
             d="M27 81.5H36"
             initial={false}
@@ -372,14 +378,14 @@ function LogoAvatarTask({
         </defs>
         <rect className="logo-avatar-task-surface" x="22" y="75" width="56" height="22" rx="3" />
         <g className="logo-avatar-task-ink" clipPath={`url(#keyboard-bed-${id})`}>
-          <motion.path
+          <beuiMotion.path
             className="logo-avatar-key-left"
             d="M29 82H35M40 82H46"
             initial={false}
             animate={running ? { opacity: left.values, y: leftY.values } : { opacity: 0.7, y: 0 }}
             transition={running ? { ...loop, times: left.times } : loop}
           />
-          <motion.path
+          <beuiMotion.path
             className="logo-avatar-key-right"
             d="M54 82H60M65 82H71"
             initial={false}
@@ -405,7 +411,7 @@ function LogoAvatarTask({
         <rect className="logo-avatar-task-surface" x="22" y="72" width="56" height="24" rx="3" />
         <path className="logo-avatar-task-detail" d="M47 96V98M39 98H61" />
         <g className="logo-avatar-task-ink" clipPath={`url(#screen-area-${id})`}>
-          <motion.rect
+          <beuiMotion.rect
             className="logo-avatar-selection logo-avatar-task-detail"
             x="53"
             y="80"
@@ -417,7 +423,7 @@ function LogoAvatarTask({
             transition={running ? { ...loop, times: selection.times } : loop}
           />
           <g transform="translate(31 75)">
-            <motion.g
+            <beuiMotion.g
               className="logo-avatar-pointer"
               initial={false}
               animate={running ? { x: x.values, y: y.values } : { x: 0, y: 0 }}
@@ -429,7 +435,7 @@ function LogoAvatarTask({
                 className="logo-avatar-pointer-fill"
                 d="M0 0V14L3.5 10.5L8 16L11 14L7 8.5L14 7Z"
               />
-            </motion.g>
+            </beuiMotion.g>
           </g>
         </g>
       </g>

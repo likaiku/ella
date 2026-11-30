@@ -14,15 +14,15 @@ export const dockerComputer: ComputerProviderDefinition = {
     storedHomeIsBackup: true,
     sandboxPolicy: {
       contractVersion: 1,
-      profiles: ["standard"],
-      isolation: "persistent",
-      fileRoots: false,
-      networkEgressBoundary: false,
+      profiles: ["standard", "strict"],
+      isolation: "run",
+      fileRoots: true,
+      networkEgressBoundary: true,
       resourceLimits: true,
       executionIdentity: true,
-      mountDenylist: false,
-      credentialBroker: false,
-      providerCapabilityVersion: 1,
+      mountDenylist: true,
+      credentialBroker: true,
+      providerCapabilityVersion: 2,
     },
   },
   // Production without a supervisor token cannot run Docker computers; boot as none instead of exiting.
@@ -33,6 +33,9 @@ export const dockerComputer: ComputerProviderDefinition = {
     return new DockerSandboxProvider(
       opts.supervisorUrl ?? "http://127.0.0.1:7091",
       opts.supervisorToken,
+      opts.sandboxEgressProxyUrl,
+      opts.resolvePolicy,
+      opts.sandboxEgressCaCertificate,
     );
   },
 };

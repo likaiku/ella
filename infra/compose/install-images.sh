@@ -258,7 +258,7 @@ create_env() {
       "SCREEN_PROXY_SECRET=")
         printf 'SCREEN_PROXY_SECRET=%s\n' "$(openssl rand -hex 32)"
         ;;
-      "SANDBOX_SUPERVISOR_TOKEN="|"ELLA_UPDATER_TOKEN=")
+      "SANDBOX_SUPERVISOR_TOKEN="|"SECRET_BROKER_TOKEN="|"ELLA_UPDATER_TOKEN=")
         printf '%s=%s\n' "${line%%=*}" "$(openssl rand -hex 32)"
         ;;
       *)
@@ -285,6 +285,15 @@ add_missing_secrets() {
     printf 'POSTGRES_APP_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> "$ENV_FILE"
     echo "Added POSTGRES_APP_PASSWORD to .env."
   fi
+  if grep -q '^SECRET_BROKER_TOKEN=$' "$ENV_FILE"; then
+    sed -i.bak "s/^SECRET_BROKER_TOKEN=$/SECRET_BROKER_TOKEN=$(openssl rand -hex 32)/" "$ENV_FILE"
+    rm -f -- "${ENV_FILE}.bak"
+    echo "Added SECRET_BROKER_TOKEN to .env."
+  elif ! grep -Eq '^SECRET_BROKER_TOKEN=[^[:space:]]' "$ENV_FILE"; then
+    [[ ! -s "$ENV_FILE" || -z "$(tail -c 1 "$ENV_FILE")" ]] || printf '\n' >> "$ENV_FILE"
+    printf 'SECRET_BROKER_TOKEN=%s\n' "$(openssl rand -hex 32)" >> "$ENV_FILE"
+    echo "Added SECRET_BROKER_TOKEN to .env."
+  fi
 }
 
 validate_required_secrets() {
@@ -296,6 +305,7 @@ validate_required_secrets() {
       required["ENCRYPTION_KEY"] = 1
       required["SCREEN_PROXY_SECRET"] = 1
       required["SANDBOX_SUPERVISOR_TOKEN"] = 1
+      required["SECRET_BROKER_TOKEN"] = 1
     }
     {
       name = $0
@@ -323,6 +333,7 @@ services:
       _ELLA_VALIDATE_ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
       _ELLA_VALIDATE_SCREEN_PROXY_SECRET: ${SCREEN_PROXY_SECRET:?Set SCREEN_PROXY_SECRET in .env}
       _ELLA_VALIDATE_SANDBOX_SUPERVISOR_TOKEN: ${SANDBOX_SUPERVISOR_TOKEN:?Set SANDBOX_SUPERVISOR_TOKEN in .env}
+      _ELLA_VALIDATE_SECRET_BROKER_TOKEN: ${SECRET_BROKER_TOKEN:?Set SECRET_BROKER_TOKEN in .env}
 YAML
   then
     fail "set every required secret in .env to a non-empty value."

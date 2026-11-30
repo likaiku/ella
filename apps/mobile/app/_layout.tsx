@@ -613,6 +613,7 @@ function LayoutContent() {
                         options={glassHeaderOptions(t`Chat settings`)}
                       />
                       <Stack.Screen name="bot-model" options={glassHeaderOptions(t`Model`)} />
+                      <Stack.Screen name="bot-mcp" options={glassHeaderOptions(t`MCP servers`)} />
                       <Stack.Screen
                         name="chat-model"
                         options={{

@@ -7,12 +7,14 @@ import {
 } from "../../approvals/approval-effect.js";
 import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { lazyCatalogTools } from "../../tools/lazy-tool-catalog.js";
+import { refusal } from "../turn/tool-refusal.js";
 
 const audited = vi.hoisted(() => [] as { tool: string; outcome: string; metadata: unknown }[]);
+const failed = vi.hoisted(() => [] as unknown[]);
 vi.mock("./run-tool-gate.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./run-tool-gate.js")>()),
   // The approval gate is covered by its own tests; here it always lets the call through,
-  // so the audit outcome dispatchTool records is the only behavior under test.
+  // so dispatch behavior is tested without its policy setup.
   gateToolCall: vi.fn(async (_ctx: unknown, request: { name: string; args: unknown }) => ({
     call: {
       name: request.name,
@@ -26,6 +28,9 @@ vi.mock("./run-tool-gate.js", async (importOriginal) => ({
       bypassApproval: false,
       claimedEffect: false,
       persistEffectResult: async () => true,
+      fail: async (error: unknown) => {
+        failed.push(error);
+      },
       finish: async (result: unknown) => result,
       claimOrReturn: async () => undefined,
     },
@@ -104,9 +109,10 @@ function offerConnector(
 
 beforeEach(() => {
   audited.length = 0;
+  failed.length = 0;
 });
 
-describe("dispatchTool audit outcomes", () => {
+describe("dispatchTool", () => {
   it.each(["reflect_memory", "recall_memory", "save_memory", "forget_memory", "read_history"])(
     "refuses an unoffered memory tool before approval or execution: %s",
     async (name) => {
@@ -118,6 +124,33 @@ describe("dispatchTool audit outcomes", () => {
       expect(audited).toEqual([]);
     },
   );
+  it("never dispatches a connector handler when authorization refuses the gated call", async () => {
+    const execute = vi.fn();
+    const base = dispatchContext(false);
+    const ctx = {
+      ...base,
+      deps: { ...base.deps, connector: { execute } },
+    };
+    offerConnector(ctx, "remote_send", {
+      connectorId: "remote",
+      resourceId: "server-1",
+      toolName: "remote_send",
+    });
+    vi.mocked(gateToolCall).mockResolvedValueOnce({
+      result: refusal("authorization_denied", "remote_send is not permitted."),
+    } as never);
+
+    const result = await applyTool(ctx as never, "remote_send", {}, "call-1");
+
+    expect(result).toMatchObject({ error: expect.stringContaining("not permitted") });
+    expect(
+      (ctx.state as typeof ctx.state & { toolRefusals?: Map<string, unknown> }).toolRefusals?.get(
+        "call-1",
+      ),
+    ).toEqual({ code: "authorization_denied" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("marks a replayed outside tool result before handing it to the model", async () => {
     const ctx = dispatchContext(false);
     offerBuiltin(ctx, "web_search");
@@ -275,21 +308,55 @@ describe("dispatchTool audit outcomes", () => {
     expect(ctx.state.tainted).toBe(false);
   });
 
-  it("records an ordinary successful call as a success", async () => {
+  it("leaves the completion stage to the tool call's transactional writer", async () => {
     const ctx = dispatchContext(true);
     offerBuiltin(ctx, "update_preferences");
-    const result = await applyTool(ctx as never, "update_preferences", {}, "call-1");
-    expect(result).toEqual({ timezone: "UTC", marketingEmails: true });
-    expect(audited).toEqual([
-      {
-        tool: "update_preferences",
-        outcome: "success",
-        metadata: { effectId: "effect-update_preferences", autoApproved: false },
+    vi.mocked(gateToolCall).mockResolvedValueOnce({
+      call: {
+        name: "update_preferences",
+        args: {},
+        executionId: "call-1",
+        observer: undefined,
+        connectorCall: { tool: "update_preferences", args: {}, executionId: "call-1" },
+        effectKey: "effect-update_preferences",
+        applied: { effect: { id: "effect-update_preferences" } },
+        nextApprovedTool: undefined,
+        bypassApproval: false,
+        claimedEffect: true,
+        persistEffectResult: async () => true,
+        finish: async (result: unknown) => {
+          audited.push({ tool: "update_preferences", outcome: "success", metadata: {} });
+          return result;
+        },
+        claimOrReturn: async () => undefined,
       },
-    ]);
+    } as never);
+
+    const result = await applyTool(ctx as never, "update_preferences", {}, "call-1");
+
+    expect(result).toEqual({ timezone: "UTC", marketingEmails: true });
+    expect(audited).toEqual([{ tool: "update_preferences", outcome: "success", metadata: {} }]);
   });
 
-  it("records the connected account a connector call used", async () => {
+  it("does not append a legacy call row when an applied tool fails", async () => {
+    const failure = new Error("connector failed");
+    const execute = vi.fn(async function* () {
+      yield await Promise.reject(failure);
+    });
+    const base = dispatchContext(false);
+    const ctx = { ...base, deps: { ...base.deps, connector: { execute } } };
+    offerConnector(ctx, "create_event", {
+      connectorId: "remote",
+      resourceId: "server-1",
+      toolName: "create_event",
+    });
+
+    await expect(applyTool(ctx as never, "create_event", {}, "call-1")).rejects.toBe(failure);
+    expect(failed).toEqual([failure]);
+    expect(audited).toEqual([]);
+  });
+
+  it("dispatches a connector without a post-dispatch legacy audit row", async () => {
     const execute = vi.fn(async function* () {
       yield { type: "result", data: { ok: true } };
     });
@@ -322,18 +389,8 @@ describe("dispatchTool audit outcomes", () => {
 
     await applyTool(ctx as never, "create_event", {}, "call-1");
 
-    expect(audited).toEqual([
-      {
-        tool: "create_event",
-        outcome: "success",
-        metadata: {
-          effectId: "effect-create_event",
-          autoApproved: false,
-          connectorId: "remote",
-          connectionId: "connection-1",
-        },
-      },
-    ]);
+    expect(execute).toHaveBeenCalledOnce();
+    expect(audited).toEqual([]);
   });
 });
 

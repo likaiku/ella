@@ -4,6 +4,7 @@ import type {
   JobPublisher,
   JobQueueOrder,
   ProductAnalytics,
+  RealtimeFanout,
   SandboxProvider,
   SecretStore,
 } from "@ella/adapter-kit";
@@ -12,6 +13,7 @@ import type {
   ConnectorRuntimeOverrides,
   RemoteConnectorDependencies,
   RunRuntimeEnv,
+  SandboxEgressProxy,
 } from "@ella/adapters";
 import {
   createAgentHomeStore,
@@ -19,6 +21,7 @@ import {
   createConnectorRuntime,
   createRunRuntime,
   createRunSandbox,
+  createRunSandboxEgressProxy,
   machineCleanupRecords,
   PiAgentRuntime,
   PiOAuthLogins,
@@ -39,6 +42,7 @@ export interface AgentFoundationInput {
   secrets: SecretStore;
   jobs: Pick<JobPublisher, "enqueue" | "cancel">;
   analytics: ProductAnalytics | undefined;
+  realtime: Pick<RealtimeFanout, "subscribe">;
   /** Test-only stand-in; without it the configured sandbox provider is built. */
   sandbox?: SandboxProvider;
 }
@@ -50,6 +54,7 @@ export interface AgentFoundation {
   home: ReturnType<typeof createAgentHomeStore>;
   artifacts: ReturnType<typeof createArtifactStore>;
   memory: MarkdownMemoryStore;
+  egressProxy?: SandboxEgressProxy;
 }
 
 /**
@@ -58,18 +63,7 @@ export interface AgentFoundation {
  * can be built between them.
  */
 export async function createAgentFoundation(input: AgentFoundationInput): Promise<AgentFoundation> {
-  const { env, prisma, secrets, jobs, analytics } = input;
-  const sandbox =
-    input.sandbox ??
-    (await createRunSandbox(env.sandboxProvider, {
-      ...env.sandboxOptions,
-      supervisorUrl: env.sandboxSupervisorUrl,
-      supervisorToken: env.sandboxSupervisorToken,
-      dataDir: env.dataDir,
-      prisma,
-      secrets,
-      unreferencedMachines: machineCleanupRecords(jobs),
-    }));
+  const { env, prisma, secrets, jobs, analytics, realtime } = input;
   const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
   const oauthLogins = new PiOAuthLogins<ModelCredential>(undefined, { prisma, secrets }, (ended) =>
     recordSignInEnded(analytics, ended),
@@ -78,7 +72,39 @@ export async function createAgentFoundation(input: AgentFoundationInput): Promis
   void home.removeStaleStaging().catch((error) => getLogger().error("home staging cleanup", error));
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const memory = new MarkdownMemoryStore(prisma);
-  return { sandbox, memoryProviders, oauthLogins, home, artifacts, memory };
+  const configuredProxyUrl =
+    env.sandboxProvider === "docker" ? env.sandboxOptions.sandboxEgressProxyUrl : undefined;
+  const egressProxy =
+    configuredProxyUrl && env.sandboxSupervisorToken
+      ? await createRunSandboxEgressProxy({
+          prisma,
+          secret: env.sandboxSupervisorToken,
+          url: configuredProxyUrl,
+          realtime,
+        })
+      : undefined;
+  let sandbox: SandboxProvider;
+  try {
+    sandbox =
+      input.sandbox ??
+      (await createRunSandbox(env.sandboxProvider, {
+        ...env.sandboxOptions,
+        supervisorUrl: env.sandboxSupervisorUrl,
+        supervisorToken: env.sandboxSupervisorToken,
+        // A strict Run must never receive a configured URL unless this process composed the
+        // matching authenticated listener. Without one, Docker's strict provision fails closed.
+        sandboxEgressProxyUrl: egressProxy?.url,
+        sandboxEgressCaCertificate: egressProxy?.caCertificate,
+        dataDir: env.dataDir,
+        prisma,
+        secrets,
+        unreferencedMachines: machineCleanupRecords(jobs),
+      }));
+  } catch (error) {
+    await egressProxy?.close();
+    throw error;
+  }
+  return { sandbox, memoryProviders, oauthLogins, home, artifacts, memory, egressProxy };
 }
 
 export interface ConnectorServicesInput {

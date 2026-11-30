@@ -60,6 +60,14 @@
           "microphonePermission": "Ella uses the microphone for voice calls with your bots."
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Ella uses the camera for video calls with your bots.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       "./plugins/with-share-extension",
       [
         "expo-sharing",
@@ -119,7 +127,7 @@
       },
       "infoPlist": {
         "CFBundleDisplayName": "Ella",
-        "NSCameraUsageDescription": "Ella uses the camera so you can attach photos to a bot message.",
+        "NSCameraUsageDescription": "Ella uses the camera for video calls with your bots and to attach photos to a bot message.",
         "NSPhotoLibraryUsageDescription": "Ella uses your photo library so you can attach images to a bot message.",
         "NSLocalNetworkUsageDescription": "Ella connects to a self-hosted Ella server on your local network.",
         "NSAppTransportSecurity": {

@@ -5,7 +5,6 @@ import {
   autoReviewTimeoutMs,
   includedReviewChecker,
   isAutoReviewCheckerConfigured,
-  resolveAutoReviewProviderKind,
 } from "../../approvals/auto-review.js";
 import { createAutoReviewProvider } from "../../approvals/auto-review-factory.js";
 import { CheckerConnectionUnavailableError } from "../../approvals/auto-review-failures.js";
@@ -53,7 +52,7 @@ export async function autoReviewCheckerProvider(
   const kind =
     memberChecker || (checker.provider !== "jev" && checker.provider !== "scripted")
       ? "llm"
-      : resolveAutoReviewProviderKind();
+      : checker.provider;
   const hosted =
     deploymentChoice &&
     (Boolean(decisionModel(checker.provider, checker.model)) ||

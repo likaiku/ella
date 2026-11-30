@@ -5,7 +5,8 @@ import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
 
 type Scope = { userId: string; spaceId: string };
 /** A write runs in a transaction: it locks the member's settings before picking a copy. */
-type ConfirmationsTx = ConfirmationsClient & Pick<Prisma.TransactionClient, "$queryRaw">;
+type ConfirmationsTx = ConfirmationsClient &
+  Pick<Prisma.TransactionClient, "$queryRaw" | "spaceMember">;
 type ConfirmationsClient = Pick<
   PrismaClient,
   | "spaceSettingOverride"

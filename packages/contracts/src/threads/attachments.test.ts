@@ -7,10 +7,15 @@ import {
   appContract,
   artifactPreviewKind,
   attachmentMaxCount,
+  cameraFrameMimeType,
   isAllowedAttachmentMimeType,
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
+  isCameraFrameMimeType,
+  isHiddenStoredImageMimeType,
   MessageBlock,
+  stepScreenshotMimeType,
+  storedImageMimeType,
 } from "../index.js";
 
 describe("attachment contracts", () => {
@@ -88,5 +93,36 @@ describe("attachment contracts", () => {
     expect(artifactPreviewKind("video/mp4")).toBe("video");
     expect(artifactPreviewKind("application/pdf")).toBe("pdf");
     expect(artifactPreviewKind("image/png")).toBe("image");
+  });
+
+  it("keeps a call's frame hidden while the bot reads it as an image", () => {
+    const frame = cameraFrameMimeType("image/jpeg");
+
+    expect(isCameraFrameMimeType(frame)).toBe(true);
+    expect(isHiddenStoredImageMimeType(frame)).toBe(true);
+    expect(storedImageMimeType(frame)).toBe("image/jpeg");
+    expect(storedImageMimeType(stepScreenshotMimeType("image/png"))).toBe("image/png");
+    expect(storedImageMimeType("image/webp")).toBe("image/webp");
+    expect(isCameraFrameMimeType("image/jpeg")).toBe(false);
+    expect(isHiddenStoredImageMimeType("image/jpeg")).toBe(false);
+  });
+
+  it("marks a call frame as a frame in a message block and a send", () => {
+    expect(
+      MessageBlock.parse({
+        kind: "image",
+        imageHandling: "frame",
+        artifactId: "frame-1",
+        mimeType: "image/jpeg",
+        name: "camera-frame.jpg",
+      }),
+    ).toMatchObject({ kind: "image", imageHandling: "frame" });
+    expect(
+      appContract.threads.send["~orpc"].inputSchema!.safeParse({
+        botId: "bot-1",
+        artifactIds: ["frame-1"],
+        imageHandling: "frame",
+      }).success,
+    ).toBe(true);
   });
 });

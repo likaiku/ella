@@ -15,9 +15,11 @@ import { IncusError, IncusSandboxProvider } from "./incus-sandbox.js";
 export type Runner = (command: string[], input: Buffer, tty: boolean) => ExecOutput | "hang";
 
 export interface Instance {
+  name?: string;
   status: string;
   ephemeral: boolean;
   config: Record<string, string>;
+  devices?: Record<string, Record<string, string>>;
   state?: {
     network: Record<string, { addresses: { family: string; address: string; scope: string }[] }>;
   };
@@ -58,6 +60,7 @@ export class FakeIncus implements IncusClient {
   readonly instances = new Map<string, Instance>();
   readonly requests: { method: string; path: string; body: unknown }[] = [];
   readonly execs: Exec[] = [];
+  runner: Runner;
   /** Lets a test change an instance between the provider's reads. */
   onRead?: (name: string) => void;
   failCreate?: (name: string) => void;
@@ -73,7 +76,9 @@ export class FakeIncus implements IncusClient {
   private readonly secrets = new Map<string, { exec: Exec; fd: string }>();
   private next = 0;
 
-  constructor(private readonly runner: Runner = () => ({})) {}
+  constructor(runner: Runner = () => ({})) {
+    this.runner = runner;
+  }
 
   async request(
     method: string,
@@ -172,6 +177,7 @@ export class FakeIncus implements IncusClient {
         ...running(config["user.ella-bot-id"]),
         ...(this.failStart ? { status: "Stopped" } : {}),
         config: { ...config },
+        devices: structuredClone((body.devices ?? {}) as Record<string, Record<string, string>>),
       });
       return this.failStart
         ? { status: "Failure", status_code: 400, err: "Failed to start instance" }

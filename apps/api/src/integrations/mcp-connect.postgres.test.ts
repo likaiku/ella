@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { createRouterClient } from "@orpc/server";
 import { EncryptedSecretStore, McpOAuthBroker, withSecretPersistence } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import { createDb, runAsSystem, runAsTenant } from "@ella/db";
+import { createRouterClient } from "@orpc/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -162,6 +162,28 @@ describe.skipIf(!enabled)("MCP catalog connect (PostgreSQL, offline providers)",
         botId,
       });
 
+      expect(await assignments()).toMatchObject([{ serverId: server.id }]);
+    }),
+  );
+
+  it(
+    "keeps a server added from one bot's settings with that bot",
+    asActor(async () => {
+      vi.spyOn(mcpOAuth, "begin").mockResolvedValue({ status: "authorization_not_requested" });
+
+      const { server } = await client().mcp.servers.connect({
+        name: "Private tools",
+        endpoint: "https://mcp.private.example.test/mcp",
+        botId,
+        botOnly: true,
+      });
+
+      expect(
+        await prisma.mcpServer.findUnique({
+          where: { id: server.id },
+          select: { allBots: true, allSpaces: true },
+        }),
+      ).toEqual({ allBots: false, allSpaces: false });
       expect(await assignments()).toMatchObject([{ serverId: server.id }]);
     }),
   );

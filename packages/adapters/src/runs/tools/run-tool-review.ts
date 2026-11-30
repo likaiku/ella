@@ -7,7 +7,6 @@ import {
   lastingWriteKind,
   redactSecrets,
 } from "@ella/core";
-import { bestEffort } from "@ella/logging";
 import type { AutoReviewChecker } from "../../approvals/auto-review.js";
 import { ownComputerReviewArgs, redactToolArgsForReview } from "../../approvals/auto-review.js";
 import type { AutoReviewCandidate } from "../../approvals/auto-review-backups.js";
@@ -15,7 +14,7 @@ import { reviewWithBackups } from "../../approvals/auto-review-backups.js";
 import { changedTextReviewArgs } from "../../approvals/changed-text-review-args.js";
 import type { RunContext, RunTrust } from "../assembly/run-context.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { autoReviewCheckerProvider, includedAutoReviewChecker } from "../turn/run-auto-review.js";
+import { autoReviewCheckerProvider } from "../turn/run-auto-review.js";
 import { currentRoutinePrompt, reviewOwnerContext } from "./run-review-context.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { AppliedEffect } from "./run-tool-gate.js";
@@ -146,9 +145,7 @@ export async function reviewToolCall(
         candidate,
       );
     // The fallback is extra: failing to look it up must not keep the chosen checkers from running.
-    const included = injectedReview
-      ? null
-      : await bestEffort("auto_review.included_checker", includedAutoReviewChecker(deps));
+    const included = injectedReview ? null : await ctx.trust.loadIncludedApprovalChecker();
     const includedIsPrimary =
       included &&
       checker &&

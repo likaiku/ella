@@ -159,8 +159,10 @@ export function threadsRoutes(ctx: RouterContext) {
     if (target.kind === "bot") {
       await assertTeachingSendAllowed(deps.prisma, actor.spaceId, target.botId);
     }
+    // Frames are admitted best-effort, but still judged against the model that reads them.
     const confirmingImages =
-      input.imageHandling === "confirm" && Boolean(input.artifactIds?.length);
+      (input.imageHandling === "confirm" || input.imageHandling === "frame") &&
+      Boolean(input.artifactIds?.length);
     // Reuse the funding modelSetup resolved; a send never asks billing twice.
     const deployment = setup.hasDeployment
       ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }

@@ -1,9 +1,12 @@
 import type { ConnectorTool } from "@ella/adapter-kit";
 import type * as Core from "@ella/core";
 import { APPROVAL_EXECUTION_TTL_MS } from "@ella/core";
-import { approvalRequestHash } from "@ella/core/node/approval-effect-key";
+import {
+  approvalRequestHash,
+  legacyApprovalRequestHash,
+} from "@ella/core/node/approval-effect-key";
 import type * as Db from "@ella/db";
-import { APPROVAL_EXPIRED_RESULT, recordAuditEvent } from "@ella/db";
+import { APPROVAL_EXPIRED_RESULT, recordAuditEvent, recordAuditEventInTransaction } from "@ella/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   boundDirectApprovalRequest,
@@ -16,12 +19,15 @@ import {
   lazyCatalogTools,
   resolveCatalogCall,
 } from "../../tools/lazy-tool-catalog.js";
+import { toolManifestDigest } from "../../tools/tool-manifest-digest.js";
 import { CATALOG_APPROVAL_TOOL, claimEffect, recordEffect } from "../lifecycle/run-effects.js";
 import { gateToolCall } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { resolveToolRequest } from "./run-tool-request.js";
+import { authorizeToolCall } from "./tool-authorization.js";
 
 const plans = vi.hoisted(() => [] as string[]);
+const tx = {} as Db.Prisma.TransactionClient;
 const reviewOnly = vi.hoisted(() => [] as (boolean | undefined)[]);
 vi.mock("@ella/core", async (importOriginal) => {
   const core = await importOriginal<typeof Core>();
@@ -38,6 +44,7 @@ vi.mock("@ella/core", async (importOriginal) => {
 vi.mock("@ella/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   recordAuditEvent: vi.fn(async () => {}),
+  recordAuditEventInTransaction: vi.fn(async () => {}),
 }));
 // Recording the effect a person answers is where an ask begins; the test stops there.
 vi.mock("../lifecycle/run-effects.js", async (importOriginal) => ({
@@ -47,15 +54,32 @@ vi.mock("../lifecycle/run-effects.js", async (importOriginal) => ({
   }),
   claimEffect: vi.fn(async () => true),
 }));
+vi.mock("./tool-authorization.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  authorizeToolCall: vi.fn(),
+}));
 
 beforeEach(() => {
-  vi.mocked(recordAuditEvent).mockClear();
+  vi.mocked(recordAuditEvent).mockReset().mockResolvedValue("recorded");
+  vi.mocked(recordAuditEventInTransaction).mockReset().mockResolvedValue();
   vi.mocked(recordEffect)
     .mockReset()
     .mockImplementation(async () => {
       throw new Error("asks the user");
     });
   vi.mocked(claimEffect).mockReset().mockResolvedValue(true);
+  vi.mocked(authorizeToolCall)
+    .mockReset()
+    .mockResolvedValue({
+      allowed: true,
+      reasonCode: "allowed",
+      authorizationPolicyVersion: 8,
+      authorizationSnapshotVersion: 2,
+      authorizationSnapshotPolicyVersion: 7,
+      roleIds: ["system:org-1:member"],
+      departmentIds: [],
+      authorizationSource: "live",
+    });
 });
 
 const loginUse = {
@@ -92,6 +116,7 @@ function gate(options: {
   neverAsk?: boolean;
   rule?: "always_allow" | "deny";
   asks?: boolean;
+  frozenReviewerMissing?: boolean;
 }) {
   const args = { actions: [{ kind: "fill_secret", ref: "e1", secret: "work", field: "Password" }] };
   const executionId = JSON.stringify(["pi-tool", "main", "call-1"]);
@@ -133,6 +158,7 @@ function gate(options: {
     source: { ownerStartedRun: true },
     tools: { offered: [browserManifest], connector: new Map(), connectedPlugins: [] },
     state: {
+      pageUrl: "https://login.example.test/account",
       tainted: false,
       effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
     },
@@ -142,9 +168,11 @@ function gate(options: {
           ? [{ effect: options.rule, matchKind: "tool", matchValue: "browser_act" }]
           : [],
       loadAutoReviewPreference: async () => ({
-        enabled: false,
+        enabled: Boolean(options.frozenReviewerMissing),
         skipApprovals: Boolean(options.neverAsk),
       }),
+      loadApprovalModel: async () => (options.frozenReviewerMissing ? (undefined as never) : null),
+      loadIncludedApprovalChecker: async () => null,
     },
   };
   return gateToolCall(ctx as never, request, undefined).then(
@@ -153,11 +181,172 @@ function gate(options: {
   );
 }
 
+describe("gateToolCall: live authorization", () => {
+  it("denies and audits before approval or an external effect can be claimed", async () => {
+    vi.mocked(authorizeToolCall).mockResolvedValueOnce({
+      allowed: false,
+      reasonCode: "permission_missing",
+      authorizationPolicyVersion: 9,
+      authorizationSnapshotVersion: 2,
+      authorizationSnapshotPolicyVersion: 7,
+      roleIds: ["system:org-1:member"],
+      departmentIds: [],
+      authorizationSource: "live",
+    });
+    const outcome = await gate({});
+    expect(outcome).toMatchObject({ result: { error: expect.stringContaining("not permitted") } });
+    expect(recordEffect).not.toHaveBeenCalled();
+    expect(recordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "tool.denied",
+        outcome: "denied",
+        metadata: expect.objectContaining({
+          authorizationPolicyVersion: 9,
+          authorizationSnapshotVersion: 2,
+          authorizationSnapshotPolicyVersion: 7,
+          authorizationReasonCode: "permission_missing",
+          authorizationSource: "live",
+          requestHash: expect.any(String),
+        }),
+      }),
+    );
+  });
+});
+
+describe("gateToolCall: read-only execution audit", () => {
+  function readOnlyGate() {
+    const args = { path: "notes.md" };
+    const request: ToolRequest = {
+      name: "read_file",
+      requestedName: "read_file",
+      requestedManifestVersion: 1,
+      args,
+      executionId: "call-read-1",
+      connectorCall: { tool: "read_file", args, executionId: "call-read-1", route: undefined },
+      effectRequest: args,
+      resolvedTool: undefined,
+      catalogRemapped: false,
+      nextApprovedTool: undefined,
+      approvedEffectKey: undefined,
+      replayEffectToolName: "read_file",
+      fleetSummary: undefined,
+      heldForApproval: false,
+      settingsChange: false,
+      ignoresAllowRules: false,
+      purchase: undefined,
+      cardUse: undefined,
+      loginUse: undefined,
+    };
+    const ctx = {
+      deps: {
+        prisma: {
+          $transaction: async (write: (client: Db.Prisma.TransactionClient) => unknown) =>
+            write(tx),
+        },
+      },
+      run: {
+        id: "run-1",
+        userId: "user-1",
+        spaceId: "space-1",
+        botId: "bot-1",
+        threadId: "thread-1",
+        trigger: "user",
+        policySnapshot,
+      },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true },
+      tools: {
+        offered: [
+          {
+            name: "read_file",
+            manifest: {
+              ...browserManifest.manifest,
+              provenance: { source: "builtin", id: "read_file" },
+              effect: "read",
+            },
+          },
+        ],
+        connector: new Map(),
+        connectedPlugins: [],
+      },
+      state: {
+        tainted: false,
+        effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
+      },
+      trust: {
+        loadApprovalRules: async () => [],
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+      },
+    };
+    return gateToolCall(ctx as never, request, undefined);
+  }
+
+  it("records requested and policy_decided even when the tool has no effect row", async () => {
+    const outcome = await readOnlyGate();
+    expect(outcome).toHaveProperty("call.name", "read_file");
+    expect(vi.mocked(recordAuditEvent).mock.calls.map(([row]) => row.action)).toEqual([
+      "tool.requested",
+      "tool.policy_decided",
+    ]);
+    expect(recordEffect).not.toHaveBeenCalled();
+    expect(recordAuditEventInTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ action: "tool.started" }),
+    );
+    for (const [row] of vi.mocked(recordAuditEvent).mock.calls) {
+      expect(row.metadata).toMatchObject({
+        stage: row.action === "tool.requested" ? "requested" : "policy_decided",
+        requestHash: expect.any(String),
+        policyVersion: 1,
+        manifestVersion: 1,
+      });
+    }
+  });
+
+  it("refuses a read-only call before execution when its started stage cannot be recorded", async () => {
+    vi.mocked(recordAuditEventInTransaction).mockRejectedValueOnce(new Error("audit down"));
+    await expect(readOnlyGate()).resolves.toMatchObject({
+      result: { error: expect.stringContaining("audit record") },
+    });
+  });
+
+  it.each([
+    [0, "failed"],
+    [1, "failed"],
+    [0, "unavailable"],
+    [1, "unavailable"],
+  ] as const)(
+    "fails closed when read-only audit write %i returns %s",
+    async (failedWrite, status) => {
+      vi.mocked(recordAuditEvent)
+        .mockResolvedValueOnce("recorded")
+        .mockResolvedValueOnce(failedWrite === 1 ? status : "recorded");
+      if (failedWrite === 0) vi.mocked(recordAuditEvent).mockReset().mockResolvedValueOnce(status);
+      const outcome = await readOnlyGate();
+      expect(outcome).toMatchObject({ result: { error: expect.stringContaining("audit record") } });
+      expect(vi.mocked(recordAuditEvent).mock.calls.length).toBe(failedWrite + 1);
+    },
+  );
+});
+
 describe("gateToolCall: stored approval binding", () => {
   const args = { path: "notes.md" };
   const toolName = "read_file";
   const destination = "workspace/notes.md";
   const now = Date.parse("2026-11-28T00:00:00.000Z");
+  const manifest = {
+    manifestVersion: 1 as const,
+    provenance: { source: "builtin" as const, id: toolName },
+    risk: "L2" as const,
+    effect: "external_read" as const,
+    destinations: [{ kind: "workspace" as const, argument: "path" }],
+    secretRequirements: [],
+    sandboxRequirements: [],
+  };
+  const manifestDigest = toolManifestDigest(manifest);
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -178,6 +367,7 @@ describe("gateToolCall: stored approval binding", () => {
       approvalBotId: "bot-1",
       approvalToolName: toolName,
       approvalManifestVersion: 1,
+      approvalManifestDigest: manifestDigest,
       approvalRequestedToolName: toolName,
       approvalRequestedManifestVersion: 1,
       approvalRequestHash: approvalRequestHash({
@@ -186,6 +376,7 @@ describe("gateToolCall: stored approval binding", () => {
         runId: "run-1",
         toolName,
         manifestVersion: 1,
+        manifestDigest,
         requestedToolName: toolName,
         requestedManifestVersion: 1,
         destination,
@@ -215,15 +406,7 @@ describe("gateToolCall: stored approval binding", () => {
       effectRequest: args,
       resolvedTool: {
         name: toolName,
-        manifest: {
-          manifestVersion: 1,
-          provenance: { source: "builtin", id: toolName },
-          risk: "L2",
-          effect: "external_read",
-          destinations: [{ kind: "workspace", argument: "path" }],
-          secretRequirements: [],
-          sandboxRequirements: [],
-        },
+        manifest,
       } as unknown as ToolRequest["resolvedTool"],
       catalogRemapped: false,
       nextApprovedTool: toolName,
@@ -269,6 +452,20 @@ describe("gateToolCall: stored approval binding", () => {
 
   it("claims an exact unexpired approval", async () => {
     await expect(replay(storedEffect())).resolves.toHaveProperty("call");
+    expect(vi.mocked(recordAuditEvent).mock.calls.map(([input]) => input)).toContainEqual(
+      expect.objectContaining({
+        action: "tool.approved",
+        outcome: "success",
+        metadata: expect.objectContaining({
+          contractVersion: 2,
+          stage: "approved",
+          botId: "bot-1",
+          effectId: "effect-1",
+          effectKey: "tool:run-1:read_file:1",
+          approvalApprovedByUserId: "approver-1",
+        }),
+      }),
+    );
     expect(claimEffect).toHaveBeenCalledWith(
       expect.anything(),
       "run-1",
@@ -277,6 +474,33 @@ describe("gateToolCall: stored approval binding", () => {
       expect.objectContaining({ toolName, destination }),
       expect.any(Function),
     );
+  });
+
+  it("fails closed before claiming when an approval audit is unavailable", async () => {
+    vi.mocked(recordAuditEvent)
+      .mockResolvedValueOnce("recorded")
+      .mockResolvedValueOnce("unavailable");
+    await expect(replay(storedEffect())).resolves.toMatchObject({
+      result: { error: expect.stringContaining("approval audit record") },
+      replayed: true,
+    });
+    expect(claimEffect).not.toHaveBeenCalled();
+  });
+
+  it("does not let an approved replay bypass revoked authorization", async () => {
+    vi.mocked(authorizeToolCall).mockResolvedValueOnce({
+      allowed: false,
+      reasonCode: "membership_revoked",
+      authorizationPolicyVersion: 9,
+      authorizationSnapshotVersion: 2,
+      roleIds: [],
+      departmentIds: [],
+      authorizationSource: "live",
+    });
+    await expect(replay(storedEffect())).resolves.toMatchObject({
+      result: { error: expect.stringContaining("current workspace authorization") },
+    });
+    expect(claimEffect).not.toHaveBeenCalled();
   });
 
   it("refuses an expired approval before claiming it", async () => {
@@ -340,6 +564,8 @@ describe("gateToolCall: durable replay across exposure changes", () => {
       toolName: string;
     }>;
     tamperApprovedArgs?: boolean;
+    omitManifestDigest?: boolean;
+    liveManifestRisk?: "L3" | "L4";
   }) {
     const connectorId = options.connectorId ?? "installed";
     const resolvedName = options.resolvedName ?? "notes.write";
@@ -372,6 +598,7 @@ describe("gateToolCall: durable replay across exposure changes", () => {
         sandboxRequirements: [{ kind: "network", access: "write" }],
       },
     };
+    const manifestDigest = toolManifestDigest(inner.manifest!);
     const originalWrapper = lazyCatalogTools(
       options.originalPrefix ?? (connectorId === "mcp" ? "connectors" : connectorId),
       connectorId,
@@ -405,17 +632,31 @@ describe("gateToolCall: durable replay across exposure changes", () => {
           )
         : boundDirectApprovalRequest(route, changedArgs, CATALOG_APPROVAL_TOOL)
       : canonicalRequest;
-    const requestHash = approvalRequestHash({
+    const hashRequest = {
       actorUserId: "user-1",
       botId: "bot-1",
       runId: "run-1",
       toolName: resolvedName,
       manifestVersion: 1,
+      manifestDigest,
       requestedToolName: requestedName,
       requestedManifestVersion,
       destination,
       request: canonicalRequest,
-    });
+    };
+    const requestHash = options.omitManifestDigest
+      ? legacyApprovalRequestHash({
+          actorUserId: hashRequest.actorUserId,
+          botId: hashRequest.botId,
+          runId: hashRequest.runId,
+          toolName: hashRequest.toolName,
+          manifestVersion: hashRequest.manifestVersion,
+          requestedToolName: hashRequest.requestedToolName,
+          requestedManifestVersion: hashRequest.requestedManifestVersion,
+          destination: hashRequest.destination,
+          request: hashRequest.request,
+        })
+      : approvalRequestHash(hashRequest);
     const effect = {
       id: "effect-1",
       runId: "run-1",
@@ -428,6 +669,7 @@ describe("gateToolCall: durable replay across exposure changes", () => {
       approvalBotId: "bot-1",
       approvalToolName: resolvedName,
       approvalManifestVersion: 1,
+      approvalManifestDigest: options.omitManifestDigest ? null : manifestDigest,
       approvalRequestedToolName: requestedName,
       approvalRequestedManifestVersion: requestedManifestVersion,
       approvalRequestHash: requestHash,
@@ -436,18 +678,32 @@ describe("gateToolCall: durable replay across exposure changes", () => {
       approvedAt: new Date(now),
       expiresAt: new Date(now + APPROVAL_EXECUTION_TTL_MS),
     };
-    const liveInner = options.liveRouteOverride
-      ? { ...inner, route: { ...route, ...options.liveRouteOverride } }
-      : inner;
+    const liveInner = (
+      options.liveManifestRisk
+        ? { ...inner, manifest: { ...inner.manifest!, risk: options.liveManifestRisk } }
+        : options.liveRouteOverride
+          ? { ...inner, route: { ...route, ...options.liveRouteOverride } }
+          : inner
+    ) as ConnectorTool;
     const liveTool =
       options.livePath === "catalog"
         ? liveWrapper
         : { ...liveInner, name: options.liveName ?? resolvedName };
     const offered = [liveTool];
-    const connector = new Map<string, ConnectorTool>([[liveTool.name, liveTool]]);
+    const liveConnectorTool = liveTool as ConnectorTool;
+    const connector = new Map<string, ConnectorTool>([[liveConnectorTool.name, liveConnectorTool]]);
+    vi.mocked(recordEffect).mockResolvedValue({ duplicate: true, effect } as never);
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const tx = { externalEffect: { updateMany } } as unknown as Db.Prisma.TransactionClient;
     const ctx = {
       deps: {
-        prisma: { attempt: { count: async () => 1 } },
+        prisma: {
+          attempt: { count: async () => 1 },
+          run: { findUnique: async () => ({ status: "running" }) },
+          externalEffect: { updateMany, findMany: async () => [] },
+          $transaction: async (write: (client: Db.Prisma.TransactionClient) => unknown) =>
+            write(tx),
+        },
         connector: {
           resolveCall: async (call: Parameters<typeof resolveCatalogCall>[0]) =>
             call.route?.toolName === liveWrapper.route!.toolName
@@ -481,6 +737,7 @@ describe("gateToolCall: durable replay across exposure changes", () => {
             approvalBotId: "bot-1",
             approvalToolName: resolvedName,
             approvalManifestVersion: 1,
+            approvalManifestDigest: options.omitManifestDigest ? null : manifestDigest,
             approvalRequestedToolName: requestedName,
             approvalRequestedManifestVersion: requestedManifestVersion,
             approvalRequestHash: requestHash,
@@ -508,6 +765,9 @@ describe("gateToolCall: durable replay across exposure changes", () => {
     return {
       ctx,
       resolved,
+      updateMany,
+      liveToolName: liveTool.name,
+      modelArgs,
       effect,
       canonicalRequest,
       requestHash,
@@ -589,6 +849,76 @@ describe("gateToolCall: durable replay across exposure changes", () => {
     });
     expect(recordEffect).not.toHaveBeenCalled();
     expect(claimEffect).not.toHaveBeenCalled();
+  });
+
+  it("refuses an approved request whose manifest content changed without a version bump", async () => {
+    const result = await replayAcrossPaths({
+      originalPath: "direct",
+      livePath: "direct",
+      liveManifestRisk: "L4",
+    });
+    await expect(
+      gateToolCall(result.ctx as never, result.resolved as never, undefined),
+    ).resolves.toMatchObject({
+      result: { error: expect.stringContaining("Approval binding mismatch") },
+      replayed: true,
+    });
+    expect(claimEffect).not.toHaveBeenCalled();
+    expect(result.updateMany).toHaveBeenCalledWith({
+      where: {
+        runId: "run-1",
+        status: "approved",
+        approvalRequestHash: result.requestHash,
+      },
+      data: expect.objectContaining({
+        status: "intended",
+        approvalManifestDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+        reviewDecision: null,
+        reviewReason: null,
+        reviewModel: null,
+        approvedByUserId: null,
+        approvedAt: null,
+        expiresAt: null,
+      }),
+    });
+    expect(recordAuditEventInTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ externalEffect: { updateMany: result.updateMany } }),
+      expect.objectContaining({
+        action: "tool.denied",
+        metadata: expect.objectContaining({ reason: "approval_binding_mismatch" }),
+      }),
+    );
+    expect(recordAuditEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "tool.denied" }),
+    );
+    const fresh = await resolveToolRequest(
+      result.ctx as never,
+      result.liveToolName,
+      result.modelArgs,
+      "call-2",
+    );
+    expect(fresh).not.toHaveProperty("error");
+    expect((fresh as ToolRequest).approvalReplay).toBeUndefined();
+    expect(claimEffect).not.toHaveBeenCalled();
+  });
+
+  it("keeps a persisted pre-digest approval executable with its legacy request hash", async () => {
+    const result = await replayAcrossPaths({
+      originalPath: "direct",
+      livePath: "direct",
+      omitManifestDigest: true,
+    });
+    await expect(
+      gateToolCall(result.ctx as never, result.resolved as never, undefined),
+    ).resolves.toMatchObject({ call: expect.anything() });
+    expect(claimEffect).toHaveBeenCalledWith(
+      expect.anything(),
+      "run-1",
+      "effect-1",
+      "approved",
+      expect.objectContaining({ requestHash: result.requestHash }),
+      expect.any(Function),
+    );
   });
 
   it("refuses an approved request tampered after the digest was stored", async () => {
@@ -815,27 +1145,37 @@ describe("gateToolCall: typing into a page after outside content, in Auto", () =
     reviewOnly.length = 0;
   });
 
-  it("leaves typing on a site the run was given alone, and judges it once a desktop action may have moved the page", async () => {
+  it("leaves typing on a site the run was given alone, and refuses an uncertain page", async () => {
     await typed({ pageUrl: "https://shop.example.com/address" });
-    await typed({ pageUrl: "https://shop.example.com/address", pageUrlUncertain: true });
+    await expect(
+      typed({ pageUrl: "https://shop.example.com/address", pageUrlUncertain: true }),
+    ).resolves.toMatchObject({ result: { error: expect.stringContaining("known current page") } });
     await typed({ pageUrl: "https://forms.example.net/" });
-    expect(reviewOnly).toEqual([false, true, true]);
+    expect(reviewOnly).toEqual([false, true]);
   });
 
-  it("judges typing after a click in the same call, which can leave the page", async () => {
+  it("judges typing after a click in the same call, and refuses a click that may change the page", async () => {
     await typed({ pageUrl: "https://shop.example.com/address" }, [
       { kind: "fill", ref: "e2", text: "12 Rua Nova" },
       { kind: "click", ref: "e3" },
     ]);
-    await typed({ pageUrl: "https://shop.example.com/address" }, [
-      { kind: "click", ref: "e9" },
-      { kind: "fill", ref: "e2", text: "12 Rua Nova" },
-    ]);
-    expect(reviewOnly).toEqual([false, true]);
+    await expect(
+      typed({ pageUrl: "https://shop.example.com/address" }, [
+        { kind: "click", ref: "e9" },
+        { kind: "fill", ref: "e2", text: "12 Rua Nova" },
+      ]),
+    ).resolves.toMatchObject({ result: { error: expect.stringContaining("known current page") } });
+    expect(reviewOnly).toEqual([false]);
   });
 });
 
 describe("gateToolCall: execution audit", () => {
+  it("asks instead of resolving a live reviewer for an old frozen policy", async () => {
+    const outcome = await gate({ frozenReviewerMissing: true });
+    expect(outcome).toBe("asks the user");
+    expect(plans.at(-1)).toBe("ask");
+  });
+
   function auditRows() {
     return vi.mocked(recordAuditEvent).mock.calls.map(([input]) => input);
   }
@@ -844,14 +1184,18 @@ describe("gateToolCall: execution audit", () => {
     await gate({ rule: "deny" });
     const row = auditRows().find((input) => input.outcome === "denied");
     expect(row).toMatchObject({
-      action: "tool.call",
+      action: "tool.denied",
+      outcome: "denied",
       target: { type: "tool", id: "browser_act" },
       metadata: {
+        contractVersion: 2,
+        stage: "denied",
+        botId: "bot-1",
         reason: "rule",
         decision: "deny",
         policyVersion: 1,
         manifestVersion: 1,
-        destination: "none",
+        destination: "none,browser-page/https://login.example.test/account",
       },
     });
     expect(row?.metadata?.requestHash).toEqual(expect.any(String));
@@ -864,17 +1208,64 @@ describe("gateToolCall: execution audit", () => {
     } as never);
     const outcome = await gate({ rule: "always_allow", asks: false });
     expect(outcome).toHaveProperty("call");
-    const row = auditRows().find((input) => input.action === "tool.decision");
+    const row = auditRows().find((input) => input.action === "tool.policy_decided");
     expect(row).toMatchObject({
       outcome: "success",
       target: { type: "tool", id: "browser_act" },
       metadata: {
+        contractVersion: 2,
+        stage: "policy_decided",
+        botId: "bot-1",
         decision: "allow",
         policyVersion: 1,
         manifestVersion: 1,
         effectId: "effect-1",
       },
     });
+  });
+
+  it("rechecks live authorization inside the effect claim before returning a runnable call", async () => {
+    vi.mocked(recordEffect).mockResolvedValue({
+      duplicate: false,
+      effect: { id: "effect-1", status: "intended" },
+    } as never);
+    vi.mocked(authorizeToolCall)
+      .mockResolvedValueOnce({
+        allowed: true,
+        reasonCode: "allowed",
+        roleIds: ["system:org-1:member"],
+        departmentIds: [],
+      })
+      .mockResolvedValueOnce({
+        allowed: false,
+        reasonCode: "membership_revoked",
+        roleIds: [],
+        departmentIds: [],
+        authorizationSource: "live",
+      });
+    vi.mocked(claimEffect).mockImplementationOnce(
+      async (_deps, _runId, _id, _from, _binding, onClaimed) => {
+        await onClaimed?.(tx);
+        return true;
+      },
+    );
+
+    const outcome = await gate({ rule: "always_allow", asks: false });
+    expect(outcome).toHaveProperty("call");
+    const claimed =
+      typeof outcome === "object" && "call" in outcome
+        ? await outcome.call.claimOrReturn("intended")
+        : undefined;
+    expect(claimed).toMatchObject({ error: expect.stringContaining("not permitted") });
+    expect(authorizeToolCall).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(authorizeToolCall).mock.calls[1]?.[3]).toBe(tx);
+    expect(auditRows()).toContainEqual(
+      expect.objectContaining({
+        action: "tool.denied",
+        outcome: "denied",
+        metadata: expect.objectContaining({ authorizationReasonCode: "membership_revoked" }),
+      }),
+    );
   });
 
   it("refuses a call whose decision could not be recorded", async () => {

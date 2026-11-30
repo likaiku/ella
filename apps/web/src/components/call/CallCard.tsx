@@ -1,12 +1,22 @@
 import { useNow } from "@ella/chat-ui/hooks";
 import { BeuiPulse, BotAvatar, Button, cn, defaultBotAvatarValue } from "@ella/ui-web";
 import { useLingui } from "@lingui/react/macro";
-import { Captions, ChevronDown, Mic, MicOff, PhoneOff, Settings } from "lucide-react";
+import {
+  Captions,
+  ChevronDown,
+  Mic,
+  MicOff,
+  PhoneOff,
+  Settings,
+  Video,
+  VideoOff,
+} from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { CallState } from "../../lib/calls/call-session";
 import {
   endCall,
   setCallMinimized,
+  toggleCamera,
   toggleMute,
   toggleTranscript,
   useCallSession,
@@ -48,6 +58,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
   if (!call || call.minimized) return null;
   const onBotScreen = botId === call.botId;
   const ringing = call.phase === "ringing";
+  const selfView = call.cameraOn ? call.selfStream : null;
   const activity =
     call.phase === "speaking"
       ? t`Speaking`
@@ -62,9 +73,37 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
       data-testid="call-view"
       role="dialog"
       aria-label={t`Call with ${call.botName}`}
-      className="fixed inset-0 z-50 flex flex-col bg-background px-5 pt-[max(env(safe-area-inset-top),12px)] pb-[max(env(safe-area-inset-bottom),24px)] md:inset-auto md:end-4 md:top-16 md:w-[360px] md:rounded-[22px] md:border md:border-border md:bg-card md:px-4 md:pt-2 md:pb-5 md:shadow-lg"
+      className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-background px-5 pt-[max(env(safe-area-inset-top),12px)] pb-[max(env(safe-area-inset-bottom),24px)] md:inset-auto md:end-4 md:top-16 md:w-[360px] md:rounded-[22px] md:border md:border-border md:bg-card md:px-4 md:pt-2 md:pb-5 md:shadow-lg"
     >
-      <div className="flex items-center gap-1">
+      {call.remoteStream && call.cameraOn ? (
+        <div className="absolute inset-0 z-0 overflow-hidden md:rounded-[22px]" aria-hidden="true">
+          <video
+            ref={(element) => {
+              if (element && element.srcObject !== call.remoteStream)
+                element.srcObject = call.remoteStream;
+            }}
+            autoPlay
+            muted
+            playsInline
+            className="size-full object-cover"
+          />
+          <div className="absolute inset-0 bg-background/35" />
+        </div>
+      ) : null}
+      {selfView ? (
+        <div className="absolute end-3 top-14 z-10 h-36 w-28 overflow-hidden rounded-2xl border border-border bg-card shadow-lg md:h-28 md:w-20">
+          <video
+            ref={(element) => {
+              if (element && element.srcObject !== selfView) element.srcObject = selfView;
+            }}
+            autoPlay
+            muted
+            playsInline
+            className="size-full -scale-x-100 object-cover"
+          />
+        </div>
+      ) : null}
+      <div className="relative z-10 flex items-center gap-1">
         <Button
           variant="ghost"
           size="icon"
@@ -96,7 +135,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
         </Button>
       </div>
 
-      <div className="relative flex flex-1 flex-col items-center justify-center gap-4 py-6 md:flex-none">
+      <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-4 py-6 md:flex-none">
         <Button
           variant="ghost"
           aria-label={t`Open chat with ${call.botName}`}
@@ -128,6 +167,11 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
             <span aria-live="polite">{ringing ? t`Calling…` : activity}</span>
           </span>
         </div>
+        {call.cameraError ? (
+          <p className="max-w-full px-2 text-center text-body text-muted-foreground" role="alert">
+            {call.cameraError}
+          </p>
+        ) : null}
         {!ringing ? (
           <div className="flex h-7 items-center gap-[4px]" aria-hidden="true">
             {BARS.map((height, index) => (
@@ -150,7 +194,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
       </div>
 
       {call.transcriptOpen ? (
-        <div className="mb-4 flex flex-col gap-1.5 border-t border-border pt-2.5 text-body leading-[1.45]">
+        <div className="relative z-10 mb-4 flex flex-col gap-1.5 border-t border-border pt-2.5 text-body leading-[1.45]">
           {call.exchanges.slice(-TRANSCRIPT_LINES).map((exchange, index) => (
             <p
               key={`${exchange.role}-${index + 1}-${exchange.text.slice(0, 24)}`}
@@ -170,12 +214,22 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
           ) : null}
         </div>
       ) : call.caption ? (
-        <p className="mb-4 text-center text-body text-muted-foreground" dir="auto">
+        <p className="relative z-10 mb-4 text-center text-body text-muted-foreground" dir="auto">
           {call.caption}
         </p>
       ) : null}
 
-      <div className="flex items-center justify-center gap-3">
+      <div className="relative z-10 flex items-center justify-center gap-3">
+        <Button
+          variant={call.cameraOn ? "default" : "secondary"}
+          size="icon-touch"
+          className="rounded-full"
+          aria-label={call.cameraOn ? t`Turn camera off` : t`Turn camera on`}
+          aria-pressed={call.cameraOn}
+          onClick={() => void toggleCamera()}
+        >
+          {call.cameraOn ? <Video className="size-5" /> : <VideoOff className="size-5" />}
+        </Button>
         <Button
           variant={call.muted ? "default" : "secondary"}
           size="icon-touch"

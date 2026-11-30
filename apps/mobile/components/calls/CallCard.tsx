@@ -13,7 +13,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { startCallBackground, stopCallBackground } from "../../lib/calls/call-background";
 import type { CallPhase } from "../../lib/calls/call-session";
-import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/calls/call-session";
+import {
+  hangUp,
+  toggleCamera,
+  toggleMute,
+  toggleTranscript,
+  useCallSession,
+} from "../../lib/calls/call-session";
 import { useMobileTokens } from "../../lib/native/native";
 import { accountRpcQuery, queryClient } from "../../lib/query/query";
 import { getVoicePlaybackState, subscribeVoicePlayback } from "../../lib/voice/voice";
@@ -28,6 +34,7 @@ import {
   useMotionClock,
   useMotionStyle,
 } from "../ui/beui/ella-motion";
+import { CallCamera } from "./CallCamera";
 
 const BARS = [9, 15, 21, 15, 9];
 const TRANSCRIPT_LINES = 4;
@@ -128,13 +135,15 @@ export function CallCard() {
     >
       {Platform.OS !== "android" || !serviceStarted ? <KeepCallAwake /> : null}
       <View style={styles.row}>
-        <BotAvatar
-          color={call.botColor}
-          avatarSet={call.botAvatarSet}
-          identity={call.botId}
-          size={28}
-          motion="live"
-        />
+        {call.cameraOn ? null : (
+          <BotAvatar
+            color={call.botColor}
+            avatarSet={call.botAvatarSet}
+            identity={call.botId}
+            size={28}
+            motion={call.mediaLive ? "live" : "lazy"}
+          />
+        )}
         <EllaButton
           variant="ghost"
           size="sm"
@@ -150,6 +159,25 @@ export function CallCard() {
           <Text style={[styles.initialText, { color: tokens.mutedForeground }]}>{initial}</Text>
         </View>
       </View>
+      {call.cameraOn ? (
+        <View style={[styles.stage, { backgroundColor: tokens.muted }]}>
+          <BotAvatar
+            color={call.botColor}
+            avatarSet={call.botAvatarSet}
+            identity={call.botId}
+            size={72}
+            motion={call.mediaLive ? "live" : "lazy"}
+          />
+          <View style={styles.stageSelf}>
+            <CallCamera />
+          </View>
+        </View>
+      ) : null}
+      {call.cameraError ? (
+        <Text style={[styles.cameraError, { color: tokens.mutedForeground }]}>
+          {call.cameraError}
+        </Text>
+      ) : null}
       <View style={styles.actions}>
         <RoundButton
           label={t`Settings`}
@@ -167,6 +195,15 @@ export function CallCard() {
           color={tokens.foreground}
           border={tokens.border}
           onPress={toggleTranscript}
+        />
+        <RoundButton
+          label={call.cameraOn ? t`Turn camera off` : t`Turn camera on`}
+          ios={call.cameraOn ? "video.fill" : "video.slash"}
+          android={call.cameraOn ? "videocam" : "videocam-off-outline"}
+          selected={call.cameraOn}
+          color={tokens.foreground}
+          border={tokens.border}
+          onPress={() => void toggleCamera()}
         />
         <RoundButton
           label={call.muted ? t`Unmute` : t`Mute`}
@@ -332,6 +369,24 @@ const styles = StyleSheet.create({
   },
   initialText: { fontSize: 13, fontWeight: "600" },
   actions: { flexDirection: "row", justifyContent: "center", gap: 12, marginTop: 12 },
+  stage: {
+    height: 156,
+    marginTop: 10,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  stageSelf: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    width: 64,
+    height: 88,
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  cameraError: { ...typeScale.secondary, marginTop: 8, textAlign: "center" },
   buttonFallback: { borderWidth: StyleSheet.hairlineWidth },
   transcript: { marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, gap: 5 },
   line: { ...typeScale.secondary, writingDirection: "auto" },

@@ -7,9 +7,11 @@ import type {
 import { notifyMemberMessage, wakeRun } from "@ella/adapters";
 import type { Actor, GroupMember, MessageBlock, ReplyPreview } from "@ella/contracts";
 import {
+  cameraFrameMimeType,
   GROUP_MEMBER_MIN,
   MessageBlock as MessageBlockSchema,
   resolveBotAvatarSet,
+  storedImageMimeType,
 } from "@ella/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -82,6 +84,8 @@ export type ThreadTarget =
 export const RUNS_NEEDING_CONTINUE = new Set(["queued", "waiting_takeover"]);
 
 const STEERABLE_RUN_STATUSES = new Set<string>(QUEUE_HOLDING_RUN_STATUSES);
+type ImageHandling = "confirm" | "file" | "frame" | undefined;
+
 /**
  * An answer steers the waiting run it resumes when the model must see its image, or when the run
  * reads no thread history and would otherwise never get the attachment.
@@ -89,7 +93,7 @@ const STEERABLE_RUN_STATUSES = new Set<string>(QUEUE_HOLDING_RUN_STATUSES);
 function answerSteersRun(
   run: { trigger?: string | null },
   attachments: MessageBlock[],
-  imageHandling: "confirm" | "file" | undefined,
+  imageHandling: ImageHandling,
 ) {
   return (
     (imageHandling === "confirm" && attachments.some((block) => block.kind === "image")) ||
@@ -476,7 +480,7 @@ async function assertImageRecipients(
 function sendAttachmentBlocks(
   blocks: Extract<MessageBlock, { kind: "image" | "file" }>[],
   artifacts: Array<{ id: string; size: number }>,
-  handling: "confirm" | "file" | undefined,
+  handling: ImageHandling,
 ): Extract<MessageBlock, { kind: "image" | "file" }>[] {
   return blocks.map((block) => {
     if (block.kind !== "image") return block;
@@ -486,8 +490,36 @@ function sendAttachmentBlocks(
         kind: "file",
         size: artifacts.find((artifact) => artifact.id === block.artifactId)!.size,
       };
-    return handling === "confirm" ? { ...block, imageHandling: "confirm" } : block;
+    if (handling === "confirm") return { ...block, imageHandling: "confirm" };
+    if (handling === "frame") return { ...block, imageHandling: "frame" };
+    return block;
   });
+}
+
+/**
+ * A frame from a video call is hidden once it belongs to a message, so it never shows in a file
+ * list or version history the way a shared photo does.
+ */
+async function hideCameraFrames(
+  tx: Prisma.TransactionClient,
+  artifacts: Array<{ id: string; mimeType: string }>,
+) {
+  for (const artifact of artifacts) {
+    const image = storedImageMimeType(artifact.mimeType);
+    if (!image) continue;
+    await tx.artifact.update({
+      where: { id: artifact.id },
+      data: { mimeType: cameraFrameMimeType(image) },
+    });
+  }
+}
+
+/** Only the model's own image refusal may be answered by sending the turn without its frame. */
+function isModelImageRefusal(error: unknown): boolean {
+  if (!(error instanceof ORPCError) || typeof error.data !== "object" || error.data === null) {
+    return false;
+  }
+  return (error.data as { reason?: unknown }).reason === "model_image_input_unsupported";
 }
 
 export async function sendThreadMessage(
@@ -508,7 +540,7 @@ export async function sendThreadMessage(
   input: {
     text?: string;
     artifactIds?: string[];
-    imageHandling?: "confirm" | "file";
+    imageHandling?: "confirm" | "file" | "frame";
     mentions?: MentionTargetInput[];
     replyToMessageId?: string;
     replyQuote?: string;
@@ -668,7 +700,21 @@ export async function sendThreadMessage(
             routine: { select: { inChat: true } },
           },
         });
-        if (input.imageHandling === "confirm") {
+        let frameDropped = false;
+        if (input.imageHandling === "frame") {
+          await hideCameraFrames(tx, artifacts);
+          try {
+            await assertImageRecipients(tx, actor, target, input.text, attachmentBlocks, {
+              botId: target.botId,
+              runs: activeRuns,
+              imageAdmission: deps.imageAdmission,
+            });
+          } catch (error) {
+            // A model without image input still hears the caller; the picture alone is dropped.
+            if (!isModelImageRefusal(error) || !input.text?.trim()) throw error;
+            frameDropped = true;
+          }
+        } else if (input.imageHandling === "confirm") {
           await assertImageRecipients(tx, actor, target, input.text, attachmentBlocks, {
             botId: target.botId,
             runs: activeRuns,
@@ -677,7 +723,13 @@ export async function sendThreadMessage(
         }
         const blocks = buildUserMessageBlocks(
           input.text,
-          sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
+          sendAttachmentBlocks(
+            frameDropped
+              ? attachmentBlocks.filter((block) => block.kind !== "image")
+              : attachmentBlocks,
+            artifacts,
+            input.imageHandling,
+          ),
         );
         const message = await createThreadMessageInTransaction(tx, {
           threadId: target.threadId,

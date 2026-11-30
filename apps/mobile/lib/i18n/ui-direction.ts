@@ -1,5 +1,4 @@
 import { textDirectionForLocale } from "@ella/core";
-import { reloadAppAsync } from "expo";
 import { I18nManager, Platform } from "react-native";
 
 let directionReloadScheduled = false;
@@ -25,9 +24,13 @@ export function applyMobileUiDirection(locale = "en") {
   if (!directionReloadScheduled && Platform.OS !== "web") {
     directionReloadScheduled = true;
     queueMicrotask(() => {
-      void reloadAppAsync("ui-direction").catch(() => {
-        directionReloadScheduled = false;
-      });
+      // The native reload module is only needed at this rare relaunch; loading it lazily
+      // keeps `expo`'s runtime out of every bundle entry that reads a direction.
+      void import("expo")
+        .then(({ reloadAppAsync }) => reloadAppAsync("ui-direction"))
+        .catch(() => {
+          directionReloadScheduled = false;
+        });
     });
   }
   return rtl;

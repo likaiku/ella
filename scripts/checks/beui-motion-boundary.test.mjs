@@ -8,14 +8,16 @@ const source = [
   "const height = useAnimatedStyle(() => ({ height: value.value }));",
   "value.value = withSpring(1);",
   "entering={FadeIn.duration(200)}",
+  'import { motion } from "motion/react";',
+  'bar.animate([{ height: "0px" }, { height: "40px" }], { duration: 120 });',
 ].join("\n");
 
 test("finds hand-written web and native animation outside the BEUI implementation", () => {
   const hits = count(source, "apps/web/src/example.tsx");
-  assert.equal(hits.length, 5);
+  assert.equal(hits.length, 7);
   assert.deepEqual(
     hits.map((hit) => hit.line),
-    [1, 2, 3, 4, 5],
+    [1, 2, 3, 4, 5, 6, 7],
   );
 });
 

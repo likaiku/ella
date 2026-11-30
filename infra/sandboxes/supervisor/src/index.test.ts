@@ -188,12 +188,17 @@ describe("sandbox supervisor HTTP boundary", () => {
     ].filter((request) => !SUPERVISOR_PUBLIC_PATHS.has(request.split(" ")[1]!));
     expect(protectedRequests).toContain("POST /computers/id/exec");
     expect(protectedRequests).toContain("DELETE /computers/id");
+    expect(protectedRequests).toContain("POST /secret-broker/bots/id/requests");
 
     for (const request of protectedRequests) {
       const [method, pathname] = request.split(" ") as [string, string];
       const response = await supervisorApp.request(pathname, { method });
       expect(response.status, request).toBe(401);
-      await expect(response.json()).resolves.toEqual({ error: "unauthorized" });
+      await expect(response.json(), request).resolves.toEqual(
+        pathname === "/secret-broker/bots/id/requests"
+          ? { error: "Not authorized." }
+          : { error: "unauthorized" },
+      );
     }
   });
 

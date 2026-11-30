@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { onError } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import type { TransactionalEmail } from "@ella/adapter-kit";
 import type { Actor } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
@@ -17,6 +15,8 @@ import {
   publishOrganizationChange,
   revokeOrganizationMember,
 } from "@ella/db";
+import { onError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -533,13 +533,16 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       { userId: member.id, name: "Alex Member", email: member.email, image: null },
     ]);
     // Only people in the organization, and only by the Space's owner.
-    expect(
-      (await call(ownerInTeam, "spaces/members/add", { spaceId: team, userId: outsider.id }))
-        .status,
-    ).toBe(404);
-    expect(
-      (await call(memberActor, "spaces/members/add", { spaceId: team, userId: member.id })).status,
-    ).toBe(404);
+    const refusedOutsider = await call(ownerInTeam, "spaces/members/add", {
+      spaceId: team,
+      userId: outsider.id,
+    });
+    expect(refusedOutsider.status, JSON.stringify(refusedOutsider.json)).toBe(404);
+    const refusedMember = await call(memberActor, "spaces/members/add", {
+      spaceId: team,
+      userId: member.id,
+    });
+    expect(refusedMember.status, JSON.stringify(refusedMember.json)).toBe(404);
     expect(
       (await call(ownerInTeam, "spaces/members/add", { spaceId: team, userId: member.id })).status,
     ).toBe(200);
@@ -678,10 +681,11 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     ).toBe(403);
 
     // Past the address's daily limit the owner still gets a link, to share by hand.
+    const limitedRecipient = `${randomUUID()}@example.test`;
     for (const emailed of [true, true, true, false]) {
       const again = await call(ownerIn, "spaces/invites/create", {
         spaceId: clients,
-        email: "later@example.test",
+        email: limitedRecipient,
       });
       expect(again).toMatchObject({ status: 200, json: { emailed } });
     }

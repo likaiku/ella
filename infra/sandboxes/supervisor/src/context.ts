@@ -6,11 +6,11 @@ import { uploadSizeFromEnv } from "@ella/core";
 import { loadRootEnv } from "@ella/core/node/load-root-env";
 import { resolveSupervisorToken } from "@ella/core/node/secrets-guard";
 import Docker from "dockerode";
+import { resolveComputerBrowserProxyPacUrl } from "./browser-proxy-pac.js";
 import { computerImageEnsurer } from "./computer-image.js";
 import {
   assertComputerMountSources,
   COMPUTER_IMAGE,
-  resolveComputerBrowserProxyPacUrl,
   resolveComputerComputeGpus,
   resolveComputerDns,
   resolveComputerEgressMode,
@@ -33,6 +33,9 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 export const dataDir = path.resolve(repositoryRoot, process.env.DATA_DIR ?? "./data");
 export let supervisorInfo: Docker.ContainerInspectInfo | undefined;
 export const supervisorToken = resolveSupervisorToken(process.env);
+export const secretBrokerSocket = path.join(dataDir, "secret-broker.sock");
+export const secretBrokerApiUrl = process.env.SECRET_BROKER_URL;
+export const secretBrokerApiToken = process.env.SECRET_BROKER_TOKEN;
 export const screenNetworkMode = resolveScreenNetworkMode(process.env.SANDBOX_SCREEN_NETWORK);
 export const computerEgressSetting = resolveComputerEgressMode();
 export const computerDns = resolveComputerDns();

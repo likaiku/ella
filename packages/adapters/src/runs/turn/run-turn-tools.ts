@@ -138,8 +138,6 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
   const audit = { spaceId: run.spaceId, threadId: thread.id, botId: bot.id, runId };
   try {
     const result = await applyTool(ctx, event.name, event.args, event.executionId);
-    if (result && typeof result === "object" && "error" in result)
-      console.error("TOOLRESULT", event.name, JSON.stringify(result));
     toolResults.set(event.executionId, toolResultFingerprint(result));
     const completion = toolCompletionFromResult(
       { name: event.name, executionId: event.executionId, durationMs: Date.now() - startedAt },

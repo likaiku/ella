@@ -1,4 +1,5 @@
-import { getLogger } from "@ella/logging";
+import { deadlineSignal, withAbort } from "@ella/core";
+import { bestEffort, getLogger } from "@ella/logging";
 import type Docker from "dockerode";
 import {
   computerBridgeNameFor,
@@ -20,6 +21,7 @@ import {
 } from "./context.js";
 import { computerEgressMode } from "./egress.js";
 import { withBotLifecycleLock } from "./locks.js";
+import { STRICT_POLICY_LABEL } from "./strict-policy.js";
 
 let dockerApiVersion: string | undefined;
 // Control and observe address the computer on its own network. A recreated
@@ -159,8 +161,21 @@ export async function reclaimIdleComputerNetworks() {
   });
   for (const { Name, Labels } of networks) {
     const botId = Labels?.["ella.botId"];
-    if (!botId || Name !== computerNetworkNameFor(botId)) continue;
-    await withBotLifecycleLock(botId, () => removeUnusedComputerNetwork(Name)).catch((error) => {
+    const listedOwner = Labels?.["ella.computerOwner"];
+    if (!botId || (listedOwner !== undefined && listedOwner !== owner)) continue;
+    const strict = Labels?.["ella.strict"] === "true";
+    if (strict && listedOwner !== owner) continue;
+    const expectedName = strict ? strictNetworkNameFor(botId) : computerNetworkNameFor(botId);
+    if (Name !== expectedName) continue;
+    await withBotLifecycleLock(botId, async () => {
+      // The list is a snapshot. Recheck strict ownership under the bot lock so a
+      // same-name replacement from another install is never disconnected.
+      if (strict) {
+        const current = await inspectNetworkIfPresent(Name);
+        if (!current || !strictNetworkOwnedBy(current, botId, owner)) return;
+      }
+      await removeUnusedComputerNetwork(Name);
+    }).catch((error) => {
       getLogger().error("computer network reclaim failed", error);
     });
   }
@@ -202,9 +217,154 @@ export async function reclaimComputerNetwork(container: Docker.Container, botId:
   await withBotLifecycleLock(botId, async () => {
     const name = computerNetworkNameFor(botId);
     const computer = await container.inspect();
-    if (computer.State.Running || !(await inspectNetworkIfPresent(name))) return;
+    if (computer.State.Running) return;
+    if (computer.Config.Labels?.[STRICT_POLICY_LABEL]) {
+      const runtime = supervisorInfo ?? (await inspectSupervisorContainer());
+      await cleanupStrictBotNetwork(
+        botId,
+        computerNetworkOwnerFor(dataDir, runtime?.Mounts ? runtime : undefined),
+        runtime?.Id ?? "",
+      );
+      return;
+    }
+    if (!(await inspectNetworkIfPresent(name))) return;
     await removeUnusedComputerNetwork(name, computer.Id);
   });
+}
+
+export function strictNetworkNameFor(botId: string) {
+  return `${computerNetworkNameFor(botId)}-strict`;
+}
+
+const STRICT_NETWORK_CLEANUP_TIMEOUT_MS = 5_000;
+
+function strictNetworkOwnedBy(
+  info: Pick<Docker.NetworkInspectInfo, "Labels">,
+  botId: string,
+  owner: string,
+) {
+  return (
+    info.Labels?.["ella.computerOwner"] === owner &&
+    info.Labels?.["ella.botId"] === botId &&
+    info.Labels?.["ella.strict"] === "true"
+  );
+}
+
+function assertStrictNetworkOwnership(
+  info: Pick<Docker.NetworkInspectInfo, "Labels">,
+  botId: string,
+  owner: string,
+) {
+  if (!strictNetworkOwnedBy(info, botId, owner))
+    throw new Error("strict computer network ownership mismatch");
+}
+
+async function boundedCleanup<T>(label: string, attempt: () => Promise<T>, signal: AbortSignal) {
+  if (signal.aborted) return;
+  return bestEffort(label, withAbort(attempt(), signal));
+}
+
+/** Best-effort rollback under one deadline; unknown endpoints keep the network in place. */
+export async function cleanupStrictBotNetwork(
+  botId: string,
+  owner: string,
+  supervisorId: string,
+  computerId?: string,
+  forceComputer = false,
+) {
+  const signal = deadlineSignal(STRICT_NETWORK_CLEANUP_TIMEOUT_MS);
+  const name = strictNetworkNameFor(botId);
+  const network = docker.getNetwork(name);
+
+  if (computerId) {
+    const computer = docker.getContainer(computerId);
+    const info = await boundedCleanup(
+      "inspect failed strict computer",
+      () => computer.inspect(),
+      signal,
+    );
+    if (info?.Config.Labels?.["ella.botId"] === botId) {
+      const options = {
+        ...(forceComputer ? { force: true } : {}),
+        abortSignal: signal,
+      } as Docker.ContainerRemoveOptions & { abortSignal: AbortSignal };
+      await boundedCleanup("remove failed strict computer", () => computer.remove(options), signal);
+    }
+  }
+
+  const info = await boundedCleanup(
+    "inspect failed strict network",
+    () => inspectNetworkIfPresent(name),
+    signal,
+  );
+  if (!info || !strictNetworkOwnedBy(info, botId, owner)) return;
+
+  const users = await boundedCleanup(
+    "list failed strict network endpoints",
+    () => docker.listContainers({ all: true, filters: { network: [name] } }),
+    signal,
+  );
+  for (const user of users ?? []) {
+    if (signal.aborted) break;
+    let owned = user.Id === supervisorId;
+    if (!owned) {
+      const inspected = await boundedCleanup(
+        "inspect failed strict network endpoint",
+        () => docker.getContainer(user.Id).inspect(),
+        signal,
+      );
+      owned = inspected?.Config.Labels?.["ella.botId"] === botId;
+    }
+    if (!owned) continue;
+    await boundedCleanup(
+      "disconnect failed strict network endpoint",
+      () => network.disconnect({ Container: user.Id, abortSignal: signal }),
+      signal,
+    );
+  }
+  await boundedCleanup(
+    "remove failed strict network",
+    () => network.remove({ abortSignal: signal }),
+    signal,
+  );
+}
+
+/** Strict computers have no route off their bridge except the authenticated host proxy. */
+export async function ensureStrictBotNetwork(
+  botId: string,
+  owner: string,
+  supervisor: Docker.ContainerInspectInfo | undefined,
+) {
+  if (!supervisor) throw new Error("strict computers require a containerized supervisor");
+  const name = strictNetworkNameFor(botId);
+  const existing = await inspectNetworkIfPresent(name);
+  if (existing) assertStrictNetworkOwnership(existing, botId, owner);
+  if (existing && existing.Internal !== true) {
+    await cleanupStrictBotNetwork(botId, owner, supervisor.Id);
+    // An unknown or stopped endpoint may survive best-effort cleanup. Fail
+    // closed rather than running a strict computer on a public bridge.
+    const remaining = await withAbort(
+      inspectNetworkIfPresent(name),
+      deadlineSignal(STRICT_NETWORK_CLEANUP_TIMEOUT_MS),
+    ).catch(() => true);
+    if (remaining) throw new Error("cannot replace strict computer network with active endpoints");
+  }
+  if (existing?.Internal !== true) {
+    await docker.createNetwork({
+      Name: name,
+      Driver: "bridge",
+      Internal: true,
+      CheckDuplicate: true,
+      Labels: { "ella.computerOwner": owner, "ella.botId": botId, "ella.strict": "true" },
+    });
+  }
+  const info = await docker.getNetwork(name).inspect();
+  assertStrictNetworkOwnership(info, botId, owner);
+  if (info.Internal !== true) throw new Error("strict computer network is not internal");
+  if (!info.Containers?.[supervisor.Id]) {
+    await docker.getNetwork(name).connect({ Container: supervisor.Id });
+  }
+  return name;
 }
 
 export async function ensureBotNetwork(botId: string, owner: string) {
@@ -309,6 +469,12 @@ async function stopBotContainers(containerIds: string[], botId: string) {
 }
 
 export async function removeBotNetwork(botId: string) {
+  const runtime = supervisorInfo ?? (await inspectSupervisorContainer());
+  await cleanupStrictBotNetwork(
+    botId,
+    computerNetworkOwnerFor(dataDir, runtime?.Mounts ? runtime : undefined),
+    runtime?.Id ?? "",
+  );
   const currentName = computerNetworkNameFor(botId);
   for (const name of computerNetworkNamesForCleanup(botId)) {
     const network = docker.getNetwork(name);

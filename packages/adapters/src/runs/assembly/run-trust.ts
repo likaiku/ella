@@ -22,6 +22,8 @@ import {
   boundDirectApprovalDetails,
   catalogApprovalDetails,
 } from "../../approvals/approval-effect.js";
+import type { AutoReviewChecker } from "../../approvals/auto-review.js";
+import { includedReviewChecker } from "../../approvals/auto-review.js";
 import {
   REVIEW_OWNER_MESSAGES,
   REVIEW_OWNER_MESSAGES_WINDOW_MS,
@@ -116,13 +118,24 @@ export function createRunTrustLoaders(
     }).then((rules) => rules as ActionApprovalRule[]);
     return approvalRulesPromise;
   };
-  let approvalModelPromise: Promise<EffectiveModelRole> | undefined;
-  const loadApprovalModel = () =>
-    (approvalModelPromise ??= modelCreditBillingEnabled(deps).then((includedApproval) =>
+  let approvalModelPromise: Promise<EffectiveModelRole | null> | undefined;
+  const loadApprovalModel = () => {
+    if (policySnapshot) return Promise.resolve(policySnapshot.approvalModel ?? null);
+    approvalModelPromise ??= modelCreditBillingEnabled(deps).then((includedApproval) =>
       effectiveModelRole(deps.prisma, { userId: run.userId, spaceId: run.spaceId }, "approval", {
         includedApproval,
       }),
-    ));
+    );
+    return approvalModelPromise;
+  };
+  let includedApprovalCheckerPromise: Promise<AutoReviewChecker | null> | undefined;
+  const loadIncludedApprovalChecker = () => {
+    if (policySnapshot) return Promise.resolve(policySnapshot.includedApprovalChecker ?? null);
+    includedApprovalCheckerPromise ??= modelCreditBillingEnabled(deps).then((includedApproval) =>
+      includedReviewChecker(includedApproval),
+    );
+    return includedApprovalCheckerPromise;
+  };
   let autoReviewPreferencePromise:
     | Promise<{ enabled: boolean; skipApprovals: boolean }>
     | undefined;
@@ -324,6 +337,7 @@ export function createRunTrustLoaders(
   return {
     loadApprovalRules,
     loadApprovalModel,
+    loadIncludedApprovalChecker,
     loadAutoReviewPreference,
     loadOwnerWords,
     loadEarlierOwnerMessages,

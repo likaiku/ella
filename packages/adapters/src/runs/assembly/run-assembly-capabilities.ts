@@ -854,6 +854,7 @@ export async function selectRunTools(
       approvalBotId: true,
       approvalToolName: true,
       approvalManifestVersion: true,
+      approvalManifestDigest: true,
       approvalRequestedToolName: true,
       approvalRequestedManifestVersion: true,
       approvalRequestHash: true,

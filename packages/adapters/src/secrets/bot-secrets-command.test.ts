@@ -222,35 +222,47 @@ describe("list_secrets", () => {
 describe("shell command environment", () => {
   // Mirrors the executor's shell tool: each command builds its environment through
   // shellCommandEnvironment, and its output is redacted with the values it registered.
-  function commandRunner(db: ReturnType<typeof fakeDatabase>) {
+  function commandRunner(db: ReturnType<typeof fakeDatabase>, leaked = "") {
     const runSecrets: string[] = [];
     const registerRedactions = (values: string[]) => {
       runSecrets.push(...values.filter((value) => !runSecrets.includes(value)));
     };
     return async (runScope = scope) => {
-      const { env, unsetEnv } = await shellCommandEnvironment({
+      const { env, unsetEnv, used } = await shellCommandEnvironment({
         prisma: db.prisma,
         secretStore,
         scope: runScope,
         registerRedactions,
+        credentialsMode: "legacy_env",
       });
-      // A fake sandbox whose command prints its whole environment.
-      const printed = Object.entries(env)
-        .map(([name, value]) => `${name}=${value}`)
+      // A fake sandbox whose command prints its whole environment and any supplied leaked output.
+      const printed = [
+        Object.entries(env)
+          .map(([name, value]) => `${name}=${value}`)
+          .join("\n"),
+        leaked,
+      ]
+        .filter(Boolean)
         .join("\n");
       return {
         env,
         unsetEnv,
+        used,
         output: redactAgentCommandResult({ stdout: printed, stderr: printed, code: 0 }, runSecrets),
       };
     };
   }
 
-  it("exports the vault's variables and redacts them from output", async () => {
+  it("unsets the vault's variables and still redacts them from output", async () => {
     const db = fakeDatabase();
     await save(db, "netbird-setup-key", "fake-bot-setup-key");
-    const { env, output } = await commandRunner(db)();
-    expect(env).toEqual({ NETBIRD_SETUP_KEY: "fake-bot-setup-key" });
+    const { env, unsetEnv, used, output } = await commandRunner(
+      db,
+      "NETBIRD_SETUP_KEY=fake-bot-setup-key",
+    )();
+    expect(env).toEqual({});
+    expect(unsetEnv).toEqual(["NETBIRD_SETUP_KEY"]);
+    expect(used).toEqual([]);
     expect(output.stdout).toContain("NETBIRD_SETUP_KEY=");
     expect(`${output.stdout}${output.stderr}`).not.toContain("fake-bot-setup-key");
   });
@@ -264,18 +276,21 @@ describe("shell command environment", () => {
       secretStore.load(ciphertext, recordId),
     );
     const redactions: string[] = [];
-    const { env } = await shellCommandEnvironment({
+    const { env, unsetEnv, used } = await shellCommandEnvironment({
       prisma: db.prisma,
       secretStore: { load },
       scope: { ...scope, botId: "bot-1" },
       registerRedactions: (values) => redactions.push(...values),
+      credentialsMode: "legacy_env",
     });
-    expect(env).toEqual({ CLI_TOKEN: "fake-bot-token" });
+    expect(env).toEqual({});
+    expect(unsetEnv).toEqual(["CLI_TOKEN"]);
+    expect(used).toEqual([]);
     expect(redactions).toEqual(expect.arrayContaining(["fake-bot-token", "fake-blocked-token"]));
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it("never exports a value the read that allowed it didn't see", async () => {
+  it("redacts values from both reads when an allowed item is replaced and blocked", async () => {
     const db = fakeDatabase();
     await save(db, "cli-token", "fake-allowed-token");
     const rows = db.rows();
@@ -304,13 +319,16 @@ describe("shell command environment", () => {
       vaultCredential: { ...db.prisma.vaultCredential, findMany },
     } as unknown as typeof db.prisma;
     const redactions: string[] = [];
-    const { env } = await shellCommandEnvironment({
+    const { env, unsetEnv, used } = await shellCommandEnvironment({
       prisma,
       secretStore,
       scope: { ...scope, botId: "bot-1" },
       registerRedactions: (values) => redactions.push(...values),
+      credentialsMode: "legacy_env",
     });
-    expect(env).toEqual({ CLI_TOKEN: "fake-allowed-token" });
+    expect(env).toEqual({});
+    expect(unsetEnv).toEqual(["CLI_TOKEN"]);
+    expect(used).toEqual([]);
     expect(redactions).toEqual(
       expect.arrayContaining(["fake-allowed-token", "fake-blocked-replacement"]),
     );
@@ -338,13 +356,16 @@ describe("shell command environment", () => {
       },
     };
     const redactions: string[] = [];
-    const { env } = await shellCommandEnvironment({
+    const { env, unsetEnv, used } = await shellCommandEnvironment({
       prisma: db.prisma,
       secretStore: store,
       scope,
       registerRedactions: (values) => redactions.push(...values),
+      credentialsMode: "legacy_env",
     });
-    expect(env).toEqual({ BAD_TOKEN: bad, GOOD_TOKEN: "fake-good-token" });
+    expect(env).toEqual({});
+    expect(unsetEnv).toEqual(["BAD_TOKEN", "GOOD_TOKEN"]);
+    expect(used).toEqual([]);
     expect(new Set(redactions)).toEqual(
       new Set([
         bad,
@@ -355,12 +376,12 @@ describe("shell command environment", () => {
     );
   });
 
-  it("leaves an unreadable variable unset and reports it", async () => {
+  it("unsets every variable when one cannot be decrypted and still redacts the readable ones", async () => {
     const db = fakeDatabase();
     await save(db, "cli-token", "fake-bot-token");
     await save(db, "good-token", "fake-good-token");
     const registerRedactions = vi.fn();
-    const { env, unsetEnv } = await shellCommandEnvironment({
+    const { env, unsetEnv, used } = await shellCommandEnvironment({
       prisma: db.prisma,
       secretStore: {
         async load(ciphertext, recordId) {
@@ -372,9 +393,11 @@ describe("shell command environment", () => {
       },
       scope,
       registerRedactions,
+      credentialsMode: "legacy_env",
     });
-    expect(env).toEqual({ GOOD_TOKEN: "fake-good-token" });
-    expect(unsetEnv).toEqual(["CLI_TOKEN"]);
+    expect(env).toEqual({});
+    expect([...unsetEnv].sort()).toEqual(["CLI_TOKEN", "GOOD_TOKEN"]);
+    expect(used).toEqual([]);
     expect(registerRedactions).toHaveBeenCalledExactlyOnceWith([
       "fake-good-token",
       Buffer.from("fake-good-token").toString("base64"),
@@ -393,7 +416,9 @@ describe("shell command environment", () => {
       },
       scope,
       registerRedactions: vi.fn(),
+      credentialsMode: "legacy_env",
     });
+    expect(requestEnvironment).toEqual({ env: {}, unsetEnv: ["CLI_TOKEN"], used: [] });
     const root = mkdtempSync(path.join(tmpdir(), "ella-command-env-"));
     const desktop = new DesktopSandboxProvider({ root });
     const context = {
@@ -443,22 +468,26 @@ describe("shell command environment", () => {
     const value = "fake token/with+chars=";
     await save(db, "api-token", value);
     const runSecrets: string[] = [];
-    await shellCommandEnvironment({
+    const { env, unsetEnv, used } = await shellCommandEnvironment({
       prisma: db.prisma,
       secretStore,
       scope,
       registerRedactions: (values) => runSecrets.push(...values),
+      credentialsMode: "legacy_env",
     });
+    expect(env).toEqual({});
+    expect(unsetEnv).toEqual(["API_TOKEN"]);
+    expect(used).toEqual([]);
     const encoded = [Buffer.from(value).toString("base64"), encodeURIComponent(value)];
     const printed = encoded.join("\n");
     const output = redactAgentCommandResult({ stdout: printed, stderr: "", code: 0 }, runSecrets);
     for (const form of encoded) expect(output.stdout).not.toContain(form);
   });
 
-  it("redacts the value a bot's command gets even if it is replaced right after the read", async () => {
+  it("redacts each value loaded for a command even if it is replaced right after the read", async () => {
     const db = fakeDatabase();
     await save(db, "api-token", "fake-first-token");
-    // The vault changes right after the read whose values the command gets.
+    // The vault changes right after the read whose values are loaded for redaction.
     const findMany = vi.mocked(db.prisma.vaultCredential.findMany);
     const read = findMany.getMockImplementation()!;
     let replaced = false;
@@ -477,31 +506,41 @@ describe("shell command environment", () => {
         secretStore,
         scope: { ...scope, botId: "bot-1" },
         registerRedactions: (values) => runSecrets.push(...values),
+        credentialsMode: "legacy_env",
       });
-    expect((await command()).env).toEqual({ API_TOKEN: "fake-first-token" });
+    expect(await command()).toEqual({ env: {}, unsetEnv: ["API_TOKEN"], used: [] });
     expect(redactSecrets("fake-first-token", runSecrets)).not.toMatch(/fake-/);
-    // The next command gets the new value, and its output hides it too.
-    expect((await command()).env).toEqual({ API_TOKEN: "fake-second-token" });
+    // The next command redacts the new value too, without loading either into its environment.
+    expect(await command()).toEqual({ env: {}, unsetEnv: ["API_TOKEN"], used: [] });
     expect(redactSecrets("fake-first-token fake-second-token", runSecrets)).not.toMatch(/fake-/);
   });
 
   it("applies a variable added, replaced, or removed between two commands", async () => {
     const db = fakeDatabase();
-    const runCommand = commandRunner(db);
-    expect((await runCommand()).env).toEqual({});
+    expect(await commandRunner(db)()).toEqual({
+      env: {},
+      unsetEnv: [],
+      used: [],
+      output: expect.anything(),
+    });
 
     await save(db, "later-token", "fake-later-token-1");
-    const second = await runCommand();
-    expect(second.env).toEqual({ LATER_TOKEN: "fake-later-token-1" });
+    const second = await commandRunner(db, "LATER_TOKEN=fake-later-token-1")();
+    expect(second).toMatchObject({ env: {}, unsetEnv: ["LATER_TOKEN"], used: [] });
     expect(second.output.stdout).not.toContain("fake-later-token-1");
 
     await save(db, "later-token", "fake-later-token-2");
-    const third = await runCommand();
-    expect(third.env).toEqual({ LATER_TOKEN: "fake-later-token-2" });
+    const third = await commandRunner(db, "LATER_TOKEN=fake-later-token-2")();
+    expect(third).toMatchObject({ env: {}, unsetEnv: ["LATER_TOKEN"], used: [] });
     expect(third.output.stdout).not.toContain("fake-later-token-2");
 
     await forgetBotSecret(db.prisma, scope, "later-token");
-    expect((await runCommand()).env).toEqual({});
+    expect(await commandRunner(db)()).toEqual({
+      env: {},
+      unsetEnv: [],
+      used: [],
+      output: expect.anything(),
+    });
   });
 
   it("exports every command variable when a merged vault holds more than 100", async () => {
@@ -549,10 +588,10 @@ describe("shell command environment", () => {
   });
 });
 
-describe("a shell command's use of its variables", () => {
+describe("a shell command without plaintext command variables", () => {
   const value = "fake-shell-token-1";
   const computer = { id: "c1", botId: "bot-1", kind: "fake", providerRef: "c1" };
-  type Sent = { env?: Record<string, string> };
+  type Sent = { env?: Record<string, string>; unsetEnv?: string[] };
 
   /** The shell tool as a bot's run calls it, on a computer that runs the command and exits. */
   function shell(db: ReturnType<typeof fakeDatabase>, botId = "bot-1") {
@@ -569,6 +608,7 @@ describe("a shell command's use of its variables", () => {
       },
       run: { ...scope, botId, id: "run-1" },
       runId: "run-1",
+      sandboxPolicy: { credentials: { mode: "legacy_env" } },
       bot: { id: botId, name: "Deployer" },
       thread: { id: "thread-1" },
       context: { signal: new AbortController().signal },
@@ -604,43 +644,85 @@ describe("a shell command's use of its variables", () => {
     return { ctx, execute, run, finished: () => finished };
   }
 
-  it("records each variable a command was sent with, once per attempt, with no site", async () => {
+  it("unsets every command variable without exposing plaintext or recording a use", async () => {
     const db = fakeDatabase();
     await save(db, "deploy-token", value);
     await save(db, "cli-token", "fake-shell-token-2");
     const rows = fakeAuditLog();
     const { ctx, execute, run } = shell(db);
     expect(await run()).toMatchObject({ stdout: "ok\n", code: 0 });
-    expect(execute.mock.calls[0]![1].env).toEqual({
-      CLI_TOKEN: "fake-shell-token-2",
-      DEPLOY_TOKEN: value,
-    });
-    const id = (name: string) => db.rows().find((row) => row.name === name)!.id;
-    expect(rows).toEqual(
-      ["cli-token", "deploy-token"].map((name) =>
-        expect.objectContaining({
-          organizationId: "org-1",
-          action: "credential.used",
-          actorType: "bot",
-          actorId: "bot-1",
-          actorLabel: "Deployer",
-          targetType: "vault_credential",
-          targetId: id(name),
-          targetLabel: name,
-          runId: "run-1",
-          threadId: "thread-1",
-          // A shell is no site, so a command variable's use has none.
-          metadata: { tool: "shell", scope: "account", name, kind: "command" },
-        }),
-      ),
-    );
-    // The attempt's later commands get them again, which is the same use; a new attempt's is new.
+    const sent = execute.mock.calls[0]![1];
+    expect(sent.env).toBeUndefined();
+    expect(sent.unsetEnv).toEqual(["CLI_TOKEN", "DEPLOY_TOKEN"]);
+    expect(JSON.stringify(sent)).not.toMatch(/fake-shell-token/);
+    expect(ctx.secrets).toEqual(expect.arrayContaining([value, "fake-shell-token-2"]));
+    expect(rows).toEqual([]);
+    // Later commands and new attempts still only get names to unset, never values or uses.
     await run();
-    expect(rows).toHaveLength(2);
+    expect(execute).toHaveBeenCalledTimes(2);
     ctx.state.vaultUses.clear();
     await run();
-    expect(rows).toHaveLength(4);
-    expect(JSON.stringify(rows)).not.toContain("fake-shell-token");
+    expect(execute).toHaveBeenCalledTimes(3);
+    for (const [, commandArguments] of execute.mock.calls) {
+      expect(commandArguments.env).toBeUndefined();
+      expect(commandArguments.unsetEnv).toEqual(["CLI_TOKEN", "DEPLOY_TOKEN"]);
+      expect(JSON.stringify(commandArguments)).not.toMatch(/fake-shell-token/);
+    }
+    expect(rows).toEqual([]);
+  });
+
+  it("gives a strict shell only opaque HTTP credential handles", async () => {
+    const db = fakeDatabase();
+    await save(db, "api", "fake-http-secret", {
+      origin: "https://api.example.test",
+      auth: { type: "bearer" },
+    });
+    const { ctx, execute, run } = shell(db);
+    const issueAvailable = vi.fn(async () => [
+      { token: "sb_opaque", name: "api", origin: "https://api.example.test", expiresAt: "later" },
+    ]);
+    Object.assign(ctx.deps, { secretBroker: { issueAvailable } });
+    Object.assign(ctx.deps.sandbox, {
+      redeemSecret: vi.fn(),
+      secretBrokerEnvironment: () => ({
+        ELLA_SECRET_BROKER_TOKEN: "computer-capability",
+        ELLA_SECRET_BROKER_URL: "http://127.0.0.1:7070/v1/secrets",
+      }),
+    });
+    Object.assign(ctx, { sandboxPolicy: { credentials: { mode: "broker" } } });
+    expect(await run("ella-secret request api https://api.example.test/items")).toMatchObject({
+      code: 0,
+    });
+    const sent = execute.mock.calls[0]![1];
+    expect(JSON.parse(sent.env!.ELLA_SECRET_HANDLES!)).toEqual([
+      expect.objectContaining({ token: "sb_opaque", name: "api" }),
+    ]);
+    expect(JSON.stringify(sent)).not.toContain("fake-http-secret");
+  });
+
+  it("unsets a strict Run's command credential and executes without recording a use", async () => {
+    const db = fakeDatabase();
+    await save(db, "deploy-token", value);
+    const rows = fakeAuditLog();
+    const { ctx, execute, run } = shell(db);
+    Object.assign(ctx, { sandboxPolicy: { credentials: { mode: "broker" } } });
+    Object.assign(ctx.deps, {
+      secretBroker: { issueAvailable: async () => [] },
+    });
+    Object.assign(ctx.deps.sandbox, {
+      redeemSecret: vi.fn(),
+      secretBrokerEnvironment: () => ({
+        ELLA_SECRET_BROKER_TOKEN: "computer-capability",
+        ELLA_SECRET_BROKER_URL: "http://127.0.0.1:7070/v1/secrets",
+      }),
+    });
+    await expect(run()).resolves.toMatchObject({ code: 0 });
+    expect(execute).toHaveBeenCalledTimes(1);
+    const sent = execute.mock.calls[0]![1];
+    expect(sent.env?.DEPLOY_TOKEN).toBeUndefined();
+    expect(sent.unsetEnv).toContain("DEPLOY_TOKEN");
+    expect(rows).toEqual([]);
+    expect(ctx.secrets).toContain(value);
   });
 
   it("records nothing for a command the computer never got, or a redaction-only load", async () => {
@@ -667,7 +749,7 @@ describe("a shell command's use of its variables", () => {
     expect(rows).toEqual([]);
   });
 
-  it("records a use once the command was sent, also when it fails or keeps running", async () => {
+  it("does not record a use when a command fails or keeps running", async () => {
     const db = fakeDatabase();
     await save(db, "deploy-token", value);
     const rows = fakeAuditLog();
@@ -677,7 +759,14 @@ describe("a shell command's use of its variables", () => {
       throw new Error("the connection to the computer was lost");
     });
     await expect(failing.run()).rejects.toThrow("the connection to the computer was lost");
-    expect(rows).toHaveLength(1);
+    expect(failing.execute).toHaveBeenCalledTimes(1);
+    expect(failing.execute.mock.calls[0]![1]).toMatchObject({
+      env: undefined,
+      unsetEnv: ["DEPLOY_TOKEN"],
+    });
+    expect(JSON.stringify(failing.execute.mock.calls[0]![1])).not.toContain(value);
+    expect(failing.ctx.secrets).toContain(value);
+    expect(rows).toEqual([]);
 
     // A sign-in prompt is handed back while the command is still running.
     const running = shell(db);
@@ -688,14 +777,21 @@ describe("a shell command's use of its variables", () => {
       yield { type: "exit", code: 0 };
     });
     expect(await running.run("sign-in")).toMatchObject({ running: true, code: null });
-    expect(rows).toHaveLength(2);
+    expect(running.execute).toHaveBeenCalledTimes(1);
+    expect(running.execute.mock.calls[0]![1]).toMatchObject({
+      env: undefined,
+      unsetEnv: ["DEPLOY_TOKEN"],
+    });
+    expect(JSON.stringify(running.execute.mock.calls[0]![1])).not.toContain(value);
+    expect(running.ctx.secrets).toContain(value);
+    expect(rows).toEqual([]);
     // Its end is no second use.
     exited.resolve();
     await running.finished();
-    expect(rows).toHaveLength(2);
+    expect(rows).toEqual([]);
   });
 
-  it("gives and records only the variables the bot may use", async () => {
+  it("unsets only the variables the bot may use, without exporting or recording them", async () => {
     const db = fakeDatabase();
     await save(db, "deploy-token", value);
     await save(db, "blocked-token", "fake-shell-token-2");
@@ -705,49 +801,87 @@ describe("a shell command's use of its variables", () => {
     const rows = fakeAuditLog();
     const sent = async (botId: string) => {
       rows.length = 0;
-      const { execute, run } = shell(db, botId);
+      const { ctx, execute, run } = shell(db, botId);
       await run();
+      const arguments_ = execute.mock.calls[0]![1];
+      expect(JSON.stringify(arguments_)).not.toMatch(/fake-shell-token/);
       return {
-        exported: Object.keys(execute.mock.calls[0]![1].env ?? {}),
+        exported: Object.keys(arguments_.env ?? {}),
+        unset: arguments_.unsetEnv,
         recorded: rows.map((row) => row.targetLabel),
+        // Values the bot may not use are still loaded to redact earlier output.
+        redacted: [value, "fake-shell-token-2", "fake-shell-token-3"].every((secret) =>
+          ctx.secrets.includes(secret),
+        ),
       };
     };
     expect(await sent("bot-1")).toEqual({
-      exported: ["DEPLOY_TOKEN"],
-      recorded: ["deploy-token"],
+      exported: [],
+      unset: ["DEPLOY_TOKEN"],
+      recorded: [],
+      redacted: true,
     });
     expect(await sent("bot-2")).toEqual({
-      exported: ["DEPLOY_TOKEN", "OTHER_BOTS_TOKEN"],
-      recorded: ["deploy-token", "other-bots-token"],
+      exported: [],
+      unset: ["DEPLOY_TOKEN", "OTHER_BOTS_TOKEN"],
+      recorded: [],
+      redacted: true,
     });
   });
 
-  it("names a guest's account variable only in their own organization", async () => {
+  it("does not record a guest's account or Space command variable as a use", async () => {
     const db = fakeDatabase();
     await save(db, "deploy-token", value);
     const rows = fakeAuditLog("guest");
-    await shell(db).run();
-    expect(rows.map((row) => [row.organizationId, row.targetLabel])).toEqual([
-      ["org-1", null],
-      ["org-own", "deploy-token"],
-    ]);
-    expect(rows[0]!.metadata).toEqual({ tool: "shell", scope: "account", kind: "command" });
-    // Its owner's activity lists the two rows, neither with a site, as the one use they are.
+    const account = shell(db);
+    await account.run();
+    const accountArguments = account.execute.mock.calls[0]![1];
+    expect(accountArguments.env).toBeUndefined();
+    expect(accountArguments.unsetEnv).toEqual(["DEPLOY_TOKEN"]);
+    expect(JSON.stringify(accountArguments)).not.toContain(value);
+    expect(account.ctx.secrets).toContain(value);
+    expect(rows).toEqual([]);
+    // Historical guest uses still collapse to one owner-visible activity row, with no site.
+    const at = new Date("2026-11-05T10:00:00.000Z");
+    rows.push(
+      {
+        createdAt: at,
+        actorId: "bot-1",
+        actorLabel: "Deployer",
+        targetLabel: null,
+        runId: "run-1",
+        threadId: "thread-1",
+        metadata: { tool: "shell", scope: "account", kind: "command" },
+      },
+      {
+        createdAt: at,
+        actorId: "bot-1",
+        actorLabel: "Deployer",
+        targetLabel: "deploy-token",
+        runId: "run-1",
+        threadId: "thread-1",
+        metadata: { tool: "shell", scope: "account", kind: "command" },
+      },
+    );
     Object.assign(db.prisma, {
       auditEvent: { findMany: async () => rows },
       thread: { findMany: async () => [] },
     });
     expect(await listVaultItemUses(db.prisma, scope, "deploy-token")).toEqual([
-      { at: expect.any(String), botName: "Deployer", site: null, chat: null },
+      { at: at.toISOString(), botName: "Deployer", site: null, chat: null },
     ]);
-    // A variable in the Space's own vault is recorded in the Space's organization alone.
+    // A variable in the Space's own vault is likewise unset, never exported or recorded.
     rows.length = 0;
     db.useOwnVault("space-1");
     await save(db, "space-token", "fake-shell-token-2");
-    await shell(db).run();
-    expect(rows.map((row) => [row.organizationId, row.targetLabel])).toEqual([["org-1", null]]);
-    expect(rows[0]!.metadata).toEqual({ tool: "shell", scope: "space", kind: "command" });
-    expect(JSON.stringify(rows)).not.toMatch(/space-token|fake-shell-token/);
+    const space = shell(db);
+    await space.run();
+    const spaceArguments = space.execute.mock.calls[0]![1];
+    expect(spaceArguments.env).toBeUndefined();
+    expect(spaceArguments.unsetEnv).toEqual(["SPACE_TOKEN"]);
+    expect(JSON.stringify(spaceArguments)).not.toMatch(/space-token|fake-shell-token/i);
+    expect(space.ctx.secrets).toContain("fake-shell-token-2");
+    expect(rows).toEqual([]);
   });
 
   it("runs the command all the same when the audit log can't be written", async () => {

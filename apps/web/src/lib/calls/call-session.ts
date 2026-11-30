@@ -1,9 +1,10 @@
-import { t } from "@lingui/core/macro";
 import type { BotAvatarSet, ProductEvent, ThreadMessage, ThreadSnapshot } from "@ella/contracts";
 import type { CallExchange } from "@ella/core";
 import {
   CALL_FAREWELL_TIMEOUT_MS,
+  CALL_FRAME_NAME,
   callClientNonce,
+  callFrameNonce,
   callRunStatus,
   callTurn,
   createCallReplySpeech,
@@ -27,6 +28,7 @@ import {
   spokenMemory,
   withBotSpeech,
 } from "@ella/core";
+import { t } from "@lingui/core/macro";
 import { getGlobalBroadcastChannel } from "better-auth/client";
 import { useSyncExternalStore } from "react";
 import {
@@ -38,7 +40,9 @@ import { reportClientError } from "../platform/monitoring";
 import { recheckSessionOnUnauthorized, rpc } from "../query/rpc.js";
 import { errorText } from "../query/user-error";
 import { pickUp } from "./call-pickup.js";
+import { callCamera } from "./camera.js";
 import { dictation, usesServerDictation } from "./dictation.js";
+import { createWebCallMedia } from "./realtime.js";
 import { speaker } from "./tts.js";
 
 /** `ringing` until the call picks up; the rest describe the conversation. */
@@ -53,6 +57,13 @@ export interface CallState {
   connectedAt: number | null;
   phase: CallPhase;
   muted: boolean;
+  /** The camera is on: the call shows the caller and sends still frames to the bot. */
+  cameraOn: boolean;
+  /** The caller's picture as the call's media session holds it. */
+  selfStream: MediaStream | null;
+  cameraError: string | null;
+  /** The bot's own picture: a bot has no camera, so its far end is its avatar. */
+  remoteStream: MediaStream | null;
   /** The call window is tucked away; the call keeps running. */
   minimized: boolean;
   transcriptOpen: boolean;
@@ -83,6 +94,11 @@ let watchingOtherTabs = false;
 let leaving = false;
 /** Shared by every message this call sends, so the thread can group one call's exchange. */
 let callId = "";
+/** Numbers the camera frames of one call, so each turn's upload has its own nonce. */
+let frameSeq = 0;
+/** The call's live media session, which carries the bot's picture. */
+let media: ReturnType<typeof createWebCallMedia> | null = null;
+let unsubMedia: (() => void) | null = null;
 /** Cancels the ringing of a call that is hung up before it picks up. */
 let pickup: AbortController | null = null;
 /** The bot's opening is playing: nothing else is spoken and the mic waits for it. */
@@ -156,6 +172,10 @@ function emit() {
 function set(patch: Partial<CallState>) {
   if (!state) return;
   state = { ...state, ...patch };
+  // The bot's picture moves with what the call is doing.
+  if (patch.phase && patch.phase !== "ringing") {
+    media?.setActivity({ phase: patch.phase, level: 0 });
+  }
   emit();
 }
 
@@ -173,6 +193,7 @@ export function startCall(call: {
   prepareCallAudio();
   callId = call.answered?.callId ?? newClientId();
   transcribe = call.transcribe;
+  frameSeq = 0;
   spokenMemory.clear();
   replySpeech.clear();
   streamRunId = null;
@@ -191,6 +212,10 @@ export function startCall(call: {
     connectedAt: null,
     phase: "ringing",
     muted: false,
+    cameraOn: false,
+    selfStream: null,
+    cameraError: null,
+    remoteStream: null,
     minimized: false,
     transcriptOpen: false,
     caption: "",
@@ -264,6 +289,32 @@ export function startCall(call: {
   });
 }
 
+/** Opens the call's live media: the bot's picture, and the caller's camera once it is on. */
+function startCallMedia(): void {
+  if (media) return;
+  media = createWebCallMedia();
+  const opened = media;
+  unsubMedia = media.subscribe(() => {
+    if (media !== opened) return;
+    const snapshot = opened.getSnapshot();
+    set({
+      remoteStream: snapshot.remoteStream,
+      selfStream: snapshot.localStream,
+    });
+  });
+  if (state && state.phase !== "ringing") {
+    media.setActivity({ phase: state.phase, level: 0 });
+  }
+  media.start();
+}
+
+function stopCallMedia(): void {
+  unsubMedia?.();
+  unsubMedia = null;
+  media?.stop();
+  media = null;
+}
+
 export function prepareCallAudio(): void {
   speaker.unlock();
 }
@@ -318,6 +369,8 @@ function dropCall(): void {
   unsubDictation = null;
   dictation.stop("cancel");
   speaker.stop();
+  callCamera.stop();
+  stopCallMedia();
   thread = null;
   spokenMessageIds.clear();
   spokenMemory.clear();
@@ -437,6 +490,29 @@ export function toggleMute(): void {
 export function toggleTranscript(): void {
   if (!state) return;
   set({ transcriptOpen: !state.transcriptOpen });
+}
+
+/**
+ * Turns the caller's camera on or off. A call can run without it; while it is on, each spoken
+ * turn carries a still frame the bot can look at.
+ */
+export async function toggleCamera(): Promise<void> {
+  if (!state) return;
+  if (state.cameraOn) {
+    callCamera.stop();
+    stopCallMedia();
+    set({ cameraOn: false, selfStream: null, remoteStream: null, cameraError: null });
+    return;
+  }
+  const camera = await callCamera.start();
+  if (!state) return;
+  if (camera.stream) startCallMedia();
+  media?.setLocalStream(camera.stream);
+  set(
+    camera.stream
+      ? { cameraOn: true, cameraError: null }
+      : { cameraOn: false, cameraError: camera.error },
+  );
 }
 
 export function setCallMinimized(minimized: boolean): void {
@@ -693,9 +769,12 @@ async function handleTranscript(text: string) {
           })
         : turn.kind === "follow_up"
           ? rpc.threads.followUp({ botId, text, clientNonce })
-          : rpc.threads.send({ botId, clientNonce, text });
+          : state.cameraOn
+            ? sendWithCameraFrame({ botId, text, clientNonce, turnCallId })
+            : rpc.threads.send({ botId, clientNonce, text });
     releasePendingSend = callSends.track(turnCallId, sendRequest);
     const receipt = await sendRequest;
+    if (!receipt) return;
     if (!state || state.botId !== botId || callId !== turnCallId) return;
     if ("runId" in receipt) awaitedRunId = receipt.runId;
   } catch (error) {
@@ -716,6 +795,44 @@ async function handleTranscript(text: string) {
     set({ caption: errorText(error, t`Could not send that`) });
     void listen();
   }
+}
+
+/**
+ * Sends one spoken turn of a call, with a still camera frame when the camera is on. A frame that
+ * cannot be taken or uploaded never holds the turn back: the words are sent alone.
+ */
+async function sendWithCameraFrame(input: {
+  botId: string;
+  text: string;
+  clientNonce: string;
+  turnCallId: string;
+}) {
+  const { botId, text, clientNonce, turnCallId } = input;
+  const frame = callCamera.snapshotFrame();
+  let frameArtifactId: string | undefined;
+  if (frame) {
+    frameSeq += 1;
+    try {
+      const artifact = await rpc.artifacts.create({
+        botId,
+        name: CALL_FRAME_NAME,
+        mimeType: frame.mimeType,
+        contentBase64: frame.base64,
+        clientNonce: callFrameNonce(turnCallId, frameSeq),
+      });
+      frameArtifactId = artifact.id;
+    } catch (error) {
+      reportClientError(error, "voice.turn");
+    }
+  }
+  // The call ended while the frame uploaded: nothing may be sent for it.
+  if (!state || state.botId !== botId || callId !== turnCallId) return undefined;
+  return rpc.threads.send({
+    botId,
+    clientNonce,
+    text,
+    ...(frameArtifactId ? { artifactIds: [frameArtifactId], imageHandling: "frame" as const } : {}),
+  });
 }
 
 /**

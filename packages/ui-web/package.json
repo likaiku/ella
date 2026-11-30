@@ -8,7 +8,9 @@
     "./styles.css": "./src/styles.css",
     "./lib/utils": "./src/lib/utils.ts",
     "./components/ui/*": "./src/components/ui/*.tsx",
+    "./beui/ease": "./src/beui/ease.ts",
     "./beui/feedback": "./src/beui/feedback.tsx",
+    "./beui/motion": "./src/beui/motion.tsx",
     "./hooks/*": "./src/hooks/*.ts"
   },
   "scripts": {

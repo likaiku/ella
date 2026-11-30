@@ -201,11 +201,12 @@ it("keeps the log off the organization page until Activity log is chosen, and Ba
   await render();
   const body = container.querySelector('[data-testid="organization-settings"]')!;
   expect(body).not.toBeNull();
-  // The body holds only Name and Members: no options menu, no Delete.
+  // The body holds settings and navigation: no options menu or organization deletion.
   expect(container.querySelector('button[aria-label="Organization options"]')).not.toBeNull();
   expect(body.querySelector('button[aria-label="Organization options"]')).toBeNull();
   expect([...body.querySelectorAll("button")].map((each) => each.textContent)).toEqual([
     "Members3",
+    "Roles and departments",
   ]);
   expect(container.querySelector('[data-testid="audit-log"]')).toBeNull();
   expect(api.events).not.toHaveBeenCalled();

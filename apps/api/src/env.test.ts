@@ -12,6 +12,23 @@ const base = {
 };
 
 describe("loadEnv", () => {
+  it("loads the private broker capability", () => {
+    expect(loadEnv(base).secretBrokerToken).toBeUndefined();
+    expect(loadEnv({ ...base, SECRET_BROKER_TOKEN: "ab".repeat(32) }).secretBrokerToken).toBe(
+      "ab".repeat(32),
+    );
+  });
+
+  it.each([
+    ["short", "ab".repeat(15)],
+    ["spaced", `${"ab".repeat(16)} cd${"ab".repeat(14)}`],
+    ["newline", `${"ab".repeat(16)}\n`],
+  ])("rejects a %s broker token", (_name, value) => {
+    expect(() => loadEnv({ ...base, SECRET_BROKER_TOKEN: value })).toThrow(
+      "SECRET_BROKER_TOKEN must be at least 32 characters with no whitespace",
+    );
+  });
+
   it("defaults the attachment count to four and accepts configured bounds", () => {
     expect(loadEnv(base).maxAttachmentsPerMessage).toBe(4);
     expect(loadEnv({ ...base, MAX_ATTACHMENTS_PER_MESSAGE: " " }).maxAttachmentsPerMessage).toBe(4);

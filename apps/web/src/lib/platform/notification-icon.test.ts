@@ -55,11 +55,15 @@ describe("notificationIcon", () => {
     expect(loads).toHaveLength(2);
   });
 
-  it("passes an uploaded photo through", () => {
+  it("rasterizes the shipped shape for a legacy photo avatar value", async () => {
     const bot = { id: "photo", color: "data:image/png;base64,cGhvdG8=" };
     prepareNotificationIcons([bot]);
-    expect(notificationIcon(bot)).toBe(bot.color);
-    expect(loads).toHaveLength(0);
+    expect(notificationIcon(bot)).toBeUndefined();
+    await settle();
+    expect(notificationIcon(bot)).toBe("data:image/png;base64,cG5n");
+    expect(loads).toHaveLength(1);
+    expect(loads[0]).toMatch(/^data:image\/svg\+xml,/);
+    expect(loads[0]).not.toContain(bot.color);
   });
 
   it("forgets bots that are no longer listed", () => {

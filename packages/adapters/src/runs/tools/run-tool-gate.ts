@@ -8,7 +8,6 @@ import {
   connectorReadRequiresApproval,
   connectorToolRequiresApproval,
   decisiveActionApprovalRules,
-  displayName,
   humanizeToolName,
   outboundSiteGate,
   outsideRunToolRequiresApproval,
@@ -29,55 +28,55 @@ import {
 } from "@ella/core/node/approval-effect-key";
 import {
   APPROVAL_EXPIRED_RESULT,
+  Prisma,
   RunToolPolicyError,
   readRunToolPolicy,
   runSecretKind,
 } from "@ella/db";
-import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
-import {
-  approvalActionName,
-  buildApprovalAskBlock,
-  MAX_FETCH_URL_LENGTH,
-} from "../../approvals/approval-ask.js";
+import { MAX_FETCH_URL_LENGTH } from "../../approvals/approval-ask.js";
 import {
   boundDirectApprovalDetails,
   DENIED_ACTION_ERROR,
   resolveDuplicateEffectGate,
   validateApprovedEffectBinding,
 } from "../../approvals/approval-effect.js";
-import { scheduleApprovalExpiry } from "../../approvals/approval-expiry.js";
-import {
-  isAutoReviewCheckerConfigured,
-  resolveAutoReviewChecker,
-} from "../../approvals/auto-review.js";
+import { isAutoReviewCheckerConfigured } from "../../approvals/auto-review.js";
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
-import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
 import { PURCHASE_CHECKED_TOOLS, purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import { asksRoutineEvents } from "../../routines/routine-triggers.js";
 import { resolveCompletedSecretLeftover } from "../../secrets/run-secret.js";
-import { scheduleRunSecretsExpiry } from "../../secrets/run-secrets-expiry.js";
 import { ELLA_DOCS_URLS } from "../../tools/builtin-skills.prompt.js";
 import { CATALOG_LOAD, CATALOG_SEARCH } from "../../tools/lazy-tool-catalog.js";
 import { watchFromTool } from "../../tools/schedule-tools.js";
+import { toolManifestDigest } from "../../tools/tool-manifest-digest.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   isRunTainted,
   nextMutatingEffectOccurrence,
   pauseForApproval,
   pauseForSecret,
-  persistTurnCheckpoint,
 } from "../assembly/run-context.js";
 import { connectorTrustKeys } from "../assembly/run-trust.js";
 import { CATALOG_APPROVAL_TOOL, recordEffect } from "../lifecycle/run-effects.js";
-import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
-import { notifyRun } from "../lifecycle/run-notifications.js";
 import { refusal } from "../turn/tool-refusal.js";
+import { runToolApprovalBinding } from "./run-tool-approval-binding.js";
+import { requestApproval } from "./run-tool-approval-card.js";
 import type { ToolAuditContext } from "./run-tool-audit.js";
-import { auditToolCall, auditToolDecision } from "./run-tool-audit.js";
+import {
+  auditToolApproved,
+  auditToolDecision,
+  auditToolDenied,
+  auditToolRequested,
+} from "./run-tool-audit.js";
 import type { ToolCall } from "./run-tool-call.js";
-import { createToolCall, settleToolUncertainty, toolStageWriter } from "./run-tool-call.js";
+import {
+  createToolCall,
+  settleToolUncertainty,
+  ToolAuthorizationClaimError,
+  toolStageWriter,
+} from "./run-tool-call.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
@@ -154,10 +153,26 @@ export async function gateToolCall(
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
     connectorCall = { ...connectorCall, args };
   }
+  // The page a call opens, or types into: opening one sends its whole URL to the site, like a
+  // fetch, and typing sends the text to the site of the page the browser last reported.
+  const opensPage = name === "browser_navigate" || name === "open_path";
+  const pageTarget =
+    name === "open_path"
+      ? args.path
+      : name === "browser_navigate"
+        ? args.url
+        : name === "browser_act" && !ctx.state.pageUrlUncertain && !clicksBeforeTyping(args)
+          ? ctx.state.pageUrl
+          : undefined;
+  const pageUrl = typeof pageTarget === "string" ? normalizedHttpUrl(pageTarget) : undefined;
+  const pageSite = pageUrl ? urlSite(pageUrl) : undefined;
+  if (name === "browser_act" && !pageUrl)
+    return { result: refusal("tool_policy_denied", "browser_act requires a known current page.") };
   const policyTool = resolvedTool ?? ctx.tools.offered.find((tool) => tool.name === name);
   const manifest = policyTool?.manifest;
   if (!manifest)
     return { result: refusal("tool_policy_denied", `${name} has no valid tool policy manifest.`) };
+  const manifestDigest = toolManifestDigest(manifest);
   let snapshot: RunToolPolicySnapshot;
   try {
     snapshot = readRunToolPolicy(
@@ -168,14 +183,9 @@ export async function gateToolCall(
     );
   } catch (error) {
     if (!(error instanceof RunToolPolicyError)) throw error;
-    await auditToolCall(
-      ctx,
-      name,
-      "denied",
-      { reason: "tool_policy_snapshot_invalid" },
-      undefined,
-      { manifestVersion: manifest.manifestVersion, decision: "deny" },
-    );
+    await auditToolDenied(ctx, name, "tool_policy_snapshot_invalid", {
+      manifestVersion: manifest.manifestVersion,
+    });
     return {
       result: refusal(
         "tool_policy_denied",
@@ -194,6 +204,8 @@ export async function gateToolCall(
     args,
     route: connectorCall.route,
     connectorKind,
+    readOnly: declaredReadOnly,
+    browserPageUrl: name === "browser_act" ? pageUrl : undefined,
     site: fetchSite,
     control: catalogControlRead ? "catalog_read" : undefined,
   });
@@ -205,14 +217,14 @@ export async function gateToolCall(
     runId,
     toolName: name,
     manifestVersion: manifest.manifestVersion,
+    manifestDigest,
     requestedToolName: request.requestedName,
     requestedManifestVersion: request.requestedManifestVersion,
     destination: policy.destination,
     request: effectRequest,
   });
   const authorization = await authorizeToolCall(ctx, request, manifest);
-  const policyAudit: ToolAuditContext = {
-    policyVersion: snapshot.policyVersion,
+  const authorizationAudit = {
     authorizationPolicyVersion: authorization.authorizationPolicyVersion,
     authorizationSnapshotVersion: authorization.authorizationSnapshotVersion,
     authorizationSnapshotPolicyVersion: authorization.authorizationSnapshotPolicyVersion,
@@ -224,12 +236,18 @@ export async function gateToolCall(
     authorizationSource: authorization.authorizationSource,
     delegatedFromRunId: run.delegatedFromRunId ?? undefined,
     parentBotId: authorization.parentBotId,
+  };
+  const policyAudit: ToolAuditContext = {
+    policyVersion: snapshot.policyVersion,
+    ...authorizationAudit,
     manifestVersion: manifest.manifestVersion,
+    manifestDigest,
     requestHash,
     destination: policy.destination,
+    environment: ctx.computer?.mode,
   };
   if (!authorization.allowed) {
-    await auditToolCall(ctx, name, "denied", { reason: authorization.reasonCode }, undefined, {
+    await auditToolDenied(ctx, name, authorization.reasonCode, {
       ...policyAudit,
       decision: "deny",
     });
@@ -241,7 +259,7 @@ export async function gateToolCall(
     };
   }
   if (policy.decision === "deny") {
-    await auditToolCall(ctx, name, "denied", { reason: policy.reasonCode }, undefined, {
+    await auditToolDenied(ctx, name, policy.reasonCode, {
       ...policyAudit,
       decision: "deny",
     });
@@ -256,56 +274,93 @@ export async function gateToolCall(
   }
   const policyAsk = policy.decision === "ask";
   const replay = request.approvalReplay;
+  const approvalBinding = runToolApprovalBinding({
+    actorUserId: run.userId,
+    botId: ctx.bot.id,
+    runId,
+    toolName: name,
+    manifestVersion: manifest.manifestVersion,
+    manifestDigest,
+    requestedToolName: request.requestedName,
+    requestedManifestVersion: request.requestedManifestVersion,
+    destination: policy.destination,
+    request: effectRequest,
+    requestHash,
+    replay,
+  });
   if (
     replay &&
     (replay.botId !== ctx.bot.id ||
       replay.manifestVersion !== manifest.manifestVersion ||
+      (typeof replay.manifestDigest === "string" && replay.manifestDigest !== manifestDigest) ||
       replay.destination !== policy.destination ||
       (!replay.pathRemapped &&
         (replay.toolName !== name ||
           replay.requestedToolName !== request.requestedName ||
           replay.requestedManifestVersion !== request.requestedManifestVersion)))
   ) {
-    await auditToolCall(ctx, name, "denied", { reason: "approval_binding_mismatch" }, undefined, {
+    // A manifest content change invalidates a digest-bound decision. Pre-digest approvals keep
+    // the rolling-release behavior: their version, destination and canonical request still bind.
+    const denied = {
       ...policyAudit,
-      decision: "deny",
-    });
+      decision: "deny" as const,
+      reason: "approval_binding_mismatch",
+    };
+    if (typeof replay.manifestDigest === "string" && replay.manifestDigest !== manifestDigest) {
+      await deps.prisma.$transaction(async (tx) => {
+        await tx.externalEffect.updateMany({
+          where: {
+            runId,
+            status: "approved",
+            approvalRequestHash: replay.requestHash,
+          },
+          data: {
+            status: "intended",
+            approvalBotId: approvalBinding.botId,
+            approvalToolName: approvalBinding.toolName,
+            approvalManifestVersion: approvalBinding.manifestVersion,
+            approvalManifestDigest: manifestDigest,
+            approvalRequestedToolName: approvalBinding.requestedToolName,
+            approvalRequestedManifestVersion: approvalBinding.requestedManifestVersion,
+            approvalRequestHash: approvalBinding.requestHash,
+            approvalDestination: approvalBinding.destination,
+            reviewDecision: null,
+            reviewReason: null,
+            reviewModel: null,
+            approvedByUserId: null,
+            approvedAt: null,
+            expiresAt: null,
+            result: Prisma.DbNull,
+          },
+        });
+        await toolStageWriter(ctx, name, policyAudit, request.approvedEffectKey ?? "")(
+          tx,
+          "tool.denied",
+          "denied",
+          denied,
+        );
+      });
+    } else {
+      await auditToolDenied(ctx, name, "approval_binding_mismatch", denied);
+    }
     return {
       result: { error: `${APPROVED_ACTION_NOT_RUN_ERROR} Approval binding mismatch.` },
       replayed: true,
     };
   }
-  const boundToolName = replay?.toolName ?? name;
-  const boundManifestVersion = replay?.manifestVersion ?? manifest.manifestVersion;
-  const boundRequestedToolName = replay?.requestedToolName ?? request.requestedName;
-  const boundRequestedManifestVersion =
-    replay?.requestedManifestVersion ?? request.requestedManifestVersion;
-  const approvalBinding = {
-    actorUserId: run.userId,
-    botId: ctx.bot.id,
-    toolName: boundToolName,
-    manifestVersion: boundManifestVersion,
-    requestedToolName: boundRequestedToolName,
-    requestedManifestVersion: boundRequestedManifestVersion,
-    requestHash: replay
-      ? approvalRequestHash({
-          actorUserId: run.userId,
-          botId: ctx.bot.id,
-          runId,
-          toolName: boundToolName,
-          manifestVersion: boundManifestVersion,
-          requestedToolName: boundRequestedToolName,
-          requestedManifestVersion: boundRequestedManifestVersion,
-          destination: policy.destination,
-          request: effectRequest,
-        })
-      : requestHash,
-    destination: policy.destination,
-  };
   const boundAudit: ToolAuditContext = {
     ...policyAudit,
-    manifestVersion: boundManifestVersion,
+    manifestVersion: approvalBinding.manifestVersion,
+    manifestDigest,
     requestHash: approvalBinding.requestHash,
+    approvalBotId: approvalBinding.botId,
+    approvalToolName: approvalBinding.toolName,
+    approvalManifestVersion: approvalBinding.manifestVersion,
+    ...(replay?.manifestDigest && { approvalManifestDigest: replay.manifestDigest }),
+    approvalRequestedToolName: approvalBinding.requestedToolName,
+    approvalRequestedManifestVersion: approvalBinding.requestedManifestVersion,
+    approvalRequestHash: approvalBinding.requestHash,
+    approvalDestination: approvalBinding.destination,
   };
   const connectorTrusts = connectorTrustKeys(
     batch?.actions,
@@ -378,19 +433,6 @@ export async function gateToolCall(
   const savedContextWriteReviewed = await savedContextWriteNeedsReview(name, () =>
     isRunTainted(ctx),
   );
-  // The page a call opens, or types into: opening one sends its whole URL to the site, like a
-  // fetch, and typing sends the text to the site of the page the browser last reported.
-  const opensPage = name === "browser_navigate" || name === "open_path";
-  const pageTarget =
-    name === "open_path"
-      ? args.path
-      : name === "browser_navigate"
-        ? args.url
-        : name === "browser_act" && !ctx.state.pageUrlUncertain && !clicksBeforeTyping(args)
-          ? ctx.state.pageUrl
-          : undefined;
-  const pageUrl = typeof pageTarget === "string" ? normalizedHttpUrl(pageTarget) : undefined;
-  const pageSite = pageUrl ? urlSite(pageUrl) : undefined;
   const mode = approvalModeFromPreference(await ctx.trust.loadAutoReviewPreference());
   // Only the approval model reads this, so only Auto looks for outside content here.
   const ownComputerActionReviewed = await ownComputerActionNeedsReview(name, args, {
@@ -489,7 +531,7 @@ export async function gateToolCall(
             creditOfferingId: reviewSettings.primary.creditOfferingId,
           }
         : null
-      : resolveAutoReviewChecker();
+      : null;
   const checkerConfigured =
     reviewable &&
     (Boolean(injectedReview) ||
@@ -523,14 +565,10 @@ export async function gateToolCall(
         purchase: paying,
       });
   if (plan === "deny") {
-    await auditToolCall(
-      ctx,
-      name,
-      "denied",
-      { reason: approvalResolved.decision === "deny" ? "rule" : "never_asks" },
-      undefined,
-      { ...boundAudit, decision: "deny" },
-    );
+    await auditToolDenied(ctx, name, approvalResolved.decision === "deny" ? "rule" : "never_asks", {
+      ...boundAudit,
+      decision: "deny",
+    });
     return {
       result: refusal(
         "approval_denied",
@@ -553,7 +591,7 @@ export async function gateToolCall(
     };
     const refused = await pagePaymentPrecheck(deps.prisma, spender, spends);
     if (refused) {
-      await auditToolCall(ctx, name, "denied", { reason: "spending_limit" }, undefined, {
+      await auditToolDenied(ctx, name, "spending_limit", {
         ...boundAudit,
         decision: "deny",
       });
@@ -712,14 +750,9 @@ export async function gateToolCall(
   // The frozen policy decided this call; record it before the card or the handler sees it. An
   // installed audit store that refuses the write refuses the call: a side effect must not run
   // while its decision could not be recorded.
-  if (applied) {
-    const audited = await auditToolDecision(ctx, name, {
-      ...boundAudit,
-      effectKey,
-      decision: gateDecision,
-      effectId: applied.effect.id,
-    });
-    if (audited === "failed")
+  if (!applied) {
+    const requested = await auditToolRequested(ctx, name, { ...boundAudit, effectKey });
+    if (requested !== "recorded")
       return {
         result: refusal(
           "audit_unavailable",
@@ -727,6 +760,18 @@ export async function gateToolCall(
         ),
       };
   }
+  const audited = await auditToolDecision(ctx, name, {
+    ...boundAudit,
+    ...(applied ? { effectKey, effectId: applied.effect.id } : {}),
+    decision: gateDecision,
+  });
+  if (audited !== "recorded")
+    return {
+      result: refusal(
+        "audit_unavailable",
+        `${name} was not run because its audit record could not be stored. Don't retry; tell the user.`,
+      ),
+    };
 
   const needsApproval = gateDecision === "ask";
   const call = createToolCall(ctx, {
@@ -742,6 +787,10 @@ export async function gateToolCall(
     nextApprovedTool,
     bypassApproval: gateDecision === "allow" && gated,
     spend: spends,
+    beforeClaim: async (tx) => {
+      const current = await authorizeToolCall(ctx, request, manifest, tx);
+      if (!current.allowed) throw new ToolAuthorizationClaimError(current);
+    },
   });
   const card = {
     reviewReason,
@@ -760,8 +809,10 @@ export async function gateToolCall(
     if (applied.effect.status === "approved") {
       const invalid = validateApprovedEffectBinding(applied.effect, approvalBinding);
       if (invalid) {
-        await auditToolCall(ctx, name, "denied", { reason: `approval_${invalid}` }, undefined, {
+        await auditToolDenied(ctx, name, `approval_${invalid}`, {
           ...boundAudit,
+          effectId: applied.effect.id,
+          effectKey,
           decision: "deny",
         });
         return {
@@ -774,6 +825,20 @@ export async function gateToolCall(
           replayed: true,
         };
       }
+      const approved = await auditToolApproved(ctx, name, {
+        ...boundAudit,
+        effectId: applied.effect.id,
+        effectKey,
+        approvalApprovedByUserId: applied.effect.approvedByUserId!,
+      });
+      if (approved !== "recorded")
+        return {
+          result: refusal(
+            "audit_unavailable",
+            `${name} was not run because its approval audit record could not be stored. Don't retry; tell the user.`,
+          ),
+          replayed: true,
+        };
     }
     const gate = resolveDuplicateEffectGate(applied.effect, name);
     if (gate.action === "return") {
@@ -844,6 +909,9 @@ export async function gateToolCall(
   } else if (call.bypassApproval && applied) {
     const early = await call.claimOrReturn("intended");
     if (early !== undefined) return { result: early, replayed: true };
+  } else if (!applied) {
+    const early = await call.claimOrReturn("intended");
+    if (early !== undefined) return { result: early, replayed: true };
   }
   // A desktop action or a command can change the page the page browser last reported.
   if (name === "open_path" || name === "launch_app" || name === "computer_act" || name === "shell")
@@ -867,71 +935,4 @@ function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalFor
   });
   if (labels.length === 0) return "";
   return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;
-}
-
-/** Ask the owner through an approval card. Parallel calls share the first call's pause. */
-function requestApproval(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {
-  const { approval } = ctx.state;
-  // Parallel calls can need approval at once. Only the first saves the turn and shows
-  // its card; the others wait for that pause. Otherwise a later call's save could make
-  // the turn resume a call other than the one the user approved.
-  if (approval.request) return approval.request.then(() => pauseForApproval(ctx));
-  approval.request = showApprovalCard(ctx, call, card);
-  return approval.request;
-}
-
-async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {
-  const { deps, run, runId, bot, thread } = ctx;
-  const { name, args, executionId, applied } = call;
-  if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) {
-    // Another worker owns the run now; exit without leaving a local pause card.
-    return pauseForApproval(ctx);
-  }
-  await ctx.computer.checkpoint.flush();
-  await persistTurnCheckpoint(ctx, executionId);
-  await ctx.settleRunningHelpers();
-  const paused = await deps.events.pauseRunForInput({
-    spaceId: run.spaceId,
-    threadId: run.threadId,
-    botId: run.botId,
-    runId,
-    attemptId: ctx.attempt.id,
-    leaseOwner: ctx.workerId,
-    leaseFence: ctx.fence,
-    onPaused: async (tx) => {
-      await scheduleRunSecretsExpiry(deps.jobs, runId)(tx);
-      await scheduleApprovalExpiry(deps.jobs, tx, {
-        trigger: run.trigger,
-        runId,
-        effectId: applied!.effect.id,
-      });
-    },
-    blocks: [
-      buildApprovalAskBlock(
-        applied!.effect.id,
-        name,
-        name === "update_bot" && "previousInstructions" in args ? { ...args, botId: bot.id } : args,
-        ctx.secrets,
-        card,
-      ),
-    ],
-  });
-  // pauseRunForInput returning false after a successful renew means the run row no
-  // longer matches this worker. Exiting via pauseForApproval() would leave the run
-  // stuck in "running" with no ask card — fail instead so the user can retry.
-  if (!paused) {
-    throw new Error("Could not pause this run for approval; try sending again.");
-  }
-  await enqueueSteeringContinuation(deps, paused.continuationRunId);
-  await reportBotMessageWait(deps, run, bot, `approve ${name}`, ctx.attempt.id);
-  await notifyRun(deps, run, {
-    kind: "help",
-    title: `${displayName(bot.name, "Bot")} needs approval`,
-    // Only the action, with no verb: the card's title can name a recipient or subject, and a call
-    // can decline rather than allow, so both stay on the card.
-    body: approvalActionName(name, args, card.batch, ctx.secrets),
-    botId: bot.id,
-    threadId: thread.id,
-  });
-  return pauseForApproval(ctx);
 }

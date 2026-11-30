@@ -5,8 +5,13 @@ import type {
 } from "@ella/adapter-kit";
 import { APPROVED_ACTION_NOT_RUN_ERROR } from "@ella/core";
 import type { AuditEventInput, Prisma } from "@ella/db";
-import { APPROVAL_EXPIRED_RESULT, recordAuditEventInTransaction } from "@ella/db";
-import { bestEffort } from "@ella/logging";
+import {
+  APPROVAL_EXPIRED_RESULT,
+  appendEventInTransaction,
+  recordAuditEvent,
+  recordAuditEventInTransaction,
+} from "@ella/db";
+import { bestEffort, getLogger } from "@ella/logging";
 import {
   isTerminatingReplyResult,
   resolveDuplicateEffectGate,
@@ -14,12 +19,23 @@ import {
   uncertainEffectResult,
   validateApprovedEffectBinding,
 } from "../../approvals/approval-effect.js";
+import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import type { PurchaseApproval } from "../../payments/purchase-gate.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { recordEffect } from "../lifecycle/run-effects.js";
-import { claimEffect, completeEffect, uncertainEffectError } from "../lifecycle/run-effects.js";
+import {
+  claimEffect,
+  completeEffect,
+  settleEffect,
+  uncertainEffectError,
+} from "../lifecycle/run-effects.js";
+import {
+  markToolCompletionWritten,
+  toolCompletionEventInput,
+  toolCompletionFromResult,
+} from "../turn/tool-completion-audit.js";
 import { refusal } from "../turn/tool-refusal.js";
-import type { ToolAuditContext } from "./run-tool-audit.js";
+import type { ToolAuditContext, ToolExecutionAuditAction } from "./run-tool-audit.js";
 import {
   AuditUnavailableError,
   isAuditUnavailable,
@@ -27,8 +43,15 @@ import {
 } from "./run-tool-audit.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
+import type { ToolAuthorizationDecision } from "./tool-authorization.js";
 
 export type AppliedEffect = Awaited<ReturnType<typeof recordEffect>>;
+
+export class ToolAuthorizationClaimError extends Error {
+  constructor(readonly decision: ToolAuthorizationDecision) {
+    super("Tool authorization was revoked before execution");
+  }
+}
 
 /** A tool call that passed its approval gate, as tool handlers receive it. */
 export interface ToolCall {
@@ -52,14 +75,33 @@ export interface ToolCall {
    * the press: the handler records it then, so a call that stops earlier never uses the room.
    */
   readonly spend: PurchaseApproval | undefined;
+  /** Rechecks live authorization with the same transaction that claims execution. */
+  readonly beforeClaim?: (tx: Prisma.TransactionClient) => Promise<void>;
   /** This call moved its effect to executing. request_secret can hand the claim back. */
   claimedEffect: boolean;
   /** Store the result on the effect; false when it could not be stored. */
   readonly persistEffectResult: (result: unknown) => Promise<boolean>;
   /** Store the result and return it, or an uncertain-effect result when storing failed. */
   readonly finish: (result: unknown) => Promise<unknown>;
+  /** Record a thrown handler without claiming that its external effect succeeded. */
+  readonly fail: (error: unknown) => Promise<boolean>;
   /** Claim the effect to execute it, or return what an earlier attempt already settled. */
   readonly claimOrReturn: (from: "approved" | "intended") => Promise<unknown | undefined>;
+}
+
+function terminalMeasurements(result: unknown): AuditEventInput["metadata"] {
+  const value =
+    result &&
+    typeof result === "object" &&
+    (result as { kind?: unknown }).kind === "agent_tool_result" &&
+    "details" in result
+      ? (result as { details: unknown }).details
+      : result;
+  const cost =
+    value && typeof value === "object" && "cost_usd" in value
+      ? (value as { cost_usd: unknown }).cost_usd
+      : undefined;
+  return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? { costUsd: cost } : {};
 }
 
 /**
@@ -74,8 +116,8 @@ export function toolStageWriter(
   effectId?: string,
 ): (
   tx: Prisma.TransactionClient,
-  action: string,
-  outcome?: "success" | "failure",
+  action: ToolExecutionAuditAction,
+  outcome?: AuditEventInput["outcome"],
   extra?: AuditEventInput["metadata"],
 ) => Promise<void> {
   return async (tx, action, outcome = "success", extra = {}) => {
@@ -103,40 +145,125 @@ export function toolStageWriter(
 
 export function createToolCall(
   ctx: RunContext,
-  fields: Omit<ToolCall, "claimedEffect" | "persistEffectResult" | "finish" | "claimOrReturn">,
+  fields: Omit<
+    ToolCall,
+    "claimedEffect" | "persistEffectResult" | "finish" | "fail" | "claimOrReturn"
+  >,
 ): ToolCall {
   const { deps } = ctx;
   const { name, args, applied, approvalBinding } = fields;
   const writeStage = toolStageWriter(ctx, name, fields.audit, fields.effectKey, applied?.effect.id);
+  const completionTarget = {
+    spaceId: ctx.run.spaceId,
+    threadId: ctx.thread.id,
+    botId: ctx.bot.id,
+    runId: ctx.runId,
+  };
+  const completionEvents = deps.events ?? deps;
   let startedAt: number | undefined;
+  let terminalWritten = false;
+  const persistTerminal = async (
+    result: unknown,
+    status: "completed" | "uncertain",
+    completionResult: unknown = result,
+  ): Promise<boolean> => {
+    if (terminalWritten) return false;
+    // A handler's error result settles the effect too, but as a failure.
+    const failed =
+      status === "uncertain" ||
+      (typeof result === "object" && result !== null && "error" in result) ||
+      isTerminatingReplyResult(result);
+    const durationMs = startedAt === undefined ? 0 : Math.max(0, Date.now() - startedAt);
+    const completion = toolCompletionFromResult(
+      { name, executionId: fields.executionId, durationMs },
+      completionResult,
+    );
+    let completionSeq: number | undefined;
+    const settle = async (tx: Prisma.TransactionClient) => {
+      await writeStage(
+        tx,
+        failed ? "tool.failed" : "tool.completed",
+        failed ? "failure" : "success",
+        { ...terminalMeasurements(result), durationMs },
+      );
+      const event = await appendEventInTransaction(
+        tx,
+        toolCompletionEventInput(completionTarget, completion, deps.secrets),
+      );
+      completionSeq = event.seq;
+    };
+    try {
+      const written = applied
+        ? await settleEffect(
+            deps,
+            applied.effect.id,
+            call.claimedEffect ? "executing" : "intended",
+            result,
+            status,
+            settle,
+          )
+        : await deps.prisma.$transaction(settle).then(() => true);
+      terminalWritten = true;
+      if (written && completionSeq !== undefined && completionEvents.notify)
+        await bestEffort(
+          "tool completion notify",
+          completionEvents.notify(ctx.thread.id, completionSeq),
+        );
+      markToolCompletionWritten(completionEvents, completionTarget, fields.executionId, written);
+      return written;
+    } catch (error) {
+      markToolCompletionWritten(completionEvents, completionTarget, fields.executionId, false);
+      // The side effect may already have happened. Try a separate atomic uncertainty transition
+      // rather than leaving an executing row that a later call cannot safely replay.
+      if (status === "completed" && applied && call.claimedEffect) {
+        return persistTerminal(uncertainEffectResult(name, args), "uncertain").then(() => false);
+      }
+      throw error;
+    }
+  };
   const call: ToolCall = {
     ...fields,
     claimedEffect: false,
-    persistEffectResult: (result) => {
-      if (!applied) return Promise.resolve(true);
-      // A handler's error result settles the effect too, but as a failure.
-      const failed =
-        (typeof result === "object" && result !== null && "error" in result) ||
-        isTerminatingReplyResult(result);
-      return completeEffect(
-        deps,
-        applied.effect.id,
-        call.claimedEffect ? "executing" : "intended",
-        result,
-        (tx) =>
-          writeStage(
-            tx,
-            failed ? "tool.failed" : "tool.completed",
-            failed ? "failure" : "success",
-            startedAt === undefined
-              ? undefined
-              : { durationMs: Math.max(0, Date.now() - startedAt) },
-          ),
-      );
+    persistEffectResult: (result) => persistTerminal(result, "completed"),
+    fail: async (error) => {
+      const failure = { error: sanitizeConnectorError(error, deps.secrets) };
+      return call.claimedEffect
+        ? persistTerminal(uncertainEffectResult(name, args), "uncertain", failure)
+        : persistTerminal(failure, "completed");
     },
-    finish: async (result) =>
-      (await call.persistEffectResult(result)) ? result : uncertainEffectResult(name, args),
+    finish: async (result) => {
+      try {
+        return (await call.persistEffectResult(result))
+          ? result
+          : uncertainEffectResult(name, args);
+      } catch (error) {
+        getLogger().warn("tool terminal persistence unavailable", {
+          tool: name,
+          executionId: fields.executionId,
+          "error.detail": sanitizeConnectorError(error, deps.secrets),
+        });
+        return uncertainEffectResult(name, args);
+      }
+    },
     claimOrReturn: async (from) => {
+      if (!applied) {
+        if (startedAt !== undefined) return undefined;
+        try {
+          await deps.prisma.$transaction(async (tx) => {
+            await fields.beforeClaim?.(tx);
+            await writeStage(tx, "tool.started");
+          });
+        } catch (error) {
+          if (isAuditUnavailable(error))
+            return refusal(
+              "audit_unavailable",
+              `${name} was not run because its audit record could not be stored. Don't retry; tell the user.`,
+            );
+          throw error;
+        }
+        startedAt = Date.now();
+        return undefined;
+      }
       let claimed = false;
       try {
         claimed = await claimEffect(
@@ -145,9 +272,35 @@ export function createToolCall(
           applied!.effect.id,
           from,
           approvalBinding,
-          (tx) => writeStage(tx, "tool.started"),
+          async (tx) => {
+            await fields.beforeClaim?.(tx);
+            await writeStage(tx, "tool.started");
+          },
         );
       } catch (error) {
+        if (error instanceof ToolAuthorizationClaimError) {
+          const decision = error.decision;
+          await recordAuditEvent(
+            toolAuditEventInput(ctx, "tool.denied", name, "denied", {
+              ...fields.audit,
+              reason: decision.reasonCode,
+              effectId: applied?.effect.id,
+              decision: "deny",
+              authorizationPolicyVersion: decision.authorizationPolicyVersion,
+              authorizationSnapshotVersion: decision.authorizationSnapshotVersion,
+              authorizationSnapshotPolicyVersion: decision.authorizationSnapshotPolicyVersion,
+              authorizationRoleIds: decision.roleIds.join(","),
+              authorizationDepartmentIds: decision.departmentIds.join(","),
+              authorizationReasonCode: decision.reasonCode,
+              authorizationSource: decision.authorizationSource,
+              parentBotId: decision.parentBotId,
+            }),
+          );
+          return refusal(
+            "authorization_denied",
+            `${name} is not permitted by the current workspace authorization (${decision.reasonCode}). Don't retry; tell the user.`,
+          );
+        }
         if (isAuditUnavailable(error))
           return refusal(
             "audit_unavailable",

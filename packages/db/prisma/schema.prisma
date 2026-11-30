@@ -1774,6 +1774,8 @@ model ExternalEffect {
   approvalBotId   String?
   approvalToolName String?
   approvalManifestVersion Int?
+  /// The digest of the exact manifest the approval was granted for.
+  approvalManifestDigest String?
   approvalRequestedToolName String?
   approvalRequestedManifestVersion Int?
   approvalRequestHash String?
@@ -2856,6 +2858,25 @@ model VaultCredential {
   @@index([spaceId])
   // Unique index vault_credentials_userId_spaceId_name_key (NULLS NOT DISTINCT) is created in SQL.
   @@map("vault_credentials")
+}
+
+/// One-time handles a shell command redeems for a vault credential's HTTP destination. The table
+/// carries tenant row-level security, so a row is visible only in its own Space and user.
+model SecretBrokerHandle {
+  tokenHash  String    @id
+  userId     String
+  spaceId    String
+  botId      String
+  name       String
+  origin     String
+  subject    String
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@index([spaceId, userId, botId])
+  @@map("secret_broker_handles")
 }
 
 /// A bot its owner chose for a vault item. `spaceId` is the bot's Space, also for an item in the

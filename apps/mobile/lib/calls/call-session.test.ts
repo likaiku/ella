@@ -47,6 +47,7 @@ import {
   setCallProviderTranscribe,
   startCall,
   subscribe,
+  toggleCamera,
   toggleMute,
 } from "./call-session";
 
@@ -80,6 +81,14 @@ vi.mock("../voice/voice", () => ({
   stopSpeaking: vi.fn(),
 }));
 vi.mock("./call-sounds", () => ({ playCallCue: vi.fn() }));
+const callCamera = vi.hoisted(() => ({
+  request: vi.fn(async () => true),
+  frame: vi.fn(async (): Promise<CallClip | null> => null),
+}));
+vi.mock("./camera", () => ({
+  requestCallCamera: callCamera.request,
+  captureCallFrame: callCamera.frame,
+}));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: vi.fn(async () => null),
   setItemAsync: vi.fn(async () => undefined),
@@ -214,6 +223,7 @@ function fakes(opts: { onDevice?: boolean; loadThread?: boolean } = {}) {
     // The fake clip carries the words, so transcription is the identity.
     transcribe: async (clip) => clip.base64,
     send,
+    frame: callCamera.frame,
     answer,
     followUp,
     endCall: closeCall,
@@ -875,6 +885,38 @@ describe("mobile call session", () => {
     expect(nonces).toHaveLength(2);
     expect(callIdFromClientNonce(nonces[0])).toBe(callIdFromClientNonce(nonces[1]));
     expect(nonces[0]).not.toBe(nonces[1]);
+  });
+
+  it("turns the camera on and sends one frame with that turn", async () => {
+    callCamera.request.mockResolvedValueOnce(true);
+    const frame = { base64: "jpeg-frame", mimeType: "image/jpeg" };
+    callCamera.frame.mockResolvedValueOnce(frame);
+    const fake = fakes({ onDevice: true });
+    startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+    await flush();
+
+    await toggleCamera();
+    expect(getSnapshot()?.cameraOn).toBe(true);
+    fake.hear("look at this");
+    await flush();
+
+    expect(callCamera.frame).toHaveBeenCalledOnce();
+    expect(fake.send).toHaveBeenCalledWith("bot-1", "look at this", expect.any(String), frame);
+  });
+
+  it("keeps the call going without a frame when the camera is denied", async () => {
+    callCamera.request.mockResolvedValueOnce(false);
+    const fake = fakes({ onDevice: true });
+    startCall({ botId: "bot-1", botName: "Ada" }, fake.deps);
+    await flush();
+
+    await toggleCamera();
+    expect(getSnapshot()?.cameraOn).toBe(false);
+    expect(getSnapshot()?.cameraError).toBe("Allow camera access to show video.");
+
+    fake.hear("still here");
+    await flush();
+    expect(fake.send).toHaveBeenCalledWith("bot-1", "still here", expect.any(String));
   });
 
   it("speaks a reply, then listens again", async () => {

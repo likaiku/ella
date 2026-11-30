@@ -16,7 +16,6 @@ import {
   shippedBotAvatarShapePath,
 } from "@ella/core";
 import { botEyeColor } from "@ella/ui-tokens";
-import { motion, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 import { memo, useMemo } from "react";
 import {
@@ -25,6 +24,7 @@ import {
   useAvatarPresenceNow,
 } from "./avatar-presence.js";
 import { EASE_IN_OUT, EASE_OUT, SPRING_LAYOUT } from "./beui/ease.js";
+import { beuiMotion, useReducedMotion } from "./beui/motion.js";
 import { useBotAvatarLastActiveAt } from "./bot-avatar-activity.js";
 import { Button } from "./components/ui/button.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
@@ -96,11 +96,13 @@ export interface BotAvatarProps {
 
 function BotAvatarFrame({
   presence,
+  color,
   className,
   style,
   children,
 }: {
   presence: string | undefined;
+  color?: string;
   className?: string;
   style: { width: number; height: number };
   children: ReactNode;
@@ -109,11 +111,12 @@ function BotAvatarFrame({
   const { ref, running } = useAvatarCueMotion<HTMLDivElement>();
   const failed = presence === "failed";
   return (
-    <motion.div
+    <beuiMotion.div
       ref={ref}
       className={cn("ella-bot-avatar relative inline-flex shrink-0 select-none", className)}
       data-working={isRunWorking(presence)}
       data-presence={presence}
+      data-color={color}
       data-paused={!running}
       style={style}
       initial={false}
@@ -127,7 +130,7 @@ function BotAvatarFrame({
       }
     >
       {children}
-    </motion.div>
+    </beuiMotion.div>
   );
 }
 
@@ -152,10 +155,11 @@ export const BotAvatar = memo(function BotAvatar({
   return (
     <BotAvatarFrame
       presence={status}
+      color={look.color}
       className={cn("items-center justify-center", className)}
       style={{ width: size, height: size }}
     >
-      <motion.svg
+      <beuiMotion.svg
         ref={shapeMotion.ref}
         viewBox={VIEWBOX}
         aria-hidden="true"
@@ -187,7 +191,7 @@ export const BotAvatar = memo(function BotAvatar({
       >
         <g>
           <path d={shippedBotAvatarShapePath(look.shapeIndex)} fill={look.color} />
-          <motion.g
+          <beuiMotion.g
             className={cn("bot-character-eyes", eyeFill(look.color))}
             style={{ transformOrigin: "center", transformBox: "fill-box" }}
             initial={false}
@@ -195,9 +199,9 @@ export const BotAvatar = memo(function BotAvatar({
             transition={reduce ? { duration: 0 } : { duration: 0.18, ease: EASE_OUT }}
           >
             <BarEyes eyes={SHIPPED_BOT_AVATAR_EYES} />
-          </motion.g>
+          </beuiMotion.g>
         </g>
-      </motion.svg>
+      </beuiMotion.svg>
       <AvatarPresenceOverlay presence={presence} color={look.color} size={size} />
     </BotAvatarFrame>
   );

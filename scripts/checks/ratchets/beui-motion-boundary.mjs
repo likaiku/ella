@@ -18,7 +18,8 @@ const animatedClass =
   /(?:^|[\s"'`])(?:[^\s"'`]+:)*(?:motion-safe:|motion-reduce:)?animate-(?!none\b)[^\s"'`]+|(?:^|[\s"'`])transition-(?!none\b)[^\s"'`]+/;
 const nativeMotion =
   /\b(?:useAnimatedStyle|useDerivedValue|useSharedValue|withSpring|withTiming|withDecay|withDelay|FadeIn|FadeOut|SlideIn|SlideOut|ZoomIn|ZoomOut|LayoutAnimation)\b|from\s+["']react-native-reanimated["']/;
-const webMotion = /\b(?:startViewTransition|@keyframes)\b|(?:^|[;\s])animation\s*:/;
+const webMotion =
+  /\b(?:startViewTransition|@keyframes)\b|(?:^|[;\s])animation\s*:|\.\s*animate\s*\(|from\s+["']motion\/react["']/;
 const nativeAnimated = /\bAnimated\.(?:timing|spring|decay|parallel|sequence|stagger|loop|event)\b/;
 
 export function includes(file) {

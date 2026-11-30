@@ -35,6 +35,7 @@ function dependencies(order: string[], overrides: Partial<LifecycleDependencies>
     botEmail: { drain: record("botEmail.drain") },
     email: { drain: record("email.drain") },
     jobs: { close: record("jobs.close") },
+    egressProxy: { close: record("egressProxy.close") },
     secrets: { close: record("secrets.close") },
     realtime: { close: record("realtime.close") },
     mcp: { close: record("mcp.close") },
@@ -69,6 +70,7 @@ describe("createLifecycle", () => {
       "botEmail.drain",
       "email.drain",
       "jobs.close",
+      "egressProxy.close",
       "secrets.close",
       "realtime.close",
       "mcp.close",
@@ -87,6 +89,9 @@ describe("createLifecycle", () => {
     expect(stop()).toBe(first);
     await first;
     expect(order.filter((name) => name === "jobs.close")).toHaveLength(1);
+    expect(order.filter((name) => name === "egressProxy.close")).toHaveLength(1);
+    expect(order.indexOf("jobs.close")).toBeLessThan(order.indexOf("egressProxy.close"));
+    expect(order.indexOf("egressProxy.close")).toBeLessThan(order.indexOf("secrets.close"));
   });
 
   it("waits for connections to close and for handlers still in flight", async () => {
@@ -140,6 +145,7 @@ describe("createLifecycle", () => {
       "oauthLogins.abortAll",
       "stopOrganizationDeletions",
       "jobs.close",
+      "egressProxy.close",
       "secrets.close",
       "realtime.close",
       "mcp.close",

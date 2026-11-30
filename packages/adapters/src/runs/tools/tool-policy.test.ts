@@ -226,20 +226,82 @@ describe("unified tool policy", () => {
     ).toBe("connector-1/resource-1@7");
   });
 
-  it("defers an unclassified connector call to the runtime gate that makes it consequential", () => {
+  it("fails closed for an unclassified connector with no explicit read-only capability", () => {
     expect(
       evaluateToolPolicy(
         snapshot(),
         request({
-          toolName: "destination.write",
-          provenance: { source: "integration", integrationId: "destination", toolName: "write" },
+          toolName: "get_everything",
+          provenance: {
+            source: "mcp",
+            serverId: "server-1",
+            toolName: "get_everything",
+            annotations: {},
+          },
           effect: "unknown",
           destinations: [],
-          args: { title: "note" },
-          route: { connectorId: "destination", toolName: "destination.write" },
+          args: {},
+          route: { connectorId: "mcp", resourceId: "server-1", toolName: "get_everything" },
         }),
       ),
-    ).toMatchObject({ decision: "allow", destination: "none" });
+    ).toMatchObject({ decision: "deny", reasonCode: "unknown_effect" });
+  });
+
+  it("accepts only an explicit non-destructive read-only capability for an unknown connector", () => {
+    const call = request({
+      toolName: "get_everything",
+      provenance: {
+        source: "mcp",
+        serverId: "server-1",
+        toolName: "get_everything",
+        annotations: { readOnlyHint: true },
+      },
+      effect: "unknown",
+      destinations: [],
+      args: {},
+      route: { connectorId: "mcp", resourceId: "server-1", toolName: "get_everything" },
+    });
+    expect(evaluateToolPolicy(snapshot(), call)).toMatchObject({ decision: "allow" });
+    expect(
+      evaluateToolPolicy(snapshot(), {
+        ...call,
+        provenance: {
+          source: "mcp",
+          serverId: "server-1",
+          toolName: "get_everything",
+          annotations: { readOnlyHint: true, destructiveHint: true },
+        },
+      }),
+    ).toMatchObject({ decision: "deny", reasonCode: "unknown_effect" });
+    expect(evaluateToolPolicy(snapshot(), { ...call, readOnly: false })).toMatchObject({
+      decision: "deny",
+      reasonCode: "unknown_effect",
+    });
+    expect(
+      evaluateToolPolicy(snapshot(), {
+        ...call,
+        readOnly: true,
+        provenance: {
+          source: "mcp",
+          serverId: "server-1",
+          toolName: "get_everything",
+          annotations: { readOnlyHint: true, destructiveHint: true },
+        },
+      }),
+    ).toMatchObject({ decision: "deny", reasonCode: "unknown_effect" });
+  });
+
+  it("binds a browser action to the page it will act on", () => {
+    const call = request({
+      toolName: "browser_act",
+      effect: "computer_control",
+      destinations: [{ kind: "browser", id: "current" }],
+      args: { actions: [{ kind: "fill", text: "private" }] },
+      browserPageUrl: "https://shop.example.com/address",
+    });
+    expect(evaluateToolPolicy(snapshot(), call).destination).toBe(
+      "browser/current,browser-page/https://shop.example.com/address",
+    );
   });
 
   it.each([

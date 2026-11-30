@@ -36,7 +36,9 @@ import {
   createRunReconciler,
   createRunRuntime,
   createRunSandbox,
+  createRunSandboxEgressProxy,
   createRunSecretWriter,
+  createSecretBroker,
   createTicketChangeNotifier,
   drainRuns,
   ExpoPushProvider,
@@ -205,15 +207,37 @@ async function main() {
     inMemoryJobs ?? new RunJobPublisher(prisma, new GraphileJobPublisher(pool, prisma), runs);
   secretCleanupJobs = jobs;
   const connectors = createConnectorRuntime(env, { prisma, secrets, events, jobs });
-  const sandbox = await createRunSandbox(sandboxProvider, {
-    ...sandboxOptions,
-    supervisorUrl: process.env.SANDBOX_SUPERVISOR_URL ?? "http://127.0.0.1:7091",
-    supervisorToken: sandboxProvider === "docker" ? resolveSupervisorToken(process.env) : undefined,
-    dataDir: env.dataDir,
-    prisma,
-    secrets,
-    unreferencedMachines: machineCleanupRecords(jobs),
-  });
+  const supervisorToken =
+    sandboxProvider === "docker" ? resolveSupervisorToken(process.env) : undefined;
+  const configuredProxyUrl =
+    sandboxProvider === "docker" ? sandboxOptions.sandboxEgressProxyUrl : undefined;
+  const egressProxy =
+    configuredProxyUrl && supervisorToken
+      ? await createRunSandboxEgressProxy({
+          prisma,
+          secret: supervisorToken,
+          url: configuredProxyUrl,
+          realtime,
+        })
+      : undefined;
+  let sandbox: Awaited<ReturnType<typeof createRunSandbox>>;
+  try {
+    sandbox = await createRunSandbox(sandboxProvider, {
+      ...sandboxOptions,
+      supervisorUrl: process.env.SANDBOX_SUPERVISOR_URL ?? "http://127.0.0.1:7091",
+      supervisorToken,
+      // Strict Runs receive this URL only when this worker composed its authenticated listener.
+      sandboxEgressProxyUrl: egressProxy?.url,
+      sandboxEgressCaCertificate: egressProxy?.caCertificate,
+      dataDir: env.dataDir,
+      prisma,
+      secrets,
+      unreferencedMachines: machineCleanupRecords(jobs),
+    });
+  } catch (error) {
+    await egressProxy?.close();
+    throw error;
+  }
   const { messaging, installations: messagingInstallations } = installedMessaging(
     prisma,
     secrets,
@@ -312,6 +336,7 @@ async function main() {
     home,
     artifacts,
     secretStore: secrets,
+    secretBroker: createSecretBroker({ prisma, secretStore: secrets }),
     notifications,
     jobs,
     events,
@@ -400,6 +425,7 @@ async function main() {
         await email?.drain?.();
         await accountEmail?.drain?.();
         await jobs.close();
+        await egressProxy?.close();
         await secrets.close();
         await realtime.close();
         await connectors.mcp.close();

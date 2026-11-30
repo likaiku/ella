@@ -31,6 +31,8 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn().mockResolvedValue([]),
     },
     me: vi.fn().mockResolvedValue(null),
+    // The bot reaches no MCP server in these tests.
+    mcp: { servers: { forBot: vi.fn(async () => ({ servers: [] })) } },
   };
   return {
     rpc,
@@ -73,6 +75,7 @@ vi.mock("@ella/ui-web", async (importOriginal) => {
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
+    Spinner: (props: ComponentProps<"span">) => <span {...props} />,
     OptionSelect,
     Switch: ({
       onCheckedChange,

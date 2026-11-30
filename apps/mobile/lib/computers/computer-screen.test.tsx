@@ -4,6 +4,7 @@ import type { ComputerStatus } from "@ella/contracts";
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@ella/contracts";
 import type { Deferred } from "@ella/core/test-async";
 import { deferred } from "@ella/core/test-async";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act, createElement, Fragment, useEffect } from "react";
 import type { Root } from "react-dom/client";
@@ -35,6 +36,19 @@ const picker = vi.hoisted(() => ({
     | undefined,
 }));
 
+vi.mock("expo", () => ({}));
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: vi.fn().mockResolvedValue(null),
+  setItemAsync: vi.fn().mockResolvedValue(undefined),
+  deleteItemAsync: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("expo-modules-core", () => ({
+  requireNativeModule: vi.fn(() => null),
+  requireOptionalNativeModule: vi.fn(() => null),
+}));
+vi.mock("../notifications/live-notifications", () => ({
+  resumeLiveNotifications: vi.fn(),
+}));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("react-native", () => {
   function MockView(props: {
@@ -227,7 +241,12 @@ vi.mock("../../components/computers/computer-mode-picker", () => {
 });
 
 const apiBase = vi.hoisted(() => ({ current: "https://api.example.test" }));
-vi.mock("../api/api", () => ({ currentApiBase: () => apiBase.current, rpc }));
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+vi.mock("../api/api", () => ({
+  currentApiBase: () => apiBase.current,
+  rpc,
+  selectedSpaceId: () => "space-1",
+}));
 
 vi.mock("../native/native", () => ({
   useMobileTokens: () => ({
@@ -297,6 +316,7 @@ describe("computer screen", () => {
       root?.unmount();
     });
     container?.remove();
+    queryClient.clear();
     root = undefined;
     container = undefined;
     vi.unstubAllGlobals();
@@ -313,7 +333,11 @@ describe("computer screen", () => {
     document.body.append(container);
     root = createRoot(container);
     act(() => {
-      root?.render(<Computer />);
+      root?.render(
+        <QueryClientProvider client={queryClient}>
+          <Computer />
+        </QueryClientProvider>,
+      );
     });
     await settle();
     return container;
@@ -546,7 +570,11 @@ describe("computer screen", () => {
     // reconnects instead of inheriting the exhausted one.
     routeParams.botId = "bot-2";
     await act(async () => {
-      root?.render(<Computer />);
+      root?.render(
+        <QueryClientProvider client={queryClient}>
+          <Computer />
+        </QueryClientProvider>,
+      );
     });
     await settle();
     await load();
@@ -661,7 +689,11 @@ describe("computer screen", () => {
     // The native picker keeps a stale height when the row above restacks.
     textScale.fontScale = 1.353;
     act(() => {
-      root?.render(<Computer />);
+      root?.render(
+        <QueryClientProvider client={queryClient}>
+          <Computer />
+        </QueryClientProvider>,
+      );
     });
     await settle();
 
@@ -690,7 +722,13 @@ describe("computer screen", () => {
 
   async function setForeground(value: boolean) {
     foreground.value = value;
-    act(() => root?.render(<Computer />));
+    act(() =>
+      root?.render(
+        <QueryClientProvider client={queryClient}>
+          <Computer />
+        </QueryClientProvider>,
+      ),
+    );
     await settle();
   }
 

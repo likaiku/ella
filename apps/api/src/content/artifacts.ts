@@ -10,8 +10,7 @@ import {
   attachmentSizeLabel,
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
-  isStepScreenshotMimeType,
-  STEP_SCREENSHOT_MIME_TYPES,
+  isHiddenStoredImageMimeType,
 } from "@ella/contracts";
 import {
   AttachmentValidationError,
@@ -354,8 +353,8 @@ async function readArtifact(
   },
   contextBotId: string,
 ) {
-  // A reply's kept screenshot is for the bot's own later runs, never for a person's client.
-  if (isStepScreenshotMimeType(row.mimeType)) throw new IsolationError();
+  // A reply's kept screenshot and a call's frame are the bot's own, never a person's file.
+  if (isHiddenStoredImageMimeType(row.mimeType)) throw new IsolationError();
   const bytes = await artifacts.get(
     row.storageKey,
     createAdapterContext(actor, contextBotId, `artifact-get:${row.id}`),
@@ -540,7 +539,7 @@ export async function listSpaceArtifacts(
   };
 }
 
-const NOT_STEP_SCREENSHOT = { mimeType: { notIn: STEP_SCREENSHOT_MIME_TYPES } };
+const NOT_HIDDEN_ARTIFACT = { mimeType: { notIn: HIDDEN_ARTIFACT_MIME_TYPES } };
 
 export async function listArtifactVersions(
   deps: { prisma: Pick<PrismaClient, "artifact"> },
@@ -549,7 +548,7 @@ export async function listArtifactVersions(
 ) {
   const anchor = await deps.prisma.artifact.findFirst({
     // A reply's kept screenshot is the bot's own, not a file a person manages.
-    where: { id: input.familyId, spaceId: actor.spaceId, ...NOT_STEP_SCREENSHOT },
+    where: { id: input.familyId, spaceId: actor.spaceId, ...NOT_HIDDEN_ARTIFACT },
     select: { id: true, rootArtifactId: true },
   });
   if (!anchor) throw new IsolationError();
@@ -578,7 +577,7 @@ export async function deleteArtifactFamily(
   input: { familyId: string },
 ) {
   const anchor = await deps.prisma.artifact.findFirst({
-    where: { id: input.familyId, spaceId: actor.spaceId, ...NOT_STEP_SCREENSHOT },
+    where: { id: input.familyId, spaceId: actor.spaceId, ...NOT_HIDDEN_ARTIFACT },
     select: { id: true, rootArtifactId: true, botId: true },
   });
   if (!anchor) throw new IsolationError();

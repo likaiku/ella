@@ -2,6 +2,7 @@ import type { SettingsScope, SpaceSetting } from "@ella/contracts";
 import { SpaceSettingSchema } from "@ella/contracts";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
+import { runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 
 type Scope = { userId: string; spaceId: string };
@@ -57,13 +58,23 @@ export async function settingsTarget(
  * write never lands in the copy an override change just replaced.
  */
 export async function lockSpaceSettings(
-  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "spaceMember">,
   scope: Scope,
 ): Promise<void> {
-  const members = await tx.$queryRaw<Array<{ locked: number }>>`
-    SELECT 1 AS locked FROM "space_members" WHERE "spaceId" = ${scope.spaceId} AND "userId" = ${scope.userId} FOR UPDATE
-  `;
-  if (members.length !== 1) throw new Error("Space membership not found");
+  const membership = await tx.spaceMember.findUnique({
+    where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
+    select: { id: true },
+  });
+  if (!membership) throw new Error("Space membership not found");
+  // UPDATE policies deliberately exclude owner rows; this lock only serializes settings writes.
+  await runAsSystemInTransaction(tx, "lock the member's Space settings copy", async () => {
+    const members = await tx.$queryRaw<Array<{ locked: number }>>`
+      SELECT 1 AS locked FROM "space_members"
+      WHERE "spaceId" = ${scope.spaceId} AND "userId" = ${scope.userId}
+      FOR UPDATE
+    `;
+    if (members.length !== 1) throw new Error("Space membership not found");
+  });
 }
 
 /**

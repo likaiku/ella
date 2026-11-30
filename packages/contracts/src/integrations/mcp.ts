@@ -347,3 +347,17 @@ export const BotMcpServerSchema = z.object({
   updatedAt: z.string(),
 });
 export type BotMcpServer = z.infer<typeof BotMcpServerSchema>;
+
+/**
+ * How one agent reaches an MCP server: assigned to it, shared with every agent,
+ * assigned by the organization, or available in the space but not used by it yet.
+ */
+export const BotMcpServerAccessSchema = z.enum(["bot", "all_bots", "organization", "available"]);
+export type BotMcpServerAccess = z.infer<typeof BotMcpServerAccessSchema>;
+
+/** A server listed for one agent, with how that agent reaches it. */
+export const BotMcpServerEntrySchema = z.object({
+  server: McpServerSchema,
+  access: BotMcpServerAccessSchema,
+});
+export type BotMcpServerEntry = z.infer<typeof BotMcpServerEntrySchema>;

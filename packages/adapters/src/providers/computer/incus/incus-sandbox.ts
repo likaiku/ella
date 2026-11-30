@@ -6,11 +6,13 @@ import type { ConnectionOptions } from "node:tls";
 import type {
   AdapterContext,
   ComputerRef,
+  SandboxPolicy,
+  SandboxPolicyEvidence,
   UnreferencedMachine,
   UnreferencedMachineRecords,
 } from "@ella/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@ella/core/node/desktop-runtime";
-import { getLogger } from "@ella/logging";
+import { bestEffort, getLogger } from "@ella/logging";
 import { Agent, request as httpRequest } from "undici";
 import WebSocket from "ws";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
@@ -20,11 +22,13 @@ import {
   COMPUTER_IMAGE_WORKSPACE as WORKSPACE,
 } from "../../../computers/sandbox/exec-computer.js";
 import { ImageComputerSandbox } from "../../../computers/sandbox/image-computer-sandbox.js";
+import type { RunSandboxPolicyResolver } from "../../../computers/sandbox/run-sandbox-policy-resolver.js";
 import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
 } from "../../../computers/sandbox/sandbox-cleanup.js";
 import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import { unprovenSandboxPolicyEvidence } from "../../../computers/sandbox/sandbox-policy-evidence.js";
 
 const DEFAULT_PROJECT = "default";
 // Pin a release tag or digest with INCUS_SANDBOX_COMPUTER_IMAGE in production.
@@ -53,6 +57,7 @@ const IMAGE_COMMAND = "/usr/bin/env -u LD_PRELOAD /usr/local/bin/ella-computer";
 // Names the bot that owns an instance. An instance carrying another bot's value is never
 // reused or replaced.
 const BOT_ID_KEY = "user.ella-bot-id";
+const RUN_ID_KEY = "user.ella-run-id";
 
 export interface IncusSandboxOptions {
   /** HTTPS address of the Incus API, such as `https://incus.example.test:8443`. */
@@ -68,6 +73,7 @@ export interface IncusSandboxOptions {
   processLimit?: string;
   readyTimeoutMs?: number;
   unreferencedMachines?: UnreferencedMachineRecords;
+  resolvePolicy?: RunSandboxPolicyResolver;
 }
 
 export interface IncusResponse {
@@ -116,6 +122,7 @@ interface IncusInstance {
   status?: string;
   ephemeral?: boolean;
   config?: Record<string, string>;
+  devices?: Record<string, Record<string, string>>;
   state?: {
     network?: Record<
       string,
@@ -146,6 +153,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
   private readonly processLimit: string;
   private readonly readyTimeoutMs: number;
   private readonly client: IncusClient;
+  private readonly resolvePolicy: RunSandboxPolicyResolver | undefined;
 
   constructor(options: IncusSandboxOptions, client?: IncusClient) {
     super("incus", "Incus");
@@ -160,6 +168,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
         ? options.readyTimeoutMs!
         : DEFAULT_READY_TIMEOUT_MS;
     this.client = client ?? new IncusHttpClient(options);
+    this.resolvePolicy = options.resolvePolicy;
   }
 
   async provision(
@@ -173,6 +182,9 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
   ): Promise<ComputerRef> {
     const { signal } = context;
     signal.throwIfAborted();
+    if ((await this.resolvePolicy?.(context))?.profile === "strict") {
+      throw new Error("the strict sandbox profile is not supported by incus");
+    }
     if (request.providerKind === "incus" && request.providerRef) {
       const name = request.providerRef;
       const existing = await this.instance(name, signal);
@@ -183,7 +195,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
       }
       // A stopped instance deletes itself; remove one that failed. Its replacement gets a new
       // name, so nothing here waits for it to go.
-      if (existing) await this.remove(name, signal).catch(() => {});
+      if (existing) await this.remove(name, signal);
     }
     await this.removeOrphans(request.botId, request.providerRef, signal);
     // A new name for every start, as the Daytona provider does: a later start never adopts an
@@ -203,6 +215,43 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
       throw error;
     }
     return { id: name, botId: request.botId, kind: "incus", providerRef: name, fresh: true };
+  }
+
+  async inspectPolicy(
+    computer: ComputerRef,
+    context: AdapterContext,
+    policy: SandboxPolicy,
+  ): Promise<SandboxPolicyEvidence> {
+    if (computer.kind !== "incus") throw new Error("not an Incus computer");
+    if (!context.runId) throw new Error("Incus sandbox policy evidence requires a run id");
+    const instance = await this.instance(instanceName(computer), context.signal);
+    if (!instance) throw sandboxNotFoundError(`Incus instance ${instanceName(computer)} is gone`);
+    this.assertOwner(instance, instanceName(computer), computer.botId);
+    const config = instance.config ?? {};
+    return unprovenSandboxPolicyEvidence(
+      policy,
+      "incus",
+      {
+        status: instance.status ?? "unknown",
+        owner: computer.botId,
+        ephemeral: instance.ephemeral === true,
+        cpuLimit: config["limits.cpu"] ?? "unset",
+        memoryLimit: config["limits.memory"] ?? "unset",
+        processLimit: config["limits.processes"] ?? "unset",
+        diskLimit: "unset",
+        privileged: config["security.privileged"] === "true",
+        nesting: config["security.nesting"] === "true",
+        isolatedIdmap: config["security.idmap.isolated"] === "true",
+        uid: config["oci.uid"] ?? "unset",
+        gid: config["oci.gid"] ?? "unset",
+        noNewPrivileges:
+          config["oci.entrypoint"]?.startsWith("setpriv --no-new-privs -- ") === true,
+        runKey: config[RUN_ID_KEY] ?? "absent",
+        networkPolicy: "unproven",
+        credentialBroker: false,
+      },
+      context.runId,
+    );
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
@@ -605,9 +654,10 @@ async function closeStreams(
     result.status === "fulfilled" ? [result.value] : [],
   );
   if (control) {
-    await control
-      .then((socket) => socket.send(JSON.stringify({ command: "signal", signal: 15 })))
-      .catch(() => {});
+    await bestEffort(
+      "signal a cancelled Incus command",
+      control.then((socket) => socket.send(JSON.stringify({ command: "signal", signal: 15 }))),
+    );
     await new Promise((resolve) => setTimeout(resolve, TERMINATE_GRACE_MS).unref());
   }
   for (const socket of opened) socket.close();

@@ -711,7 +711,8 @@ describe("data display", () => {
     ]);
     expect(deltas.map((d) => d.textContent)).toEqual(["Up 12%", "Up 0.3pt", "Down 3"]);
     expect(root.textContent).toContain("vs last month");
-    expect(root.querySelectorAll(".rk-spark polyline")).toHaveLength(1);
+    expect(root.querySelectorAll(".rk-spark path.rk-draw")).toHaveLength(1);
+    expect(root.querySelector(".rk-spark path")?.getAttribute("d")).toMatch(/^M0(?:\.0+)? /);
   });
 
   it("refreshes table fades when the mounted page changes language", () => {

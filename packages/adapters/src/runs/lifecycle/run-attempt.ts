@@ -24,6 +24,7 @@ import {
   settleReleasedTakeoverCards,
 } from "@ella/db";
 import { bestEffort, enrichLogContext, getLogger } from "@ella/logging";
+import { includedReviewChecker } from "../../approvals/auto-review.js";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
 import {
   acquireComputerExecutionLease,
@@ -33,6 +34,7 @@ import {
   releaseRunComputerExecutionLease,
   renewComputerExecutionLease,
 } from "../../computers/computer-lifecycle.js";
+import { deploymentModelRole } from "../../models/model-roles.js";
 import { lateRoutineRunDueAt } from "../../routines/routine-lateness.js";
 import type {
   RunComputerUseState,
@@ -44,6 +46,7 @@ import { settleRunningHelpers } from "../assembly/run-context.js";
 import { withRunLease } from "../assembly/run-messages.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import type { resolveConnectedRunModel } from "../turn/run-model.js";
+import { modelCreditBillingEnabled } from "../turn/run-model.js";
 import type { TakeoverContinuePlan } from "../turn/takeover-resume.js";
 import { takeoverContinuePlan } from "../turn/takeover-resume.js";
 import { wakeRun } from "../wakeups/wake-run.js";
@@ -51,6 +54,18 @@ import { claimRun, finishRunAttempt, renewRunLease, requeueComputerRun } from ".
 
 const RUN_HEARTBEAT_MS = 60_000;
 const MAX_DEADLINE_TIMER_MS = 2_147_483_647;
+
+async function approvalPolicyDefaults(deps: ExecutorDeps) {
+  const includedApproval = await modelCreditBillingEnabled(deps);
+  const checker = includedReviewChecker(includedApproval);
+  return {
+    deployment: deploymentModelRole("approval", { includedApproval }),
+    includedApprovalChecker:
+      checker?.included === true
+        ? { provider: checker.provider, model: checker.model, included: true as const }
+        : null,
+  };
+}
 
 /** What createRunExecutor builds once; every run it continues shares these. */
 export interface RunExecutorServices extends Omit<RunProviders, "cloudAgent"> {
@@ -196,7 +211,13 @@ export async function claimRunAttempt(
         { ...run, runId: run.id },
         workerId,
         claimed.fence,
-        await resolveRunToolPolicy(deps.prisma, run, run.botId),
+        await resolveRunToolPolicy(
+          deps.prisma,
+          run,
+          run.botId,
+          new Date(),
+          await approvalPolicyDefaults(deps),
+        ),
       );
   const helperConversation =
     run.trigger === BACKGROUND_HELPER_TRIGGER && run.sourceMessageId

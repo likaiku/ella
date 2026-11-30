@@ -67,10 +67,11 @@ function fixture(options: { archivedAt?: Date | null; action?: "cancel" | "timeo
   return {
     client,
     request: () => request,
-    complete: () =>
+    complete: (beforeComplete?: (tx: Prisma.TransactionClient) => Promise<void>) =>
       completeRunCancellationCleanup(client as unknown as Prisma.TransactionClient, {
         controlRequestId: "control-1",
         spaceId: "space-1",
+        beforeComplete,
       }),
   };
 }
@@ -132,6 +133,32 @@ describe("completeRunCancellationCleanup", () => {
 
     expect(f.client.run.create).not.toHaveBeenCalled();
     expect(f.request()).toMatchObject({ cleanupCompletedAt: expect.any(Date) });
+  });
+
+  it("runs required audit writes before committing cleanup completion", async () => {
+    const f = fixture({ action: "cancel" });
+    const beforeComplete = vi.fn(async (tx: Prisma.TransactionClient) => {
+      expect(tx).toBe(f.client);
+      expect(f.request().cleanupCompletedAt).toBeNull();
+    });
+
+    await f.complete(beforeComplete);
+
+    expect(beforeComplete).toHaveBeenCalledOnce();
+    expect(f.request().cleanupCompletedAt).toEqual(expect.any(Date));
+  });
+
+  it("leaves cleanup pending when a required audit write fails", async () => {
+    const f = fixture({ action: "cancel" });
+    const failure = new Error("audit unavailable");
+
+    await expect(
+      f.complete(async () => {
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+
+    expect(f.request().cleanupCompletedAt).toBeNull();
   });
 
   it("refuses a control request from another space", async () => {

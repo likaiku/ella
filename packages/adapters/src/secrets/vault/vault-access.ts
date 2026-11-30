@@ -27,7 +27,7 @@ type VaultClient = Pick<PrismaClient, "spaceSettingOverride">;
  * other write by the member, since Spaces without their own vault share the account's.
  */
 export async function lockVault(
-  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "spaceMember">,
   scope: BotSecretScope,
 ) {
   await lockSpaceSettings(tx, scope);

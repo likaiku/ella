@@ -647,6 +647,14 @@ export default function BotSettingsScreen() {
               {computerMaintenanceRows}
               {computerHomeVersionRows}
             </SettingsGroup>
+            <SettingsGroup>
+              <SettingsRow
+                accessibilityRole="button"
+                title={t`MCP servers`}
+                chevron="right"
+                onPress={() => router.push({ pathname: "/bot-mcp", params: { botId } })}
+              />
+            </SettingsGroup>
             {changed?.readAloud || deviceVoiceEnabled ? (
               <SettingsGroup label={t`Voice`}>
                 {changed?.readAloud ? (

@@ -4,35 +4,32 @@ import { connectorTrustKeys, createRunTrustLoaders } from "./run-trust.js";
 
 describe("frozen approval policy", () => {
   it("uses the Run snapshot without reading mutable settings", async () => {
-    const trust = createRunTrustLoaders(
-      { prisma: {} } as unknown as ExecutorDeps,
-      {
-        policySnapshot: {
-          policyVersion: 1,
-          actorUserId: "owner",
-          botId: "bot",
-          approvalMode: "never",
-          rules: [
-            {
-              id: "rule-1",
-              effect: "deny",
-              matchKind: "tool",
-              matchValue: "shell",
-              createdAt: "2026-11-28T00:00:00.000Z",
-            },
-          ],
-          capturedAt: "2026-11-28T00:00:00.000Z",
-        },
-        run: { userId: "owner", spaceId: "space", trigger: "user" },
-        runId: "run",
+    const trust = createRunTrustLoaders({ prisma: {} } as unknown as ExecutorDeps, {
+      policySnapshot: {
+        policyVersion: 1,
+        actorUserId: "owner",
         botId: "bot",
-        taskPrompt: "yes",
-        ownerStartedRun: true,
-        messagingChannelRun: false,
-        sourceMessage: null,
-        connectedPlugins: [],
+        approvalMode: "never",
+        rules: [
+          {
+            id: "rule-1",
+            effect: "deny",
+            matchKind: "tool",
+            matchValue: "shell",
+            createdAt: "2026-11-28T00:00:00.000Z",
+          },
+        ],
+        capturedAt: "2026-11-28T00:00:00.000Z",
       },
-    );
+      run: { userId: "owner", spaceId: "space", trigger: "user" },
+      runId: "run",
+      botId: "bot",
+      taskPrompt: "yes",
+      ownerStartedRun: true,
+      messagingChannelRun: false,
+      sourceMessage: null,
+      connectedPlugins: [],
+    });
     expect(await trust.loadApprovalRules()).toEqual([
       expect.objectContaining({ effect: "deny", matchValue: "shell" }),
     ]);
@@ -40,6 +37,73 @@ describe("frozen approval policy", () => {
       enabled: false,
       skipApprovals: true,
     });
+  });
+  it("uses the frozen approval model and included fallback without reading live settings", async () => {
+    const approvalModel = {
+      primary: { provider: "member-provider", modelId: "reviewer", credentialId: "connection" },
+      backups: [{ provider: "backup-provider", modelId: "backup" }],
+      primarySource: "member" as const,
+    };
+    const includedApprovalChecker = {
+      provider: "included-provider",
+      model: "included",
+      included: true,
+    };
+    const prisma = {
+      userModelRoleChoice: { findMany: vi.fn() },
+      spaceModelRoleChoice: { findMany: vi.fn() },
+      spaceSettingOverride: { findUnique: vi.fn() },
+    };
+    const trust = createRunTrustLoaders({ prisma } as unknown as ExecutorDeps, {
+      policySnapshot: {
+        policyVersion: 1,
+        actorUserId: "owner",
+        botId: "bot",
+        approvalMode: "auto",
+        rules: [],
+        approvalModel,
+        includedApprovalChecker,
+        capturedAt: "2026-11-28T00:00:00.000Z",
+      } as never,
+      run: { userId: "owner", spaceId: "space", trigger: "user" },
+      runId: "run",
+      botId: "bot",
+      taskPrompt: "yes",
+      ownerStartedRun: true,
+      messagingChannelRun: false,
+      sourceMessage: null,
+      connectedPlugins: [],
+    });
+    expect(await trust.loadApprovalModel()).toEqual(approvalModel);
+    expect(await trust.loadIncludedApprovalChecker()).toEqual(includedApprovalChecker);
+    expect(prisma.userModelRoleChoice.findMany).not.toHaveBeenCalled();
+    expect(prisma.spaceModelRoleChoice.findMany).not.toHaveBeenCalled();
+    expect(prisma.spaceSettingOverride.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("does not replace a frozen policy's missing reviewer with a live one", async () => {
+    const prisma = { userModelRoleChoice: { findMany: vi.fn() } };
+    const trust = createRunTrustLoaders({ prisma } as unknown as ExecutorDeps, {
+      policySnapshot: {
+        policyVersion: 1,
+        actorUserId: "owner",
+        botId: "bot",
+        approvalMode: "auto",
+        rules: [],
+        capturedAt: "2026-11-28T00:00:00.000Z",
+      },
+      run: { userId: "owner", spaceId: "space", trigger: "user" },
+      runId: "run",
+      botId: "bot",
+      taskPrompt: "yes",
+      ownerStartedRun: true,
+      messagingChannelRun: false,
+      sourceMessage: null,
+      connectedPlugins: [],
+    });
+    expect(await trust.loadApprovalModel()).toBeNull();
+    expect(await trust.loadIncludedApprovalChecker()).toBeNull();
+    expect(prisma.userModelRoleChoice.findMany).not.toHaveBeenCalled();
   });
 });
 
