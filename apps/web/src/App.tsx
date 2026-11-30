@@ -85,6 +85,9 @@ const ArtifactsPage = lazyComponent(() =>
 const RunDetailPage = lazyComponent(() =>
   import("./pages/space/RunDetail").then((module) => module.RunDetailPage),
 );
+const BuilderPage = lazyComponent(() =>
+  import("./pages/shell/bots/builder/builder-page").then((module) => module.BuilderPage),
+);
 const BoardPage = lazyComponent(() =>
   import("./pages/space/Board").then((module) => module.BoardPage),
 );
@@ -345,6 +348,7 @@ function SessionApp() {
                   <Route path="/app/artifacts" element={<ArtifactsPage />} />
                   <Route path="/app/artifacts/:artifactId" element={<ArtifactsPage />} />
                   <Route path="/app/runs/:runId" element={<RunDetailPage />} />
+                  <Route path="/app/bots/:botId/builder" element={<BuilderPage />} />
                   <Route path="/app/x/:linkId" element={<NavLinkPage />} />
                 </Route>
               </Route>

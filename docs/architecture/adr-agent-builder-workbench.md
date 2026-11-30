@@ -78,8 +78,8 @@ E5 要在不新增配置存储、不改 Runtime、不新增授权机制的前提
 | Instructions | `instructions.system`（≤64k）、`responseStyle`、`language` | 大文本编辑器；模板/`secret://` 引用由 schema 拒绝并在字段上提示 |
 | Model | `model.{mode,provider,modelId,thinkingLevel,fallbackPolicy}` | `inherit`/`pinned` 切换；provider/modelId 来自 models RPC；能力（tool-calling 等）未知显示 UNKNOWN，不猜测 |
 | Tools | `capabilities.builtinTools[{id,enabled}]` | `BUILTIN_TOOL_NAMES` 启停列表 |
-| Skills | `capabilities.skills[{skillId,required,expectedDigest?}]` | `skills.agentSkills.list`（`AgentSkillCatalogEntry`：name/source/readOnly/availability）；TaughtSkill（`skills.skills.list`）**不得**出现在此选择器，也不显示为已安装可执行 Skill；`expectedDigest` 来自编译解析，只读展示 |
-| MCP | `capabilities.mcpServers[{serverId,allowedTools,required}]` | `mcp.servers.list` + `mcp.servers.forBot` + `mcp.assignments.list`；allowlist 上限为 assignment 的 `allowedTools`，**不默认全选**；空 allowlist 可保存但预检报 `MCP_TOOL_SCOPE_EMPTY`；超出 assignment 或未发现的工具由服务端拒绝 |
+| Skills | `capabilities.skills[{skillId,required,expectedDigest?}]` | `skills.agentSkills.list`（`AgentSkillCatalogEntry`：name/source/readOnly/availability）；TaughtSkill（`skills.skills.list`）**不得**出现在此选择器，也不显示为已安装可执行 Skill；`expectedDigest` 保留在 Draft 中由编译校验，选择器不展示原始摘要 |
+| MCP | `capabilities.mcpServers[{serverId,allowedTools,required}]` | `mcp.servers.forBot` + `mcp.assignments.list`；面板**不默认全选**，新挂载 server 的 allowlist 从空开始；空 allowlist 合法（explain：表示沿用 assignment 的全部已分配工具）；allowlist 中任一工具超出 assignment 或未发现时，编译报 `MCP_TOOL_SCOPE_INVALID` 拒绝发布 |
 | Computer | `capabilities.computer.{enabled,computerId,policyRef}` | `computers.list`；显示 Space、Provider、状态与可用性 |
 | Memory / Knowledge | `memory.{mode,policyRef}` | 模式与策略引用；记忆文档编辑留在设置页，面板给入口，不复制编辑器 |
 | Interaction | `interaction.{replyMode,autoSpeak,voiceId,notifyOnFinish}` | 现有语音 RPC 与开关 |

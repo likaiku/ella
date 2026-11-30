@@ -20,6 +20,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
@@ -648,6 +649,17 @@ export function BotSettings({
           </SectionHeading>
           {/* Stays mounted so an instructions or description draft survives folding it away. */}
           <CollapsibleContent id={`${ids}-settings`} keepMounted className="space-y-6 pt-2">
+            <SettingsCard>
+              <Link
+                to={`/app/bots/${encodeURIComponent(bot.id)}/builder`}
+                className="flex min-h-12 items-center justify-between gap-3 text-body text-foreground"
+              >
+                <span>
+                  <Trans>Agent configuration</Trans>
+                </span>
+                <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
+              </Link>
+            </SettingsCard>
             <SettingsCard>
               <ModelRow
                 ids={ids}

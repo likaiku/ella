@@ -22,6 +22,7 @@ export const AgentDraftSchema = z.strictObject({
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
+export type AgentDraft = z.infer<typeof AgentDraftSchema>;
 export const AgentRevisionSchema = z.strictObject({
   id: Id,
   spaceId: Id,
@@ -38,6 +39,7 @@ export const AgentRevisionSchema = z.strictObject({
   status: z.string(),
   createdAt: z.string().datetime(),
 });
+export type AgentRevision = z.infer<typeof AgentRevisionSchema>;
 export const AgentRevisionReferenceSchema = z.strictObject({ botId: Id, revisionId: Id });
 export const AgentPublishInputSchema = z.strictObject({
   botId: Id,
@@ -54,3 +56,4 @@ export const AgentHealthSchema = z.strictObject({
   report: CompileReportSchema.nullable(),
   publishedRevisionId: Id.nullable(),
 });
+export type AgentHealth = z.infer<typeof AgentHealthSchema>;
