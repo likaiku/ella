@@ -38,14 +38,19 @@ function translationIds(source: string): string[] {
   );
 }
 
-/** What setup.js translates in setup.html: its text and its title, aria-label and placeholder attributes. */
+/** What setup.html and the React-rendered page translate: text and accessible attributes. */
 function setupPageStrings(): string[] {
   const html = readFileSync(path.join(srcDir, "setup-renderer/setup.html"), "utf8");
-  const text = [...html.matchAll(/>([^<>]*)</g)].map((match) => match[1]?.trim() ?? "");
-  const attributes = [...html.matchAll(/\s(?:title|aria-label|placeholder)="([^"]*)"/g)].map(
-    (match) => match[1] ?? "",
+  const view = readFileSync(path.join(srcDir, "setup-renderer/setup-view.tsx"), "utf8");
+  const jsx = view.slice(view.indexOf("function SetupPage"), view.indexOf("function element"));
+  const htmlText = [...html.matchAll(/>([^<>]*)</g)].map((match) => match[1]?.trim() ?? "");
+  const jsxText = [...jsx.matchAll(/>([^<>{}]*)</g)].map((match) => match[1]?.trim() ?? "");
+  const attributes = [
+    ...`${html}\n${view}`.matchAll(/\s(?:title|description|aria-label|placeholder)="([^"]*)"/g),
+  ].map((match) => match[1] ?? "");
+  return [...htmlText, ...jsxText, ...attributes].filter(
+    (value) => value !== "" && !UNTRANSLATED.has(value),
   );
-  return [...text, ...attributes].filter((value) => value !== "" && !UNTRANSLATED.has(value));
 }
 
 function placeholders(message: string): string[] {

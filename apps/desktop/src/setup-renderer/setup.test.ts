@@ -12,10 +12,11 @@ import type {
 } from "@ella/contracts";
 import type { Deferred } from "@ella/core/test-async";
 import { deferred } from "@ella/core/test-async";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ES_MESSAGES } from "../main/locales/es.js";
 import { HE_MESSAGES } from "../main/locales/he.js";
 import { PL_MESSAGES } from "../main/locales/pl.js";
+import { mountSetupView } from "./setup-view.js";
 
 type DesktopSetupResult = Awaited<ReturnType<EllaSetup["save"]>>;
 
@@ -25,10 +26,9 @@ const ENGLISH: EllaSetup["locale"] = { lang: "en", dir: "ltr", messages: {} };
 
 // The jsdom environment replaces the global URL, so resolve the sibling files via Node's.
 const srcDir = path.dirname(fileURLToPath(import.meta.url));
-const setupBody = readFileSync(path.join(srcDir, "setup.html"), "utf8").match(
-  /<body>([\s\S]*)<\/body>/,
-)?.[1];
-const setupScript = readFileSync(path.join(srcDir, "setup.js"), "utf8");
+const setupScript = readFileSync(path.join(srcDir, "setup-controller.js"), "utf8");
+const setupStyles = readFileSync(path.join(srcDir, "setup.css"), "utf8");
+let unmountView: (() => void) | undefined;
 
 function stackState(phase: DesktopLocalStackState["phase"]): DesktopLocalStackState {
   return { phase, message: null, output: [], layerBytes: {}, imageTag: "v0.0.0" };
@@ -36,7 +36,7 @@ function stackState(phase: DesktopLocalStackState["phase"]): DesktopLocalStackSt
 
 function element<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
-  if (node === null) throw new Error(`setup.html is missing #${id}`);
+  if (node === null) throw new Error(`setup view is missing #${id}`);
   return node as T;
 }
 
@@ -46,10 +46,7 @@ async function flush(ticks = 30): Promise<void> {
 }
 
 function selectMode(mode: "cloud" | "new" | "existing"): void {
-  const input = document.querySelector<HTMLInputElement>(`input[name="mode"][value="${mode}"]`);
-  if (input === null) throw new Error(`setup.html is missing the ${mode} mode input`);
-  input.checked = true;
-  input.dispatchEvent(new Event("change", { bubbles: true }));
+  element<HTMLElement>(`mode-${mode}`).click();
 }
 
 function submitForm(): void {
@@ -84,7 +81,9 @@ interface Harness {
 }
 
 function mount(saved: DesktopSetup | null, locale = ENGLISH, platform = "linux"): Harness {
-  document.body.innerHTML = setupBody ?? "";
+  document.body.innerHTML = '<div id="root"></div>';
+  unmountView = mountSetupView();
+  expect(document.getElementById("setup"), document.body.innerHTML).not.toBeNull();
   const checkCalls: Array<Deferred<DesktopReachability>> = [];
   const startResult = deferred<DesktopLocalStackState>();
   const stateCalls: Array<Deferred<DesktopSetupState>> = [];
@@ -179,10 +178,84 @@ async function boot(
 }
 
 describe("setup", () => {
+  beforeAll(() => {
+    vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  });
+
+  afterAll(() => {
+    vi.restoreAllMocks();
+  });
+
   afterEach(() => {
     vi.useRealTimers();
+    unmountView?.();
+    unmountView = undefined;
     document.body.innerHTML = "";
     delete (window as { ellaSetup?: EllaSetup }).ellaSetup;
+  });
+
+  it("receives a stack event dispatched immediately after mount", async () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    unmountView = mountSetupView();
+    window.dispatchEvent(new CustomEvent("setup:progress", { detail: 0.42 }));
+
+    await vi.waitFor(() =>
+      expect(element("stack-progress").getAttribute("aria-valuenow")).toBe("0.42"),
+    );
+  });
+
+  it("renders ordinary controls through the shared BEUI-backed primitives", async () => {
+    const ui = await boot({ mode: "existing", serverUrl: "https://one.example" });
+    selectMode("new");
+    submitForm();
+    ui.startResult.resolve(stackState("pulling"));
+    await flush();
+    ui.resolveStackState(stackState("pulling"));
+    await flush();
+
+    for (const id of ["quit", "check", "continue", "stack-details"]) {
+      expect(element(id).getAttribute("data-beui"), id).toBe("button");
+      expect(element(id).getAttribute("data-slot"), id).toBe(
+        id === "stack-details" ? "collapsible-trigger" : "button",
+      );
+    }
+    expect(element("server-url").getAttribute("data-slot")).toBe("input");
+    expect(element("server-headers").getAttribute("data-slot")).toBe("textarea");
+    expect(element("mode-cloud").getAttribute("data-slot")).toBe("radio-group-item");
+    expect(element("mode-new").getAttribute("data-slot")).toBe("radio-group-item");
+    expect(element("mode-existing").getAttribute("data-slot")).toBe("radio-group-item");
+    expect(element("stack-progress").getAttribute("data-slot")).toBe("progress");
+    expect(element("stack-progress").querySelector('[data-beui="progress"]')).not.toBeNull();
+    expect(element("server-headers-section").getAttribute("data-slot")).toBe("collapsible");
+    expect(element("stack").querySelector('[data-slot="collapsible"]')).not.toBeNull();
+    expect(element("stack-output").getAttribute("data-beui")).toBe("collapsible-panel");
+  });
+
+  it("keeps stack details interactive after the controller opens them", async () => {
+    const ui = await boot({ mode: "new", serverUrl: DEFAULT_LOCAL_URL });
+    const failed = stackState("failed");
+    failed.output = ["Could not start the local stack."];
+    ui.pushStackState(failed);
+    ui.resolveStackState(failed);
+    await vi.waitFor(() =>
+      expect(element("stack-details").getAttribute("aria-expanded")).toBe("true"),
+    );
+
+    const trigger = element<HTMLButtonElement>("stack-details");
+    trigger.click();
+    await vi.waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("false"));
+  });
+
+  it("marks the selected choice from the shared radio state", () => {
+    expect(setupStyles).toContain(".choice:has([data-checked])");
+    expect(setupStyles).not.toContain('.choice:has([data-checked="true"])');
+  });
+
+  it("leaves control chrome and animation to the shared components", () => {
+    expect(setupStyles).not.toMatch(/\btransition\s*:|\banimation\s*:/);
+    expect(setupStyles).not.toMatch(
+      /(?:^|\})\s*(?:button|input|textarea|summary|\.progress(?:-fill)?|\.field|\.button)\b/,
+    );
   });
 
   it.each([
@@ -437,7 +510,11 @@ describe("setup", () => {
   it("shows saved headers and saves them with the existing server", async () => {
     const headers = { "CF-Access-Client-Id": "id.access", "CF-Access-Client-Secret": "secret" };
     const ui = await boot({ mode: "existing", serverUrl: "https://one.example", headers });
-    expect(element<HTMLDetailsElement>("server-headers-section").open).toBe(true);
+    expect(
+      element("server-headers-section")
+        .querySelector('[data-slot="collapsible-trigger"]')
+        ?.getAttribute("aria-expanded"),
+    ).toBe("true");
     expect(element<HTMLTextAreaElement>("server-headers").value).toBe(
       "CF-Access-Client-Id: id.access\nCF-Access-Client-Secret: secret",
     );

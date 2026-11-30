@@ -1,4 +1,8 @@
 import { readFileSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { compile, optimize } from "@tailwindcss/node";
+import { Scanner } from "@tailwindcss/oxide";
 import { build } from "esbuild";
 
 /**
@@ -58,3 +62,27 @@ await build({
     "process.env.ELLA_DEFAULT_SERVER_URL": JSON.stringify(defaultServerUrl()),
   },
 });
+
+const setupDir = fileURLToPath(new URL("../src/setup-renderer/", import.meta.url));
+await build({
+  entryPoints: [`${setupDir}setup.tsx`],
+  outdir: "dist",
+  bundle: true,
+  splitting: true,
+  platform: "browser",
+  format: "esm",
+  target: "chrome130",
+  sourcemap: true,
+  minify: true,
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
+});
+
+// Compile the shared kit against this page's classes; the packaged window never needs a CDN.
+const compiler = await compile(await readFile(`${setupDir}ui-web.css`, "utf8"), {
+  base: setupDir,
+  from: `${setupDir}ui-web.css`,
+  onDependency: () => {},
+});
+const candidates = new Scanner({ sources: compiler.sources }).scan();
+const css = optimize(compiler.build(candidates), { file: "ui-web.css", minify: true }).code;
+await writeFile(new URL("../dist/ui-web.css", import.meta.url), css);

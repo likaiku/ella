@@ -336,9 +336,24 @@ importers:
       '@ella/ui-tokens':
         specifier: workspace:*
         version: link:../../packages/ui-tokens
+      '@ella/ui-web':
+        specifier: workspace:*
+        version: link:../../packages/ui-web
       '@playwright/test':
         specifier: 1.64.1
         version: 1.64.1
+      '@tailwindcss/node':
+        specifier: 4.3.5
+        version: 4.3.5
+      '@tailwindcss/oxide':
+        specifier: 4.3.5
+        version: 4.3.5
+      '@types/react':
+        specifier: 19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.0)
       '@types/ssh2':
         specifier: 1.15.6
         version: 1.15.6

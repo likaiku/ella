@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.jsdom.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "rootDir": "../..",
+    "types": ["node", "electron"]
+  },
+  "include": ["./setup-view.tsx", "./setup.tsx", "./setup.test.ts"],
+  "exclude": []
+}

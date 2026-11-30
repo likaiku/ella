@@ -39,11 +39,9 @@
   const panelExisting = document.getElementById("panel-existing");
   const stackSection = document.getElementById("stack");
   const stackPhase = document.getElementById("stack-phase");
-  const stackOutput = document.getElementById("stack-output");
   const stackDetail = document.getElementById("stack-detail");
   const stackDetails = document.getElementById("stack-details");
   const stackProgress = document.getElementById("stack-progress");
-  const stackProgressFill = document.getElementById("stack-progress-fill");
   const stackHint = document.getElementById("stack-hint");
   const status = document.getElementById("status");
   const checkButton = document.getElementById("check");
@@ -162,7 +160,7 @@
     stackProgress.hidden = !running;
     if (!running) {
       lastProgress = 0;
-      stackProgressFill.style.width = "0%";
+      window.dispatchEvent(new CustomEvent("setup:progress", { detail: 0 }));
       return;
     }
     // A retry restarts at its phase; otherwise the bar only ever moves forward.
@@ -171,11 +169,11 @@
         ? progressFor(stack)
         : Math.max(lastProgress, progressFor(stack));
     const percent = (lastProgress * 100).toFixed(1);
-    stackProgressFill.style.width = `${percent}%`;
     stackProgress.setAttribute("aria-valuenow", percent);
+    window.dispatchEvent(new CustomEvent("setup:progress", { detail: lastProgress }));
   }
 
-  function renderDetails(stack) {
+  function renderDetails(stack, openForFailure = false) {
     const bytes = stack.phase === "pulling" ? downloadedBytes(stack) : 0;
     stackDetail.textContent = bytes > 0 ? t("{size} downloaded", { size: formatBytes(bytes) }) : "";
 
@@ -186,17 +184,16 @@
     }
     const hasOutput = stack.output.length > 0;
     // A failure asks the person to read the output, so open it for them.
-    if (stack.phase === "failed" && hasOutput && !detailsOpen) {
+    if (openForFailure && hasOutput && !detailsOpen) {
       detailsOpen = true;
       detailsOpenedByFailure = true;
     }
     stackDetails.hidden = !hasOutput;
-    stackDetails.setAttribute("aria-expanded", String(detailsOpen && hasOutput));
-    stackOutput.hidden = !(detailsOpen && hasOutput);
-    if (!stackOutput.hidden) {
-      stackOutput.textContent = stack.output.join("\n");
-      stackOutput.scrollTop = stackOutput.scrollHeight;
-    }
+    window.dispatchEvent(
+      new CustomEvent("setup:details", {
+        detail: { detailsOpen, hasOutput, output: stack.output },
+      }),
+    );
   }
 
   function renderStack(stack) {
@@ -205,6 +202,7 @@
     // either finds Docker (and moves on) or settles back on a Docker phase.
     if (phase === "checking-docker" && dockerRechecking) return;
     dockerRechecking = false;
+    const enteringFailure = phase === "failed" && lastStack?.phase !== "failed";
     lastStack = stack;
     stackSection.hidden = phase === "idle";
     continueButton.hidden = phase === "docker-not-running";
@@ -221,7 +219,7 @@
     else stackPhase.removeAttribute("data-tone");
 
     renderProgress(stack);
-    renderDetails(stack);
+    renderDetails(stack, enteringFailure);
     renderDockerHelp(phase);
 
     if (phase === "docker-missing")
@@ -446,8 +444,8 @@
     void check();
   });
 
-  stackDetails.addEventListener("click", () => {
-    detailsOpen = !detailsOpen;
+  window.addEventListener("setup:toggle-details", (event) => {
+    detailsOpen = event.detail;
     detailsOpenedByFailure = false;
     if (lastStack !== null) renderDetails(lastStack);
   });
@@ -509,13 +507,16 @@
         const savedCloud = state.saved.mode === "existing" && state.saved.serverUrl === cloudUrl;
         const mode = savedCloud ? "cloud" : state.saved.mode;
         const modeInput = document.querySelector(`input[name="mode"][value="${mode}"]`);
-        if (modeInput !== null) modeInput.checked = true;
+        if (modeInput !== null) modeInput.click();
         if (mode === "existing") serverUrl.value = state.saved.serverUrl;
         if (mode === "existing" && state.saved.headers) {
           serverHeaders.value = Object.entries(state.saved.headers)
             .map(([name, value]) => `${name}: ${value}`)
             .join("\n");
-          serverHeadersSection.open = true;
+          const headersTrigger = serverHeadersSection.querySelector(
+            '[data-slot="collapsible-trigger"]',
+          );
+          if (headersTrigger?.getAttribute("aria-expanded") !== "true") headersTrigger?.click();
         }
       }
       // A relaunch with the local stack down starts it before this window opens; show that
@@ -523,7 +524,7 @@
       // its mode, so leftover local-stack work never turns setup into a Docker prompt.
       const stack = await bridge.stack.state();
       const attached = stack !== null && stack.phase !== "idle" && state.saved?.mode === "new";
-      if (attached) document.getElementById("mode-new").checked = true;
+      if (attached) document.getElementById("mode-new").click();
       syncPanels();
       setBusy(false);
       if (state.error) setStatus(state.error, "error");
