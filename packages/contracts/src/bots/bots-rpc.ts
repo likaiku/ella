@@ -1,5 +1,19 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import {
+  AgentBehaviorConfigV1Schema,
+  PreflightResultSchema,
+  ResolvedDependencySchema,
+} from "../agents/agent-config.js";
+import {
+  AgentDraftInputSchema,
+  AgentDraftSchema,
+  AgentHealthSchema,
+  AgentPublishInputSchema,
+  AgentRevisionReferenceSchema,
+  AgentRevisionSchema,
+  AgentRollbackInputSchema,
+} from "../agents/agent-config-api.js";
 import { ComputerModeSchema } from "../computers/computer.js";
 import { Id } from "../ids.js";
 import {
@@ -103,6 +117,24 @@ export const botsRpc = {
       }),
     ),
     revealWebhookSecret: oc.input(botId).output(z.object({ secret: z.string() })),
+  },
+  agentConfig: {
+    draft: oc.input(z.strictObject({ botId: Id })).output(AgentDraftSchema),
+    saveDraft: oc.input(AgentDraftInputSchema).output(AgentDraftSchema),
+    preflight: oc
+      .input(z.strictObject({ botId: Id, config: AgentBehaviorConfigV1Schema.optional() }))
+      .output(PreflightResultSchema),
+    publish: oc.input(AgentPublishInputSchema).output(AgentRevisionSchema),
+    revisions: oc.input(z.strictObject({ botId: Id })).output(z.array(AgentRevisionSchema)),
+    revision: oc.input(AgentRevisionReferenceSchema).output(AgentRevisionSchema),
+    dependencies: oc.input(AgentRevisionReferenceSchema).output(z.array(ResolvedDependencySchema)),
+    configDiff: oc
+      .input(z.strictObject({ botId: Id }))
+      .output(
+        z.strictObject({ draft: AgentDraftSchema, published: AgentRevisionSchema.nullable() }),
+      ),
+    health: oc.input(z.strictObject({ botId: Id })).output(AgentHealthSchema),
+    rollback: oc.input(AgentRollbackInputSchema).output(AgentRevisionSchema),
   },
   botSections: {
     list: oc.output(z.array(BotSectionSchema)),

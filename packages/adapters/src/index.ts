@@ -1,3 +1,7 @@
+export * from "./agents/agent-config-compiler.js";
+export * from "./agents/agent-config-reader.js";
+export * from "./agents/agent-config-resolver.js";
+export * from "./agents/agent-config-service.js";
 export * from "./analytics/product-analytics.js";
 export * from "./approvals/auto-review.js";
 export {

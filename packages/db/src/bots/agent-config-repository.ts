@@ -148,6 +148,18 @@ export async function updateAgentDraft(
   return draft;
 }
 
+export async function listAgentRevisions(
+  prisma: PrismaClient,
+  scope: { spaceId: string; botId: string },
+): Promise<AgentRevisionView[]> {
+  const rows = (await prisma.botRevision.findMany({
+    where: scope,
+    orderBy: { revisionNumber: "desc" },
+    take: 100,
+  })) as RevisionRow[];
+  return rows.map(mapRevision);
+}
+
 export async function readAgentRevision(
   prisma: PrismaClient,
   scope: { spaceId: string; botId: string; revisionId: string },
@@ -160,6 +172,29 @@ export async function readAgentRevision(
     throw new IsolationError();
   }
   return mapRevision(row);
+}
+
+export async function readAgentRevisionOperation(
+  prisma: PrismaClient,
+  input: {
+    spaceId: string;
+    botId: string;
+    actorUserId: string;
+    requestKey: string;
+    operation?: "publish" | "rollback";
+  },
+): Promise<AgentRevisionView | null> {
+  const operation = await prisma.botRevisionOperation.findUnique({
+    where: { botId_requestKey: { botId: input.botId, requestKey: input.requestKey } },
+  });
+  if (!operation) return null;
+  assertReusableOperation(operation, input, input.operation ?? "publish");
+  const revision = await readAgentRevision(prisma, {
+    ...input,
+    revisionId: operation.revisionId,
+  });
+  if (!revision) throw new AgentConfigConflictError("The agent revision was not found");
+  return revision;
 }
 
 export interface PublishAgentRevisionInput {
@@ -312,6 +347,15 @@ async function findReusableOperation(
     where: { botId_requestKey: { botId: input.botId, requestKey: input.requestKey } },
   });
   if (!existing) return null;
+  assertReusableOperation(existing, input, operation);
+  return existing;
+}
+
+function assertReusableOperation(
+  existing: { spaceId: string; operation: string; actorUserId: string },
+  input: { spaceId: string; botId: string; actorUserId: string; requestKey: string },
+  operation: "publish" | "rollback",
+): void {
   if (
     existing.spaceId !== input.spaceId ||
     existing.operation !== operation ||
@@ -319,7 +363,6 @@ async function findReusableOperation(
   ) {
     throw new AgentConfigConflictError("The agent revision request key was already used");
   }
-  return existing;
 }
 
 async function readRevisionInTransaction(

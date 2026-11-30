@@ -24,6 +24,7 @@ export {
 } from "./admin/admin-rpc.js";
 export * from "./admin/platform-admin.js";
 export * from "./agents/agent-config.js";
+export * from "./agents/agent-config-api.js";
 export * from "./agents/local-agent-cli.js";
 export * from "./artifacts/artifacts.js";
 export * from "./artifacts/board.js";

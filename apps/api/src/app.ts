@@ -575,6 +575,7 @@ async function buildAppWithResources(
       runtime: runtimeOverride,
       deps: {
         billingEnabled: modelCreditsEnabled,
+        hostedModelProvider: modelCreditsEnabled ? env.defaultProvider : undefined,
         mediaGeneration,
         meetingWork: meetingProvider && meetings.work.bind(meetings),
         meetingCalendarSync:

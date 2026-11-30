@@ -1,27 +1,36 @@
+import type { ExecutionPreparationResult } from "@ella/contracts";
 import { bestEffort } from "@ella/logging";
 import { isMeetingChat, recentChatMeetings } from "../../meetings/meeting-chat.js";
 import { recentMeetingContext } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
-import { mayOpenModelStream, requeueComputerRun } from "../lifecycle/run-lifecycle.js";
+import {
+  failRunBeforeTurn,
+  mayOpenModelStream,
+  requeueComputerRun,
+} from "../lifecycle/run-lifecycle.js";
 import { takeoverCheckpointOf } from "../turn/takeover-resume.js";
 import {
   loadComputerInstructions,
-  loadModelFallbacks,
   prepareRunComputer,
   resolveRunCapabilities,
   selectRunTools,
   startTurnModel,
 } from "./run-assembly-capabilities.js";
+import { applyCompiledAgentConfig } from "./run-assembly-compiled-config.js";
 import { buildTurnPrompt, createRunContext } from "./run-assembly-context.js";
 import { loadTurnContext, readThreadHistory } from "./run-assembly-history.js";
+import { loadModelFallbacks } from "./run-assembly-model-fallbacks.js";
 import type { ConnectedRun } from "./run-assembly-records.js";
 import { connectRun, loadRunRecords, loadSavedTurn } from "./run-assembly-records.js";
 
 /** Undefined when setup ended the run or handed it back, so there is no turn to run. */
 export async function assembleRunTurn(services: RunExecutorServices, hold: RunHold) {
   const saved = await loadSavedTurn(services, hold);
-  const records = await loadRunRecords(services, hold, { saved });
+  let records = await loadRunRecords(services, hold, { saved });
+  const prepared = await preparePublishedAgent(services, hold, records.bot.publishedRevisionId);
+  if (!prepared) return;
+  if (prepared.compiledConfig) records = applyCompiledAgentConfig(records, prepared.compiledConfig);
   const connected = await connectRun(services, hold, { records });
   const thread = await readThreadHistory(hold, { records });
   const turnContext = await loadTurnContext(hold, { records, connected, thread });
@@ -103,6 +112,43 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     prompt,
     fallbacks,
   };
+}
+
+export async function preparePublishedAgent(
+  services: RunExecutorServices,
+  hold: RunHold,
+  revisionId: string | null,
+): Promise<ExecutionPreparationResult | undefined> {
+  if (!revisionId) return undefined;
+  if (!services.prepareExecution || !hold.run.userId) {
+    await failRunBeforeTurn(
+      hold.deps,
+      hold.run,
+      "Bot",
+      { attemptId: hold.attempt.id, workerId: hold.workerId, fence: hold.fence },
+      "The published agent configuration cannot be prepared for execution",
+    );
+    return undefined;
+  }
+  const prepared = await services.prepareExecution({
+    botId: hold.run.botId,
+    revisionId,
+    spaceId: hold.run.spaceId,
+    actorUserId: hold.run.userId,
+    runId: hold.runId,
+  });
+  if (prepared.status === "READY") return prepared;
+  const issue = prepared.report.issues.find(
+    ({ severity }) => severity === "ERROR" || severity === "CRITICAL",
+  );
+  await failRunBeforeTurn(
+    hold.deps,
+    hold.run,
+    "Bot",
+    { attemptId: hold.attempt.id, workerId: hold.workerId, fence: hold.fence },
+    issue?.message ?? "The published agent configuration is no longer ready to run",
+  );
+  return undefined;
 }
 
 export type AssembledTurn = NonNullable<Awaited<ReturnType<typeof assembleRunTurn>>>;

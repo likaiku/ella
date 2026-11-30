@@ -26,6 +26,7 @@ import type {
   UserCloudAgents,
 } from "../../cloud-agents/cloud-agent-factory.js";
 import type { UserDeviceGateway } from "../../computers/host/user-device-protocol.js";
+import type { McpConnector } from "../../mcp/mcp-connector.js";
 import type { RemoteTransportDependencies } from "../../mcp/remote-mcp.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
@@ -50,6 +51,7 @@ export interface ExecutorDeps {
   home: AgentHomeStore;
   artifacts?: ArtifactStore;
   connector?: ConnectorProvider;
+  mcpConnector?: Pick<McpConnector, "toolCatalog">;
   connectors?: {
     managed(id: string): ManagedConnectorProvider | undefined;
     managedProviders?(): ManagedConnectorProvider[];
@@ -58,6 +60,8 @@ export interface ExecutorDeps {
   secretStore: SecretStore;
   secretBroker?: SecretBroker;
   billingEnabled?: boolean;
+  /** The provider this deployment funds with model credits; execution preflight treats it as hosted. */
+  hostedModelProvider?: string;
   deploymentModelKey?: string;
   /** The deployment default model can run; see resolveDeploymentModel. */
   deploymentModelConfigured?: boolean;

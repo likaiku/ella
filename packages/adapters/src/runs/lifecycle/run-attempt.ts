@@ -1,5 +1,5 @@
 import type { AgentContextStrategy } from "@ella/adapter-kit";
-import type { RunStatus } from "@ella/contracts";
+import type { ExecutionPreparationResult, RunStatus } from "@ella/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   isTerminal,
@@ -69,6 +69,13 @@ async function approvalPolicyDefaults(deps: ExecutorDeps) {
 
 /** What createRunExecutor builds once; every run it continues shares these. */
 export interface RunExecutorServices extends Omit<RunProviders, "cloudAgent"> {
+  prepareExecution?: (input: {
+    botId: string;
+    revisionId: string;
+    spaceId: string;
+    actorUserId: string;
+    runId: string;
+  }) => Promise<ExecutionPreparationResult>;
   /** The dependencies as they were passed in, before createRunExecutor wraps run finalization. */
   executorDeps: ExecutorDeps;
   contextStrategy: AgentContextStrategy;

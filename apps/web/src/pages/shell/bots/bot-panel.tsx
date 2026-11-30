@@ -51,6 +51,10 @@ const KnowledgeSection = lazyComponent(() =>
   import("../../space/KnowledgeSection").then((module) => module.KnowledgeSection),
 );
 
+const AgentConfigPanel = lazyComponent(() =>
+  import("./agent-config-panel").then((module) => module.AgentConfigPanel),
+);
+
 /** The fields saved together as soon as one changes, in the order their saved snapshot keeps them. */
 function advancedValues(bot: Bot) {
   return [
@@ -754,6 +758,11 @@ export function BotSettings({
                 }}
               />
             ) : null}
+            <ErrorBoundary fallback={<SectionLoadFailed />}>
+              <Suspense fallback={null}>
+                <AgentConfigPanel botId={bot.id} />
+              </Suspense>
+            </ErrorBoundary>
           </CollapsibleContent>
         </Collapsible>
         {error ? <p className="mt-2 text-body-sm text-destructive">{error}</p> : null}

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { AgentBehaviorConfigV1 } from "./agent-config.js";
-import { AgentBehaviorConfigV1Schema, CompileReportSchema } from "./agent-config.js";
+import {
+  AgentBehaviorConfigV1Schema,
+  CompileReportSchema,
+  DependencyResolveResultSchema,
+  PreflightResultSchema,
+} from "./agent-config.js";
 
 function validConfig(): AgentBehaviorConfigV1 {
   return {
@@ -77,6 +82,45 @@ describe("AgentBehaviorConfigV1Schema", () => {
     const config = validConfig();
     config.capabilities.skills[0]!.expectedDigest = "not-a-digest";
     expect(AgentBehaviorConfigV1Schema.safeParse(config).success).toBe(false);
+  });
+});
+
+describe("DependencyResolveResultSchema", () => {
+  it("keeps resolved and unresolved resources separate", () => {
+    const result = {
+      resolved: [
+        {
+          dependencyId: "model",
+          type: "MODEL",
+          resourceId: "model_1",
+          status: "RESOLVED",
+        },
+      ],
+      unresolved: [],
+      report: [],
+    };
+    expect(DependencyResolveResultSchema.parse(result)).toEqual(result);
+  });
+});
+
+describe("PreflightResultSchema", () => {
+  it("only allows publishing a ready or warning report", () => {
+    const report = CompileReportSchema.parse({
+      status: "READY",
+      total: 0,
+      errorCount: 0,
+      warningCount: 0,
+      issues: [],
+      checkedAt: "2026-11-30T00:00:00.000Z",
+    });
+    expect(PreflightResultSchema.parse({ status: "READY", canPublish: true, report })).toEqual({
+      status: "READY",
+      canPublish: true,
+      report,
+    });
+    expect(
+      PreflightResultSchema.safeParse({ status: "BLOCKED", canPublish: true, report }).success,
+    ).toBe(false);
   });
 });
 

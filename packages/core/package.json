@@ -50,6 +50,11 @@
       "development": "./src/node/sealed-box.ts",
       "default": "./src/node/sealed-box.ts"
     },
+    "./node/agent-config-digest": {
+      "types": "./src/node/agent-config-digest.ts",
+      "development": "./src/node/agent-config-digest.ts",
+      "default": "./src/node/agent-config-digest.ts"
+    },
     "./node/approval-effect-key": {
       "types": "./src/node/approval-effect-key.ts",
       "development": "./src/node/approval-effect-key.ts",

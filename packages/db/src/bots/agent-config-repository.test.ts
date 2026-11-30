@@ -9,6 +9,7 @@ import {
   publishAgentRevision,
   readAgentDraft,
   readAgentRevision,
+  readAgentRevisionOperation,
   rollbackAgentRevision,
   updateAgentDraft,
 } from "./agent-config-repository.js";
@@ -252,7 +253,32 @@ describe("agent config repository", () => {
         requestKey: "publish-1",
       }),
     ).resolves.toMatchObject({ id: "revision_1" });
-    expect(tx.botRevision.create).toBeUndefined();
+    expect(tx.botRevision.create).not.toHaveBeenCalled();
+  });
+
+  it("does not reuse another actor's publish operation", async () => {
+    const findFirst = vi.fn();
+    const prisma = {
+      botRevisionOperation: {
+        findUnique: vi.fn().mockResolvedValue({
+          revisionId: "revision_1",
+          spaceId: "space_1",
+          operation: "publish",
+          actorUserId: "user_other",
+        }),
+      },
+      botRevision: { findFirst },
+    } as unknown as PrismaClient;
+
+    await expect(
+      readAgentRevisionOperation(prisma, {
+        spaceId: "space_1",
+        botId: "bot_1",
+        actorUserId: "user_1",
+        requestKey: "publish-1",
+      }),
+    ).rejects.toBeInstanceOf(AgentConfigConflictError);
+    expect(findFirst).not.toHaveBeenCalled();
   });
 
   it("rolls back only to a revision belonging to the same bot", async () => {

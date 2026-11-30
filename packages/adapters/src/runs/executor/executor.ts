@@ -2,6 +2,7 @@ import { DEFAULT_CONTEXT_STRATEGY } from "@ella/adapter-kit";
 import { RUN_DEADLINE_FAILURE, RunDeadlineExceededError } from "@ella/core";
 import type { ThreadEvents } from "@ella/db";
 import { retryWhileDatabaseUnavailable } from "@ella/db";
+import { createExecutionPreparation } from "../../agents/execution-preparation.js";
 import { createBrowserProvider } from "../../browser/browser-provider-factory.js";
 import { createMediaGenerationProvider } from "../../media/media-generation-factory.js";
 import { createPaidServiceProvider } from "../../payments/paid-services-factory.js";
@@ -72,6 +73,12 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
     paidServices,
     browser,
     resolveConnectedModel,
+    prepareExecution: createExecutionPreparation(
+      executorDeps.prisma,
+      executorDeps.secretStore,
+      executorDeps.mcpConnector,
+      executorDeps.hostedModelProvider,
+    ),
   };
   return {
     resolveConnectedModel,

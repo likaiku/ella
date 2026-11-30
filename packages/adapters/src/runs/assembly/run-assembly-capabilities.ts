@@ -1,6 +1,6 @@
 import type { AgentRunRequest } from "@ella/adapter-kit";
 import type { MessageBlock } from "@ella/contracts";
-import { disabledBuiltinToolSet, modelRoleConnectionId } from "@ella/contracts";
+import { disabledBuiltinToolSet } from "@ella/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
@@ -11,12 +11,7 @@ import {
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
 } from "@ella/core";
-import {
-  availableInSpace,
-  parseComputerMode,
-  readRunSandboxPolicy,
-  readRunToolPolicy,
-} from "@ella/db";
+import { parseComputerMode, readRunSandboxPolicy, readRunToolPolicy } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
@@ -61,7 +56,6 @@ import {
 import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
 import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
-import type { ExecutorDeps } from "../executor/executor-deps.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
 import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
@@ -82,6 +76,10 @@ import { runModelBackups, startRunModel } from "../turn/run-model-start.js";
 import { RECENT_TURN_IMAGE_TURNS } from "../turn/run-turn-images.js";
 import { refreshTakeoverContinuePlan } from "../turn/takeover-resume.js";
 import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-step-calls.js";
+import {
+  filterCompiledConnectorTools,
+  resolveRunComputer,
+} from "./run-assembly-compiled-config.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
 import { lazyRunComputer } from "./run-computer.js";
@@ -97,25 +95,6 @@ import {
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
 
-/** Same reach as the MCP connector: usable servers assigned to the bot or shared with every bot. */
-async function verbatimMcpServersForRun(
-  prisma: ExecutorDeps["prisma"],
-  scope: { botId: string; spaceId: string; userId: string },
-) {
-  if (!prisma.mcpServer?.findMany) return undefined;
-  const servers = await prisma.mcpServer.findMany({
-    where: {
-      verbatimResults: true,
-      enabled: true,
-      ...availableInSpace(scope),
-      AND: [{ OR: [{ allBots: true }, { assignments: { some: { botId: scope.botId } } }] }],
-    },
-    select: { id: true, slug: true },
-  });
-  if (!servers?.length) return undefined;
-  return { ids: servers.map((server) => server.id), slugs: servers.map((server) => server.slug) };
-}
-
 /** Undefined when the run cannot start its model: it was failed instead of starting a turn. */
 export async function startTurnModel(
   hold: RunHold,
@@ -123,7 +102,23 @@ export async function startTurnModel(
 ) {
   const { deps, run, runId, workerId, fence, attempt, secrets: runSecrets } = hold;
   const { pinnedComputerFailure, pinnedComputerModels } = parts.saved;
-  const { bot, main, modelChoice, overrideCredential, settings } = parts.records;
+  const { bot, compiledConfig, main, settings } = parts.records;
+  const modelChoice = compiledConfig
+    ? {
+        modelProvider: compiledConfig.model.provider,
+        modelId: compiledConfig.model.modelId,
+        thinkingLevel: compiledConfig.model.thinkingLevel ?? null,
+      }
+    : parts.records.modelChoice;
+  const overrideCredential = compiledConfig
+    ? await findConnectedModelCredential(
+        deps.prisma,
+        deps.secretStore,
+        run,
+        compiledConfig.model.provider,
+        compiledConfig.model.modelId,
+      )
+    : parts.records.overrideCredential;
   const runDeployment = deps.deploymentModelConfigured ? resolveDeploymentModel() : null;
   const runtimeFallback = runtimeFallbackModel(deps.runtime);
   const pinError =
@@ -251,8 +246,10 @@ export async function prepareRunComputer(
   const { context, runAbortController } = parts.connected;
   const { currentTurnMessage, history, historyMessages, turnBlocks } = parts.turnContext;
   const { resolved, runModelId, runModelProvider } = parts.model;
-  if (!bot.computer) throw new Error("Bot has no computer");
-  const storedComputer = bot.computer;
+  const storedComputer = await resolveRunComputer(parts.records, async (id) =>
+    deps.prisma.computer.findFirst({ where: { id, spaceId: run.spaceId } }),
+  );
+  if (!storedComputer) throw new Error("Bot has no computer");
   const computerMode = parseComputerMode(storedComputer.scope);
   const artifacts = deps.artifacts;
   const recentFilesInput = {
@@ -670,6 +667,7 @@ export async function selectRunTools(
   const { checkpointLoadError, turnCheckpoint } = parts.saved;
   const {
     bot,
+    compiledConfig,
     nonOwnerChatRun,
     sourceBlocks,
     task,
@@ -743,6 +741,7 @@ export async function selectRunTools(
       groupId: conversationThread.groupId,
       trigger: run.trigger,
       semanticMemoryEnabled,
+      memoryEnabled: parts.records.bot.memoryScope !== "disabled",
       semanticMemoryForgets: Boolean(semanticMemory?.forget),
       semanticMemoryReflects: Boolean(semanticMemory?.reflect),
       mediaImagesEnabled: Boolean(deps.artifacts && mediaGeneration?.capabilities.images),
@@ -785,7 +784,10 @@ export async function selectRunTools(
     trigger: run.trigger,
     clientNonce: run.clientNonce,
   });
-  const exposedConnectorTools = discovered.filter(
+  const compiledConnectorTools = compiledConfig
+    ? filterCompiledConnectorTools(discovered, compiledConfig)
+    : discovered;
+  const exposedConnectorTools = compiledConnectorTools.filter(
     (tool) => !builtinAgentTools.some((builtin) => builtin.name === tool.name),
   );
   const strategicConnectorTools = filterStrategicInitiativeTools(exposedConnectorTools, {
@@ -954,47 +956,3 @@ export async function loadComputerInstructions(
 }
 
 export type ComputerInstructions = Awaited<ReturnType<typeof loadComputerInstructions>>;
-
-export async function loadModelFallbacks(
-  hold: RunHold,
-  parts: { records: RunRecords; model: StartedTurnModel; capabilities: RunCapabilities },
-) {
-  const { deps, run } = hold;
-  const { bot } = parts.records;
-  const { backups, runModelId, runModelProvider } = parts.model;
-  const { mainRunModel } = parts.capabilities;
-  const verbatimMcpServers = await verbatimMcpServersForRun(deps.prisma, {
-    botId: bot.id,
-    spaceId: run.spaceId,
-    userId: run.userId,
-  });
-  // The running model is not its own backup, unless another account serves it.
-  const fallbackModels = (await backups.load()).filter(
-    (candidate) =>
-      !backups.unavailable.has(candidate) &&
-      (candidate.provider !== runModelProvider ||
-        candidate.modelId !== runModelId ||
-        (modelRoleConnectionId(candidate) !== undefined &&
-          modelRoleConnectionId(candidate) !== mainRunModel.connectionId)),
-  );
-  const fallbackKey = (provider: string, modelId: string, credentialId?: string | null) =>
-    JSON.stringify([provider, modelId, credentialId ?? null]);
-  const fallbackModelKeys = new Set(
-    fallbackModels.map((candidate) =>
-      fallbackKey(candidate.provider, candidate.modelId, modelRoleConnectionId(candidate)),
-    ),
-  );
-  const fallbackModelIds = new Set(
-    fallbackModels.map((candidate) => fallbackKey(candidate.provider, candidate.modelId)),
-  );
-  // Provider kind and model id only: custom endpoints are identified by kind, never host.
-  const activeModel = { "model.provider": runModelProvider, "model.id": runModelId };
-  return {
-    verbatimMcpServers,
-    fallbackModels,
-    fallbackKey,
-    fallbackModelKeys,
-    fallbackModelIds,
-    activeModel,
-  };
-}

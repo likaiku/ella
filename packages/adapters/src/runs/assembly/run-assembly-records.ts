@@ -1,4 +1,5 @@
 import type { SemanticMemoryProvider } from "@ella/adapter-kit";
+import type { CompiledAgentConfig } from "@ella/contracts";
 import { hasLab, resolveLabs } from "@ella/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@ella/core";
 import {
@@ -324,6 +325,7 @@ export async function loadRunRecords(
         )
       : null;
   return {
+    compiledConfig: undefined as CompiledAgentConfig | undefined,
     historyReach,
     origin,
     conversationRun,
@@ -410,10 +412,14 @@ export async function connectRun(
     ...organizationIntegrationContext(organizationIntegrations),
     connectedProviders: connectedComposio.map((row) => row.provider),
   };
-  const memoryScope = configuredMemory
-    ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
-    : null;
-  const semanticMemory: SemanticMemoryProvider | null = configuredMemory?.provider ?? null;
+  const memoryDisabled = bot.memoryScope === "disabled";
+  const memoryScope =
+    configuredMemory && !memoryDisabled
+      ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
+      : null;
+  const semanticMemory: SemanticMemoryProvider | null = memoryDisabled
+    ? null
+    : (configuredMemory?.provider ?? null);
 
   await deps.events.append({
     spaceId: run.spaceId,

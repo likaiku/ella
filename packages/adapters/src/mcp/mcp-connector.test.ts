@@ -181,6 +181,23 @@ function mcpFetch(
   });
 }
 
+it("lists one server's raw tool names for configuration compilation", async () => {
+  vi.stubGlobal("fetch", mcpFetch({ failNext: false, initializations: 0 }));
+  const prisma = {
+    mcpServer: NO_SHARED_SERVERS,
+    botMcpServer: { findMany: vi.fn(async () => [{ ...ASSIGNMENT }]) },
+  };
+  const connector = new McpConnector(prisma as never, {} as never, { network: TEST_NETWORK });
+  const context = {
+    spaceId: "w1",
+    userId: "u1",
+    botId: "bot-1",
+    signal: new AbortController().signal,
+  } as never;
+  await expect(connector.toolCatalog(context, SERVER.id)).resolves.toEqual(["echo"]);
+  await expect(connector.toolCatalog(context, "other-server")).resolves.toEqual([]);
+});
+
 describe("MCP connector session cache", () => {
   it.each([
     "revision",

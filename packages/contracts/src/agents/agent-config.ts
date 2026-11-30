@@ -189,6 +189,14 @@ export type ResolvedDependency = z.infer<typeof ResolvedDependencySchema>;
 export const AgentDependencySnapshotSchema = z.array(ResolvedDependencySchema).max(1_000);
 export type AgentDependencySnapshot = z.infer<typeof AgentDependencySnapshotSchema>;
 
+export const DependencyResolveContextSchema = z.strictObject({
+  botId: IdSchema,
+  revisionId: IdSchema,
+  spaceId: IdSchema,
+  actorUserId: IdSchema,
+});
+export type DependencyResolveContext = z.infer<typeof DependencyResolveContextSchema>;
+
 export const CompileSeveritySchema = z.enum(["INFO", "WARNING", "ERROR", "CRITICAL"]);
 export type CompileSeverity = z.infer<typeof CompileSeveritySchema>;
 
@@ -216,6 +224,13 @@ export const CompileIssueSchema = z.strictObject({
   autoFixable: z.boolean(),
 });
 export type CompileIssue = z.infer<typeof CompileIssueSchema>;
+
+export const DependencyResolveResultSchema = z.strictObject({
+  resolved: z.array(ResolvedDependencySchema).max(1_000),
+  unresolved: z.array(ResolvedDependencySchema).max(1_000),
+  report: z.array(CompileIssueSchema).max(1_000),
+});
+export type DependencyResolveResult = z.infer<typeof DependencyResolveResultSchema>;
 
 export const CompileStatusSchema = z.enum(["READY", "WARNING", "BLOCKED"]);
 export type CompileStatus = z.infer<typeof CompileStatusSchema>;
@@ -249,6 +264,22 @@ export const CompileReportSchema = z
     }
   });
 export type CompileReport = z.infer<typeof CompileReportSchema>;
+
+export const PreflightResultSchema = z
+  .strictObject({
+    status: CompileStatusSchema,
+    canPublish: z.boolean(),
+    report: CompileReportSchema,
+  })
+  .superRefine((result, ctx) => {
+    if (result.status !== result.report.status) {
+      ctx.addIssue({ code: "custom", message: "Preflight status must match report status" });
+    }
+    if (result.canPublish !== (result.report.status !== "BLOCKED")) {
+      ctx.addIssue({ code: "custom", message: "Only ready or warning configurations can publish" });
+    }
+  });
+export type PreflightResult = z.infer<typeof PreflightResultSchema>;
 
 export const ResolvedSkillSchema = z.strictObject({
   skillId: IdSchema,
@@ -300,6 +331,7 @@ export const CompiledAgentConfigSchema = z.strictObject({
     replyMode: z.string().trim().min(1).max(64),
     autoSpeak: z.boolean(),
     voiceId: IdSchema.optional(),
+    notifyOnFinish: z.boolean().optional(),
   }),
 });
 export type CompiledAgentConfig = z.infer<typeof CompiledAgentConfigSchema>;

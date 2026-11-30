@@ -53,6 +53,15 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
 /** The bot's own inbox, offered only in its owner's runs outside groups and channels. */
 const EMAIL_INBOX_TOOL_NAMES = new Set(["read_email", "delete_email"]);
 const PAID_SERVICE_TOOL_NAMES = new Set(["service_search", "service_call"]);
+const MEMORY_TOOL_NAMES = new Set([
+  "remember",
+  "save_shared_memory",
+  "delete_shared_memory",
+  "save_memory",
+  "recall_memory",
+  "forget_memory",
+  "reflect_memory",
+]);
 
 /** Offered only to a user who connected a wallet. */
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
@@ -120,6 +129,8 @@ export function selectBuiltinToolsForRun(options: {
   groupId: string | null;
   trigger: string;
   semanticMemoryEnabled: boolean;
+  /** False when the published configuration disables memory entirely. */
+  memoryEnabled?: boolean;
   /** The configured provider can forget individual facts. */
   semanticMemoryForgets?: boolean;
   /** The configured provider can answer a question from many memories. */
@@ -195,6 +206,7 @@ export function selectBuiltinToolsForRun(options: {
       (!FLEET_TOOL_NAMES_SET.has(tool.name) ||
         (Boolean(options.fleetManagement) && ownerStartedRun)) &&
       (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&
+      (options.memoryEnabled !== false || !MEMORY_TOOL_NAMES.has(tool.name)) &&
       (options.paymentWalletEnabled || !PURCHASE_TOOL_NAMES.has(tool.name)) &&
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&

@@ -469,6 +469,17 @@ export class McpConnector implements ConnectorProvider {
     return lazyCatalogTools(catalogToolPrefix("mcp"), "mcp", "MCP", catalogEntries(tools));
   }
 
+  /** Raw names for one assigned server, before the runtime's lazy-catalog wrappers. */
+  async toolCatalog(context: AdapterContext, serverId: string): Promise<string[]> {
+    const tools = await this.authorizedTools(context);
+    return tools.flatMap((tool) => {
+      const provenance = tool.manifest?.provenance;
+      return provenance?.source === "mcp" && provenance.serverId === serverId
+        ? [provenance.toolName]
+        : [];
+    });
+  }
+
   async resolveCall(
     call: ConnectorCall,
     context: AdapterContext,

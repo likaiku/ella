@@ -321,6 +321,7 @@ export function createRunRuntime(
     runLifetimeTimeoutMs: env.runLifetimeTimeoutMs,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
     connector: connectors.stack.connector,
+    mcpConnector: connectors.mcp,
     connectors: connectors.stack.connector,
     userCloudAgents: connectors.userCloudAgents,
     listConnectedPlugins: (userId) => connectors.integrationSettings.listConnectedPlugins(userId),

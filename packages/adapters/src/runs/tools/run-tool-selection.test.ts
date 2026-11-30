@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_AGENT_TOOL_NAMES, unavailableBuiltinToolReasons } from "./run-tool-selection.js";
+import {
+  BUILTIN_AGENT_TOOL_NAMES,
+  selectBuiltinToolsForRun,
+  unavailableBuiltinToolReasons,
+} from "./run-tool-selection.js";
 
 const none: { name: string }[] = [];
 
@@ -79,5 +83,33 @@ describe("unavailableBuiltinToolReasons", () => {
 
     expect(reasons).not.toHaveProperty("not_a_tool");
     for (const name of Object.keys(reasons)) expect(BUILTIN_AGENT_TOOL_NAMES.has(name)).toBe(true);
+  });
+});
+
+describe("selectBuiltinToolsForRun memory", () => {
+  const base = {
+    graphicalToolsAllowed: false,
+    groupId: null,
+    trigger: "user",
+    semanticMemoryEnabled: true,
+    messagingChannelRun: false,
+  };
+
+  it("offers memory tools while memory is enabled", () => {
+    const names = selectBuiltinToolsForRun(base).map((tool) => tool.name);
+
+    expect(names).toContain("remember");
+    expect(names).toContain("recall_memory");
+  });
+
+  it("drops every memory tool when the published configuration disables memory", () => {
+    const names = selectBuiltinToolsForRun({ ...base, memoryEnabled: false }).map(
+      (tool) => tool.name,
+    );
+
+    expect(names).not.toContain("remember");
+    expect(names).not.toContain("save_shared_memory");
+    expect(names).not.toContain("save_memory");
+    expect(names).not.toContain("recall_memory");
   });
 });
