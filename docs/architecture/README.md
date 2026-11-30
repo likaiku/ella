@@ -18,6 +18,8 @@
 按主题：
 
 - 多 Agent / 编排：[04](./04-多Agent协作架构设计.md)
+- Workflow V6（E0 审计，CURRENT）：[现有运行时审计](./workflow-v6-existing-runtime-audit.md)
+- Workflow V6（E0 ADR，PROPOSED，待评审）：[Orchestration ADR](./adr-workflow-orchestration.md)
 - 工具 / 插件 / MCP：[05](./05-Tool-Plugin-MCP架构设计.md)
 - 技能：[06](./06-Skill系统架构设计.md)
 - 电脑 / 沙箱：[07](./07-Computer-Runtime架构设计.md)
@@ -52,7 +54,7 @@
 
 ## 核心原则
 
-1. **Run 是唯一状态源**：任何编排或图快照都只是内部状态。
+1. **Run 是 Agent 执行唯一状态源**：任何编排或图快照都只是内部状态。Workflow V6 ADR 提议将 `WorkflowExecution` 作为独立编排状态源、Run 作为 Agent Node 子执行状态源；在该 ADR 通过前，现有原则与实现不变。
 2. **接口先行、兼容迁移**：只加不删，删除用 `-- deferred`。
 3. **安全默认收紧**：外部内容不是指令；工具不绕过策略；跨租户默认拒绝。
 4. **复用现有强项**：Pi Runtime、SandboxProvider、Approval、Realtime、Testkit 不重写。
