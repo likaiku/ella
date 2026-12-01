@@ -225,7 +225,7 @@ function SpaceShell() {
   const enterToSend = composerEnterToSendPreference.use();
   const showComposerModel = composerModelPickerPreference.use();
   const rightPanel = useRightPanel({ searchParams, setSearchParams });
-  const { panel, setPanel, modelFocusRequest, setModelFocusRequest } = rightPanel;
+  const { panel, setPanel } = rightPanel;
   const [peerConversation, setPeerConversation] = usePreloadRecoveryState<{
     peerBotId: string;
     peerBotName: string;
@@ -1298,13 +1298,9 @@ function SpaceShell() {
                 // A group's failed run belongs to one member; change that bot's model.
                 const failedBotId =
                   inGroup && composer.displayedRunError ? activeSnapshot?.run?.botId : null;
-                if (active && !inGroup) {
-                  setPanel("settings");
-                  setModelFocusRequest(Date.now());
-                } else if (failedBotId) {
-                  openChatSettings("bot", failedBotId);
-                  setModelFocusRequest(Date.now());
-                } else openSettings("models");
+                const botId = active && !inGroup ? active.id : failedBotId;
+                if (botId) navigate(`/app/bots/${encodeURIComponent(botId)}/builder?panel=model`);
+                else openSettings("models");
               }}
               onOpenConnections={() => openSettings("models")}
               onOpenBilling={() => openSettings("billing")}
@@ -1463,7 +1459,6 @@ function SpaceShell() {
         }}
         routineEditorProps={routineEditorProps}
         openBot={openBot}
-        modelFocusRequest={modelFocusRequest}
         onClearBot={(bot) => dialogs.setClearTarget({ kind: "bot", chat: bot })}
       />
 

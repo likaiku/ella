@@ -3,13 +3,12 @@
 import type { Bot } from "@ella/contracts";
 import { flush } from "@ella/core/test-async";
 import type * as UiWeb from "@ella/ui-web";
-import { i18n } from "@lingui/core";
-import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../lib/query/rpc", () => {
@@ -17,20 +16,10 @@ vi.mock("../../../lib/query/rpc", () => {
     // No earlier versions of the computer's files to restore.
     computer: { homeVersions: vi.fn(async () => []) },
     bots: {
-      get: vi.fn(),
       update: vi.fn(),
-      restoreInstructions: vi.fn(),
-      // Saved instructions mark the roster stale; nothing here reads it.
-      list: vi.fn(async () => []),
       // This server receives no email, so the panel offers no address.
       emailAddress: vi.fn(async () => null),
     },
-    voice: { voices: vi.fn().mockResolvedValue([]) },
-    models: {
-      credentials: vi.fn().mockResolvedValue([]),
-      list: vi.fn().mockResolvedValue([]),
-    },
-    me: vi.fn().mockResolvedValue(null),
     // The bot reaches no MCP server in these tests.
     mcp: { servers: { forBot: vi.fn(async () => ({ servers: [] })) } },
   };
@@ -150,11 +139,9 @@ vi.mock("../../space/KnowledgeSection", () => ({
   KnowledgeSection: () => <h3>Memory and skills</h3>,
 }));
 
-import { spaceQueries } from "../../../lib/query/query";
 import { rpc } from "../../../lib/query/rpc";
 import { stubIntersectionObserver } from "../test-intersection-observer";
 import { BotSettings } from "./bot-panel";
-import { InstructionSettings } from "./instruction-settings";
 
 const longInstructions = "I".repeat(4_000);
 
@@ -205,18 +192,19 @@ const onSave = vi.fn(
 );
 const onExport = vi.fn(async () => undefined);
 
-async function render(description = "Billing", overrides: Partial<Bot> = {}, focusModel = 0) {
+async function render(description = "Billing", overrides: Partial<Bot> = {}) {
   await act(async () => {
     root.render(
-      <QueryClientProvider client={queryClient}>
-        <BotSettings
-          focusModel={focusModel}
-          bot={bot(description, overrides)}
-          onSave={onSave}
-          onExport={onExport}
-          onClear={() => undefined}
-        />
-      </QueryClientProvider>,
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <BotSettings
+            bot={bot(description, overrides)}
+            onSave={onSave}
+            onExport={onExport}
+            onClear={() => undefined}
+          />
+        </QueryClientProvider>
+      </MemoryRouter>,
     );
   });
   await act(flush);
@@ -241,11 +229,12 @@ async function setDescription(value: string) {
   });
 }
 
-/** Flips Notifications, which saves the whole profile at once. */
+/** Leaves the description field, which saves the whole profile at once. */
 async function saveProfile() {
   await act(async () => {
-    container.querySelector<HTMLButtonElement>('button[id$="-notify-finish"]')!.click();
+    descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   });
+  await act(flush);
 }
 
 async function openSettings() {
@@ -258,34 +247,12 @@ function settingsButton() {
   )!;
 }
 
-async function openModelPicker() {
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('button[id$="-model"]')!.click(),
-  );
-  return [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')];
-}
-
-function thinkingField() {
-  return container.querySelector<HTMLElement>('[role="combobox"][id$="-thinking"]')!;
-}
-
-async function openOptions(trigger: HTMLElement) {
-  await act(async () => trigger.click());
-  return [...document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')];
-}
-
-async function selectThinking(label: string) {
-  const option = (await openOptions(thinkingField())).find((entry) => entry.textContent === label);
-  await act(async () => option?.click());
-}
-
 beforeEach(() => {
   stubIntersectionObserver();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   onSave.mockReset().mockResolvedValue(undefined);
   onExport.mockReset().mockResolvedValue(undefined);
   vi.mocked(rpc.bots.update).mockReset();
-  vi.mocked(rpc.bots.get).mockReset();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -318,17 +285,16 @@ it("shows the profile and folds the settings away", async () => {
   expect(settingsButton().getAttribute("aria-expanded")).toBe("true");
   expect(settingsButton().getAttribute("aria-controls")).toBe(settings.id);
   expect(settings.hidden).toBe(false);
-  expect(settings.querySelector('textarea[id$="-instructions"]')).not.toBeNull();
+  expect(settings.querySelector('textarea[id$="-instructions"]')).toBeNull();
   expect(settings.querySelector('[data-testid="bot-settings-tools"]')).toBeNull();
-  const card = settings.firstElementChild!.firstElementChild!;
-  expect(
-    [...card.querySelectorAll('label, button[id$="-model"]')].map(
-      (node) => node.firstChild?.textContent,
-    ),
-  ).toEqual(["Model", "Notifications", "Own computer"]);
+  expect(settings.querySelector('a[href$="/builder"]')?.textContent).toContain(
+    "Agent configuration",
+  );
+  const cards = [...settings.querySelectorAll("label")].map((node) => node.textContent?.trim());
+  expect(cards).toEqual(["Own computer"]);
 });
 
-describe("BotSettings model choices", () => {
+describe("BotSettings email address", () => {
   it("offers an email address under the name until the bot has one", async () => {
     vi.mocked(rpc.bots.emailAddress).mockResolvedValueOnce({ domain: "bots.test", address: null });
     await render();
@@ -350,181 +316,6 @@ describe("BotSettings model choices", () => {
     expect(document.querySelector('[data-testid="bot-email"]')?.textContent).toContain(
       "scout@bots.test",
     );
-  });
-
-  it.each([
-    ["oauth", "Example Abonnement"],
-    ["api_key", "Example"],
-  ])("names the serving %s connection in bot settings", async (authKind, name) => {
-    i18n.load("de", { "Example subscription": "Example Abonnement" });
-    i18n.activate("de");
-    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
-      { id: "connection", provider: "example", label: "Example", authKind, hasKey: true },
-    ] as never);
-    vi.mocked(rpc.models.list).mockResolvedValueOnce([
-      {
-        provider: "example",
-        providerName: "Example",
-        subscriptionName: "Example subscription",
-        auth: "both",
-        id: "model",
-        label: "Model",
-        billing: "",
-      },
-    ] as never);
-    await render();
-    const option = (await openModelPicker()).find((row) => row.dataset.value === "example::model");
-    expect(option?.getAttribute("aria-label")).toBe(`Model (${name})`);
-  });
-
-  it("submits DeepSeek API ids and does not offer a display label", async () => {
-    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
-      {
-        id: "cred-deepseek",
-        provider: "deepseek",
-        label: "DeepSeek",
-        hasKey: true,
-        isDefault: true,
-        modelId: "DeepSeek-V4.1-Flash",
-      },
-    ]);
-    vi.mocked(rpc.models.list).mockResolvedValueOnce([
-      {
-        provider: "deepseek",
-        providerName: "DeepSeek",
-        id: "deepseek-flash",
-        label: "DeepSeek V4.1 Flash",
-        billing: "",
-      },
-      {
-        provider: "deepseek",
-        providerName: "DeepSeek",
-        id: "deepseek-v4-pro",
-        label: "DeepSeek V4 Pro",
-        billing: "",
-      },
-    ]);
-    await render();
-    await act(() => flush());
-    const values = (await openModelPicker()).map((option) => option.dataset.value);
-    expect(values).toContain("deepseek::deepseek-flash");
-    expect(values).toContain("deepseek::deepseek-v4-pro");
-    expect(values).not.toContain("deepseek::DeepSeek-V4.1-Flash");
-    expect(values.some((value) => value?.includes("DeepSeek"))).toBe(false);
-  });
-});
-
-describe("BotSettings thinking options", () => {
-  it("preserves saved thinking on a profile save when options are hidden", async () => {
-    await render("Billing", {
-      modelProvider: "openai-compatible",
-      modelId: "beta",
-      thinkingLevel: "high",
-    });
-    await saveProfile();
-    expect(onSave.mock.lastCall?.[0]).not.toHaveProperty("thinkingLevel");
-  });
-
-  it("shows the thinking levels the bot's own model offers on its connection", async () => {
-    i18n.load("en", {});
-    i18n.activate("en");
-    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
-      {
-        id: "newer",
-        provider: "openai-compatible",
-        label: "Newer",
-        hasKey: true,
-        isDefault: false,
-        enabledModelIds: ["beta"],
-        thinkingLevels: ["off"],
-      },
-      {
-        id: "cred-compatible",
-        provider: "openai-compatible",
-        label: "Local server",
-        hasKey: true,
-        isDefault: true,
-        modelId: "alpha",
-        enabledModelIds: ["alpha", "beta"],
-        apiProtocol: "anthropic-messages",
-        modelSettings: { beta: { reasoning: true } },
-      },
-    ]);
-    await render("Billing", { modelProvider: "openai-compatible", modelId: "beta" });
-    await act(() => flush());
-    const checked = (await openModelPicker()).find((option) => option.dataset.checked === "true");
-    expect(checked?.dataset.value).toBe("openai-compatible::beta");
-    expect((await openOptions(thinkingField())).map((option) => option.textContent)).toEqual([
-      "Default (Medium)",
-      "Minimal",
-      "Low",
-      "Medium",
-      "High",
-    ]);
-  });
-});
-
-describe("BotSettings model autosave", () => {
-  async function renderWithModels() {
-    vi.mocked(rpc.models.credentials).mockResolvedValueOnce([
-      {
-        id: "cred-compatible",
-        provider: "openai-compatible",
-        label: "Local server",
-        hasKey: true,
-        isDefault: true,
-        modelId: "alpha",
-        enabledModelIds: ["alpha", "beta"],
-        apiProtocol: "anthropic-messages",
-        modelSettings: { beta: { reasoning: true } },
-      },
-    ]);
-    await render("Billing", { modelProvider: "openai-compatible", modelId: "beta" });
-    await act(() => flush());
-  }
-
-  it("saves a thinking change at once and puts back a refused one", async () => {
-    await renderWithModels();
-    await selectThinking("High");
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({ modelId: "beta", thinkingLevel: "high" });
-    onSave.mockRejectedValueOnce(new Error("offline"));
-    await selectThinking("Low");
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({ thinkingLevel: "low" });
-    expect(thinkingField().textContent).toBe("High");
-    expect(container.textContent).toContain("offline");
-  });
-
-  it("saves a model change at once and puts back a refused one", async () => {
-    await renderWithModels();
-    const alpha = (await openModelPicker()).find(
-      (option) => option.dataset.value === "openai-compatible::alpha",
-    );
-    await act(async () => alpha!.click());
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({
-      modelProvider: "openai-compatible",
-      modelId: "alpha",
-    });
-    onSave.mockRejectedValueOnce(new Error("offline"));
-    const beta = (await openModelPicker()).find(
-      (option) => option.dataset.value === "openai-compatible::beta",
-    );
-    await act(async () => beta!.click());
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({ modelId: "beta" });
-    const checked = (await openModelPicker()).find((option) => option.dataset.checked === "true");
-    expect(checked?.dataset.value).toBe("openai-compatible::alpha");
-    expect(onSave).toHaveBeenCalledTimes(2);
-  });
-
-  it("saves Own computer at once and puts back a refused change", async () => {
-    await render();
-    const toggle = () => container.querySelector<HTMLButtonElement>('button[id$="-own-computer"]')!;
-    await act(async () => toggle().click());
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({ computerMode: "dedicated" });
-    onSave.mockRejectedValueOnce(new Error("offline"));
-    await act(async () => toggle().click());
-    expect(onSave.mock.lastCall?.[0]).toMatchObject({ computerMode: "team" });
-    expect(toggle().getAttribute("aria-checked")).toBe("true");
   });
 });
 
@@ -624,129 +415,6 @@ describe("BotSettings description saves", () => {
   });
 });
 
-describe("instruction settings refresh", () => {
-  const instructions = (shown: Bot) => (
-    <QueryClientProvider client={queryClient}>
-      <InstructionSettings bot={shown} />
-    </QueryClientProvider>
-  );
-  it("refreshes a saved field against its latest baseline before the parent catches up", async () => {
-    const initial = bot();
-    vi.mocked(rpc.bots.update).mockResolvedValueOnce({ ...initial, instructions: "Saved edit" });
-    await act(async () => {
-      root.render(instructions(initial));
-    });
-    await setDescription("Saved edit");
-    await act(async () => {
-      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-    });
-    await act(async () => {
-      root.render(instructions({ ...initial, instructions: "External update" }));
-    });
-    expect(descriptionField().value).toBe("External update");
-    await setDescription("Fresh edit");
-    vi.mocked(rpc.bots.update).mockResolvedValueOnce({ ...initial, instructions: "Fresh edit" });
-    await act(async () => {
-      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-    });
-    expect(rpc.bots.update).toHaveBeenLastCalledWith({
-      botId: initial.id,
-      instructions: "Fresh edit",
-      expectedInstructions: "External update",
-    });
-  });
-  it("keeps a dirty draft when run completion refreshes the bot", async () => {
-    const initial = bot();
-    await act(async () => {
-      root.render(instructions(initial));
-    });
-    await setDescription("Unsaved instructions");
-    await act(async () => {
-      root.render(instructions({ ...initial, updatedAt: "2026-09-02T00:00:00.000Z" }));
-    });
-    expect(descriptionField().value).toBe("Unsaved instructions");
-  });
-  it("saves the original draft baseline after a newer instruction refresh", async () => {
-    const initial = bot();
-    vi.mocked(rpc.bots.update).mockResolvedValueOnce({
-      ...initial,
-      instructions: "Unsaved instructions",
-    });
-    await act(async () => {
-      root.render(instructions(initial));
-    });
-    await setDescription("Unsaved instructions");
-    await act(async () => {
-      root.render(instructions({ ...initial, instructions: "Newer saved instructions" }));
-    });
-    await act(async () => {
-      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-    });
-    expect(rpc.bots.update).toHaveBeenCalledWith({
-      botId: initial.id,
-      instructions: "Unsaved instructions",
-      expectedInstructions: initial.instructions,
-    });
-  });
-  it("reloads the current instructions and baseline after a conflict", async () => {
-    const initial = bot();
-    vi.mocked(rpc.bots.update).mockRejectedValueOnce(
-      new ORPCError("CONFLICT", { message: "Instructions changed" }),
-    );
-    vi.mocked(rpc.bots.get)
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce({
-        ...initial,
-        instructions: "Newer saved instructions",
-      });
-    await act(async () => {
-      root.render(instructions(initial));
-    });
-    await setDescription("Unsaved instructions");
-    await act(async () => {
-      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-    });
-    const reload = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Reload",
-    );
-    if (!reload) throw new Error("Missing reload action");
-    expect(descriptionField().value).toBe("Unsaved instructions");
-    await act(async () => {
-      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-    });
-    expect(rpc.bots.update).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      reload.click();
-    });
-    expect(descriptionField().value).toBe("Unsaved instructions");
-    expect(container.textContent).toContain("Reload");
-    await act(async () => {
-      reload.click();
-    });
-    expect(descriptionField().value).toBe("Newer saved instructions");
-    vi.mocked(rpc.bots.update).mockResolvedValueOnce({ ...initial, instructions: "Fresh draft" });
-    await setDescription("Fresh draft");
-    await act(async () => {
-      descriptionField().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-    });
-    expect(rpc.bots.update).toHaveBeenLastCalledWith({
-      botId: initial.id,
-      instructions: "Fresh draft",
-      expectedInstructions: "Newer saved instructions",
-    });
-  });
-  it("refreshes pristine instructions after an external update", async () => {
-    const initial = bot();
-    await act(async () => {
-      root.render(instructions(initial));
-    });
-    await act(async () => {
-      root.render(instructions({ ...initial, instructions: "Approved replacement" }));
-    });
-    expect(descriptionField().value).toBe("Approved replacement");
-  });
-});
-
 it("cancels an inline name edit", async () => {
   await render();
   await act(async () =>
@@ -759,12 +427,6 @@ it("cancels an inline name edit", async () => {
   );
   expect(container.querySelector('[aria-label="Name"]')).toBeNull();
   expect(onSave).not.toHaveBeenCalled();
-});
-
-it("focuses the model control for a model deep link", async () => {
-  await render("", {}, 1);
-  expect(settingsButton().getAttribute("aria-expanded")).toBe("true");
-  expect(document.activeElement?.id.endsWith("-model")).toBe(true);
 });
 
 it("saves inline name edits on blur and on Enter", async () => {
@@ -821,26 +483,38 @@ it.each([{ isComposing: true }, { keyCode: 229 }])(
   },
 );
 
-it.each(["color", "notifyOnFinish"])(
-  "restores the last accepted %s after an automatic save fails",
-  async (field) => {
-    await render();
-    const control = () =>
-      container.querySelector<HTMLButtonElement>(
-        field === "color" ? '[aria-label="Avatar color"]' : 'button[id$="-notify-finish"]',
-      )!;
-    const value = () => control().getAttribute(field === "color" ? "data-color" : "aria-checked");
-    await act(async () => control().click());
-    expect(value()).toBe(field === "color" ? "blue" : "false");
+it("restores the last accepted color after an automatic save fails", async () => {
+  await render();
+  const control = () => container.querySelector<HTMLButtonElement>('[aria-label="Avatar color"]')!;
+  await act(async () => control().click());
+  expect(control().getAttribute("data-color")).toBe("blue");
+  onSave.mockRejectedValueOnce(new Error("offline"));
+  await act(async () => control().click());
+  expect(control().getAttribute("data-color")).toBe("blue");
+  expect(container.textContent).toContain("offline");
+  expect(
+    [...container.querySelectorAll("button")].some((node) => node.textContent === "Save"),
+  ).toBe(false);
+});
+
+describe("BotSettings computer saves", () => {
+  it("saves Own computer as soon as it changes and puts back a refused change", async () => {
+    await render("Billing", { computerMode: "team" });
+    const toggle = () => container.querySelector<HTMLButtonElement>('button[id$="-own-computer"]')!;
+    await act(async () => toggle().click());
+    await act(flush);
+    expect(onSave).toHaveBeenLastCalledWith({ computerMode: "dedicated" });
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+
     onSave.mockRejectedValueOnce(new Error("offline"));
-    await act(async () => control().click());
-    expect(value()).toBe(field === "color" ? "blue" : "false");
+    await act(async () => toggle().click());
+    await act(flush);
+    expect(onSave).toHaveBeenLastCalledWith({ computerMode: "team" });
+    // The server still holds "dedicated", so the refused change goes back to it.
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
     expect(container.textContent).toContain("offline");
-    expect(
-      [...container.querySelectorAll("button")].some((node) => node.textContent === "Save"),
-    ).toBe(false);
-  },
-);
+  });
+});
 
 it("saves a color change back to the initial value after a successful automatic save", async () => {
   await render();
@@ -851,21 +525,6 @@ it("saves a color change back to the initial value after a successful automatic 
 });
 
 describe("BotSettings cached data", () => {
-  it("shows cached voices at once and refreshes them in the background", async () => {
-    queryClient.setQueryData(spaceQueries(null, null).voice.voices.queryKey({ input: {} }), [
-      { id: "cached-voice", label: "Cached voice" },
-    ]);
-    vi.mocked(rpc.voice.voices)
-      .mockClear()
-      .mockReturnValueOnce(new Promise(() => undefined));
-    await render("Billing", { autoSpeak: true });
-    const voices = await openOptions(
-      container.querySelector<HTMLElement>('[role="combobox"][id$="-voice"]')!,
-    );
-    expect(voices.map((option) => option.textContent)).toContain("Cached voice");
-    expect(rpc.voice.voices).toHaveBeenCalledTimes(1);
-  });
-
   it("follows a newer bot in fields not edited and keeps the ones that were", async () => {
     await render("Billing", { computerMode: "team" });
     await setDescription("Invoices");

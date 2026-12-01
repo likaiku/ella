@@ -16,7 +16,6 @@ export function useRightPanel({
   searchParams: URLSearchParams;
   setSearchParams: SetURLSearchParams;
 }) {
-  const [modelFocusRequest, setModelFocusRequest] = useState(0);
   const [panel, setPanelState] = useState<Panel>(null);
   const [restoredPanelKey, setRestoredPanelKey] = useState<string | null>(null);
   const panelStorageKeyRef = useRef<string | null>(null);
@@ -31,7 +30,6 @@ export function useRightPanel({
     pendingPanelRestore.current = null;
     pendingExplicitPanel.current = panelStorageKeyRef.current === null;
     setRestoredPanelKey(panelStorageKeyRef.current);
-    setModelFocusRequest(0);
     setPanelState(next);
     const currentSearch = panelSearch.current;
     if (currentSearch.searchParams.has("routine")) {
@@ -56,8 +54,6 @@ export function useRightPanel({
     setPanel,
     setPanelState,
     openPanelInChat,
-    modelFocusRequest,
-    setModelFocusRequest,
     restoredPanelKey,
     setRestoredPanelKey,
     panelStorageKeyRef,

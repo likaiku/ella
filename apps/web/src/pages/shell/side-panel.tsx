@@ -1,6 +1,6 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@ella/contracts";
 import { Button } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { X } from "lucide-react";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
 import { PagesList } from "../../components/pages/PagesList";
@@ -32,7 +32,6 @@ export function ShellSidePanel({
   routineList,
   routineEditorProps,
   openBot,
-  modelFocusRequest,
   onClearBot,
   discardChatAttachments,
   onCoversChat,
@@ -55,7 +54,6 @@ export function ShellSidePanel({
   routineList: Omit<ComponentProps<typeof RoutineList>, "preview">;
   routineEditorProps: ComponentProps<typeof RoutineEditor> | null;
   openBot: (botId: string) => void;
-  modelFocusRequest: number;
   onClearBot: (bot: Bot) => void;
   /** Drops a deleted chat's pending attachments with their previews. */
   discardChatAttachments: (threadKey: string) => void;
@@ -157,7 +155,6 @@ export function ShellSidePanel({
               onClose={() => setPanel(null)}
               computer={computerPanel}
               routines={routineList}
-              focusModel={modelFocusRequest}
               onSave={async ({ computerMode, ...patch }) => {
                 if (computerMode !== undefined && computerMode !== active.computerMode) {
                   await rpc.bots.setComputer({

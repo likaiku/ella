@@ -1,16 +1,8 @@
+import type { ComputerMode } from "@ella/contracts";
+import { BOT_COMPUTER_MODES, BOT_DESCRIPTION_MAX_LENGTH } from "@ella/contracts";
+import { SectionHeading, Switch, Textarea, Toggle } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ComputerMode, ThinkingLevel } from "@ella/contracts";
-import {
-  BOT_COMPUTER_MODES,
-  BOT_DESCRIPTION_MAX_LENGTH,
-  BUILTIN_TOOL_NAMES,
-} from "@ella/contracts";
-import type { ChatModelChoice } from "@ella/core";
-import { Button, OptionSelect, SectionHeading, Switch, Textarea, Toggle } from "@ella/ui-web";
-import { X } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
-import { thinkingLevelLabel } from "../../../lib/models/model-catalog";
-import { ChatModelPicker } from "../chat/chat-model-picker";
+import type { ReactNode } from "react";
 
 export function ComputerModePicker({
   value,
@@ -88,102 +80,6 @@ export function SwitchRow({
   );
 }
 
-function humanizeTool(name: string) {
-  const words = name.replaceAll("_", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/** The model row and, when the model offers levels, a thinking row under it. */
-export function ModelRow({
-  ids,
-  containerRef,
-  choices,
-  value,
-  onModelChange,
-  thinkingOptions,
-  thinkingLevel,
-  defaultThinkingLevel,
-  onThinkingLevelChange,
-}: {
-  ids: string;
-  containerRef: RefObject<HTMLDivElement | null>;
-  choices: readonly ChatModelChoice[];
-  value: string;
-  onModelChange: (key: string) => void;
-  thinkingOptions: ThinkingLevel[];
-  thinkingLevel: string;
-  defaultThinkingLevel: ThinkingLevel;
-  onThinkingLevelChange: (level: string) => void;
-}) {
-  const { t } = useLingui();
-  return (
-    <>
-      <div ref={containerRef}>
-        <ChatModelPicker
-          id={`${ids}-model`}
-          choices={choices}
-          value={value}
-          onChange={onModelChange}
-        />
-      </div>
-      {thinkingOptions.length ? (
-        <label
-          htmlFor={`${ids}-thinking`}
-          className="flex min-h-12 items-center justify-between gap-3 text-body text-foreground"
-        >
-          <Trans>Thinking</Trans>
-          <OptionSelect
-            id={`${ids}-thinking`}
-            className="w-fit max-w-2/3"
-            value={thinkingLevel}
-            onValueChange={onThinkingLevelChange}
-            options={[
-              { value: "", label: t`Default (${thinkingLevelLabel(defaultThinkingLevel)})` },
-              ...thinkingOptions.map((level) => ({
-                value: level,
-                label: thinkingLevelLabel(level),
-              })),
-            ]}
-          />
-        </label>
-      ) : null}
-    </>
-  );
-}
-
-/** The voice that reads replies aloud. */
-export function VoiceRow({
-  ids,
-  voices,
-  voiceId,
-  onVoiceIdChange,
-}: {
-  ids: string;
-  voices: ReadonlyArray<{ id: string; label: string }>;
-  voiceId: string;
-  onVoiceIdChange: (voiceId: string) => void;
-}) {
-  const { t } = useLingui();
-  return (
-    <label
-      htmlFor={`${ids}-voice`}
-      className="flex min-h-12 items-center justify-between gap-3 text-body text-foreground"
-    >
-      <Trans>Voice</Trans>
-      <OptionSelect
-        id={`${ids}-voice`}
-        className="w-fit max-w-2/3"
-        value={voiceId}
-        onValueChange={onVoiceIdChange}
-        options={[
-          { value: "", label: t`Account default` },
-          ...voices.map((voice) => ({ value: voice.id, label: voice.label })),
-        ]}
-      />
-    </label>
-  );
-}
-
 export function DescriptionGroup({
   ids,
   description,
@@ -210,62 +106,6 @@ export function DescriptionGroup({
         rows={2}
         className="min-h-16 max-h-96 resize-none field-sizing-content"
       />
-    </PanelSection>
-  );
-}
-
-export function ToolsGroup({
-  ids,
-  disabledBuiltinTools,
-  onDisable,
-  onEnable,
-}: {
-  ids: string;
-  disabledBuiltinTools: string[];
-  onDisable: (name: string) => void;
-  onEnable: (name: string) => void;
-}) {
-  const { t } = useLingui();
-  return (
-    <PanelSection label={t`Tools`}>
-      <section data-testid="bot-settings-tools">
-        <div className="space-y-2 [&>*]:mt-0">
-          <div>
-            <OptionSelect
-              id={`${ids}-disabled-tools`}
-              aria-label={t`Disable a tool`}
-              value=""
-              onValueChange={(name) => {
-                if (name) onDisable(name);
-              }}
-              options={[
-                { value: "", label: t`Disable a tool` },
-                ...BUILTIN_TOOL_NAMES.filter((name) => !disabledBuiltinTools.includes(name)).map(
-                  (name) => ({ value: name, label: humanizeTool(name) }),
-                ),
-              ]}
-            />
-          </div>
-          {disabledBuiltinTools.map((toolName) => (
-            <div
-              key={toolName}
-              className="flex min-h-11 items-center justify-between gap-3 text-body"
-            >
-              <span>{humanizeTool(toolName)}</span>
-              <Button
-                id={`${ids}-disabled-${toolName}`}
-                variant="ghost"
-                size="icon-xs"
-                aria-label={t`Enable ${humanizeTool(toolName)}`}
-                title={t`Enable ${humanizeTool(toolName)}`}
-                onClick={() => onEnable(toolName)}
-              >
-                <X className="size-4" />
-              </Button>
-            </div>
-          ))}
-        </div>
-      </section>
     </PanelSection>
   );
 }

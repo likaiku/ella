@@ -1,7 +1,5 @@
-import type { Bot, ComputerMode, ModelCatalogEntry, ThinkingLevel } from "@ella/contracts";
-import { BOT_NAME_MAX_LENGTH, isBuiltinToolName } from "@ella/contracts";
-import { botModelState, modelOptionKey } from "@ella/core";
-import { localizeModelEntry } from "@ella/i18n/model-provider";
+import type { Bot, ComputerMode } from "@ella/contracts";
+import { BOT_NAME_MAX_LENGTH } from "@ella/contracts";
 import {
   BeuiCollapsibleIndicator,
   Button,
@@ -33,16 +31,7 @@ import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BotMcpServers } from "./bot-mcp-servers";
 import { BotServerSettings } from "./bot-server-settings";
-import {
-  DescriptionGroup,
-  ModelRow,
-  PanelSection,
-  SettingsCard,
-  SwitchRow,
-  ToolsGroup,
-  VoiceRow,
-} from "./bot-settings-sections";
-import { InstructionSettings } from "./instruction-settings";
+import { DescriptionGroup, PanelSection, SettingsCard, SwitchRow } from "./bot-settings-sections";
 
 const ScratchpadSection = lazyComponent(() =>
   import("../../space/ScratchpadSection").then((module) => module.ScratchpadSection),
@@ -51,21 +40,6 @@ const ScratchpadSection = lazyComponent(() =>
 const KnowledgeSection = lazyComponent(() =>
   import("../../space/KnowledgeSection").then((module) => module.KnowledgeSection),
 );
-
-const AgentConfigPanel = lazyComponent(() =>
-  import("./agent-config-panel").then((module) => module.AgentConfigPanel),
-);
-
-/** The fields saved together as soon as one changes, in the order their saved snapshot keeps them. */
-function advancedValues(bot: Bot) {
-  return [
-    bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "",
-    bot.thinkingLevel ?? "",
-    bot.computerMode,
-    bot.autoSpeak,
-    bot.voiceId ?? "",
-  ] as const;
-}
 
 /** The panel itself, or one of its whole lists. */
 export type BotPanelView = "settings" | "routines" | "pages";
@@ -84,7 +58,6 @@ export function BotSettings({
   onSave,
   onExport,
   onClear,
-  focusModel = 0,
 }: {
   bot: Bot;
   view?: BotPanelView;
@@ -92,56 +65,35 @@ export function BotSettings({
   onClose?: () => void;
   computer?: ReactNode;
   routines?: Omit<ComponentProps<typeof RoutineList>, "preview">;
-  focusModel?: number;
   onSave: (patch: {
     name?: string;
     description?: string;
-    instructions?: string;
     color?: string;
-    notifyOnFinish?: boolean;
     computerMode?: ComputerMode;
-    autoSpeak?: boolean;
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
-    voiceId?: string | null;
-    modelProvider?: string | null;
-    modelId?: string | null;
-    thinkingLevel?: ThinkingLevel | null;
-    disabledBuiltinTools?: string[];
   }) => Promise<void>;
   onExport: () => Promise<void>;
   onClear: () => void;
 }) {
   const { t } = useLingui();
   const ids = useId();
-  const modelRef = useRef<HTMLDivElement>(null);
-  // A model deep link opens Settings, then focuses the model once Settings is shown: a control
-  // inside a hidden section cannot take focus.
-  const modelFocusPending = useRef(false);
-  useEffect(() => {
-    if (focusModel && view === "settings") {
-      modelFocusPending.current = true;
-      setSettingsOpen(true);
-    }
-  }, [view, focusModel]);
   const [name, setName] = useState(bot.name);
   const savedNameRef = useRef(bot.name);
   const [description, setDescription] = useState(bot.description);
   // A roster refresh can skip replacing bots while a reorder is in flight, so
   // this prop keeps the description from when the panel opened. Later saves
-  // compare against the description last saved here; otherwise a model or
-  // voice change treats that stale text as an edit and overwrites instructions.
+  // compare against the description last saved here; otherwise a color change
+  // treats that stale text as an edit and overwrites instructions.
   const savedDescriptionRef = useRef(bot.description ?? "");
   const [color, setColor] = useState(bot.color);
-  const [notifyOnFinish, setNotifyOnFinish] = useState(bot.notifyOnFinish ?? true);
-  const acceptedAutomatic = useRef({
-    color: bot.color,
-    notifyOnFinish: bot.notifyOnFinish ?? true,
-  });
-  const automaticRevision = useRef({ color: 0, notifyOnFinish: 0 });
+  // The color the server last accepted: an unchanged one stays off the wire, and a refused
+  // change returns to it.
+  const acceptedColor = useRef(bot.color);
+  const colorRevision = useRef(0);
   const [computerMode, setComputerMode] = useState(bot.computerMode);
-  const [autoSpeak, setAutoSpeak] = useState(bot.autoSpeak);
+  const savedComputerModeRef = useRef(bot.computerMode);
   const [crossSpaceCommunication, setCrossSpaceCommunication] = useState(
     bot.crossSpaceCommunication ?? true,
   );
@@ -156,79 +108,28 @@ export function BotSettings({
   // A setting this panel no longer offers still shows while the bot has it changed from the
   // default, so it can be put back. Decided once, so the row stays to undo a change.
   const changedNow = {
-    readAloud: bot.autoSpeak || Boolean(bot.voiceId),
     dailyCheckIns: bot.dailyCheckIns === false,
     crossSpaceCommunication: bot.crossSpaceCommunication === false,
     fleetManagement: !bot.fleetManagement,
-    tools: (bot.disabledBuiltinTools ?? []).length > 0,
   };
   // Once shown, a row stays, so newer bot data can reveal one but never hide one mid-edit.
   const [changedBefore, setChangedBefore] = useState(changedNow);
   const changed = {
-    readAloud: changedBefore.readAloud || changedNow.readAloud,
     dailyCheckIns: changedBefore.dailyCheckIns || changedNow.dailyCheckIns,
     crossSpaceCommunication:
       changedBefore.crossSpaceCommunication || changedNow.crossSpaceCommunication,
     fleetManagement: changedBefore.fleetManagement || changedNow.fleetManagement,
-    tools: changedBefore.tools || changedNow.tools,
   };
   if (
     Object.entries(changed).some(([key, on]) => on !== changedBefore[key as keyof typeof changed])
   )
     setChangedBefore(changed);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  useEffect(() => {
-    if (!settingsOpen || !modelFocusPending.current) return;
-    modelFocusPending.current = false;
-    modelRef.current?.scrollIntoView?.({ block: "nearest" });
-    modelRef.current?.querySelector<HTMLElement>('[id$="-model"]')?.focus();
-  }, [settingsOpen, view, focusModel]);
   const [claimingEmail, setClaimingEmail] = useState(false);
-  const [voiceId, setVoiceId] = useState(bot.voiceId ?? "");
-  const [modelKey, setModelKey] = useState(
-    bot.modelProvider && bot.modelId ? modelOptionKey(bot.modelProvider, bot.modelId) : "",
-  );
-  const [thinkingLevel, setThinkingLevel] = useState(bot.thinkingLevel ?? "");
-  const [disabledBuiltinTools, setDisabledBuiltinTools] = useState<string[]>(
-    bot.disabledBuiltinTools ?? [],
-  );
-  // The list on screen is updated before the save returns. This stays on the
-  // last list the server accepted so a rejection can undo that preview.
-  const persistedDisabledToolsRef = useRef(disabledBuiltinTools);
-  const serverDisabledToolsRef = useRef(disabledBuiltinTools);
-  const pendingSavesRef = useRef(0);
-  useEffect(() => {
-    const next = bot.disabledBuiltinTools ?? [];
-    if (serverDisabledToolsRef.current === next) return;
-    serverDisabledToolsRef.current = next;
-    persistedDisabledToolsRef.current = next;
-    if (pendingSavesRef.current === 0) setDisabledBuiltinTools(next);
-  }, [bot.disabledBuiltinTools]);
-  // Shared with the model and voice settings, so a revisit paints at once and refreshes behind.
   const queries = useSpaceQueries();
-  const refresh = { refetchOnMount: "always" } as const;
-  const voices = useQuery({ ...queries.voice.voices.queryOptions({ input: {} }), ...refresh }).data;
-  const credentialsQuery = useQuery({ ...queries.models.credentials.queryOptions(), ...refresh });
-  const catalogQuery = useQuery({ ...queries.models.list.queryOptions(), ...refresh });
-  const meQuery = useQuery({ ...queries.me.queryOptions(), ...refresh });
-  const credentials = credentialsQuery.data ?? NO_CREDENTIALS;
-  const catalog = catalogQuery.data ?? NO_CATALOG;
-  const me = meQuery.data ?? null;
-  // A failed catalog load must not clear an existing thinkingLevel override on save.
-  const modelMetaReady =
-    credentialsQuery.data !== undefined &&
-    catalogQuery.data !== undefined &&
-    meQuery.data !== undefined;
   const [saving, setSaving] = useState(false);
-  const [savedAdvanced, setSavedAdvanced] = useState(() => JSON.stringify(advancedValues(bot)));
-  const advancedSnapshot = JSON.stringify([
-    modelKey,
-    thinkingLevel,
-    computerMode,
-    autoSpeak,
-    voiceId,
-  ]);
   const [error, setError] = useState<string | null>(null);
+  const pendingSavesRef = useRef(0);
   const saveQueueRef = useRef(Promise.resolve());
   const executeSaveRef = useRef<
     (
@@ -236,14 +137,11 @@ export function BotSettings({
         name?: string;
         description?: string;
         color?: string;
-        notifyOnFinish?: boolean;
         fleetManagement?: boolean;
         crossSpaceCommunication?: boolean;
         dailyCheckIns?: boolean;
-        disabledBuiltinTools?: string[];
-        baseDisabledBuiltinTools?: string[];
       },
-      revisions?: { color: number; notifyOnFinish: number },
+      revisions?: { color: number },
     ) => Promise<void>
   >(async () => undefined);
   // The panel can open on a cached bot. When a newer copy arrives, every field not edited since
@@ -257,51 +155,22 @@ export function BotSettings({
     savedNameRef.current = bot.name;
     if (description.trim() === savedDescriptionRef.current) setDescription(bot.description);
     savedDescriptionRef.current = bot.description ?? "";
-    const accepted = acceptedAutomatic.current;
-    const nextNotify = bot.notifyOnFinish ?? true;
-    if (color === accepted.color) setColor(bot.color);
-    if (notifyOnFinish === accepted.notifyOnFinish) setNotifyOnFinish(nextNotify);
-    acceptedAutomatic.current = {
-      color: bot.color,
-      notifyOnFinish: nextNotify,
-    };
-    const saved = JSON.parse(savedAdvanced) as unknown[];
-    const next = advancedValues(bot);
-    if (modelKey === saved[0]) setModelKey(next[0]);
-    if (thinkingLevel === saved[1]) setThinkingLevel(next[1]);
-    if (computerMode === saved[2]) setComputerMode(next[2]);
-    if (autoSpeak === saved[3]) setAutoSpeak(next[3]);
-    if (voiceId === saved[4]) setVoiceId(next[4]);
-    setSavedAdvanced(JSON.stringify(next));
+    if (color === acceptedColor.current) setColor(bot.color);
+    acceptedColor.current = bot.color;
+    if (computerMode === savedComputerModeRef.current) setComputerMode(bot.computerMode);
+    savedComputerModeRef.current = bot.computerMode;
   }, [bot]);
-
-  const {
-    selectedModel,
-    selectedModelKey,
-    choices: modelChoices,
-    thinkingLevels: thinkingOptions,
-    defaultThinkingLevel,
-  } = botModelState({
-    credentials,
-    catalog: catalog.map(localizeModelEntry),
-    me,
-    modelKey,
-    spaceDefaultLabel: t`Space default`,
-  });
 
   async function executeSave(
     patchOverrides?: {
       name?: string;
       description?: string;
       color?: string;
-      notifyOnFinish?: boolean;
       fleetManagement?: boolean;
       crossSpaceCommunication?: boolean;
       dailyCheckIns?: boolean;
-      disabledBuiltinTools?: string[];
-      baseDisabledBuiltinTools?: string[];
     },
-    revisions?: { color: number; notifyOnFinish: number },
+    revisions?: { color: number },
   ) {
     try {
       setSaving(true);
@@ -318,163 +187,69 @@ export function BotSettings({
         await onSave({ fleetManagement: patchOverrides.fleetManagement });
         return;
       }
-      const selected = selectedModel;
       const nextName = (patchOverrides?.name !== undefined ? patchOverrides.name : name).trim();
       const nextDescription = (
         patchOverrides?.description !== undefined ? patchOverrides.description : description
       ).trim();
       const nextColor = patchOverrides?.color !== undefined ? patchOverrides.color : color;
-      const nextNotify =
-        patchOverrides?.notifyOnFinish !== undefined
-          ? patchOverrides.notifyOnFinish
-          : notifyOnFinish;
 
       if (nextName) setName(nextName);
       setDescription(nextDescription);
-      const patch = {
+      await onSave({
         ...(nextName && nextName !== savedNameRef.current.trim() ? { name: nextName } : {}),
         // Keep untouched profile fields off the wire.
         ...botProfilePatch(savedDescriptionRef.current, nextDescription),
         // Unchanged color stays off the wire so a legacy named value cannot fail a name save.
-        ...(nextColor !== acceptedAutomatic.current.color ? { color: nextColor } : {}),
-        notifyOnFinish: nextNotify,
+        ...(nextColor !== acceptedColor.current ? { color: nextColor } : {}),
         computerMode,
-        autoSpeak,
-        voiceId: voiceId || null,
-        modelProvider: selected?.provider ?? null,
-        modelId: selected?.modelId ?? null,
-        ...(modelMetaReady &&
-        (thinkingOptions.length > 0 ||
-          (selected?.provider ?? null) !== bot.modelProvider ||
-          (selected?.modelId ?? null) !== bot.modelId)
-          ? {
-              thinkingLevel: thinkingOptions.length
-                ? ((thinkingLevel || null) as ThinkingLevel | null)
-                : null,
-            }
-          : {}),
-      };
-      const requestedTools = patchOverrides?.disabledBuiltinTools;
-      const baseTools = patchOverrides?.baseDisabledBuiltinTools ?? [];
-      // Preserve this edit's additions/removals against any refreshed server list.
-      // Retry if a refresh arrives while the request is in flight.
-      for (;;) {
-        const serverTools = serverDisabledToolsRef.current;
-        const nextTools =
-          requestedTools === undefined
-            ? undefined
-            : [
-                ...persistedDisabledToolsRef.current.filter(
-                  (name) => !baseTools.includes(name) || requestedTools.includes(name),
-                ),
-                ...requestedTools.filter(
-                  (name) =>
-                    !baseTools.includes(name) && !persistedDisabledToolsRef.current.includes(name),
-                ),
-              ];
-        // Unrelated saves omit the list, preserving changes from other sessions.
-        await onSave({
-          ...patch,
-          ...(nextTools !== undefined ? { disabledBuiltinTools: nextTools } : {}),
-        });
-        if (nextTools === undefined) break;
-        if (
-          serverTools !== serverDisabledToolsRef.current &&
-          !sameStringList(nextTools, serverDisabledToolsRef.current)
-        )
-          continue;
-        persistedDisabledToolsRef.current = nextTools;
-        break;
-      }
-      acceptedAutomatic.current = {
-        color: nextColor,
-        notifyOnFinish: nextNotify,
-      };
+      });
+      acceptedColor.current = nextColor;
+      savedComputerModeRef.current = computerMode;
       if (nextName) savedNameRef.current = nextName;
       savedDescriptionRef.current = nextDescription;
-      setSavedAdvanced(JSON.stringify([modelKey, thinkingLevel, computerMode, autoSpeak, voiceId]));
     } catch (err) {
-      if (
-        patchOverrides?.color !== undefined &&
-        revisions?.color === automaticRevision.current.color
-      )
-        setColor(acceptedAutomatic.current.color);
-      if (
-        patchOverrides?.notifyOnFinish !== undefined &&
-        revisions?.notifyOnFinish === automaticRevision.current.notifyOnFinish
-      )
-        setNotifyOnFinish(acceptedAutomatic.current.notifyOnFinish);
+      if (patchOverrides?.color !== undefined && revisions?.color === colorRevision.current)
+        setColor(acceptedColor.current);
       if (patchOverrides?.crossSpaceCommunication !== undefined)
         setCrossSpaceCommunication(!patchOverrides.crossSpaceCommunication);
       if (patchOverrides?.dailyCheckIns !== undefined)
         setDailyCheckIns(!patchOverrides.dailyCheckIns);
       if (patchOverrides?.fleetManagement !== undefined)
         setFleetManagement(!patchOverrides.fleetManagement);
-      // A refused model, computer or voice change goes back to what the server still holds.
-      if (!patchOverrides) {
-        const saved = JSON.parse(savedAdvanced) as ReturnType<typeof advancedValues>;
-        setModelKey(saved[0]);
-        setThinkingLevel(saved[1]);
-        setComputerMode(saved[2]);
-        setAutoSpeak(saved[3]);
-        setVoiceId(saved[4]);
-      }
+      // A refused computer change goes back to what the server still holds.
+      if (!patchOverrides) setComputerMode(savedComputerModeRef.current);
       setError(errorText(err, t`Could not save`));
     } finally {
       pendingSavesRef.current -= 1;
-      if (pendingSavesRef.current === 0) {
-        setDisabledBuiltinTools([...persistedDisabledToolsRef.current]);
-      }
       setSaving(pendingSavesRef.current > 0);
     }
   }
   executeSaveRef.current = executeSave;
 
-  function disableBuiltinTool(raw: string) {
-    const name = raw.trim();
-    if (!name) return;
-    if (!isBuiltinToolName(name)) return;
-    setError(null);
-    if (disabledBuiltinTools.includes(name)) return;
-    const next = [...disabledBuiltinTools, name];
-    setDisabledBuiltinTools(next);
-    void enqueueSave({ disabledBuiltinTools: next });
-  }
-
   function enqueueSave(patchOverrides?: {
     name?: string;
     description?: string;
     color?: string;
-    notifyOnFinish?: boolean;
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
-    disabledBuiltinTools?: string[];
   }) {
     // Serialize full-object auto-saves so an older in-flight request cannot
     // finish after a newer one and clobber fields. Always call through a ref so
     // queued work reads the latest field values, not a stale render closure.
     pendingSavesRef.current += 1;
-    if (patchOverrides?.color !== undefined) automaticRevision.current.color += 1;
-    if (patchOverrides?.notifyOnFinish !== undefined) automaticRevision.current.notifyOnFinish += 1;
-    const revisions = { ...automaticRevision.current };
-    const queuedPatch =
-      patchOverrides?.disabledBuiltinTools === undefined
-        ? patchOverrides
-        : {
-            ...patchOverrides,
-            baseDisabledBuiltinTools: [...persistedDisabledToolsRef.current],
-          };
+    if (patchOverrides?.color !== undefined) colorRevision.current += 1;
+    const revisions = { color: colorRevision.current };
     saveQueueRef.current = saveQueueRef.current
       .catch(() => undefined)
-      .then(() => executeSaveRef.current(queuedPatch, revisions));
+      .then(() => executeSaveRef.current(patchOverrides, revisions));
     return saveQueueRef.current;
   }
 
-  // The model, thinking level, computer and voice save as soon as one of them changes.
+  // The computer saves as soon as it changes, once the render holds the new value.
   useEffect(() => {
-    if (advancedSnapshot !== savedAdvanced) void enqueueSave();
-  }, [advancedSnapshot]);
+    if (computerMode !== savedComputerModeRef.current) void enqueueSave();
+  }, [computerMode]);
 
   const email = useQuery(queries.bots.emailAddress.queryOptions({ input: { botId: bot.id } })).data;
   const routineCount = routines?.routines.length ?? 0;
@@ -647,7 +422,7 @@ export function BotSettings({
               </BeuiCollapsibleIndicator>
             </CollapsibleTrigger>
           </SectionHeading>
-          {/* Stays mounted so an instructions or description draft survives folding it away. */}
+          {/* Stays mounted so a description draft survives folding it away. */}
           <CollapsibleContent id={`${ids}-settings`} keepMounted className="space-y-6 pt-2">
             <SettingsCard>
               <Link
@@ -661,29 +436,6 @@ export function BotSettings({
               </Link>
             </SettingsCard>
             <SettingsCard>
-              <ModelRow
-                ids={ids}
-                containerRef={modelRef}
-                choices={modelChoices}
-                value={selectedModelKey}
-                onModelChange={(key) => {
-                  setModelKey(key);
-                  setThinkingLevel("");
-                }}
-                thinkingOptions={thinkingOptions}
-                thinkingLevel={thinkingLevel}
-                defaultThinkingLevel={defaultThinkingLevel}
-                onThinkingLevelChange={setThinkingLevel}
-              />
-              <SwitchRow
-                id={`${ids}-notify-finish`}
-                label={<Trans>Notifications</Trans>}
-                checked={notifyOnFinish}
-                onChange={(checked) => {
-                  setNotifyOnFinish(checked);
-                  void enqueueSave({ notifyOnFinish: checked });
-                }}
-              />
               <SwitchRow
                 id={`${ids}-own-computer`}
                 label={<Trans>Own computer</Trans>}
@@ -693,22 +445,6 @@ export function BotSettings({
               />
               {/* Read only once the settings are open: listing versions reads object storage. */}
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}
-              {changed.readAloud ? (
-                <SwitchRow
-                  id={`${ids}-auto-speak`}
-                  label={<Trans>Read replies aloud</Trans>}
-                  checked={autoSpeak}
-                  onChange={setAutoSpeak}
-                />
-              ) : null}
-              {changed.readAloud && voices?.length ? (
-                <VoiceRow
-                  ids={ids}
-                  voices={voices}
-                  voiceId={voiceId}
-                  onVoiceIdChange={setVoiceId}
-                />
-              ) : null}
               {changed.dailyCheckIns ? (
                 <SwitchRow
                   id={`${ids}-daily-check-ins`}
@@ -746,7 +482,6 @@ export function BotSettings({
                 />
               ) : null}
             </SettingsCard>
-            <InstructionSettings key={bot.id} bot={bot} />
             <ErrorBoundary fallback={<SectionLoadFailed />}>
               <Suspense fallback={null}>
                 <KnowledgeSection botId={bot.id} />
@@ -758,36 +493,12 @@ export function BotSettings({
               onDescriptionChange={setDescription}
               onCommit={() => void enqueueSave()}
             />
-            {changed.tools ? (
-              <ToolsGroup
-                ids={ids}
-                disabledBuiltinTools={disabledBuiltinTools}
-                onDisable={disableBuiltinTool}
-                onEnable={(toolName) => {
-                  const next = disabledBuiltinTools.filter((entry) => entry !== toolName);
-                  setDisabledBuiltinTools(next);
-                  void enqueueSave({ disabledBuiltinTools: next });
-                }}
-              />
-            ) : null}
-            <ErrorBoundary fallback={<SectionLoadFailed />}>
-              <Suspense fallback={null}>
-                <AgentConfigPanel botId={bot.id} />
-              </Suspense>
-            </ErrorBoundary>
           </CollapsibleContent>
         </Collapsible>
         {error ? <p className="mt-2 text-body-sm text-destructive">{error}</p> : null}
       </div>
     </div>
   );
-}
-
-const NO_CREDENTIALS: never[] = [];
-const NO_CATALOG: ModelCatalogEntry[] = [];
-
-function sameStringList(left: readonly string[], right: readonly string[]) {
-  return left.length === right.length && left.every((entry, index) => entry === right[index]);
 }
 
 function InlineProfileField({

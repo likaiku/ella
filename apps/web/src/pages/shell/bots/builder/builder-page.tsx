@@ -17,7 +17,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft } from "lucide-react";
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { IconTooltip } from "../../../../components/IconTooltip";
 import { WindowChrome } from "../../../../components/WindowChrome";
 import { desktopBridge } from "../../../../lib/platform/desktop";
@@ -85,6 +85,7 @@ function PanelContent({
 export function BuilderPage() {
   const { t } = useLingui();
   const { botId = "" } = useParams();
+  const [searchParams] = useSearchParams();
   const queries = useSpaceQueries();
   const botQuery = useQuery({
     ...queries.bots.get.queryOptions({ input: { botId } }),
@@ -96,7 +97,10 @@ export function BuilderPage() {
   });
   const draft = useBuilderDraft({ botId });
   const changeLabel = useChangeLabels(botId);
-  const [active, setActive] = useState<BuilderPanelId>("instructions");
+  const requested = searchParams.get("panel");
+  const [active, setActive] = useState<BuilderPanelId>(
+    () => BUILDER_PANEL_IDS.find((panel) => panel === requested) ?? "instructions",
+  );
   const [confirmingPublish, setConfirmingPublish] = useState(false);
 
   const bot = botQuery.data;
