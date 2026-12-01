@@ -2718,6 +2718,29 @@ model MessagingIdentity {
   @@map("messaging_identities")
 }
 
+/// A web widget visitor. It has no internal user: the browser holds an opaque token, the
+/// server keeps only its hash, and the row scopes that visitor to one connection and origin.
+model ChannelVisitorSession {
+  id                     String   @id @default(cuid())
+  spaceId                String
+  connectionId           String
+  /// SHA-256 of the issued token. The token itself is never stored or logged.
+  tokenHash              String   @unique
+  /// SHA-256 of the handles the widget keeps in the browser to resume its conversation.
+  visitorHandleHash      String
+  externalConversationId String
+  /// Exact origin that requested the session; a message from another origin is refused.
+  origin                 String
+  expiresAt              DateTime
+  lastSeenAt             DateTime @default(now())
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  @@unique([connectionId, visitorHandleHash])
+  @@index([spaceId, expiresAt])
+  @@map("channel_visitor_sessions")
+}
+
 model MessagingChannel {
   id            String              @id @default(cuid())
   provider      String
