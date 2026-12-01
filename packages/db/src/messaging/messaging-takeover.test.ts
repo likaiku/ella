@@ -262,6 +262,41 @@ describe("release", () => {
   });
 });
 
+describe("permission revocation and Space isolation", () => {
+  it("refuses both takeover and release once the actor loses permission", async () => {
+    const db = fakeDb(
+      conversation({
+        takeoverStatus: "human_active",
+        takeoverUserId: "user-1",
+        takeoverStartedAt: earlier,
+        takeoverExpiresAt: later,
+      }),
+    );
+    let permitted = true;
+    const takeover = createConversationTakeover(db.prisma, {
+      permits: async () => permitted,
+      audit: db.audit,
+      now: () => NOW,
+    });
+    permitted = false;
+
+    await expect(takeover.release(actor, "conversation-1")).rejects.toMatchObject({
+      code: "CONVERSATION_FORBIDDEN",
+    });
+    await expect(takeover.takeover(actor, "conversation-1")).rejects.toMatchObject({
+      code: "CONVERSATION_FORBIDDEN",
+    });
+    expect(db.state.row.takeoverStatus).toBe("human_active");
+  });
+
+  it("treats a conversation in another Space as absent", async () => {
+    const db = fakeDb(conversation({ spaceId: "space-2" }));
+    await expect(service(db).takeover(actor, "conversation-1")).rejects.toMatchObject({
+      code: "CONVERSATION_NOT_FOUND",
+    });
+  });
+});
+
 describe("expireConversationTakeover", () => {
   it("moves a lapsed takeover to waiting_human so the bot can answer again", async () => {
     const db = fakeDb(

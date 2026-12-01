@@ -116,6 +116,66 @@ function webhookRequest(payload: unknown): Request {
   });
 }
 
+/** The real Slack adapter behind the surface: its signature check runs against raw bytes. */
+function slackSurface(signingSecret: string) {
+  const adapter = createSlackAdapter({
+    botToken: "xoxb-fake",
+    botUserId: "UBOT",
+    signingSecret,
+    // Stub HTTP transport so the real webhook/parser cannot reach Slack.
+    webClientOptions: {
+      adapter: async (config) => ({
+        data: { ok: true, user: { name: "test-user", real_name: "Test User" } },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+        request: { path: "/api/users.info" },
+      }),
+    },
+  });
+  const surface = new ChatSdkMessagingSurface([
+    {
+      provider: "slack",
+      capabilities: { direct: true, groups: true, receipt: "reaction" },
+      adapter,
+      enrichTeamRoom: enrichSlackTeamRoom,
+    },
+  ]);
+  const events: MessagingInboundEvent[] = [];
+  surface.onInbound(async (event) => {
+    events.push(event);
+  });
+  return { surface, events };
+}
+
+const slackEventBody = JSON.stringify({
+  type: "event_callback",
+  team_id: "TTEST",
+  event_id: "EvTEST",
+  authorizations: [{ user_id: "UBOT", is_bot: true }],
+  event: {
+    type: "message",
+    channel_type: "channel",
+    channel: "CTEST",
+    user: "USENDER",
+    text: "<@UBOT> ship it?",
+    ts: "1700000000.000001",
+  },
+});
+
+function slackRequest(body: string, timestamp: string, signature: string): Request {
+  return new Request("https://ella.test/api/v1/messaging/webhook/slack", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-slack-request-timestamp": timestamp,
+      "x-slack-signature": signature,
+    },
+    body,
+  });
+}
+
 describe("ChatSdkMessagingSurface inbound", () => {
   it.each([
     ["UBOT", "mention"],
@@ -202,6 +262,43 @@ describe("ChatSdkMessagingSurface inbound", () => {
       }
     },
   );
+
+  it("rejects a forged Slack signature and emits no event", async () => {
+    const { surface, events } = slackSurface("the-real-secret");
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const forged = createHmac("sha256", "another-secret")
+      .update(`v0:${timestamp}:${slackEventBody}`)
+      .digest("hex");
+    try {
+      const response = await surface.handleWebhook(
+        "slack",
+        slackRequest(slackEventBody, timestamp, `v0=${forged}`),
+      );
+      expect(response?.status).not.toBe(200);
+      expect(events).toEqual([]);
+    } finally {
+      await surface.shutdown();
+    }
+  });
+
+  it("rejects a stale Slack timestamp even when the signature matches it", async () => {
+    const secret = "the-real-secret";
+    const { surface, events } = slackSurface(secret);
+    const staleTimestamp = String(Math.floor(Date.now() / 1000) - 60 * 60);
+    const signature = createHmac("sha256", secret)
+      .update(`v0:${staleTimestamp}:${slackEventBody}`)
+      .digest("hex");
+    try {
+      const response = await surface.handleWebhook(
+        "slack",
+        slackRequest(slackEventBody, staleTimestamp, `v0=${signature}`),
+      );
+      expect(response?.status).not.toBe(200);
+      expect(events).toEqual([]);
+    } finally {
+      await surface.shutdown();
+    }
+  });
 
   it("normalizes a DM into a provider-neutral inbound message", async () => {
     const { surface, events } = createSurface();

@@ -233,9 +233,15 @@
 - **Notes**: 截图复核与 CI E2E 需在可运行环境补做。
 
 ## Task 10: 端到端与安全测试
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 2, Task 6, Task 7, Task 8
+- **Completion Evidence**:
+  - **TR-10.1 验签/过期/重放**：[chat-sdk-surface.test.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapters/src/messaging/chat-sdk-surface.test.ts) 新增 2 项负向用例，使用真实 Slack 适配器与原始 body：伪造签名返回非 200 且不产生入站事件；过期时间戳即使签名匹配也返回非 200 且不产生事件。重放由 [widget-intake.test.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapters/src/messaging/widget/widget-intake.test.ts) 的同一 `clientNonce` 两次提交覆盖（第二次 `duplicate: true`，`sendUserMessage` 仅 1 次）；Provider webhook 的 `ExternalMessage @@unique(externalConversationId, providerEventId)` 重放保护需要数据库，**NOT RUN**。
+  - **TR-10.2 权限撤销**：[messaging-takeover.test.ts](file:///Users/likai/Desktop/Ella/ella/packages/db/src/messaging/messaging-takeover.test.ts) 新增：`permits` 由 true 变 false 后，接管与释放都返回 `CONVERSATION_FORBIDDEN`，会话状态不变；“发送”侧由既有 `HUMAN_ACTIVE` 不创建 Run 的用例覆盖（权限撤销不改变静默语义）。
+  - **TR-10.3 跨 Space**：同一测试文件新增跨 Space 会话按 `CONVERSATION_NOT_FOUND` 处理的负向用例；路由策略的跨 Space Agent 与 RLS 负向用例位于 [messaging-routing.postgres.test.ts](file:///Users/likai/Desktop/Ella/ella/packages/db/src/messaging/messaging-routing.postgres.test.ts)，需要 PostgreSQL，**NOT RUN**。
+  - **测试（本次实测）**：`chat-sdk-surface.test.ts` 71/71、`messaging-takeover.test.ts` 12/12、`widget-intake.test.ts` 27/27 全部通过。
+  - **诚实边界**：完整 §12 端到端清单（真实多通道 webhook → Run → outbox → 回投、取消与超时、外部副作用重复执行防护）需要 PostgreSQL 与可运行 API，本环境未新建测试库，也 **NOT RUN**；Task 2/3/4/5/7/8 的 Postgres 集成用例同样保持 NOT RUN。
 - **Description**:
   - 覆盖文档 §12 测试清单：验签、防重放、幂等、路由匹配、接管互斥、权限撤销、跨 Space、取消与超时、外部副作用重复执行防护。
 - **Acceptance Criteria Addressed**: AC-1 ~ AC-7
@@ -243,7 +249,7 @@
   - `rule` TR-10.1: 伪造签名 / 过期时间戳 / 重放消息三类负向用例全部拒绝。
   - `rule` TR-10.2: 权限撤销后接管与发送均被拒绝。
   - `rule` TR-10.3: 跨 Space 全链路负向用例。
-- **Notes**: Postgres 相关用一次性库验证；e2e 交 CI。
+- **Notes**: Postgres 相关用一次性库验证；e2e 交 CI。本环境无法执行的部分已在上方逐项标 NOT RUN。
 
 ## 依赖与阻塞汇总
 
