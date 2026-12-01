@@ -118,9 +118,13 @@ const heldRef: Record<
     (await secretTablesHold(prisma, ref)) ? ref : null,
   // Written before its record was known, so a record of any kind may hold it.
   store_write: async (prisma, _recordId, ref) => ((await anyRecordHolds(prisma, ref)) ? ref : null),
-  messaging_installation: async (prisma, id) =>
-    (await prisma.messagingInstallation.findUnique({ where: { id }, select: { ciphertext: true } }))
-      ?.ciphertext,
+  messaging_installation: async (prisma, id) => {
+    const row = await prisma.messagingInstallation.findUnique({
+      where: { id },
+      select: { connectionRef: true, ciphertext: true },
+    });
+    return row?.connectionRef ?? row?.ciphertext;
+  },
   deployment_computer_provider: async (prisma) =>
     (
       await prisma.deploymentSettings.findUnique({

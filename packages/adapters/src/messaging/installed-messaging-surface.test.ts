@@ -66,6 +66,10 @@ function fixture(fallback?: MessagingSurface) {
   const receipts = vi.fn(
     async (_credential: string, _threadId: string, _handle: string) => undefined,
   );
+  const probes = vi.fn(async (_credential: string) => ({
+    status: "healthy" as const,
+    checkedAt: new Date("2026-12-02T00:00:00.000Z"),
+  }));
   const surfaces = vi.fn((credential: string) => {
     let sink: ((event: MessagingInboundEvent) => Promise<void>) | undefined;
     return {
@@ -86,6 +90,7 @@ function fixture(fallback?: MessagingSurface) {
         return new Response(null, { status: 200 });
       },
       sendToThread: (request) => sends(credential, request),
+      verifyConnection: () => probes(credential),
       acknowledge: (threadId, handle) => receipts(credential, threadId, handle),
       openDirectThread: async (_provider, address) => `slack:D-${address}`,
       fetchThreadHistory: async () => [inbound],
@@ -111,6 +116,7 @@ function fixture(fallback?: MessagingSurface) {
     surfaces,
     sends,
     receipts,
+    probes,
   };
 }
 const webhook = (team = "Ta") =>
@@ -244,6 +250,25 @@ describe("installed messaging isolation", () => {
         context,
       ),
     ).toMatchObject([{ from: "Ta:U1", handle: "Ta:1.001", workspaceId: "Ta" }]);
+  });
+
+  it("probes a connection directly without inventing a messaging thread", async () => {
+    const f = fixture();
+    const health = await f.messaging.verifyConnection?.("slack", context, "a");
+    expect(health?.status).toBe("healthy");
+    expect(f.store.getById).toHaveBeenCalledWith("a");
+    expect(f.probes).toHaveBeenCalledWith("token-a");
+    expect(f.sends).not.toHaveBeenCalled();
+  });
+
+  it("refuses to probe an installation in another space", async () => {
+    const f = fixture();
+    expect(f.messaging.verifyConnection).toBeTypeOf("function");
+    await expect(f.messaging.verifyConnection!("slack", context, "b")).rejects.toMatchObject({
+      message: "Messaging workspace unavailable",
+      permanent: true,
+    });
+    expect(f.probes).not.toHaveBeenCalled();
   });
 });
 

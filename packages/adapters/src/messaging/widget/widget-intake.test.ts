@@ -23,6 +23,7 @@ const installation = {
   spaceId: "space-1",
   userId: "owner-1",
   botId: "bot-1",
+  status: "active",
   widgetOrigins: [ORIGIN],
   bot: { name: "Support", archivedAt: null },
 };
@@ -205,6 +206,28 @@ describe("widget intake", () => {
     await expect(
       widget.issueSession({ connectionId: "connection-1", origin: ORIGIN }),
     ).rejects.toMatchObject({ reason: "not_found" });
+  });
+
+  it("refuses visitor sessions for a disabled connection", async () => {
+    const { prisma, state } = fakePrisma({
+      installation: { ...installation, status: "disabled" },
+    });
+    const { widget } = intake(prisma);
+    await expect(
+      widget.issueSession({ connectionId: "connection-1", origin: ORIGIN }),
+    ).rejects.toMatchObject({ reason: "not_found" });
+    expect(state.created).toEqual([]);
+  });
+
+  it("does not advertise a disabled connection to embed or cross-origin callers", async () => {
+    const { prisma } = fakePrisma({
+      installation: { ...installation, status: "disabled" },
+    });
+    const { widget } = intake(prisma);
+    await expect(
+      widget.allowsOrigin({ connectionId: "connection-1", origin: ORIGIN }),
+    ).resolves.toBe(false);
+    await expect(widget.frameAncestors("connection-1")).resolves.toBeNull();
   });
 
   it("stores only digests of the token and the visitor handle", async () => {

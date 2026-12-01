@@ -3,6 +3,7 @@ import { createMemoryState } from "@chat-adapter/state-memory";
 import type {
   AdapterContext,
   AdapterDescriptor,
+  ConnectionHealth,
   MessagingCapabilities,
   MessagingInboundAttachment,
   MessagingInboundEvent,
@@ -15,7 +16,7 @@ import type {
   MessagingSendResult,
   MessagingSurface,
 } from "@ella/adapter-kit";
-import { channelMessageTypeFor } from "@ella/adapter-kit";
+import { channelMessageTypeFor, unknownConnectionHealth } from "@ella/adapter-kit";
 import { trimEndChars } from "@ella/contracts";
 import { deadlineSignal, MAX_RETRY_AFTER_MS, withAbort } from "@ella/core";
 import { bestEffort, getLogger } from "@ella/logging";
@@ -96,6 +97,8 @@ export interface MessagingPlatform {
   address?: string;
   /** Refresh an authenticated public destination without starting an inbound receiver. */
   resolveAddress?: (signal?: AbortSignal) => Promise<string | undefined>;
+  /** Check this mount's credential without sending a message or opening a thread. */
+  verifyConnection?: (context: AdapterContext) => Promise<ConnectionHealth>;
   /** Deterministic 1:1 thread id for platforms without openDM (sendblue). */
   directThreadId?: (address: string) => string;
   /** Delivery-status events the Chat SDK drops (sendblue is_outbound posts, WhatsApp statuses). */
@@ -287,6 +290,17 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       }),
     );
     return messagingAddresses(platforms);
+  }
+
+  async verifyConnection(provider: string, context: AdapterContext): Promise<ConnectionHealth> {
+    const verify = this.byProvider.get(provider)?.platform.verifyConnection;
+    if (!verify) return unknownConnectionHealth("unsupported");
+    try {
+      return await verify(context);
+    } catch {
+      // Provider errors can quote credential-bearing request URLs.
+      return { status: "unhealthy", reason: "probe_failed", checkedAt: new Date() };
+    }
   }
 
   onInbound(sink: (event: MessagingInboundEvent) => Promise<void>): void {

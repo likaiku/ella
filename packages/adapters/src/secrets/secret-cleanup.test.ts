@@ -232,7 +232,10 @@ describe("secret cleanup", () => {
       await retrySecretCleanup(inUse.deps, { kind, recordId, ref: REF });
       expect(inUse.prisma[table].findUnique).toHaveBeenCalledWith({
         where,
-        select: { [column]: true },
+        select:
+          kind === "messaging_installation"
+            ? { connectionRef: true, ciphertext: true }
+            : { [column]: true },
       });
       expect(inUse.secrets.delete).not.toHaveBeenCalled();
       await finishSecretCleanup(inUse.deps, { kind, recordId, ref: REF });
@@ -248,6 +251,28 @@ describe("secret cleanup", () => {
       }
     },
   );
+
+  it("uses a messaging connection's opaque reference before its legacy sealed column", async () => {
+    const f = fixture();
+    f.prisma.messagingInstallation.findUnique.mockResolvedValue({
+      connectionRef: REF,
+      ciphertext: "legacy-sealed-value",
+    });
+    await retrySecretCleanup(f.deps, {
+      kind: "messaging_installation",
+      recordId: "install-a",
+      ref: REF,
+    });
+    expect(f.prisma.messagingInstallation.findUnique).toHaveBeenCalledWith({
+      where: { id: "install-a" },
+      select: { connectionRef: true, ciphertext: true },
+    });
+    expect(f.secrets.delete).not.toHaveBeenCalled();
+  });
+
+  it("registers the messaging connection reference for write-ahead cleanup", () => {
+    expect(holderColumns.checked).toContain("messaging_installations.connectionRef");
+  });
 
   it.each(SECRET_TABLES)(
     "spares a reference a %s row holds, whichever row dropped it",

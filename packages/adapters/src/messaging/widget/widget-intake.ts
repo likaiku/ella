@@ -142,6 +142,7 @@ type WidgetInstallation = {
   spaceId: string;
   userId: string;
   botId: string;
+  status: string;
   widgetOrigins: string[];
   bot: { name: string; archivedAt: Date | null };
 };
@@ -153,6 +154,7 @@ const INSTALLATION_SELECT = {
   spaceId: true,
   userId: true,
   botId: true,
+  status: true,
   widgetOrigins: true,
   bot: { select: { name: true, archivedAt: true } },
 } as const;
@@ -213,7 +215,12 @@ async function loadInstallation(
     where: { id: connectionId },
     select: INSTALLATION_SELECT,
   });
-  if (!row || row.provider !== WIDGET_CONNECTION_PROVIDER || row.bot.archivedAt)
+  if (
+    !row ||
+    row.provider !== WIDGET_CONNECTION_PROVIDER ||
+    row.status !== "active" ||
+    row.bot.archivedAt
+  )
     throw new WidgetRefusedError("not_found");
   const member = await prisma.spaceMember.findFirst({
     where: { spaceId: row.spaceId, userId: row.userId },
@@ -567,9 +574,9 @@ async function allowsOrigin(
 ): Promise<boolean> {
   const row = await prisma.messagingInstallation.findUnique({
     where: { id: input.connectionId },
-    select: { provider: true, widgetOrigins: true },
+    select: { provider: true, status: true, widgetOrigins: true },
   });
-  if (!row || row.provider !== WIDGET_CONNECTION_PROVIDER) return false;
+  if (!row || row.provider !== WIDGET_CONNECTION_PROVIDER || row.status !== "active") return false;
   return originAllowed(input.origin, row.widgetOrigins);
 }
 
@@ -580,9 +587,9 @@ async function frameAncestors(
 ): Promise<string[] | null> {
   const row = await prisma.messagingInstallation.findUnique({
     where: { id: connectionId },
-    select: { provider: true, widgetOrigins: true },
+    select: { provider: true, status: true, widgetOrigins: true },
   });
-  if (!row || row.provider !== WIDGET_CONNECTION_PROVIDER) return null;
+  if (!row || row.provider !== WIDGET_CONNECTION_PROVIDER || row.status !== "active") return null;
   return row.widgetOrigins;
 }
 

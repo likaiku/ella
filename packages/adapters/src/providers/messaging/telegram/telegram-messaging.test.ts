@@ -70,6 +70,31 @@ afterEach(() => {
 });
 
 describe("Telegram authenticated linking destination", () => {
+  it("checks the configured credential with a real getMe probe", async () => {
+    const { surface } = createSurface();
+    const health = await surface.verifyConnection?.("telegram", context);
+    expect(health?.status).toBe("healthy");
+    expect(health?.reason).toBeUndefined();
+    await surface.shutdown();
+  });
+
+  it("turns a failed credential probe into a safe reason code", async () => {
+    const { surface } = createSurface();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("request to bot test-token failed");
+      }),
+    );
+    const health = await surface.verifyConnection?.("telegram", context);
+    expect(health).toMatchObject({ status: "unhealthy", reason: "probe_failed" });
+    expect(JSON.stringify(health)).not.toContain("test-token");
+    // A failed lookup is remembered briefly; a second check must not read that as healthy.
+    const cached = await surface.verifyConnection?.("telegram", context);
+    expect(cached).toMatchObject({ status: "unhealthy", reason: "probe_failed" });
+    await surface.shutdown();
+  });
+
   it("publishes the token-authenticated identity rather than a configured username", async () => {
     vi.stubEnv("TELEGRAM_BOT_USERNAME", "another_valid_bot");
     const { surface } = createSurface();

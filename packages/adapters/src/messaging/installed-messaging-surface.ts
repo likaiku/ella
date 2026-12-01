@@ -8,6 +8,7 @@ import type {
   MessagingSendRequest,
   MessagingSurface,
 } from "@ella/adapter-kit";
+import { unknownConnectionHealth } from "@ella/adapter-kit";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import { MessagingSendError, messagingAddresses } from "./chat-sdk-surface.js";
 
@@ -114,6 +115,23 @@ export class InstalledMessagingSurface implements MessagingSurface {
     }
     return this.withSurface(scoped.installation, (surface) =>
       surface.sendToThread({ ...request, threadId: scoped.threadId }, context),
+    );
+  }
+
+  async verifyConnection(provider: string, context: AdapterContext, connectionId?: string) {
+    if (provider !== this.provider.provider) {
+      return (
+        (await this.fallback?.verifyConnection?.(provider, context, connectionId)) ??
+        unknownConnectionHealth("unsupported")
+      );
+    }
+    if (!connectionId) return unknownConnectionHealth("connection_required");
+    const installation = await this.store.getById(connectionId);
+    this.authorize(installation, context);
+    return this.withSurface(installation!, async (surface) =>
+      surface.verifyConnection
+        ? surface.verifyConnection(provider, context, connectionId)
+        : unknownConnectionHealth("unsupported"),
     );
   }
 

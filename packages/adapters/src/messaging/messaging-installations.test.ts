@@ -3,9 +3,17 @@ import { MessagingInstallRefusedError } from "@ella/adapter-kit";
 import type { Actor } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import { IsolationError } from "@ella/db";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { fakeCleanupJobs } from "../secrets/secret-cleanup.test-support.js";
 import { MessagingInstallations } from "./messaging-installations.js";
+
+const audit = vi.hoisted(() => ({ record: vi.fn(async () => "recorded" as const) }));
+vi.mock("@ella/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ella/db")>()),
+  recordAuditEvent: audit.record,
+}));
+
+beforeEach(() => audit.record.mockClear());
 
 const actor: Actor = {
   spaceId: "space-a",
@@ -44,15 +52,24 @@ function fixture(remote = true) {
     messagingInstallation: {
       findUnique: vi.fn(async () => installation),
       create: vi.fn(async ({ data }) => {
-        installation = data;
-        return data;
+        installation = {
+          status: "active",
+          connectionRef: null,
+          healthStatus: "unknown",
+          healthCheckedAt: null,
+          ...data,
+        };
+        return installation;
       }),
       updateMany: vi.fn(async ({ data }) => {
         Object.assign(installation!, data);
         return { count: 1 };
       }),
       findFirst: vi.fn(async ({ where }) =>
-        installation?.id === where.id && installation?.userId === where.userId
+        installation?.id === where.id &&
+        installation?.userId === where.userId &&
+        (!where.spaceId || installation?.spaceId === where.spaceId) &&
+        (!where.provider || installation?.provider === where.provider)
           ? installation
           : null,
       ),
@@ -80,7 +97,11 @@ function fixture(remote = true) {
     })),
   } as unknown as MessagingInstallProvider;
   const secrets = {
-    put: vi.fn(async () => ({ ciphertext: "sealed-token" })),
+    put: vi.fn(async () => ({
+      id: "secret-entry",
+      ref: "sealed-token",
+      ciphertext: "sealed-token",
+    })),
     load: vi.fn(async () => "fake-token"),
     delete: vi.fn(async () => undefined),
     isRemote: () => remote,
@@ -108,7 +129,15 @@ function fixture(remote = true) {
     },
     getSession: () => session,
     setInstallation: (value: typeof installation) => {
-      installation = value;
+      installation = value
+        ? {
+            status: "active",
+            connectionRef: null,
+            healthStatus: "unknown",
+            healthCheckedAt: null,
+            ...value,
+          }
+        : null;
     },
     getInstallation: () => installation,
   };
@@ -391,6 +420,234 @@ it("copies no sealed credential into a job when the store keeps it in the row", 
   expect(f.secrets.delete).toHaveBeenCalledWith("new-ref", id);
   expect(f.cleanup.jobs.enqueue).not.toHaveBeenCalled();
   expect(f.cleanup.jobs.enqueueIn).not.toHaveBeenCalled();
+});
+
+it("stores and uses the opaque connection reference without exposing credential material", async () => {
+  const f = fixture();
+  vi.mocked(f.secrets.put).mockResolvedValueOnce({
+    id: "entry-1",
+    ref: "remote-entry-ref",
+    ciphertext: "sealed-token",
+  });
+  await f.manager.complete(actor, await begin(f), "code");
+  const id = f.getInstallation()!.id as string;
+  expect(f.getInstallation()).toMatchObject({
+    connectionRef: "remote-entry-ref",
+    ciphertext: "sealed-token",
+  });
+  expect((await f.manager.getById(id))?.credential).toBe("fake-token");
+  expect(f.secrets.load).toHaveBeenCalledWith("remote-entry-ref", id);
+  await f.manager.remove(actor, id);
+  expect(f.secrets.delete).toHaveBeenCalledWith("remote-entry-ref", stored(id));
+  expect(audit.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "messaging.installation.connected",
+      target: { type: "messaging_installation", id },
+    }),
+  );
+  expect(JSON.stringify(audit.record.mock.calls)).not.toContain("fake-token");
+  expect(JSON.stringify(audit.record.mock.calls)).not.toContain("remote-entry-ref");
+  expect(JSON.stringify(audit.record.mock.calls)).not.toContain("sealed-token");
+});
+
+it("lists status and health without returning either stored credential field", async () => {
+  const f = fixture();
+  const checkedAt = new Date("2026-12-02T01:02:03.000Z");
+  f.prisma.messagingInstallation.findMany.mockResolvedValueOnce([
+    {
+      id: "installation-a",
+      provider: "slack",
+      workspaceName: "Workspace",
+      botId: "bot-a",
+      bot: { name: "Bot" },
+      status: "disabled",
+      healthStatus: "unhealthy",
+      healthCheckedAt: checkedAt,
+      connectionRef: "remote-entry-ref",
+      ciphertext: "sealed-token",
+    },
+  ] as never);
+  expect(await f.manager.list(actor)).toEqual([
+    {
+      id: "installation-a",
+      provider: "slack",
+      workspaceName: "Workspace",
+      botId: "bot-a",
+      botName: "Bot",
+      status: "disabled",
+      healthStatus: "unhealthy",
+      healthCheckedAt: checkedAt.toISOString(),
+    },
+  ]);
+});
+
+it("disables and re-enables only the owner's connection in the current space", async () => {
+  const f = fixture();
+  f.setInstallation({
+    id: "installation-a",
+    provider: "slack",
+    workspaceId: "T1",
+    workspaceName: "Workspace",
+    spaceId: "space-a",
+    userId: "user-a",
+    botId: "bot-a",
+    bot: { name: "Bot" },
+    ciphertext: "sealed-token",
+    healthStatus: "healthy",
+    healthCheckedAt: new Date("2026-12-02T00:00:00.000Z"),
+  });
+  const disabled = await f.manager.setStatus(actor, "installation-a", "disabled");
+  expect(disabled).toMatchObject({ status: "disabled", healthStatus: "unknown" });
+  expect(await f.manager.isActive("installation-a")).toBe(false);
+  expect(await f.manager.getById("installation-a")).toBeNull();
+  expect(audit.record).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      action: "messaging.installation.status_changed",
+      metadata: { provider: "slack", status: "disabled" },
+    }),
+  );
+
+  expect((await f.manager.setStatus(actor, "installation-a", "active")).status).toBe("active");
+  expect(await f.manager.isActive("installation-a")).toBe(true);
+});
+
+it("rejects cross-space and cross-user status and health operations", async () => {
+  const f = fixture();
+  f.setInstallation({
+    id: "installation-a",
+    provider: "slack",
+    workspaceId: "T1",
+    workspaceName: "Workspace",
+    spaceId: "space-a",
+    userId: "user-a",
+    botId: "bot-a",
+    bot: { name: "Bot" },
+    ciphertext: "sealed-token",
+  });
+  const probe = vi.fn();
+  for (const other of [
+    { ...actor, spaceId: "space-b" },
+    { ...actor, userId: "user-b" },
+  ]) {
+    await expect(f.manager.setStatus(other, "installation-a", "disabled")).rejects.toBeInstanceOf(
+      IsolationError,
+    );
+    await expect(
+      f.manager.checkHealth(other, "installation-a", async () => probe()),
+    ).rejects.toBeInstanceOf(IsolationError);
+  }
+  expect(probe).not.toHaveBeenCalled();
+  expect(f.prisma.messagingInstallation.updateMany).not.toHaveBeenCalled();
+  expect(audit.record).not.toHaveBeenCalled();
+});
+
+it("persists a successful health probe and audits only its safe result", async () => {
+  const f = fixture();
+  f.setInstallation({
+    id: "installation-a",
+    provider: "slack",
+    workspaceId: "T1",
+    workspaceName: "Workspace",
+    spaceId: "space-a",
+    userId: "user-a",
+    botId: "bot-a",
+    bot: { name: "Bot" },
+    ciphertext: "sealed-token",
+    connectionRef: "remote-entry-ref",
+  });
+  const checkedAt = new Date("2026-12-02T02:00:00.000Z");
+  const result = await f.manager.checkHealth(actor, "installation-a", async (context) => {
+    expect(context).toMatchObject({ spaceId: "space-a", userId: "user-a", botId: "bot-a" });
+    expect(context.operationId).not.toContain("installation-a");
+    return { status: "healthy", checkedAt };
+  });
+  expect(result).toEqual({
+    healthStatus: "healthy",
+    healthReason: null,
+    healthCheckedAt: checkedAt.toISOString(),
+  });
+  expect(f.getInstallation()).toMatchObject({
+    healthStatus: "healthy",
+    healthCheckedAt: checkedAt,
+  });
+  expect(audit.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "messaging.installation.health_checked",
+      metadata: { provider: "slack", healthStatus: "healthy" },
+    }),
+  );
+  expect(JSON.stringify(audit.record.mock.calls)).not.toContain("remote-entry-ref");
+  expect(JSON.stringify(audit.record.mock.calls)).not.toContain("sealed-token");
+});
+
+it("turns only probe failures into a safe unhealthy result", async () => {
+  const f = fixture();
+  f.setInstallation({
+    id: "installation-a",
+    provider: "slack",
+    workspaceId: "T1",
+    workspaceName: "Workspace",
+    spaceId: "space-a",
+    userId: "user-a",
+    botId: "bot-a",
+    bot: { name: "Bot" },
+    ciphertext: "sealed-token",
+  });
+  const result = await f.manager.checkHealth(actor, "installation-a", async () => {
+    throw new Error("provider rejected fake-token");
+  });
+  expect(result).toMatchObject({ healthStatus: "unhealthy", healthReason: "probe_failed" });
+  expect(JSON.stringify(result)).not.toContain("fake-token");
+  expect(f.getInstallation()?.healthStatus).toBe("unhealthy");
+  expect(audit.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      metadata: { provider: "slack", healthStatus: "unhealthy", reason: "probe_failed" },
+    }),
+  );
+});
+
+it("reports a disabled connection as unknown without probing it", async () => {
+  const f = fixture();
+  f.setInstallation({
+    id: "installation-a",
+    provider: "slack",
+    workspaceId: "T1",
+    workspaceName: "Workspace",
+    spaceId: "space-a",
+    userId: "user-a",
+    botId: "bot-a",
+    bot: { name: "Bot" },
+    status: "disabled",
+    ciphertext: "sealed-token",
+  });
+  const probe = vi.fn();
+  const result = await f.manager.checkHealth(actor, "installation-a", async () => probe());
+  expect(result).toMatchObject({ healthStatus: "unknown", healthReason: "disabled" });
+  expect(probe).not.toHaveBeenCalled();
+});
+
+it("propagates a health persistence failure instead of reporting an unhealthy connection", async () => {
+  const f = fixture();
+  f.setInstallation({
+    id: "installation-a",
+    provider: "slack",
+    workspaceId: "T1",
+    workspaceName: "Workspace",
+    spaceId: "space-a",
+    userId: "user-a",
+    botId: "bot-a",
+    bot: { name: "Bot" },
+    ciphertext: "sealed-token",
+  });
+  const outage = new Error("database unavailable");
+  f.prisma.messagingInstallation.updateMany.mockRejectedValueOnce(outage);
+  await expect(
+    f.manager.checkHealth(actor, "installation-a", async () => ({
+      status: "healthy" as const,
+      checkedAt: new Date(),
+    })),
+  ).rejects.toBe(outage);
+  expect(audit.record).not.toHaveBeenCalled();
 });
 
 function credential(installationId: string, ref: string) {

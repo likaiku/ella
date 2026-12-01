@@ -279,6 +279,22 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
       }),
     ).toBe(1);
   });
+  it("refuses cross-tenant connection management and stops disabled installations", async () => {
+    const row = (await runAsTenant(actors[0]!, () => manager.list(actors[0]!)))[0]!;
+    const probe = vi.fn();
+    await expect(manager.setStatus(actors[1]!, row.id, "disabled")).rejects.toThrow("not found");
+    await expect(manager.checkHealth(actors[1]!, row.id, async () => probe())).rejects.toThrow(
+      "not found",
+    );
+    expect(probe).not.toHaveBeenCalled();
+
+    expect((await manager.setStatus(actors[0]!, row.id, "disabled")).status).toBe("disabled");
+    expect(await manager.isActive(row.id)).toBe(false);
+    expect(await manager.getById(row.id)).toBeNull();
+    expect((await manager.setStatus(actors[0]!, row.id, "active")).status).toBe("active");
+    expect(await manager.isActive(row.id)).toBe(true);
+  });
+
   it("stops credentials and reconciliation availability when the owner loses membership", async () => {
     const installation = await manager.get("slack", "T-TEST");
     expect(installation).not.toBeNull();

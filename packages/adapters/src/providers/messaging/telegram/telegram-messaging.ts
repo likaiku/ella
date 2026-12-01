@@ -128,6 +128,14 @@ function telegramPlatform(
       return adapter.verifiedLinkAddress;
     },
     resolveAddress: (signal) => adapter.resolveLinkAddress(signal),
+    verifyConnection: async (context) => {
+      // A lookup that just failed is remembered for a while and answers undefined without
+      // throwing, so only an address it actually verified proves the credential works.
+      const address = await adapter.resolveLinkAddress(context.signal);
+      return address
+        ? { status: "healthy", checkedAt: new Date() }
+        : { status: "unhealthy", reason: "probe_failed", checkedAt: new Date() };
+    },
     capabilities: { direct: true, groups: options.groups, receipt: null, files: true },
     ...withTelegramRedelivery(adapter),
     ...telegramGroupHooks(adapter),

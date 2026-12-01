@@ -1,14 +1,27 @@
 import { randomBytes } from "node:crypto";
 import type {
+  AdapterContext,
+  ConnectionHealth,
   MessagingInstallation,
   MessagingInstallationStore,
   MessagingInstallProvider,
   SecretStore,
 } from "@ella/adapter-kit";
-import { MessagingInstallRefusedError } from "@ella/adapter-kit";
-import type { Actor, MessagingInstallationSummary } from "@ella/contracts";
+import { MessagingInstallRefusedError, unknownConnectionHealth } from "@ella/adapter-kit";
+import type {
+  Actor,
+  MessagingInstallationHealth,
+  MessagingInstallationSummary,
+} from "@ella/contracts";
+import { deadlineSignal } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
-import { IsolationError, isUniqueViolation, runAsSystem } from "@ella/db";
+import {
+  IsolationError,
+  isDatabaseUnavailable,
+  isUniqueViolation,
+  recordAuditEvent,
+  runAsSystem,
+} from "@ella/db";
 import { credentialDigest } from "../secrets/credential-digest.js";
 import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup.js";
 import {
@@ -121,6 +134,8 @@ export class MessagingInstallations implements MessagingInstallationStore {
         ? installationSenderAddress(external.workspaceId, external.ownerId)
         : null;
       const previousCiphertext = existing?.ciphertext;
+      const previousConnectionRef = existing?.connectionRef;
+      const previousRef = previousConnectionRef ?? previousCiphertext;
       const sealed = await this.secrets.put(
         external.credential,
         {
@@ -133,9 +148,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
         { recordId: id },
       );
       const replaced =
-        previousCiphertext && previousCiphertext !== sealed.ciphertext
-          ? credential(id, previousCiphertext)
-          : undefined;
+        previousRef && previousRef !== sealed.ref ? credential(id, previousRef) : undefined;
       try {
         if (existing) {
           await this.prisma.$transaction(async (tx) => {
@@ -147,16 +160,21 @@ export class MessagingInstallations implements MessagingInstallationStore {
                 userId: session.userId,
                 botId: session.botId,
                 ciphertext: previousCiphertext,
+                connectionRef: previousConnectionRef,
               },
               data: {
                 ciphertext: sealed.ciphertext,
+                connectionRef: sealed.ref,
                 workspaceName: external.workspaceName,
                 ownerAddress,
+                status: "active",
+                healthStatus: "unknown",
+                healthCheckedAt: null,
               },
             });
             if (updated.count !== 1)
               throw new MessagingInstallRefusedError("Workspace connection changed; try again");
-            await savedSecretIn(this.cleanup, tx, sealed.ciphertext);
+            await savedSecretIn(this.cleanup, tx, sealed.ref);
             if (replaced) await recordSecretCleanup(this.cleanup, tx, replaced);
           });
         } else {
@@ -172,22 +190,30 @@ export class MessagingInstallations implements MessagingInstallationStore {
                 userId: session.userId,
                 botId: session.botId,
                 ciphertext: sealed.ciphertext,
+                connectionRef: sealed.ref,
                 ownerAddress,
               },
             });
-            await savedSecretIn(this.cleanup, tx, sealed.ciphertext);
+            await savedSecretIn(this.cleanup, tx, sealed.ref);
           });
         }
       } catch (error) {
         // A transport error may happen after a committed write; the cleanup spares a credential
         // the installation holds after all.
-        await cleanUpUnsavedSecret(this.cleanup, credential(id, sealed.ciphertext));
+        await cleanUpUnsavedSecret(this.cleanup, credential(id, sealed.ref));
         // Another space installed the same workspace first.
         if (!existing && isUniqueViolation(error))
           throw new MessagingInstallRefusedError("Workspace is already connected");
         throw error;
       }
       if (replaced) await finishSecretCleanup(this.cleanup, replaced);
+      await recordAuditEvent({
+        action: "messaging.installation.connected",
+        actor: { type: "user", id: actor.userId },
+        spaceId: session.spaceId,
+        target: { type: "messaging_installation", id },
+        metadata: { provider: session.provider, status: "active" },
+      });
     });
   }
 
@@ -206,11 +232,144 @@ export class MessagingInstallations implements MessagingInstallationStore {
           workspaceName: true,
           botId: true,
           bot: { select: { name: true } },
+          status: true,
+          healthStatus: true,
+          healthCheckedAt: true,
         },
         orderBy: { createdAt: "asc" },
       }),
     );
-    return rows.map(({ bot, ...row }) => ({ ...row, botName: bot.name }));
+    return rows.map(summary);
+  }
+
+  async setStatus(
+    actor: Actor,
+    id: string,
+    status: MessagingInstallationSummary["status"],
+  ): Promise<MessagingInstallationSummary> {
+    return runAsSystem("change a messaging connection's status", async () => {
+      const installation = await this.owned(actor, id);
+      if (!installation) throw new IsolationError("Messaging connection not found");
+      const updated = await this.prisma.messagingInstallation.updateMany({
+        where: {
+          id,
+          provider: installation.provider,
+          spaceId: installation.spaceId,
+          userId: installation.userId,
+          status: installation.status,
+          connectionRef: installation.connectionRef,
+          ciphertext: installation.ciphertext,
+        },
+        // Enabling later needs a new observation; an old credential's health is not evidence.
+        data: { status, healthStatus: "unknown", healthCheckedAt: null },
+      });
+      if (updated.count !== 1) throw new IsolationError("Messaging connection not found");
+      await recordAuditEvent({
+        action: "messaging.installation.status_changed",
+        actor: { type: "user", id: actor.userId },
+        spaceId: installation.spaceId,
+        target: { type: "messaging_installation", id },
+        metadata: { provider: installation.provider, status },
+      });
+      return summary({
+        ...installation,
+        status,
+        healthStatus: "unknown",
+        healthCheckedAt: null,
+      });
+    });
+  }
+
+  async checkHealth(
+    actor: Actor,
+    id: string,
+    probe: (context: AdapterContext) => Promise<ConnectionHealth>,
+    signal?: AbortSignal,
+  ): Promise<MessagingInstallationHealth> {
+    return runAsSystem("check a messaging connection's health", async () => {
+      const installation = await this.owned(actor, id);
+      if (!installation) throw new IsolationError("Messaging connection not found");
+      let health: ConnectionHealth;
+      if (installation.status === "disabled") {
+        health = unknownConnectionHealth("disabled");
+      } else {
+        try {
+          health = await probe({
+            operationId: "messaging.connection.health",
+            traceId: "messaging.connection.health",
+            spaceId: installation.spaceId,
+            userId: installation.userId,
+            botId: installation.botId,
+            signal: deadlineSignal(10_000, signal),
+          });
+        } catch (error) {
+          // A store lookup inside the probe is an infrastructure failure, not a health verdict.
+          if (isDatabaseUnavailable(error)) throw error;
+          health = {
+            status: "unhealthy",
+            reason: "probe_failed",
+            checkedAt: new Date(),
+          };
+        }
+      }
+      const healthReason = safeHealthReason(health);
+      const updated = await this.prisma.messagingInstallation.updateMany({
+        where: {
+          id,
+          provider: installation.provider,
+          spaceId: installation.spaceId,
+          userId: installation.userId,
+          status: installation.status,
+          connectionRef: installation.connectionRef,
+          ciphertext: installation.ciphertext,
+        },
+        data: { healthStatus: health.status, healthCheckedAt: health.checkedAt },
+      });
+      if (updated.count !== 1) throw new IsolationError("Messaging connection not found");
+      await recordAuditEvent({
+        action: "messaging.installation.health_checked",
+        actor: { type: "user", id: actor.userId },
+        spaceId: installation.spaceId,
+        target: { type: "messaging_installation", id },
+        outcome: health.status === "unhealthy" ? "failure" : "success",
+        metadata: {
+          provider: installation.provider,
+          healthStatus: health.status,
+          ...(healthReason ? { reason: healthReason } : {}),
+        },
+      });
+      return {
+        healthStatus: health.status,
+        healthReason,
+        healthCheckedAt: health.checkedAt.toISOString(),
+      };
+    });
+  }
+
+  private owned(actor: Actor, id: string) {
+    return this.prisma.messagingInstallation.findFirst({
+      where: {
+        id,
+        provider: this.provider.provider,
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        space: { memberships: { some: { userId: actor.userId } } },
+      },
+      select: {
+        id: true,
+        provider: true,
+        workspaceName: true,
+        spaceId: true,
+        userId: true,
+        botId: true,
+        bot: { select: { name: true } },
+        status: true,
+        connectionRef: true,
+        ciphertext: true,
+        healthStatus: true,
+        healthCheckedAt: true,
+      },
+    });
   }
 
   /** A teammate's workspace in this space accepts the user's DM link; their own rows link directly. */
@@ -237,7 +396,16 @@ export class MessagingInstallations implements MessagingInstallationStore {
       const installation = await this.prisma.messagingInstallation.findFirst({
         where: { id, userId: actor.userId },
       });
-      if (installation) await this.removeOwned(installation);
+      if (installation) {
+        await this.removeOwned(installation);
+        await recordAuditEvent({
+          action: "messaging.installation.disconnected",
+          actor: { type: "user", id: actor.userId },
+          spaceId: installation.spaceId,
+          target: { type: "messaging_installation", id },
+          metadata: { provider: installation.provider },
+        });
+      }
     });
   }
 
@@ -253,7 +421,11 @@ export class MessagingInstallations implements MessagingInstallationStore {
   async targets(): Promise<Array<{ id: string; botId: string; workspaceId: string }>> {
     return runAsSystem("resume installed messaging conversations", () =>
       this.prisma.messagingInstallation.findMany({
-        where: { provider: this.provider.provider, bot: { archivedAt: null } },
+        where: {
+          provider: this.provider.provider,
+          status: "active",
+          bot: { archivedAt: null },
+        },
         select: { id: true, botId: true, workspaceId: true },
       }),
     );
@@ -264,12 +436,12 @@ export class MessagingInstallations implements MessagingInstallationStore {
     provider: string;
     spaceId: string;
     userId: string;
+    connectionRef: string | null;
     ciphertext: string | null;
   }) {
     // A connection that holds no vendor credential, such as a widget, has nothing to clean up.
-    const removed = installation.ciphertext
-      ? credential(installation.id, installation.ciphertext)
-      : null;
+    const ref = installation.connectionRef ?? installation.ciphertext;
+    const removed = ref ? credential(installation.id, ref) : null;
     await this.prisma.$transaction(async (tx) => {
       await tx.messagingIdentity.deleteMany({
         where: {
@@ -283,6 +455,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
           id: installation.id,
           spaceId: installation.spaceId,
           userId: installation.userId,
+          connectionRef: installation.connectionRef,
           ciphertext: installation.ciphertext,
         },
       });
@@ -320,10 +493,11 @@ export class MessagingInstallations implements MessagingInstallationStore {
   ): Promise<MessagingInstallation | null> {
     return runAsSystem("resolve verified messaging installation", async () => {
       const row = await this.activeRow(where);
+      const ref = row?.connectionRef ?? row?.ciphertext;
       // A connection with no credential cannot present one to a platform, so it is not usable.
-      if (!row?.ciphertext) return null;
-      const { ciphertext, ...installation } = row;
-      return { ...installation, credential: await this.secrets.load(ciphertext, row.id) };
+      if (!row || !ref) return null;
+      const { ciphertext: _ciphertext, connectionRef: _connectionRef, ...installation } = row;
+      return { ...installation, credential: await this.secrets.load(ref, row.id) };
     });
   }
 
@@ -331,7 +505,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
     where: { id: string } | { provider_workspaceId: { provider: string; workspaceId: string } },
   ) {
     const row = await this.prisma.messagingInstallation.findUnique({ where });
-    if (!row) return null;
+    if (row?.status !== "active") return null;
     const [bot, member] = await Promise.all([
       this.prisma.bot.findFirst({
         where: { id: row.botId, spaceId: row.spaceId, userId: row.userId, archivedAt: null },
@@ -344,6 +518,34 @@ export class MessagingInstallations implements MessagingInstallationStore {
     ]);
     return bot && member ? row : null;
   }
+}
+
+function summary(row: {
+  id: string;
+  provider: string;
+  workspaceName: string;
+  botId: string;
+  bot: { name: string };
+  status: string;
+  healthStatus: string;
+  healthCheckedAt: Date | null;
+}): MessagingInstallationSummary {
+  return {
+    id: row.id,
+    provider: row.provider,
+    workspaceName: row.workspaceName,
+    botId: row.botId,
+    botName: row.bot.name,
+    status: row.status as MessagingInstallationSummary["status"],
+    healthStatus: row.healthStatus as MessagingInstallationSummary["healthStatus"],
+    healthCheckedAt: row.healthCheckedAt?.toISOString() ?? null,
+  };
+}
+
+function safeHealthReason(health: ConnectionHealth): string | null {
+  if (health.status === "healthy") return null;
+  if (health.reason && /^[a-z][a-z0-9_]{0,63}$/.test(health.reason)) return health.reason;
+  return health.status === "unhealthy" ? "probe_failed" : "unknown";
 }
 
 function credential(installationId: string, ref: string): SecretCleanup {

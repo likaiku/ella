@@ -752,7 +752,12 @@ export interface MessagingSurface {
    * message. Absent when no platform can answer that cheaply; a probe that
    * cannot run reports `unknown` (see `unknownConnectionHealth`), never healthy.
    */
-  verifyConnection?(provider: string, context: AdapterContext): Promise<ConnectionHealth>;
+  verifyConnection?(
+    provider: string,
+    context: AdapterContext,
+    /** An installed connection to probe directly, rather than a deployment-wide mount. */
+    connectionId?: string,
+  ): Promise<ConnectionHealth>;
   /** Resolve (or create) the 1:1 thread for a provider address. */
   openDirectThread(provider: string, address: string, context: AdapterContext): Promise<string>;
   /**
