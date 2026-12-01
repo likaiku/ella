@@ -73,9 +73,19 @@
 - **Notes**: OQ-1 决定前不写代码。
 
 ## Task 3: ChannelConnection 管理与健康检查（G5 前半）
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 1
+- **Completion Evidence**:
+  - `MessagingInstallation` additive 增加 `status`（默认 `active`）、`connectionRef`、`healthStatus`（默认 `unknown`）、`healthCheckedAt` 四列；迁移 `20270101270000_messaging_connection_health` 只做加列。**未**增加 `name` / `createdByUserId`（未获批准，推迟到 Task 4 的 `userId` 可空与 `trustLevel`）。
+  - `connectionRef` 只存 SecretStore 的 opaque 引用，并与既有 `ciphertext` 同时写入以兼容上一个发布；读取、清理和乐观条件统一按 `connectionRef ?? ciphertext`。`secret-holder-columns.json` 的 `checked` 已登记该列。
+  - 新增 RPC：`messaging.installations.setStatus` 与 `messaging.installations.checkHealth`；health 响应只有 `healthStatus` / `healthReason` / `healthCheckedAt`，原因码限定小写 snake_case 且不超过 64 字符，不透出凭证或引用。
+  - 停用在平台 runtime（`targets`、`activeRow`）与 Widget 全部访客入口（session、CORS、frame ancestors）同时生效；列表仍显示 disabled 连接。
+  - 健康探测：`MessagingSurface.verifyConnection` additive 增加可选 `connectionId`；`ChatSdkMessagingSurface` 对未声明探测的平台返回 `unknown/unsupported`，异常转 `unhealthy/probe_failed`；`InstalledMessagingSurface` 按连接 `getById` + 归属校验后探测；Telegram 以真实 `getMe` 判定，并修正缓存失败被第二次探测误判 `healthy` 的问题（RED 先失败再转 GREEN）。
+  - 写入带所有者、Space、状态与凭证版本条件，避免重连或停用期间的旧探测覆盖新状态；数据库故障上抛，只有平台探测异常才转健康结果。
+  - 审计：`messaging.installation.connected` / `.disconnected` / `.status_changed` / `.health_checked`，metadata 仅 provider、status、healthStatus、安全 reason。
+  - 测试（本次实测）：`messaging-installations.test.ts` 31、`installed-messaging-surface.test.ts` 14、`widget-intake.test.ts` 26、`secret-cleanup.test.ts` 28、`telegram-messaging.test.ts` 47，全部通过；`apps/api/src/router.test.ts` 的连接管理 2 项通过。Task 2 回归 104 项通过。`prisma validate` / `prisma generate` 通过；`@ella/adapter-kit`、`@ella/contracts`、`@ella/api` `tsc --noEmit` 通过，`@ella/adapters` 仅预存的 `src/integrations/*.test.ts` 5 个错误。
+  - 诚实边界：`router.test.ts` 另有 6 个既有失败（`deps.env.sandboxProvider` 缺失于 memory/complete/link 旧夹具），与本次改动无关且未修改；`messaging-installations.postgres.test.ts` 的 10 项在未设置 `VERIFY_DATABASE` + `DATABASE_URL` 时跳过，**NOT RUN**，未新建本地测试库。
 - **Description**:
   - 在 `MessagingInstallation` 上 additive 增加 `name`、`status`、`connectionRef`、`createdByUserId`、`healthStatus`、`healthCheckedAt`；`connectionRef` 只存凭证引用。
   - 新增 RPC：创建/更新/删除连接、查询列表、检查健康状态（调用 `verifyConnection` 并持久化结果）。
