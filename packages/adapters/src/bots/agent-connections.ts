@@ -13,6 +13,7 @@ import {
   createThreadMessageInTransaction,
   crossSpaceCommunicationAllowed,
   isUniqueViolation,
+  messagingIdentityUsesOrganizationTools,
   runAsSystem,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@ella/db";
@@ -110,12 +111,13 @@ async function requestConnection(
     return { ok: true, status: "pending" };
   }
 
-  const requesterOwner = requesterIdentity
-    ? await deps.prisma.user.findUnique({
-        where: { id: requesterIdentity.userId },
-        select: { name: true },
-      })
-    : null;
+  const requesterOwner =
+    requesterIdentity && requesterIdentity.userId !== null
+      ? await deps.prisma.user.findUnique({
+          where: { id: requesterIdentity.userId },
+          select: { name: true },
+        })
+      : null;
   const requesterFirst = sanitizeMessagingLabel(
     requesterOwner?.name.trim().split(/\s+/)[0] || "Someone",
   );
@@ -314,6 +316,9 @@ async function deliverToConnectedAgent(
   // One generic answer for unknown and unconnected addresses, mirroring
   // connect_agent: the tool must not enumerate registered addresses.
   if (!targetIdentity) return { ok: false, error: "no agent can be reached at that address" };
+  // A guest or anonymous identity is unlinked: it has no agent of its own to reach.
+  if (!messagingIdentityUsesOrganizationTools(targetIdentity))
+    return { ok: false, error: "no agent can be reached at that address" };
   if (targetIdentity.botId === sender.id) {
     return { ok: false, error: "a bot cannot message itself" };
   }

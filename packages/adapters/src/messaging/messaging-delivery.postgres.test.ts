@@ -5,13 +5,7 @@ import type { MessagingSurface } from "@ella/adapter-kit";
 import { messagingReplyJobKey, messagingSendJobKey, RetryJobLaterError } from "@ella/adapter-kit";
 import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
-import {
-  asSystem,
-  createDb,
-  createPool,
-  provisionMessagingIdentity,
-  runAsSystem,
-} from "@ella/db";
+import { asSystem, createDb, createPool, provisionMessagingIdentity, runAsSystem } from "@ella/db";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
@@ -49,7 +43,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       provisionMessagingIdentity(db.prisma, { provider: "telegram", address }),
     );
     identity = {
-      userId: provisioned.userId,
+      userId: provisioned.userId!,
       spaceId: provisioned.spaceId,
       botId: provisioned.botId,
       threadId: provisioned.threadId,

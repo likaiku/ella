@@ -58,7 +58,8 @@ describePostgres("group and thread lock order (PostgreSQL)", { concurrent: false
       provisionMessagingIdentity(prisma, { provider: "sendblue", address }),
     );
     provisioned = true;
-    ({ userId, spaceId } = identity);
+    userId = identity.userId!;
+    spaceId = identity.spaceId;
     const actor = { userId, spaceId, email: "group-lock@example.com", isDeploymentOwner: false };
     const botIds: string[] = [];
     for (const name of ["Ada", "Ben"]) {

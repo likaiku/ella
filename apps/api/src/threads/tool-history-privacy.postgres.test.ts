@@ -40,9 +40,10 @@ describePostgres("a reply's kept tool calls (PostgreSQL)", () => {
         await db.pool.end();
       }
     };
-    const identity = await runAsSystem("test fixture", () =>
+    const provisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider: "sendblue", address }),
     );
+    const identity = { ...provisioned, userId: provisioned.userId! };
     ({ botId, threadId } = identity);
     actor = { ...identity, email: "fixture@example.test", isDeploymentOwner: false };
   });

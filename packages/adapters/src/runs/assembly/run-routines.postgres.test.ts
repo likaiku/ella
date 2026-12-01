@@ -31,8 +31,8 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     const provisioned = await runAsSystem("routine prompt fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "email", address }),
     );
-    const { userId, spaceId, botId, threadId } = provisioned;
-    identity = { userId, spaceId, botId, threadId };
+    const { spaceId, botId, threadId } = provisioned;
+    identity = { userId: provisioned.userId!, spaceId, botId, threadId };
   });
   afterAll(async () => {
     if (identity) {

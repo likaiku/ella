@@ -36,8 +36,8 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     const provisioned = await runAsSystem("chat wait fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "email", address }),
     );
-    const { userId, spaceId, botId, threadId } = provisioned;
-    identity = { userId, spaceId, botId, threadId };
+    const { spaceId, botId, threadId } = provisioned;
+    identity = { userId: provisioned.userId!, spaceId, botId, threadId };
   });
   beforeEach(async () => {
     await system.run.deleteMany({ where: { threadId: identity.threadId } });

@@ -22,7 +22,7 @@ import {
   SandboxUnresponsiveError,
 } from "@ella/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
-import { runAsSystem, runAsTenant } from "@ella/db";
+import { messagingIdentityUsesOrganizationTools, runAsSystem, runAsTenant } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { expireApprovalCard } from "../../approvals/approval-expiry.js";
 import { expireTaughtSkillTeaching } from "../../bots/teaching-session.js";
@@ -142,8 +142,21 @@ export function createBackgroundJobHandlers(deps: {
     deps.prisma.cloudAgent.findUnique({ where: { id: agentId }, select: OWNER });
   const purchase = ({ purchaseId }: { purchaseId: string }) =>
     deps.prisma.purchase.findUnique({ where: { id: purchaseId }, select: OWNER });
-  const messagingIdentity = ({ identityId }: { identityId: string }) =>
-    deps.prisma.messagingIdentity.findUnique({ where: { id: identityId }, select: OWNER });
+  const messagingIdentity = async ({ identityId }: { identityId: string }) => {
+    const identity = await deps.prisma.messagingIdentity.findUnique({
+      where: { id: identityId },
+      select: { spaceId: true, userId: true, botId: true, trustLevel: true },
+    });
+    if (!identity) return null;
+    // A guest or anonymous identity acts as the bot's owner, as on the widget path.
+    if (messagingIdentityUsesOrganizationTools(identity))
+      return { spaceId: identity.spaceId, userId: identity.userId };
+    const owner = await deps.prisma.bot.findUnique({
+      where: { id: identity.botId },
+      select: { userId: true },
+    });
+    return owner ? { spaceId: identity.spaceId, userId: owner.userId } : null;
+  };
   const mediaJob = async ({ jobId }: { jobId: string }) =>
     (
       await deps.prisma.externalEffect.findUnique({

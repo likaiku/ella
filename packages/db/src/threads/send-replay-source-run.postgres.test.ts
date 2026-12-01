@@ -82,7 +82,10 @@ describePostgres("replaying a sent message reads its first run (PostgreSQL)", ()
     const provisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider, address }),
     );
-    ({ userId, spaceId, botId, threadId } = provisioned);
+    userId = provisioned.userId!;
+    spaceId = provisioned.spaceId;
+    botId = provisioned.botId;
+    threadId = provisioned.threadId;
     await system.run.updateMany({
       where: {
         threadId,

@@ -32,7 +32,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
   let owner: ReturnType<typeof createPool>;
   let system: PrismaClient;
   let graphile: GraphileJobPublisher;
-  let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>>;
+  let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> & { userId: string };
   const address = `teamchat-${randomUUID()}@example.test`;
   /** Run continuations this process started; the rest go to Graphile. */
   const continued: string[] = [];
@@ -42,9 +42,10 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     owner = createPool(ownerUrl!);
     system = asSystem(db.prisma);
     graphile = new GraphileJobPublisher(db.pool);
-    identity = await runAsSystem("teamchat fixture", () =>
+    const provisioned = await runAsSystem("teamchat fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "email", address }),
     );
+    identity = { ...provisioned, userId: provisioned.userId! };
   });
 
   afterAll(async () => {

@@ -43,12 +43,14 @@ describePostgres("deleteBotSection (PostgreSQL)", () => {
       await db.pool.end();
     };
     const system = asSystem(prisma);
-    owner = await runAsSystem("test fixture", () =>
+    const ownerProvisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider, address: ownerAddress }),
     );
-    stranger = await runAsSystem("test fixture", () =>
+    owner = { ...ownerProvisioned, userId: ownerProvisioned.userId! };
+    const strangerProvisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider, address: strangerAddress }),
     );
+    stranger = { ...strangerProvisioned, userId: strangerProvisioned.userId! };
     await system.user.create({
       data: {
         id: neighborId,

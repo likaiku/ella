@@ -139,7 +139,7 @@ describePostgres("team-chat conversation previews (PostgreSQL)", () => {
     const provisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider, address: ownerAddress }),
     );
-    userId = provisioned.userId;
+    userId = provisioned.userId!;
     spaceA = provisioned.spaceId;
     actorA = {
       userId,

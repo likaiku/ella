@@ -46,9 +46,11 @@ describePostgres("run tool policy and approval claims (PostgreSQL)", () => {
         await db.pool.end();
       }
     };
-    ({ userId, spaceId, botId, threadId } = await runAsSystem("tool policy fixture", () =>
+    const provisioned = await runAsSystem("tool policy fixture", () =>
       provisionMessagingIdentity(prisma, { provider: "email", address }),
-    ));
+    );
+    ({ spaceId, botId, threadId } = provisioned);
+    userId = provisioned.userId!;
   });
 
   afterAll(async () => {

@@ -37,7 +37,7 @@ const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe :
 describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
   let prisma: PrismaClient;
   let close: () => Promise<void>;
-  let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>>;
+  let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> & { userId: string };
   let computerId: string;
   const address = `lease-${randomUUID()}@example.test`;
 
@@ -53,9 +53,10 @@ describePostgres("Team Computer takeover recovery (PostgreSQL)", () => {
       await db.prisma.$disconnect();
       await db.pool.end();
     };
-    identity = await runAsSystem("lease fixture", () =>
+    const provisioned = await runAsSystem("lease fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "email", address }),
     );
+    identity = { ...provisioned, userId: provisioned.userId! };
     const bot = await prisma.bot.findUniqueOrThrow({ where: { id: identity.botId } });
     computerId = bot.computerId!;
   });

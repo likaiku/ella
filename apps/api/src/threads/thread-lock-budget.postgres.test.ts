@@ -54,10 +54,11 @@ describe.skipIf(!enabled)("thread writes behind a long read (PostgreSQL)", () =>
       await prisma.$disconnect();
       await db.pool.end();
     };
-    const identity = await runAsSystem("test fixture", () =>
+    const provisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider: "test", address }),
     );
-    ({ userId, spaceId, botId, threadId } = identity);
+    ({ spaceId, botId, threadId } = provisioned);
+    userId = provisioned.userId!;
     actor = { spaceId, userId } as Actor;
   });
 
@@ -399,9 +400,10 @@ describe.skipIf(!enabled)("thread writes behind a long read (PostgreSQL)", () =>
   it(
     "deletes a bot whose thread a long read held",
     async () => {
-      const removed = await runAsSystem("test fixture", () =>
+      const removedProvisioned = await runAsSystem("test fixture", () =>
         provisionMessagingIdentity(prisma, { provider: "test", address: `${address}-removed` }),
       );
+      const removed = { ...removedProvisioned, userId: removedProvisioned.userId! };
       try {
         const bot = await system.bot.findUniqueOrThrow({
           where: { id: removed.botId },

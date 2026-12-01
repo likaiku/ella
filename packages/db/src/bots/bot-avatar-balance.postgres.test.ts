@@ -39,9 +39,10 @@ describePostgres("new bot avatars (PostgreSQL)", () => {
       await db.prisma.$disconnect();
       await db.pool.end();
     };
-    owner = await runAsSystem("test fixture", () =>
+    const provisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider, address }),
     );
+    owner = { ...provisioned, userId: provisioned.userId! };
   });
 
   afterAll(async () => {
@@ -172,9 +173,10 @@ describePostgres("new bot avatars (PostgreSQL)", () => {
       ),
     ).rejects.toThrow();
     const otherAddress = `${address}1`;
-    const other = await runAsSystem("test fixture", () =>
+    const otherProvisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider, address: otherAddress }),
     );
+    const other = { ...otherProvisioned, userId: otherProvisioned.userId! };
     try {
       await expect(
         runAsTenant(other, () =>

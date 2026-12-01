@@ -58,11 +58,12 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
         await db.pool.end();
       }
     };
-    const identity = await runAsSystem("test fixture", () =>
+    const provisionedIdentity = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider: "test", address }),
     );
     provisioned = true;
-    ({ userId, spaceId } = identity);
+    ({ spaceId } = provisionedIdentity);
+    userId = provisionedIdentity.userId!;
     actor = { userId, spaceId, email: "snapshot@example.test", isDeploymentOwner: false };
     const botIds: string[] = [];
     for (const name of ["Ada", "Ben"]) {

@@ -10,18 +10,19 @@ const describePostgres = process.env.VERIFY_DATABASE === "1" && url ? describe :
 describePostgres("subagent computer coordination", () => {
   let prisma: PrismaClient;
   let close: () => Promise<void>;
-  let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>>;
+  let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> & { userId: string };
   let computerId: string;
 
   beforeAll(async () => {
     const db = createDb(url!);
     prisma = asSystem(db.prisma);
-    identity = await runAsSystem("subagent computer fixture", () =>
+    const provisioned = await runAsSystem("subagent computer fixture", () =>
       provisionMessagingIdentity(db.prisma, {
         provider: "email",
         address: `subagent-${randomUUID()}@example.test`,
       }),
     );
+    identity = { ...provisioned, userId: provisioned.userId! };
     computerId = (await prisma.bot.findUniqueOrThrow({ where: { id: identity.botId } }))
       .computerId!;
     close = async () => {

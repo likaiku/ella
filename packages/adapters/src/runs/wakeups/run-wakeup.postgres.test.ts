@@ -35,9 +35,10 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
   beforeAll(async () => {
     db = createDb(url!);
     system = asSystem(db.prisma);
-    identity = await runAsSystem("direct dispatch fixture", () =>
+    const provisioned = await runAsSystem("direct dispatch fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "email", address }),
     );
+    identity = { ...provisioned, userId: provisioned.userId! };
   });
   afterAll(async () => {
     if (identity) {

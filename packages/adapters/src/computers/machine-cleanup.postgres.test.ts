@@ -10,13 +10,7 @@ import type {
 } from "@ella/adapter-kit";
 import { machineCleanupJobKey } from "@ella/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
-import {
-  asSystem,
-  createDb,
-  provisionMessagingIdentity,
-  runAsSystem,
-  runAsTenant,
-} from "@ella/db";
+import { asSystem, createDb, provisionMessagingIdentity, runAsSystem, runAsTenant } from "@ella/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSandboxProvider } from "../providers/computer/fake/fake-sandbox.js";
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
@@ -60,7 +54,7 @@ describePostgres("machine cleanup (PostgreSQL)", () => {
   let db: ReturnType<typeof createDb>;
   let prisma: PrismaClient;
   let jobs: GraphileJobPublisher;
-  let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>>;
+  let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> & { userId: string };
   let computerId: string;
   let machine: UnreferencedMachine;
   let key: string;
@@ -100,9 +94,10 @@ describePostgres("machine cleanup (PostgreSQL)", () => {
     db = createDb(url!);
     prisma = asSystem(db.prisma);
     jobs = new GraphileJobPublisher(db.pool, db.prisma);
-    identity = await runAsSystem("machine cleanup fixture", () =>
+    const provisioned = await runAsSystem("machine cleanup fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "email", address }),
     );
+    identity = { ...provisioned, userId: provisioned.userId! };
     const bot = await prisma.bot.findUniqueOrThrow({ where: { id: identity.botId } });
     computerId = bot.computerId!;
     const { homeKey } = await row();

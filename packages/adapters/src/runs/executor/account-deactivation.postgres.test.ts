@@ -39,13 +39,14 @@ describePostgres("a deactivated account's work (PostgreSQL)", () => {
   });
 
   async function person(): Promise<Identity> {
-    const { userId, spaceId, botId, threadId } = await runAsSystem("deactivation fixture", () =>
+    const provisioned = await runAsSystem("deactivation fixture", () =>
       provisionMessagingIdentity(db.prisma, {
         provider: "email",
         address: `deactivation-${randomUUID()}@ella.test`,
       }),
     );
-    const identity = { userId, spaceId, botId, threadId };
+    const { spaceId, botId, threadId } = provisioned;
+    const identity = { userId: provisioned.userId!, spaceId, botId, threadId };
     identities.push(identity);
     return identity;
   }

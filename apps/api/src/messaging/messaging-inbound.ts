@@ -37,6 +37,7 @@ import {
 } from "@ella/core";
 import type {
   MessagingIdentityRequest,
+  MessagingTrustLevel,
   Prisma,
   PrismaClient,
   ProvisionedMessagingIdentity,
@@ -46,6 +47,7 @@ import {
   accountDeactivated,
   createThreadMessage,
   crossSpaceCommunicationAllowed,
+  messagingIdentityUsesOrganizationTools,
   normalizeMessagingLinkCode,
   redeemMessagingLinkCode,
   SendClaimLostError,
@@ -126,9 +128,10 @@ type IdentityRow = {
   id: string;
   provider: string;
   address: string;
-  userId: string;
+  userId: string | null;
   spaceId: string;
   botId: string;
+  trustLevel: MessagingTrustLevel;
 };
 
 /**
@@ -376,9 +379,11 @@ async function prepareDirectEvent(
   if (existing && event.installationSpaceId && existing.spaceId !== event.installationSpaceId)
     return null;
   // A deactivated person's chat apps act for nobody: no commands, messages or links.
-  if (existing && (await accountDeactivated(deps.prisma, existing.userId))) return null;
+  // An identity with no linked user has no account to check.
+  if (existing?.userId && (await accountDeactivated(deps.prisma, existing.userId))) return null;
   if (existing) {
     const command = parseMessagingCommand(event.content);
+    const actsAsOwner = messagingIdentityUsesOrganizationTools(existing);
     const releasesHeld = existing.outboundSinceInbound >= MESSAGING_DM_OUTBOUND_CAP;
     // Read what a YES or NO answers before the held replies below go out: one
     // of them may be a request the person had not seen when they replied. A
@@ -405,7 +410,7 @@ async function prepareDirectEvent(
     // Owner commands are only parsed in the verified 1:1 conversation.
     if (command === "stop") {
       // Only a bare "stop" is the command; one carrying media is delivered as a message.
-      if (attachments.length === 0 && !event.mediaUrl) {
+      if (actsAsOwner && attachments.length === 0 && !event.mediaUrl) {
         // It acts once the messages sent before it have their arrival times, without waiting for
         // their files: they still reach the chat when they settle, but start nothing
         // (`stoppedSince`).
@@ -413,7 +418,8 @@ async function prepareDirectEvent(
         await stopOwnerWork(deps, existing, event);
         return null;
       }
-    } else if (command && (await applyOwnerCommand(deps, existing, command, prompt))) return null;
+    } else if (command && actsAsOwner && (await applyOwnerCommand(deps, existing, command, prompt)))
+      return null;
     // A linked sender pasting a fresh code re-points this address at another
     // of their bots (only their own codes apply).
     if (await tryRedeemLinkCode(deps, event)) return null;
@@ -438,6 +444,7 @@ async function prepareDirectEvent(
       spaceId: existing.spaceId,
       botId: existing.botId,
       threadId: thread.id,
+      trustLevel: existing.trustLevel,
       created: false,
     };
   } else {
@@ -771,6 +778,38 @@ function settledMedia(media: Promise<StoredMedia>): Promise<MediaOutcome> {
 }
 
 /**
+ * The user whose Space a run or stored file belongs to. A verified member is themselves; a guest
+ * or anonymous identity acts as the bot's owner, as on the widget path.
+ */
+async function messagingRunUserId(
+  deps: MessagingInboundDeps,
+  ids: ProvisionedMessagingIdentity,
+): Promise<string | null> {
+  if (messagingIdentityUsesOrganizationTools(ids)) return ids.userId;
+  const owner = await deps.prisma.bot.findUnique({
+    where: { id: ids.botId },
+    select: { userId: true },
+  });
+  return owner?.userId ?? null;
+}
+
+/**
+ * Who a direct run acts as. A verified member acts as their linked user and authors the message.
+ * A guest or anonymous identity has no member to act as: as on the widget path, the run belongs
+ * to the bot's owner and authorizes nobody.
+ */
+async function messagingRunActor(
+  deps: MessagingInboundDeps,
+  ids: ProvisionedMessagingIdentity,
+): Promise<{ userId: string; authorUserId?: string } | null> {
+  const userId = await messagingRunUserId(deps, ids);
+  if (!userId) return null;
+  return messagingIdentityUsesOrganizationTools(ids)
+    ? { userId, authorUserId: userId }
+    : { userId };
+}
+
+/**
  * Hands the message, with its stored files, to the bot or to the message routines that take
  * it; a quiet one only joins the chat. Returns the lines of the files that did not arrive.
  */
@@ -784,23 +823,26 @@ async function deliverDirectMessage(
   quiet: boolean,
 ): Promise<string[]> {
   // Message-trigger routines own the delivery when configured. Do not also
-  // start a normal messaging continue for the same inbound handle.
+  // start a normal messaging continue for the same inbound handle. Only a
+  // verified member's routines may ride on the identity.
   if (
     !quiet &&
+    messagingIdentityUsesOrganizationTools(ids) &&
     (await wakeMessageRoutines(deps, ids, event, {
       artifacts: stored.artifacts,
       unavailable: stored.unavailable,
     }))
   )
     return stored.unavailable;
+  const actor = await messagingRunActor(deps, ids);
+  if (!actor) return stored.unavailable;
   const body = [text, ...stored.unavailable].filter(Boolean).join("\n");
   const sent = await deps.events.sendUserMessage({
     spaceId: ids.spaceId,
     threadId: ids.threadId,
     botId: ids.botId,
-    userId: ids.userId,
-    // The address is verified as this person\'s, so the line is theirs.
-    authorUserId: ids.userId,
+    userId: actor.userId,
+    ...(actor.authorUserId ? { authorUserId: actor.authorUserId } : {}),
     blocks: [
       ...(body ? [{ kind: "text" as const, text: body }] : []),
       ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
@@ -858,19 +900,23 @@ async function storeInboundMedia(
   event: MessagingInboundMessage,
   downloadDeadline: number,
 ) {
-  const { stored, unavailable } = await storeInboundAttachments(
-    deps.storeAttachment,
-    ids,
-    event.attachments ?? [],
-    {
-      clientNonce: (index) => messagingAttachmentClientNonce(event.provider, event.handle, index),
-      limit: ATTACHMENT_MAX_COUNT,
-      downloadDeadline,
-      downloadTimeoutMs: DIRECT_ATTACHMENT_TIMEOUT_MS,
-      attempts: DIRECT_ATTACHMENT_ATTEMPTS,
-      reasons: true,
-    },
-  );
+  const ownerUserId = await messagingRunUserId(deps, ids);
+  const { stored, unavailable } = ownerUserId
+    ? await storeInboundAttachments(
+        deps.storeAttachment,
+        { spaceId: ids.spaceId, userId: ownerUserId, botId: ids.botId },
+        event.attachments ?? [],
+        {
+          clientNonce: (index) =>
+            messagingAttachmentClientNonce(event.provider, event.handle, index),
+          limit: ATTACHMENT_MAX_COUNT,
+          downloadDeadline,
+          downloadTimeoutMs: DIRECT_ATTACHMENT_TIMEOUT_MS,
+          attempts: DIRECT_ATTACHMENT_ATTEMPTS,
+          reasons: true,
+        },
+      )
+    : { stored: [], unavailable: [] };
   // Transcribe only after every download, so a slow transcription cannot use up the
   // download deadline of the attachments that follow it. One short budget covers all
   // transcripts, which the message's backup job leaves time for.
@@ -894,7 +940,13 @@ async function withVoiceTranscript(
   bytes: Uint8Array | undefined,
   deadline: number,
 ): Promise<StoredAttachment> {
-  if (!deps.transcribe || !bytes || !isAttachmentAudioMimeType(artifact.mimeType)) return artifact;
+  if (
+    !deps.transcribe ||
+    ids.userId === null ||
+    !bytes ||
+    !isAttachmentAudioMimeType(artifact.mimeType)
+  )
+    return artifact;
   const remaining = deadline - Date.now();
   if (remaining <= 0) return artifact;
   // The timer both stops waiting and cancels the provider call, so a stalled
@@ -948,6 +1000,8 @@ export async function wakeMessageRoutines(
     externalMessageId?: string;
   },
 ): Promise<boolean> {
+  // An identity with no linked user owns no routines to wake.
+  if (target.userId === null) return false;
   const routines = await deps.prisma.routine.findMany({
     where: {
       botId: target.botId,
@@ -1052,13 +1106,17 @@ export async function teamChatSenderCanWakeMessageRoutines(
 
   const linkedIdentity = await deps.prisma.messagingIdentity.findUnique({
     where: { provider_address: { provider: event.provider, address: event.from } },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, trustLevel: true },
   });
   // A deactivated person counts as unlinked: like anyone in the workspace, never as themselves.
-  if (linkedIdentity && (await accountDeactivated(deps.prisma, linkedIdentity.userId)))
+  if (linkedIdentity?.userId && (await accountDeactivated(deps.prisma, linkedIdentity.userId)))
     return false;
+  // Only a verified member's routines may ride on their identity.
+  const linkedMember = linkedIdentity
+    ? messagingIdentityUsesOrganizationTools(linkedIdentity)
+    : false;
 
-  if (event.isDirect) return Boolean(linkedIdentity);
+  if (event.isDirect) return linkedMember;
 
   const channel = await deps.prisma.messagingChannel.findUnique({
     where: { threadId: event.threadId },
@@ -1074,7 +1132,7 @@ export async function teamChatSenderCanWakeMessageRoutines(
 
   // Pure TeamChat workspace rooms have no personal membership ledger.
   // Still require a linked sender before waking message routines.
-  return Boolean(linkedIdentity);
+  return linkedMember;
 }
 
 /**
@@ -1129,6 +1187,10 @@ async function stopOwnerWork(
   identity: IdentityRow,
   event: MessagingInboundMessage,
 ): Promise<void> {
+  // A guest or anonymous identity cannot own this line's stops.
+  const ownerUserId = identity.userId;
+  if (ownerUserId === null) return;
+  const actor = { spaceId: identity.spaceId, userId: ownerUserId };
   const thread = await deps.prisma.thread.findFirstOrThrow({
     where: { botId: identity.botId },
     select: { id: true },
@@ -1140,7 +1202,7 @@ async function stopOwnerWork(
       { idempotencyKey: key, kind: "dm", identityId: identity.id, body: "Nothing is running." },
     ]);
     if (receipt.length === 0) return null;
-    const stop = await cancelThreadRuns(identity, target, { botId: identity.botId })(tx);
+    const stop = await cancelThreadRuns(actor, target, { botId: identity.botId })(tx);
     if (stop.runIds.length) {
       await tx.messagingOutbound.update({
         where: { idempotencyKey: key },
@@ -1150,7 +1212,7 @@ async function stopOwnerWork(
     return stop;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   await deps.delivery.send([{ identityId: identity.id }]);
-  if (stop?.runIds.length) await finishThreadStop(deps, identity, stop);
+  if (stop?.runIds.length) await finishThreadStop(deps, actor, stop);
 }
 
 /** The newest message this line sent the person, as it stood when their reply arrived. */
@@ -1388,7 +1450,7 @@ async function handleChannelEvent(
     where: { provider_address: { provider: event.provider, address: event.from } },
     select: { userId: true },
   });
-  if (sender && (await accountDeactivated(deps.prisma, sender.userId))) return;
+  if (sender?.userId && (await accountDeactivated(deps.prisma, sender.userId))) return;
 
   const participants = [...event.participants];
   if (!participants.includes(event.from)) participants.push(event.from);
@@ -1434,6 +1496,8 @@ async function handleChannelEvent(
       const identity = await tx.messagingIdentity.findUnique({
         where: { provider_address: { provider: event.provider, address } },
       });
+      // A guest or anonymous identity is treated as unlinked: no invite, no member powers.
+      const linkedMember = identity ? messagingIdentityUsesOrganizationTools(identity) : false;
       const member = await tx.messagingChannelMember.findUnique({
         where: { channelId_address: { channelId: channel.id, address } },
       });
@@ -1447,7 +1511,7 @@ async function handleChannelEvent(
             where: { id: member.id },
             data: { identityId: identity.id },
           });
-          if (member.status === "invited") {
+          if (linkedMember && member.status === "invited") {
             if (await queueInvite(tx, channel, identity, invites)) invited.push(identity);
           }
         }
@@ -1457,11 +1521,11 @@ async function handleChannelEvent(
             where: { id: member.id },
             data: { status: "invited" },
           });
-          if (identity) {
+          if (linkedMember && identity) {
             if (await queueInvite(tx, channel, identity, invites)) invited.push(identity);
           }
         }
-        if (!identity) hasUnlinked = true;
+        if (!linkedMember) hasUnlinked = true;
         continue;
       }
       // Upsert, not create: concurrent group webhooks race on the unique key.
@@ -1475,7 +1539,7 @@ async function handleChannelEvent(
         },
         update: {},
       });
-      if (identity) {
+      if (linkedMember && identity) {
         if (await queueInvite(tx, channel, identity, invites)) invited.push(identity);
       } else hasUnlinked = true;
     }
@@ -1535,9 +1599,10 @@ async function handleChannelEvent(
   const senderIdentity = senderMember.identityId
     ? await deps.prisma.messagingIdentity.findUnique({ where: { id: senderMember.identityId } })
     : null;
-  const fromLabel = senderIdentity
-    ? await ownerFirstName(deps.prisma, senderIdentity.userId, event.from)
-    : event.from;
+  const fromLabel =
+    senderIdentity && senderIdentity.userId !== null
+      ? await ownerFirstName(deps.prisma, senderIdentity.userId, event.from)
+      : event.from;
 
   const approved = await deps.prisma.messagingChannelMember.findMany({
     where: { channelId: channel.id, status: "approved", identityId: { not: null } },
@@ -1557,7 +1622,8 @@ async function handleChannelEvent(
     const identity = await deps.prisma.messagingIdentity.findUnique({
       where: { id: member.identityId! },
     });
-    if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
+    if (!identity || !messagingIdentityUsesOrganizationTools(identity)) continue;
+    if (await accountDeactivated(deps.prisma, identity.userId)) continue;
     const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
     if (!thread) continue;
     const target = {
@@ -1603,7 +1669,8 @@ async function queueInvite(
   identity: IdentityRow,
   invites: OutboundInvite[],
 ): Promise<boolean> {
-  // A deactivated person is not invited anywhere.
+  // A deactivated person is not invited anywhere, and neither is an unlinked guest.
+  if (!messagingIdentityUsesOrganizationTools(identity)) return false;
   if (await accountDeactivated(db, identity.userId)) return false;
   const name = channel.name ?? "a group chat";
   const idempotencyKey = `invite:${channel.id}:${identity.id}`;

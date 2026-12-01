@@ -58,9 +58,10 @@ describePostgres("secret broker route (PostgreSQL)", () => {
 
   beforeAll(async () => {
     db = createDb(databaseUrl!);
-    identity = await runAsSystem("secret broker route fixture", () =>
+    const provisioned = await runAsSystem("secret broker route fixture", () =>
       provisionMessagingIdentity(db!.prisma, { provider: "email", address }),
     );
+    identity = { ...provisioned, userId: provisioned.userId! };
     await runAsTenant(identity, () =>
       setSpaceSettingOverride(db!.prisma, identity, "credentials", true),
     );

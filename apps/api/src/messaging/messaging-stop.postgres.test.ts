@@ -22,7 +22,7 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
   let prisma: PrismaClient;
   let system: PrismaClient;
   let close: () => Promise<void>;
-  let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>>;
+  let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> & { userId: string };
   let handle: (event: MessagingInboundMessage) => Promise<void>;
   let transaction: ReturnType<typeof vi.fn>;
   const sandbox = {
@@ -42,9 +42,10 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
     };
   });
   beforeEach(async () => {
-    identity = await runAsSystem("test fixture", () =>
+    const provisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider: "test", address: `stop-${randomUUID()}` }),
     );
+    identity = { ...provisioned, userId: provisioned.userId! };
     transaction = vi.fn((...args: unknown[]) => Reflect.apply(prisma.$transaction, prisma, args));
     const jobs = {
       enqueue: vi.fn(async () => undefined),
@@ -161,9 +162,10 @@ describe.skipIf(!enabled)("a linked owner's stop command (PostgreSQL)", () => {
     ).toBe(0);
 
     // An active person's group does not invite them either.
-    const friend = await runAsSystem("test fixture", () =>
+    const friendProvisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider: "test", address: `friend-${randomUUID()}` }),
     );
+    const friend = { ...friendProvisioned, userId: friendProvisioned.userId! };
     try {
       await handle({
         type: "message",

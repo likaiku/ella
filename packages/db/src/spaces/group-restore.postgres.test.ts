@@ -64,9 +64,10 @@ describePostgres("archived groups and their bots (PostgreSQL)", () => {
       await db.prisma.$disconnect();
       await db.pool.end();
     };
-    owner = await runAsSystem("test fixture", () =>
+    const provisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider, address }),
     );
+    owner = { ...provisioned, userId: provisioned.userId! };
     actor = { ...owner, email: "groups@example.test", isDeploymentOwner: false };
   });
 

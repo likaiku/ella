@@ -20,6 +20,7 @@ import {
   contentEncryptionOf,
   decryptText,
   encryptText,
+  messagingIdentityUsesOrganizationTools,
   Prisma,
   SpaceDeletionInProgressError,
 } from "@ella/db";
@@ -214,16 +215,30 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
   const { provider, handle } = payload;
   const identity = await deps.prisma.messagingIdentity.findUnique({
     where: { id: payload.identityId },
-    select: { id: true, userId: true, spaceId: true, botId: true },
+    select: { id: true, userId: true, spaceId: true, botId: true, trustLevel: true },
   });
   // Unlinked since, or the person was deactivated: nobody to deliver to.
-  if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) return;
+  if (
+    !identity ||
+    (identity.userId !== null && (await accountDeactivated(deps.prisma, identity.userId)))
+  )
+    return;
   // Re-linked to another bot since it arrived: it was not written to this one, and its text is
   // sealed under the Space it was sent to.
   if (identity.spaceId !== payload.spaceId || identity.botId !== payload.botId) {
     getLogger().info("messaging inbound dropped", { reason: "sender re-linked" });
     return;
   }
+  // A guest or anonymous identity owns nothing: the run and its files belong to the bot's owner.
+  const ownerUserId = messagingIdentityUsesOrganizationTools(identity)
+    ? identity.userId
+    : (
+        await deps.prisma.bot.findUnique({
+          where: { id: identity.botId },
+          select: { userId: true },
+        })
+      )?.userId;
+  if (!ownerUserId) return;
   const thread = await deps.prisma.thread.findFirst({
     where: { botId: identity.botId },
     select: { id: true },
@@ -238,7 +253,7 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
   const stored = await deps.prisma.artifact.findMany({
     where: {
       spaceId: identity.spaceId,
-      userId: identity.userId,
+      userId: ownerUserId,
       botId: identity.botId,
       groupId: null,
       clientNonce: { in: nonces },
@@ -280,8 +295,8 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
         spaceId: identity.spaceId,
         threadId: thread.id,
         botId: identity.botId,
-        userId: identity.userId,
-        authorUserId: identity.userId,
+        userId: ownerUserId,
+        ...(messagingIdentityUsesOrganizationTools(identity) ? { authorUserId: ownerUserId } : {}),
         blocks: [
           ...(body ? [{ kind: "text" as const, text: body }] : []),
           ...artifacts.map((artifact) => messageBlockForArtifact(artifact)),

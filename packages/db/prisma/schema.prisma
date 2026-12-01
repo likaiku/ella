@@ -2690,6 +2690,12 @@ model BotMcpServer {
   @@map("bot_mcp_servers")
 }
 
+enum MessagingTrustLevel {
+  VERIFIED_MEMBER
+  EXTERNAL_GUEST
+  PLATFORM_ANONYMOUS
+}
+
 model MessagingIdentity {
   id                   String    @id @default(cuid())
   provider             String
@@ -2699,10 +2705,11 @@ model MessagingIdentity {
   dmThreadId           String?
   installationId       String?
   installation         MessagingInstallation? @relation(fields: [installationId], references: [id], onDelete: Cascade)
-  userId               String
+  userId               String?
   spaceId              String
   space                Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   botId                String    @unique
+  trustLevel           MessagingTrustLevel @default(VERIFIED_MEMBER)
   verifiedAt           DateTime?
   lastInboundAt        DateTime?
   outboundSinceInbound Int       @default(0)

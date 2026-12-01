@@ -3,9 +3,31 @@ import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import {
   issueMessagingLinkCode,
+  messagingIdentityUsesOrganizationTools,
   provisionMessagingIdentity,
   redeemMessagingLinkCode,
 } from "./messaging.js";
+
+describe("messagingIdentityUsesOrganizationTools", () => {
+  it("grants organization tools only to a verified member linked to a user", () => {
+    expect(
+      messagingIdentityUsesOrganizationTools({ userId: "user-1", trustLevel: "VERIFIED_MEMBER" }),
+    ).toBe(true);
+  });
+
+  it("denies organization tools to external guests and platform-anonymous identities", () => {
+    for (const trustLevel of ["EXTERNAL_GUEST", "PLATFORM_ANONYMOUS"] as const) {
+      expect(messagingIdentityUsesOrganizationTools({ userId: "user-1", trustLevel })).toBe(false);
+      expect(messagingIdentityUsesOrganizationTools({ userId: null, trustLevel })).toBe(false);
+    }
+  });
+
+  it("denies organization tools to a verified identity with no linked user", () => {
+    expect(
+      messagingIdentityUsesOrganizationTools({ userId: null, trustLevel: "VERIFIED_MEMBER" }),
+    ).toBe(false);
+  });
+});
 
 describe("provisionMessagingIdentity", () => {
   it("returns the existing identity without creating anything when already provisioned", async () => {
@@ -17,6 +39,7 @@ describe("provisionMessagingIdentity", () => {
       userId: "user-1",
       spaceId: "ws-1",
       botId: "bot-1",
+      trustLevel: "VERIFIED_MEMBER",
       verifiedAt: null,
       lastInboundAt: null,
       outboundSinceInbound: 0,
@@ -40,6 +63,7 @@ describe("provisionMessagingIdentity", () => {
       spaceId: "ws-1",
       botId: "bot-1",
       threadId: "thread-1",
+      trustLevel: "VERIFIED_MEMBER",
       created: false,
     });
     expect(prisma.messagingIdentity.findUnique).toHaveBeenCalledWith({
@@ -114,6 +138,7 @@ describe("provisionMessagingIdentity create race", () => {
       userId: "user-1",
       spaceId: "ws-1",
       botId: "bot-winner",
+      trustLevel: "VERIFIED_MEMBER",
     };
     const prisma = {
       messagingIdentity: {
@@ -154,6 +179,7 @@ describe("provisionMessagingIdentity create race", () => {
       spaceId: "ws-1",
       botId: "bot-winner",
       threadId: "thread-winner",
+      trustLevel: "VERIFIED_MEMBER",
       created: false,
     });
   });
@@ -284,6 +310,16 @@ describe("messaging identity isolation", () => {
     expect(f.prisma.user.create).toHaveBeenCalledTimes(1);
   });
 
+  it("records a new auto-provisioned identity as a verified member", async () => {
+    const f = fixture();
+    const result = await f.provision("sendblue", "+15550001111");
+
+    expect(result.trustLevel).toBe("VERIFIED_MEMBER");
+    expect(f.prisma.messagingIdentity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ trustLevel: "VERIFIED_MEMBER" }),
+    });
+  });
+
   it("keeps punctuation, long addresses, case, and tuple boundaries distinct", async () => {
     const f = fixture();
     const requests = [
@@ -321,6 +357,81 @@ describe("messaging identity isolation", () => {
     await expect(f.provision("sendblue", "+15550001111")).rejects.toThrow("connection reset");
     // Only the lookup before the write: no second read for a winner that does not exist.
     expect(f.prisma.messagingIdentity.findUnique).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("messaging link redemption trust", () => {
+  const codeRow = {
+    id: "code-1",
+    code: "ABCD2345",
+    userId: "user-1",
+    spaceId: "space-1",
+    botId: "bot-1",
+    expiresAt: new Date(Date.now() + 60_000),
+  };
+
+  function prismaFor(identity: Record<string, unknown> | null) {
+    const updated: Record<string, unknown>[] = [];
+    const created: Record<string, unknown>[] = [];
+    const tx = {
+      messagingLinkCode: { deleteMany: vi.fn(async () => ({ count: 1 })) },
+      messagingIdentity: {
+        findUnique: vi.fn(async () => identity),
+        update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          updated.push(data);
+          return { id: "mi-1", ...data };
+        }),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          created.push(data);
+          return { id: "mi-new", ...data };
+        }),
+      },
+    };
+    const prisma = {
+      messagingLinkCode: { findUnique: vi.fn(async () => codeRow) },
+      $transaction: async (run: (client: typeof tx) => Promise<unknown>) => run(tx),
+    } as unknown as PrismaClient;
+    return { prisma, updated, created };
+  }
+
+  const request = {
+    code: "ABCD2345",
+    provider: "slack",
+    address: "U123",
+    dmThreadId: null,
+  };
+
+  it("marks an updated identity as a verified member", async () => {
+    const { prisma, updated } = prismaFor({
+      id: "mi-1",
+      userId: "user-1",
+      botId: "bot-old",
+      spaceId: "space-old",
+      trustLevel: "VERIFIED_MEMBER",
+    });
+
+    expect(await redeemMessagingLinkCode(prisma, request)).not.toBeNull();
+    expect(updated[0]).toMatchObject({ trustLevel: "VERIFIED_MEMBER" });
+  });
+
+  it("claims an unlinked identity for the code owner and marks it verified", async () => {
+    const { prisma, updated } = prismaFor({
+      id: "mi-1",
+      userId: null,
+      botId: "bot-old",
+      spaceId: "space-old",
+      trustLevel: "PLATFORM_ANONYMOUS",
+    });
+
+    expect(await redeemMessagingLinkCode(prisma, request)).not.toBeNull();
+    expect(updated[0]).toMatchObject({ userId: "user-1", trustLevel: "VERIFIED_MEMBER" });
+  });
+
+  it("creates a new identity as a verified member", async () => {
+    const { prisma, created } = prismaFor(null);
+
+    expect(await redeemMessagingLinkCode(prisma, request)).not.toBeNull();
+    expect(created[0]).toMatchObject({ userId: "user-1", trustLevel: "VERIFIED_MEMBER" });
   });
 });
 

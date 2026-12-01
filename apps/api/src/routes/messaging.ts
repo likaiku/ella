@@ -524,12 +524,13 @@ async function messagingConnectionDto(
       }),
     ]),
   );
-  const peerOwner = peerIdentity
-    ? await prisma.user.findUnique({
-        where: { id: peerIdentity.userId },
-        select: { name: true },
-      })
-    : null;
+  const peerOwner =
+    peerIdentity && peerIdentity.userId !== null
+      ? await prisma.user.findUnique({
+          where: { id: peerIdentity.userId },
+          select: { name: true },
+        })
+      : null;
   return {
     id: connection.id,
     botId,

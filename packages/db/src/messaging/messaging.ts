@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { displayName } from "@ella/core";
 import { bootstrapUserSpace } from "../account/bootstrap-user.js";
 import { createRepos } from "../bots/bot-repository.js";
-import type { PrismaClient } from "../database/client.js";
+import type { MessagingTrustLevel, PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 
@@ -20,11 +20,24 @@ export interface MessagingIdentityRequest {
 export interface ProvisionedMessagingIdentity {
   provider: string;
   address: string;
-  userId: string;
+  userId: string | null;
   spaceId: string;
   botId: string;
   threadId: string;
+  trustLevel: MessagingTrustLevel;
   created: boolean;
+}
+
+/**
+ * Whether the identity may act with the linked user's organization permissions. Only a verified
+ * member is linked to an internal user; a guest, an anonymous platform identity, or any identity
+ * whose user is missing never resolves organization tools.
+ */
+export function messagingIdentityUsesOrganizationTools(identity: {
+  userId: string | null;
+  trustLevel: MessagingTrustLevel;
+}): identity is { userId: string; trustLevel: MessagingTrustLevel } {
+  return identity.userId !== null && identity.trustLevel === "VERIFIED_MEMBER";
 }
 
 /** Addresses come from verified platform webhooks; this guards the DB shape. */
@@ -70,6 +83,7 @@ export async function provisionMessagingIdentity(
       spaceId: existing.spaceId,
       botId: existing.botId,
       threadId: thread.id,
+      trustLevel: existing.trustLevel,
       created: false,
     };
   }
@@ -141,6 +155,7 @@ export async function provisionMessagingIdentity(
         userId: user.id,
         spaceId,
         botId,
+        trustLevel: "VERIFIED_MEMBER",
       },
     });
   } catch (error) {
@@ -165,10 +180,20 @@ export async function provisionMessagingIdentity(
       spaceId: winner.spaceId,
       botId: winner.botId,
       threadId: winnerThread.id,
+      trustLevel: winner.trustLevel,
       created: false,
     };
   }
-  return { provider, address, userId: user.id, spaceId, botId, threadId: thread.id, created: true };
+  return {
+    provider,
+    address,
+    userId: user.id,
+    spaceId,
+    botId,
+    threadId: thread.id,
+    trustLevel: "VERIFIED_MEMBER",
+    created: true,
+  };
 }
 
 function titleCase(value: string): string {
@@ -266,16 +291,18 @@ export async function redeemMessagingLinkCode(
       });
       let identityId: string;
       if (existing) {
-        if (existing.userId !== row.userId) return null;
+        if (existing.userId !== null && existing.userId !== row.userId) return null;
         await tx.messagingIdentity.update({
           where: { id: existing.id },
           // The identity must follow the bot's space: runs resolve
           // credentials, memory, and approval rules from run.spaceId.
           data: {
+            ...(existing.userId === null ? { userId: row.userId } : {}),
             botId: row.botId,
             spaceId: row.spaceId,
             dmThreadId: request.dmThreadId,
             installationId: request.installationId ?? null,
+            trustLevel: "VERIFIED_MEMBER",
           },
         });
         identityId = existing.id;
@@ -289,6 +316,7 @@ export async function redeemMessagingLinkCode(
             userId: row.userId,
             spaceId: row.spaceId,
             botId: row.botId,
+            trustLevel: "VERIFIED_MEMBER",
           },
         });
         identityId = identity.id;

@@ -35,6 +35,7 @@ import {
   databaseOutage,
   isDatabaseUnavailable,
   JsonColumnMismatchError,
+  messagingIdentityUsesOrganizationTools,
   readJsonColumn,
   readMessageBlocks,
   reportJsonColumnOnce,
@@ -766,7 +767,10 @@ export class MessagingDelivery {
         ? await this.deps.prisma.messagingIdentity.findUnique({ where: { id: row.identityId } })
         : null;
       // Nothing more reaches a deactivated person's chat app, including what was queued before.
-      if (!identity || (await accountDeactivated(this.deps.prisma, identity.userId)))
+      if (
+        !identity ||
+        (identity.userId !== null && (await accountDeactivated(this.deps.prisma, identity.userId)))
+      )
         return { kind: "failed" };
       // Sendblue's consecutive-outbound vendor cap; other providers have no equivalent
       // limit, so do not hold Slack/WhatsApp/Telegram DMs.
@@ -1038,15 +1042,22 @@ export class MessagingDelivery {
     const { prisma } = this.deps;
     const identity = await prisma.messagingIdentity.findUnique({ where: { botId: run.botId } });
     // A deactivated person's bot neither posts to the group nor reaches its other bots.
-    if (!identity || (await accountDeactivated(prisma, identity.userId))) return undefined;
+    if (
+      !identity ||
+      (identity.userId !== null && (await accountDeactivated(prisma, identity.userId)))
+    )
+      return undefined;
     const channel = await prisma.messagingChannel.findUnique({
       where: { id: channelBlock.channelId },
     });
     if (!channel) return undefined;
-    const owner = await prisma.user.findUnique({
-      where: { id: identity.userId },
-      select: { name: true },
-    });
+    const owner =
+      identity.userId !== null
+        ? await prisma.user.findUnique({
+            where: { id: identity.userId },
+            select: { name: true },
+          })
+        : null;
     const firstName = owner?.name.trim().split(/\s+/)[0] || "Owner";
     const fromLabel = `${firstName}'s agent`;
     const replies = await prisma.message.findMany({
@@ -1123,7 +1134,8 @@ export class MessagingDelivery {
         const peerIdentity = await prisma.messagingIdentity.findUnique({
           where: { id: peer.identityId! },
         });
-        if (!peerIdentity || (await accountDeactivated(prisma, peerIdentity.userId))) continue;
+        if (!peerIdentity || !messagingIdentityUsesOrganizationTools(peerIdentity)) continue;
+        if (await accountDeactivated(prisma, peerIdentity.userId)) continue;
         if (!(await crossSpaceCommunicationAllowed(prisma, identity.botId, peerIdentity.botId)))
           continue;
         const peerThread = await prisma.thread.findFirst({ where: { botId: peerIdentity.botId } });

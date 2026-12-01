@@ -63,9 +63,13 @@ describePostgres("tool questions (PostgreSQL)", () => {
         await db.pool.end();
       }
     };
-    ({ userId, spaceId, botId, threadId } = await runAsSystem("test fixture", () =>
+    const provisionedIdentity = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider: "sendblue", address }),
-    ));
+    );
+    userId = provisionedIdentity.userId!;
+    spaceId = provisionedIdentity.spaceId;
+    botId = provisionedIdentity.botId;
+    threadId = provisionedIdentity.threadId;
     provisioned = true;
   });
 

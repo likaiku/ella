@@ -63,7 +63,7 @@ describePostgres("bounded latest bot roster runs (PostgreSQL)", () => {
     const identity = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider: "sendblue", address }),
     );
-    owner = identity;
+    owner = { ...identity, userId: identity.userId! };
     await asSystem(prisma).bot.update({
       where: { id: identity.botId },
       data: { archivedAt: new Date() },

@@ -24,9 +24,10 @@ describePostgres("agent home storage records (PostgreSQL)", () => {
   beforeAll(async () => {
     db = createDb(url!);
     system = asSystem(db.prisma);
-    identity = await runAsSystem("home storage records fixture", () =>
+    const provisioned = await runAsSystem("home storage records fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "email", address }),
     );
+    identity = { ...provisioned, userId: provisioned.userId! };
   });
 
   afterAll(async () => {

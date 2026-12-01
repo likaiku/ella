@@ -53,20 +53,23 @@ function createDeps(
   const identity =
     overrides.identity === null
       ? null
-      : (overrides.identity ?? {
-          id: "mi-1",
-          provider: "sendblue",
-          address: "+15551111111",
-          dmThreadId: null,
-          userId: "user-1",
-          spaceId: "ws-1",
-          botId: "bot-1",
-          verifiedAt: null,
-          lastInboundAt: null,
-          outboundSinceInbound: 5,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        });
+      : ({
+          ...(overrides.identity ?? {
+            id: "mi-1",
+            provider: "sendblue",
+            address: "+15551111111",
+            dmThreadId: null,
+            userId: "user-1",
+            spaceId: "ws-1",
+            botId: "bot-1",
+            verifiedAt: null,
+            lastInboundAt: null,
+            outboundSinceInbound: 5,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          }),
+          trustLevel: overrides.identity?.trustLevel ?? "VERIFIED_MEMBER",
+        } as Record<string, unknown>);
   const sendUserMessage = vi.fn(
     async () => overrides.sendResult ?? { messageId: "msg-1", runId: "run-1", seq: 3 },
   );
@@ -93,6 +96,7 @@ function createDeps(
     spaceId: "ws-new",
     botId: "bot-new",
     threadId: "thread-new",
+    trustLevel: "VERIFIED_MEMBER",
     created: true,
   }));
   const channel = {
@@ -192,7 +196,7 @@ function createDeps(
       }),
     },
     messagingLinkCode,
-    bot: { findUnique: vi.fn(async () => ({ name: "Chief" })) },
+    bot: { findUnique: vi.fn(async () => ({ name: "Chief", userId: "bot-owner" })) },
     run: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => runs.get(where.id) ?? null),
     },
@@ -574,6 +578,54 @@ describe("createMessagingInboundHandler DM routing", () => {
     expect(deps.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ name: "run.continue", payload: { runId: "run-1" } }),
     );
+  });
+
+  it("runs an external guest's message as the bot owner, never as the guest", async () => {
+    const deps = createDeps({
+      identity: {
+        id: "mi-guest",
+        provider: "sendblue",
+        address: "+15551111111",
+        userId: "user-guest",
+        spaceId: "ws-1",
+        botId: "bot-1",
+        trustLevel: "EXTERNAL_GUEST",
+        outboundSinceInbound: 0,
+      },
+    });
+    const handle = createMessagingInboundHandler(deps);
+
+    await handle(dmEvent);
+
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
+    const sent = deps.sendUserMessage.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sent.userId).toBe("bot-owner");
+    expect(sent).not.toHaveProperty("authorUserId");
+  });
+
+  it("does not resolve member state for a guest identity with no user", async () => {
+    const deps = createDeps({
+      identity: {
+        id: "mi-anon",
+        provider: "sendblue",
+        address: "+15551111111",
+        userId: null,
+        spaceId: "ws-1",
+        botId: "bot-1",
+        trustLevel: "PLATFORM_ANONYMOUS",
+        outboundSinceInbound: 0,
+      },
+    });
+    const handle = createMessagingInboundHandler(deps);
+
+    await handle(dmEvent);
+
+    // No deactivation lookup and no routine lookup for an identity with no member.
+    expect(deps.prisma.user.findUnique).not.toHaveBeenCalled();
+    expect(deps.prisma.routine.findMany).not.toHaveBeenCalled();
+    const sent = deps.sendUserMessage.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sent.userId).toBe("bot-owner");
+    expect(sent).not.toHaveProperty("authorUserId");
   });
 
   it("stores a photo-only DM as an image artifact instead of dropping it", async () => {
@@ -2326,6 +2378,7 @@ describe("createMessagingInboundHandler owner commands", () => {
               userId: "user-9",
               spaceId: "ws-9",
               botId: "bot-9",
+              trustLevel: "VERIFIED_MEMBER",
               outboundSinceInbound: 0,
             };
           }
@@ -2336,6 +2389,7 @@ describe("createMessagingInboundHandler owner commands", () => {
             userId: "user-1",
             spaceId: "ws-1",
             botId: "bot-1",
+            trustLevel: "VERIFIED_MEMBER",
             outboundSinceInbound: 0,
           };
         },
@@ -2912,7 +2966,15 @@ describe("createMessagingInboundHandler channel routing", () => {
           const address = where.provider_address?.address;
           const id = address ? linked[address] : undefined;
           return id
-            ? { id, provider: "sendblue", address, userId: "user-1", spaceId: "ws-1", botId: id }
+            ? {
+                id,
+                provider: "sendblue",
+                address,
+                userId: "user-1",
+                spaceId: "ws-1",
+                botId: id,
+                trustLevel: "VERIFIED_MEMBER",
+              }
             : null;
         },
       ),
@@ -2982,6 +3044,7 @@ describe("createMessagingInboundHandler channel routing", () => {
       userId: "user-2",
       spaceId: "ws-2",
       botId: "bot-2",
+      trustLevel: "VERIFIED_MEMBER",
       outboundSinceInbound: 0,
     };
     Object.assign(deps.prisma.messagingIdentity, {
@@ -3001,6 +3064,7 @@ describe("createMessagingInboundHandler channel routing", () => {
             userId: "user-1",
             spaceId: "ws-1",
             botId: "bot-1",
+            trustLevel: "VERIFIED_MEMBER",
             outboundSinceInbound: 0,
           };
         },
@@ -3038,6 +3102,7 @@ describe("createMessagingInboundHandler channel routing", () => {
       userId: "user-2",
       spaceId: "ws-2",
       botId: "bot-2",
+      trustLevel: "VERIFIED_MEMBER",
       outboundSinceInbound: 0,
     };
     Object.assign(deps.prisma.messagingIdentity, {
@@ -3057,6 +3122,7 @@ describe("createMessagingInboundHandler channel routing", () => {
             userId: "user-1",
             spaceId: "ws-1",
             botId: "bot-1",
+            trustLevel: "VERIFIED_MEMBER",
             outboundSinceInbound: 0,
           };
         },
@@ -3638,6 +3704,7 @@ describe("createMessagingInboundHandler channel routing", () => {
         userId: "user-a",
         spaceId: "ws-a",
         botId: "bot-a",
+        trustLevel: "VERIFIED_MEMBER",
         outboundSinceInbound: 0,
       },
       {
@@ -3647,6 +3714,7 @@ describe("createMessagingInboundHandler channel routing", () => {
         userId: "user-b",
         spaceId: "ws-b",
         botId: "bot-b",
+        trustLevel: "VERIFIED_MEMBER",
         outboundSinceInbound: 0,
       },
     ];
@@ -3717,6 +3785,7 @@ describe("createMessagingInboundHandler channel routing", () => {
         userId: "user-a",
         spaceId: "ws-a",
         botId: "bot-a",
+        trustLevel: "VERIFIED_MEMBER",
         outboundSinceInbound: 0,
       },
       {
@@ -3726,6 +3795,7 @@ describe("createMessagingInboundHandler channel routing", () => {
         userId: "user-b",
         spaceId: "ws-b",
         botId: "bot-b",
+        trustLevel: "VERIFIED_MEMBER",
         outboundSinceInbound: 0,
       },
     ];
@@ -3864,6 +3934,7 @@ describe("createMessagingInboundHandler channel routing", () => {
           userId: "user-a",
           spaceId: "ws-a",
           botId: "bot-a",
+          trustLevel: "VERIFIED_MEMBER",
           outboundSinceInbound: 0,
         })),
       });
@@ -4141,6 +4212,7 @@ describe("createMessagingInboundHandler confirmation atomicity", () => {
               userId: "user-9",
               spaceId: "ws-9",
               botId: "bot-9",
+              trustLevel: "VERIFIED_MEMBER",
             }
           : {
               id: "mi-1",
@@ -4149,6 +4221,7 @@ describe("createMessagingInboundHandler confirmation atomicity", () => {
               userId: "user-1",
               spaceId: "ws-1",
               botId: "bot-1",
+              trustLevel: "VERIFIED_MEMBER",
               outboundSinceInbound: 0,
             },
       ),

@@ -38,11 +38,14 @@ describePostgres("product run deadlines (PostgreSQL contract)", () => {
     const db = createDb(databaseUrl!);
     const system = asSystem(db.prisma);
     const address = `deadline-${randomUUID()}@example.test`;
-    let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> | undefined;
+    let identity:
+      | (Awaited<ReturnType<typeof provisionMessagingIdentity>> & { userId: string })
+      | undefined;
     try {
-      identity = await runAsSystem("deadline fixture", () =>
+      const provisioned = await runAsSystem("deadline fixture", () =>
         provisionMessagingIdentity(db.prisma, { provider: "email", address }),
       );
+      identity = { ...provisioned, userId: provisioned.userId! };
       const { spaceId, userId, botId, threadId } = identity;
       const createdAt = new Date(Date.now() - 120_000);
       const makeRun = async (name: string, status: string, extra: Record<string, unknown> = {}) => {
@@ -144,11 +147,14 @@ describePostgres("bounded routine reconciliation (PostgreSQL contract)", () => {
     const db = createDb(databaseUrl!);
     const system = asSystem(db.prisma);
     const address = `continuation-${randomUUID()}@example.test`;
-    let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> | undefined;
+    let identity:
+      | (Awaited<ReturnType<typeof provisionMessagingIdentity>> & { userId: string })
+      | undefined;
     try {
-      identity = await runAsSystem("continuation fixture", () =>
+      const provisioned = await runAsSystem("continuation fixture", () =>
         provisionMessagingIdentity(db.prisma, { provider: "email", address }),
       );
+      identity = { ...provisioned, userId: provisioned.userId! };
       const { spaceId, userId, botId, threadId } = identity;
       const task = await system.task.create({
         data: { spaceId, botId, threadId, userId, prompt: "fixture", status: "queued" },
@@ -304,11 +310,14 @@ describePostgres("bounded routine reconciliation (PostgreSQL contract)", () => {
     const db = createDb(databaseUrl!);
     const system = asSystem(db.prisma);
     const address = `reconciler-${randomUUID()}@example.test`;
-    let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> | undefined;
+    let identity:
+      | (Awaited<ReturnType<typeof provisionMessagingIdentity>> & { userId: string })
+      | undefined;
     try {
-      identity = await runAsSystem("reconciliation fixture", () =>
+      const provisioned = await runAsSystem("reconciliation fixture", () =>
         provisionMessagingIdentity(db.prisma, { provider: "email", address }),
       );
+      identity = { ...provisioned, userId: provisioned.userId! };
       const nextRunAt = new Date(Date.now() - 1_000);
       const prefix = `routine-${randomUUID()}-`;
       await system.routine.createMany({

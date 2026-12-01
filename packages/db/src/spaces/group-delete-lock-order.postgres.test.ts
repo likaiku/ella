@@ -65,7 +65,7 @@ describePostgres("group deletion lock order (PostgreSQL)", { concurrent: false }
     );
     provisioned = true;
     actor = {
-      userId: identity.userId,
+      userId: identity.userId!,
       spaceId: identity.spaceId,
       email: "group-delete@example.com",
       isDeploymentOwner: false,

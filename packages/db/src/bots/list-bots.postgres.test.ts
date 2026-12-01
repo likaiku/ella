@@ -108,7 +108,7 @@ describePostgres("listBots sidebar previews (PostgreSQL)", () => {
     const provisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider, address: ownerAddress }),
     );
-    owner = provisioned;
+    owner = { ...provisioned, userId: provisioned.userId! };
     const actor = actorFor(owner);
     const repos = createRepos(prisma);
     // The messaging fixture's own bot is not one of the three seeded chats.

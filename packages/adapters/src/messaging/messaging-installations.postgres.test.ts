@@ -71,7 +71,7 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
       );
       actors.push({
         spaceId: ids.spaceId,
-        userId: ids.userId,
+        userId: ids.userId!,
         email: "fake@example.test",
         isDeploymentOwner: false,
       });

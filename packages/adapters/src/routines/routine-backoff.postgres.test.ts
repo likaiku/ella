@@ -21,10 +21,15 @@ describePostgres("backing off a routine on refused model accounts (PostgreSQL)",
   beforeAll(async () => {
     db = createDb(url!);
     system = asSystem(db.prisma);
-    const { userId, spaceId, botId, threadId } = await runAsSystem("routine backoff fixture", () =>
+    const provisioned = await runAsSystem("routine backoff fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "email", address }),
     );
-    identity = { userId, spaceId, botId, threadId };
+    identity = {
+      userId: provisioned.userId!,
+      spaceId: provisioned.spaceId,
+      botId: provisioned.botId,
+      threadId: provisioned.threadId,
+    };
   });
 
   afterAll(async () => {

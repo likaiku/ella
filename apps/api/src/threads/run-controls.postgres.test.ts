@@ -16,7 +16,7 @@ import {
   completeRunPause,
   createDb,
   expireRunDeadline,
-  provisionMessagingIdentity,
+  provisionMessagingIdentity as provisionMessagingIdentityRaw,
   runAsSystem,
   runAsTenant,
 } from "@ella/db";
@@ -28,6 +28,14 @@ import {
   resumeSpaceRun,
   retrySpaceRun,
 } from "./run-controls.js";
+
+/** Fixtures only provision linked members, so their user is always present. */
+async function provisionMessagingIdentity(
+  ...args: Parameters<typeof provisionMessagingIdentityRaw>
+): Promise<Awaited<ReturnType<typeof provisionMessagingIdentityRaw>> & { userId: string }> {
+  const identity = await provisionMessagingIdentityRaw(...args);
+  return { ...identity, userId: identity.userId! };
+}
 
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 

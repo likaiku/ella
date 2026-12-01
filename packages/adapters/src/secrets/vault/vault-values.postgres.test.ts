@@ -11,7 +11,7 @@ import {
   createDb,
   LocalKeyProvider,
   masterKeysFromEnv,
-  provisionMessagingIdentity,
+  provisionMessagingIdentity as provisionMessagingIdentityRaw,
   runAsSystem,
   runAsTenant,
 } from "@ella/db";
@@ -33,6 +33,14 @@ import {
   vaultItemsNotUnderKeys,
   vaultItemsUnderOlderKeys,
 } from "./vault-values.js";
+
+/** Fixtures only provision linked members, so their user is always present. */
+async function provisionMessagingIdentity(
+  ...args: Parameters<typeof provisionMessagingIdentityRaw>
+): Promise<Awaited<ReturnType<typeof provisionMessagingIdentityRaw>> & { userId: string }> {
+  const identity = await provisionMessagingIdentityRaw(...args);
+  return { ...identity, userId: identity.userId! };
+}
 
 const url = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE === "1" && url ? describe : describe.skip;
@@ -105,9 +113,10 @@ describePostgres("vault values under the content keys (PostgreSQL)", () => {
     sealing = createDb(url!, { keyProvider, encryptContent: true });
     plain = createDb(url!, { keyProvider, encryptContent: false });
     system = asSystem(sealing.prisma);
-    scope = await runAsSystem("vault values fixture", () =>
+    const provisioned = await runAsSystem("vault values fixture", () =>
       provisionMessagingIdentity(sealing.prisma, { provider: "email", address }),
     );
+    scope = { ...provisioned, userId: provisioned.userId! };
     context = {
       operationId: "vault-values",
       traceId: "vault-values",

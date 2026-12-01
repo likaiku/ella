@@ -7,6 +7,15 @@ import { issueMessagingLinkCode, provisionMessagingIdentity } from "./messaging.
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
 
+// TR-4.2 is NOT RUN here: it needs a PostgreSQL test database, and this
+// environment has none (and one must not be created just for it).
+describe.skip("TR-4.2 messaging identity trust backfill [NOT RUN]", () => {
+  it("backfills every existing identity as VERIFIED_MEMBER", () => {
+    // Would assert that 20270101280000_messaging_identity_trust leaves
+    // existing "messaging_identities" rows with trustLevel = 'VERIFIED_MEMBER'.
+  });
+});
+
 describePostgres("provisionMessagingIdentity (PostgreSQL)", () => {
   const provider = "sendblue";
   const address = "+15550001111";
@@ -37,14 +46,14 @@ describePostgres("provisionMessagingIdentity (PostgreSQL)", () => {
     };
 
     const result = await provision(address);
-    provisioned = result;
+    provisioned = { ...result, userId: result.userId! };
 
     expect(result.created).toBe(true);
     expect(result.provider).toBe(provider);
     expect(result.address).toBe(address);
 
     const user = await asSystem(prisma).user.findUnique({
-      where: { id: result.userId },
+      where: { id: result.userId! },
       include: { accounts: true, members: true },
     });
     expect(user).toBeTruthy();
@@ -56,7 +65,7 @@ describePostgres("provisionMessagingIdentity (PostgreSQL)", () => {
 
     const org = await asSystem(prisma).organization.findUnique({ where: { id: result.spaceId } });
     expect(org!.name).toBe("Personal");
-    expect(org!.slug).toBe(`user-${result.userId.slice(0, 12)}`);
+    expect(org!.slug).toBe(`user-${result.userId!.slice(0, 12)}`);
 
     const space = await asSystem(prisma).space.findUnique({
       where: { id: result.spaceId },
@@ -94,13 +103,13 @@ describePostgres("provisionMessagingIdentity (PostgreSQL)", () => {
     // bootstrap parity: same surrounding rows the auth signup hook creates
     const memories = await runAsSystem("test fixture", () =>
       prisma.memoryDocument.findMany({
-        where: { spaceId: result.spaceId, userId: result.userId },
+        where: { spaceId: result.spaceId, userId: result.userId! },
       }),
     );
     expect(memories.some((m) => m.scope === "user" && m.path === "MEMORY.md")).toBe(true);
     expect(memories.some((m) => m.scope === "bot" && m.botId === result.botId)).toBe(true);
     const pref = await asSystem(prisma).notificationPreference.findFirst({
-      where: { spaceId: result.spaceId, userId: result.userId },
+      where: { spaceId: result.spaceId, userId: result.userId! },
     });
     expect(pref).toBeTruthy();
   });
@@ -152,7 +161,7 @@ describePostgres("provisionMessagingIdentity (PostgreSQL)", () => {
       });
       expect(identity).toBeTruthy();
       const bots = await asSystem(prisma).bot.findMany({
-        where: { spaceId: result.spaceId, userId: result.userId },
+        where: { spaceId: result.spaceId, userId: result.userId! },
       });
       expect(bots).toHaveLength(1);
 
@@ -160,7 +169,7 @@ describePostgres("provisionMessagingIdentity (PostgreSQL)", () => {
         where: { provider, address: partialAddress },
       });
       await asSystem(prisma).organization.deleteMany({ where: { id: result.spaceId } });
-      await asSystem(prisma).user.deleteMany({ where: { id: result.userId } });
+      await asSystem(prisma).user.deleteMany({ where: { id: result.userId! } });
     } finally {
       await asSystem(prisma).user.deleteMany({ where: { id: orphan.id } });
     }
@@ -180,7 +189,7 @@ describePostgres("provisionMessagingIdentity (PostgreSQL)", () => {
       expect(second.spaceId).toBe(first.spaceId);
       expect(second.botId).toBe(first.botId);
       const bots = await asSystem(prisma).bot.findMany({
-        where: { spaceId: first.spaceId, userId: first.userId },
+        where: { spaceId: first.spaceId, userId: first.userId! },
       });
       expect(bots).toHaveLength(1);
     } finally {
@@ -188,7 +197,7 @@ describePostgres("provisionMessagingIdentity (PostgreSQL)", () => {
         where: { provider, address: partialAddress },
       });
       await asSystem(prisma).organization.deleteMany({ where: { id: first.spaceId } });
-      await asSystem(prisma).user.deleteMany({ where: { id: first.userId } });
+      await asSystem(prisma).user.deleteMany({ where: { id: first.userId! } });
     }
   });
 

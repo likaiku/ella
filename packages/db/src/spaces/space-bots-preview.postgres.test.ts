@@ -105,7 +105,7 @@ describePostgres("cross-space bot sidebar previews (PostgreSQL)", () => {
     const provisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider, address: ownerAddress }),
     );
-    owner = provisioned;
+    owner = { ...provisioned, userId: provisioned.userId! };
     actor = {
       userId: owner.userId,
       spaceId: owner.spaceId,

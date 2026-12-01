@@ -314,13 +314,13 @@ describe.skipIf(!enabled)("connection requests whose send failed (PostgreSQL)", 
     const bot = await runAsSystem("connection fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "telegram", address }),
     );
-    provisioned.push(bot);
+    provisioned.push({ ...bot, userId: bot.userId! });
     await system.bot.update({ where: { id: bot.botId }, data: { crossSpaceCommunication: true } });
     const identity = await system.messagingIdentity.update({
       where: { botId: bot.botId },
       data: { dmThreadId: `telegram:${address}` },
     });
-    return { ...identity, threadId: bot.threadId };
+    return { ...identity, userId: identity.userId!, threadId: bot.threadId };
   }
 
   type Identity = Awaited<ReturnType<typeof provision>>;
@@ -483,7 +483,10 @@ describe.skipIf(!enabled)("connection requests whose send failed (PostgreSQL)", 
 describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL)", () => {
   let db: ReturnType<typeof createDb>;
   let system: PrismaClient;
-  let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> & { id: string };
+  let identity: Awaited<ReturnType<typeof provisionMessagingIdentity>> & {
+    id: string;
+    userId: string;
+  };
   const jobs = {
     enqueue: vi.fn(async () => undefined),
     enqueueIn: vi.fn(async () => undefined),
@@ -505,7 +508,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
       data: { dmThreadId: `test:${address}` },
       select: { id: true },
     });
-    identity = { ...provisioned, id: row.id };
+    identity = { ...provisioned, userId: provisioned.userId!, id: row.id };
   });
 
   afterAll(async () => {

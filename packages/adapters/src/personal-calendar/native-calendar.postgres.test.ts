@@ -57,10 +57,12 @@ describe.skipIf(!url)("phone calendar execution", () => {
     });
     system = asSystem(db.prisma);
     events = createThreadEvents(db.prisma, new InMemoryRealtimeFanout());
-    const { userId, spaceId, botId, threadId } = await provisionMessagingIdentity(system, {
+    const provisioned = await provisionMessagingIdentity(system, {
       provider: "email",
       address: `calendar-${randomUUID()}@example.test`,
     });
+    const { spaceId, botId, threadId } = provisioned;
+    const userId = provisioned.userId!;
     identity = { userId, spaceId, botId, threadId };
     sessionId = randomUUID();
     await system.session.create({

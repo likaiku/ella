@@ -51,9 +51,10 @@ describePostgres("SecretBroker (PostgreSQL)", () => {
   beforeAll(async () => {
     first = createDb(url!);
     second = createDb(url!);
-    identity = await runAsSystem("secret broker fixture", () =>
+    const provisioned = await runAsSystem("secret broker fixture", () =>
       provisionMessagingIdentity(first.prisma, { provider: "email", address }),
     );
+    identity = { ...provisioned, userId: provisioned.userId! };
     const scope = { userId: identity.userId, spaceId: identity.spaceId, botId: identity.botId };
     const system = asSystem(first.prisma);
     const task = await system.task.create({

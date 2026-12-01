@@ -39,7 +39,10 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
     const identity = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, { provider: "sendblue", address }),
     );
-    ({ userId, spaceId, botId, threadId } = identity);
+    userId = identity.userId!;
+    spaceId = identity.spaceId;
+    botId = identity.botId;
+    threadId = identity.threadId;
     provisioned = true;
   });
 

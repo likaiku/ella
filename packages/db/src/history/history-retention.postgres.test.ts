@@ -88,9 +88,13 @@ describePostgres("chat history retention (PostgreSQL)", () => {
       await db.prisma.$disconnect();
       await db.pool.end();
     };
-    ({ userId, spaceId, botId, threadId } = await runAsSystem("test fixture", () =>
+    const provisionedIdentity = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "sendblue", address }),
-    ));
+    );
+    userId = provisionedIdentity.userId!;
+    spaceId = provisionedIdentity.spaceId;
+    botId = provisionedIdentity.botId;
+    threadId = provisionedIdentity.threadId;
     provisioned = true;
   });
 

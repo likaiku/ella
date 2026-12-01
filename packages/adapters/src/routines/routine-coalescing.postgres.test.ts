@@ -2,13 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { BackgroundJob } from "@ella/adapter-kit";
 import { ONCE_ROUTINE_CRON } from "@ella/core";
 import type { Prisma, PrismaClient } from "@ella/db";
-import {
-  appendEvent,
-  asSystem,
-  createDb,
-  provisionMessagingIdentity,
-  runAsSystem,
-} from "@ella/db";
+import { appendEvent, asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@ella/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createRunExecutor } from "../runs/executor/executor.js";
 import { findPendingRoutineTick, routineTimerNonce } from "./routine-coalescing.js";
@@ -26,8 +20,8 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
     const provisioned = await runAsSystem("routine coalescing fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "email", address }),
     );
-    const { userId, spaceId, botId, threadId } = provisioned;
-    identity = { userId, spaceId, botId, threadId };
+    const { spaceId, botId, threadId } = provisioned;
+    identity = { userId: provisioned.userId!, spaceId, botId, threadId };
   });
   afterAll(async () => {
     if (identity) {

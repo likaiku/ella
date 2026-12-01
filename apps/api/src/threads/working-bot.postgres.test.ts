@@ -25,12 +25,13 @@ const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATAB
 describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
   it("prioritizes running work everywhere, keeps delegated DM progress silent, and stops it", async () => {
     const { prisma, pool } = createDb(process.env.DATABASE_URL!);
-    const identity = await runAsSystem("test fixture", () =>
+    const provisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, {
         provider: "sendblue",
         address: `working-fixture-${crypto.randomUUID()}`,
       }),
     );
+    const identity = { ...provisioned, userId: provisioned.userId! };
     const actor: Actor = { ...identity, email: "fixture@example.test", isDeploymentOwner: false };
     try {
       await runAsTenant(actor, async () => {
@@ -208,12 +209,13 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
 
   it("names a working routine and notes it in the chat when it is stopped", async () => {
     const { prisma, pool } = createDb(process.env.DATABASE_URL!);
-    const identity = await runAsSystem("test fixture", () =>
+    const provisioned = await runAsSystem("test fixture", () =>
       provisionMessagingIdentity(prisma, {
         provider: "sendblue",
         address: `routine-fixture-${crypto.randomUUID()}`,
       }),
     );
+    const identity = { ...provisioned, userId: provisioned.userId! };
     const actor: Actor = { ...identity, email: "fixture@example.test", isDeploymentOwner: false };
     try {
       await runAsTenant(actor, async () => {
