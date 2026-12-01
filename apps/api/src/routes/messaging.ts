@@ -1,5 +1,5 @@
-import { ORPCError } from "@orpc/server";
 import { MessagingInstallRefusedError } from "@ella/adapter-kit";
+import { createWidgetConnections } from "@ella/adapters";
 import { ClientError, displayName } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import {
@@ -10,10 +10,13 @@ import {
   runAsSystem,
   spaceIsShared,
 } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import type { RouterContext } from "./context.js";
 
 export function messagingRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
+  // A widget is a channel of its own: it needs no configured chat platform and holds no credential.
+  const widgetConnections = createWidgetConnections({ prisma: deps.prisma });
   return {
     messaging: {
       installations: {
@@ -46,6 +49,23 @@ export function messagingRoutes(ctx: RouterContext) {
           await deps.messagingInstallations.remove(context.actor, input.id);
           return { ok: true as const };
         }),
+        widget: {
+          get: authed.messaging.installations.widget.get.handler(async ({ context, input }) =>
+            widgetConnections.get({
+              userId: context.actor.userId,
+              spaceId: context.actor.spaceId,
+              botId: input.botId,
+            }),
+          ),
+          set: authed.messaging.installations.widget.set.handler(async ({ context, input }) =>
+            widgetConnections.save({
+              userId: context.actor.userId,
+              spaceId: context.actor.spaceId,
+              botId: input.botId,
+              origins: input.origins,
+            }),
+          ),
+        },
       },
       status: authed.messaging.status.handler(async ({ context }) => {
         const identities = await acrossChatIdentities(() =>

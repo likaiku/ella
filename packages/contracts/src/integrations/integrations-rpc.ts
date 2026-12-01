@@ -34,6 +34,8 @@ import {
   MessagingInstallationsStatusSchema,
   MessagingLinkedIdentitySchema,
   MessagingStatusSchema,
+  WIDGET_MAX_ORIGINS,
+  WidgetConnectionSchema,
 } from "./messaging.js";
 import {
   CapabilityInstallSchema,
@@ -267,6 +269,18 @@ export const integrationsRpc = {
         .input(z.object({ state: z.string().max(64), code: z.string().max(4096) }))
         .output(z.object({ ok: z.literal(true) })),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+      /** A bot's embeddable chat: which sites may embed it, and the id the page carries. */
+      widget: {
+        get: oc.input(z.object({ botId: Id })).output(WidgetConnectionSchema.nullable()),
+        set: oc
+          .input(
+            z.object({
+              botId: Id,
+              origins: z.array(z.string().trim().min(1).max(255)).max(WIDGET_MAX_ORIGINS),
+            }),
+          )
+          .output(WidgetConnectionSchema.nullable()),
+      },
     },
     status: oc.output(MessagingStatusSchema),
     link: {

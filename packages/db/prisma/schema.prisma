@@ -3345,7 +3345,8 @@ model MessagingInstallation {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   botId String
   bot Bot @relation(fields: [botId], references: [id], onDelete: Cascade)
-  ciphertext String
+  /// Sealed vendor credential. A connection that authenticates by origin allowlist holds none.
+  ciphertext String?
   /// Sender address of the person who installed it, as inbound messages carry it.
   ownerAddress String?
   /// Pages allowed to embed the widget on this connection: scheme + host + port, matched exactly.

@@ -264,9 +264,12 @@ export class MessagingInstallations implements MessagingInstallationStore {
     provider: string;
     spaceId: string;
     userId: string;
-    ciphertext: string;
+    ciphertext: string | null;
   }) {
-    const removed = credential(installation.id, installation.ciphertext);
+    // A connection that holds no vendor credential, such as a widget, has nothing to clean up.
+    const removed = installation.ciphertext
+      ? credential(installation.id, installation.ciphertext)
+      : null;
     await this.prisma.$transaction(async (tx) => {
       await tx.messagingIdentity.deleteMany({
         where: {
@@ -284,9 +287,9 @@ export class MessagingInstallations implements MessagingInstallationStore {
         },
       });
       if (result.count !== 1) throw new Error("Workspace connection changed; try again");
-      await recordSecretCleanup(this.cleanup, tx, removed);
+      if (removed) await recordSecretCleanup(this.cleanup, tx, removed);
     });
-    await finishSecretCleanup(this.cleanup, removed);
+    if (removed) await finishSecretCleanup(this.cleanup, removed);
   }
 
   async isActive(id: string): Promise<boolean> {
@@ -317,7 +320,8 @@ export class MessagingInstallations implements MessagingInstallationStore {
   ): Promise<MessagingInstallation | null> {
     return runAsSystem("resolve verified messaging installation", async () => {
       const row = await this.activeRow(where);
-      if (!row) return null;
+      // A connection with no credential cannot present one to a platform, so it is not usable.
+      if (!row?.ciphertext) return null;
       const { ciphertext, ...installation } = row;
       return { ...installation, credential: await this.secrets.load(ciphertext, row.id) };
     });

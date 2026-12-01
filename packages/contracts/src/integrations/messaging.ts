@@ -1,6 +1,21 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
 
+/** The most pages one widget may be embedded on; each is matched exactly, never by suffix. */
+export const WIDGET_MAX_ORIGINS = 20;
+
+/**
+ * A bot's embeddable chat, reached from a browser rather than a chat platform. `connectionId` is
+ * the public half: the page carries it, and the origin allowlist decides who may use it.
+ */
+export const WidgetConnectionSchema = z.object({
+  connectionId: Id,
+  botId: Id,
+  /** Scheme plus host plus port, exactly as a browser sends it; empty means not embedded. */
+  origins: z.array(z.string()),
+});
+export type WidgetConnection = z.infer<typeof WidgetConnectionSchema>;
+
 export const MessagingLinkedIdentitySchema = z.object({
   id: Id,
   provider: z.string(),
