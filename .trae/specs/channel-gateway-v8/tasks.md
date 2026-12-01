@@ -1,0 +1,192 @@
+# Channel Gateway V8 - Implementation Plan
+
+> 状态说明：V8.0 审计已完成（见 [spec.md](file:///Users/likai/Desktop/Ella/ella/.trae/specs/channel-gateway-v8/spec.md) 的 Background & Context）。审计结论：现有 messaging 栈已覆盖文档约 60% 的能力，V8 只补齐 6 个真实缺口（G1–G6），不重建 `ChatSdkMessagingSurface`、`MessagingOutbound`、`ExternalMessage`、`MessagingInstallation`。
+> 未提交的 V7 Agent 改动与无关 BEUI/UI 改动保持不动，不混入本次工作。
+
+## Task 0: V8.0 渠道接入现状与官方 API 能力审计
+- **Status**: `completed`
+- **Priority**: high
+- **Depends On**: None
+- **Completion Evidence**:
+  - 审计 `apps/api/src/messaging/*`、`apps/api/src/webhooks/*`、`packages/adapters/src/messaging/*`、`packages/adapters/src/providers/messaging/*`、`packages/db/prisma/schema.prisma`、`packages/db/src/database/row-security.ts`、`apps/web/src/pages/settings/*`。
+  - 已存在能力（附文件与行号）与缺失缺口 G1–G6 已写入 [spec.md](file:///Users/likai/Desktop/Ella/ella/.trae/specs/channel-gateway-v8/spec.md) 的 Background & Context 与「复用映射」表。
+  - 关键结论：Webhook 验签由 Chat SDK 适配器使用原始 body 完成；幂等由 `ExternalMessage @@unique(externalConversationId, providerEventId)` + client nonce 承担；出站由 `MessagingOutbound.idempotencyKey @unique` + `claimedAt` 版本隔离承担；**无** Web Widget、**无**身份信任分级、**无**人工接管、**无**版本化路由策略、**无**健康检查与失败重发 API、**无**附件扫描。
+- **Acceptance Criteria Addressed**: AC-1, AC-6（现状确认部分）
+
+## Task 1: Normalized Message 与 ChannelAdapter 契约
+- **Status**: `completed`
+- **Priority**: high
+- **Depends On**: Task 0
+- **Completion Evidence**:
+  - 新增 [messaging-channel-contract.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapter-kit/src/messaging-channel-contract.ts)：`ChannelMessageType`（TEXT/IMAGE/FILE/AUDIO/VIDEO/LOCATION/EVENT）、`ChannelMessageDirection`、`ConnectionHealth`（`healthy`/`unhealthy`/`unknown`）、`unknownConnectionHealth()`、`channelMessageTypeFor()`（按 mime 分类，IMAGE > VIDEO > AUDIO > FILE，与附件顺序无关）。
+  - [types.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapter-kit/src/types.ts) 的 `MessagingInboundMessage` additive 补齐 `direction`、`messageType`、`occurredAt`、`metadata`（全部可选，不破坏现有 7 个适配器）。
+  - [interfaces.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapter-kit/src/interfaces.ts) 的 `MessagingSurface` 增加 `verifyConnection(provider, context): Promise<ConnectionHealth>`。
+  - [chat-sdk-surface.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapters/src/messaging/chat-sdk-surface.ts) 的 `toInbound` 现在填充 `direction: "INBOUND"` 与 `messageType`（由附件 mime 推导）。
+  - **设计调整（相对任务原描述）**：未新增平行的 `ChannelAdapter` 接口。文档 §5 的四个方法已由现有 `MessagingSurface` 承载（`verifyWebhook`→`handleWebhook`、`normalizeInbound`→内部 `toInbound`、`sendMessage`→`sendToThread`），唯一缺失的是 `verifyConnection`，已补在该接口上。理由：AGENTS.md「避免推测性抽象、一处真相」，新增平行接口会与 `MessagingSurface` 重复。
+  - 测试：[messaging-channel-contract.test.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapter-kit/src/messaging-channel-contract.test.ts) 6/6 通过（TDD：先观察到模块缺失的 RED，再实现转 GREEN）。既有 `packages/adapters/src/messaging` 全量 755 通过 / 26 跳过。
+  - 验证：`@ella/adapter-kit` `tsc --noEmit` 通过；`@ella/adapters` `tsc --noEmit` 仅 5 个预存的 `src/integrations/*` 测试文件错误，messaging 路径零新增；`biome check` 对改动文件 clean。
+  - 诚实边界：`apps/api/src/messaging` 有 3 个预存失败（`messaging-inbound.test.ts` 的 stop/file 用例，`IsolationError` in `lockRunBots`）。已用 `git stash` 暂存本次改动复跑确认：**改动前后同样 3 失败**，与 V8 无关。
+- **Description**:
+  - 在 `packages/adapter-kit` 固化 provider-neutral 契约：`verifyWebhook({ headers, rawBody, connectionRef })`、`normalizeInbound(payload): NormalizedMessage[]`、`sendMessage(input): OutboundMessageResult`、`verifyConnection(): ConnectionHealth`。
+  - 以 additive 方式补齐 `MessagingInboundMessage` 相对文档 `NormalizedMessage` 的缺字段（`direction`、`messageType` 枚举、`occurredAt`、`metadata`），保留现有字段不破坏适配器。
+  - 现有 `ChatSdkMessagingSurface` 实现该契约；`verifyConnection` 新增默认实现（返回 `unknown` 而非伪造健康）。
+  - 不新增厂商名到共享契约；provider 仍是 opaque string。
+- **Acceptance Criteria Addressed**: AC-1, AC-7
+- **Test Requirements**:
+  - `rule` TR-1.1: 契约 TypeScript 类型对 7 个现有渠道全部成立（编译期 + 类型测试）。
+  - `rule` TR-1.2: `normalizeInbound` 对畸形/超大/未知 payload 返回空数组或抛领域错误，不抛未捕获异常。
+  - `rule` TR-1.3: `verifyConnection` 未实现时返回 `unknown`，不得返回 `healthy`。
+- **Notes**: TDD：先写类型/行为失败测试。不修改现有适配器签名，只扩展。
+
+## Task 2: Web Widget 渠道（G1）
+- **Status**: `pending`
+- **Priority**: high
+- **Depends On**: Task 1
+- **Unblocked By**: D-001（独立 JS Snippet + iframe，2026-12-01）
+- **Description**:
+  - 新增 `WEB_WIDGET` 渠道：独立 JS Snippet + iframe 内嵌、域名白名单、服务端签发匿名 Visitor Session（按连接作用域 + 绝对过期）、postMessage Origin 严格校验；CORS 不作为鉴权机制；访客只能访问自身会话。
+  - 入站走现有 webhook 安全管线（体积限制、频率限制、连接隔离）；出站走现有 `MessagingOutbound`。
+  - 访客身份固定为 `EXTERNAL_GUEST`（见 Task 4），绝不映射为企业成员。
+  - 不复用任何第三方聊天 SDK；不引入模拟登录。
+- **Acceptance Criteria Addressed**: AC-1, AC-2, AC-6
+- **Test Requirements**:
+  - `rule` TR-2.1: 无 token / 过期 token / 跨连接 token 均被拒绝（401/403），并有负向测试。
+  - `rule` TR-2.2: 匿名访客消息可完成双向闭环（入站 → Run → outbox → 回投）。
+  - `rule` TR-2.3: 访客身份不获得任何组织权限或成员工具集。
+- **Notes**: OQ-1 决定前不写代码。
+
+## Task 3: ChannelConnection 管理与健康检查（G5 前半）
+- **Status**: `pending`
+- **Priority**: high
+- **Depends On**: Task 1
+- **Description**:
+  - 在 `MessagingInstallation` 上 additive 增加 `name`、`status`、`connectionRef`、`createdByUserId`、`healthStatus`、`healthCheckedAt`；`connectionRef` 只存凭证引用。
+  - 新增 RPC：创建/更新/删除连接、查询列表、检查健康状态（调用 `verifyConnection` 并持久化结果）。
+  - 连接操作写审计；跨 Space 拒绝。
+- **Acceptance Criteria Addressed**: AC-6, AC-7
+- **Test Requirements**:
+  - `rule` TR-3.1: 跨 Space 读写连接被拒绝（PostgreSQL 负向测试）。
+  - `rule` TR-3.2: 健康检查结果持久化，失败不抛出到调用方（返回 `unhealthy` + 原因码）。
+  - `rule` TR-3.3: 连接响应不含 `ciphertext` / 任何明文凭证。
+- **Notes**: 迁移 additive；新 sealed 列若含 `cipher` 需登记 `secret-holder-columns.json`。
+
+## Task 4: ExternalIdentity 信任分级（G2）
+- **Status**: `pending`
+- **Priority**: high
+- **Depends On**: Task 1
+- **Description**:
+  - `MessagingIdentity` additive 增加 `trustLevel`（`VERIFIED_MEMBER` / `EXTERNAL_GUEST` / `PLATFORM_ANONYMOUS`），默认按现有行为回填 `VERIFIED_MEMBER`（现有行都是经 link code 验证的）。
+  - `userId` 改为可空，以承载无内部用户的访客/匿名身份。
+  - 只有 `VERIFIED_MEMBER` 可关联组织权限；其余走受限工具集与脱敏上下文。
+- **Acceptance Criteria Addressed**: AC-6
+- **Test Requirements**:
+  - `rule` TR-4.1: `EXTERNAL_GUEST` / `PLATFORM_ANONYMOUS` 身份无法调用任何组织级工具（负向测试）。
+  - `rule` TR-4.2: 迁移回填后现有行 `trustLevel = VERIFIED_MEMBER` 且行为不变。
+  - `rule` TR-4.3: `userId` 为空的访客身份不触发成员权限解析。
+- **Notes**: 回填必须在同一迁移内完成，previous-release-safe。
+
+## Task 5: 版本化路由策略（G4）
+- **Status**: `pending`
+- **Priority**: high
+- **Depends On**: Task 3, Task 4
+- **Description**:
+  - 新增 `ChannelRoutingPolicy`（`spaceId`、`connectionId?`、`priority`、`enabled`、`version`、规则 JSON）与版本记录。
+  - 规则类型：固定 Agent、按连接、关键词/意图、业务时段、人工接管状态、默认 Agent、无匹配转人工/兜底消息。
+  - 规则按优先级取首个匹配；改动产生新版本，旧版本可查不可改。
+- **Acceptance Criteria Addressed**: AC-1, AC-6
+- **Test Requirements**:
+  - `rule` TR-5.1: 优先级排序确定性（同输入同结果，独立手算 fixture）。
+  - `rule` TR-5.2: 停用规则不参与匹配；无匹配走默认/转人工。
+  - `rule` TR-5.3: 策略版本不可变（UPDATE 被拒）。
+  - `rule` TR-5.4: 跨 Space 策略不互相可见（RLS 负向测试）。
+- **Notes**: OQ-3 决定关键词是否允许 LLM 判定；默认仅确定性匹配。
+
+## Task 6: 出站可靠性、投递状态与失败重发（G5 后半）
+- **Status**: `pending`
+- **Priority**: high
+- **Depends On**: Task 3
+- **Description**:
+  - 复用 `MessagingOutbound` + 现有 Graphile Worker 备份任务；不新增队列。
+  - 新增 RPC：查询投递状态、重发失败消息（按 `idempotencyKey` 幂等，重发不产生第二条）。
+  - 失败归类沿用 `MessagingSendError.permanent` / `retryAfterMs`；死信用 `failed` 状态 + 可查询原因承载。
+- **Acceptance Criteria Addressed**: AC-4
+- **Test Requirements**:
+  - `rule` TR-6.1: 同 `idempotencyKey` 重发只投递一次。
+  - `rule` TR-6.2: 永久失败不无限重试；可重试失败按 `retryAfterMs` 退避。
+  - `rule` TR-6.3: 投递状态查询不暴露正文或凭证。
+- **Notes**: 已有 `messaging-delivery.postgres.test.ts` 扩展，不新建平行测试框架。
+
+## Task 7: 人工客服接管（G3）
+- **Status**: `pending`
+- **Priority**: high
+- **Depends On**: Task 4, Task 5
+- **Unblocked By**: D-002（复用 Space 成员/角色/权限 + 5 个 `conversation.*` 权限，2026-12-01）
+- **Description**:
+  - `ExternalConversation` additive 增加 `takeoverStatus`（`BOT_ACTIVE` / `WAITING_HUMAN` / `HUMAN_ACTIVE` / `BOT_RESUMING` / `CLOSED`）与接管人、接管时间、超时时间。
+  - 状态迁移由服务端 Domain Service 控制；`HUMAN_ACTIVE` 期间入站消息只入库不触发 Run。
+  - 新增 RPC：接管、释放接管（可附上下文摘要交还 Agent）；操作写审计。
+- **Acceptance Criteria Addressed**: AC-5
+- **Test Requirements**:
+  - `rule` TR-7.1: `HUMAN_ACTIVE` 期间入站消息不创建 Run（负向测试）。
+  - `rule` TR-7.2: 非法状态迁移被拒绝（如 `CLOSED` → `HUMAN_ACTIVE`）。
+  - `rule` TR-7.3: 接管与释放产生审计记录；无权限用户接管被拒绝。
+  - `rule` TR-7.4: 接管超时后自动回到 `BOT_ACTIVE` 或 `WAITING_HUMAN`（不得静默丢弃）。
+- **Notes**: OQ-2 决定前不写代码。
+
+## Task 8: 附件安全扫描与多模态受控接入（G6）
+- **Status**: `pending`
+- **Priority**: medium
+- **Depends On**: Task 4
+- **Description**:
+  - 入站附件先入受控 Storage，扫描通过后才允许进入 Agent 上下文；未通过标记为不可用并记录原因。
+  - Agent 不得直接访问任意外部 URL；仅能读取已入库的 storage ref。
+  - 语音转文字、图片理解按现有 provider-neutral 接口接入，缺失能力显式降级。
+- **Acceptance Criteria Addressed**: AC-6
+- **Test Requirements**:
+  - `rule` TR-8.1: 扫描不通过的附件不进入上下文，且消息其余部分仍可用。
+  - `rule` TR-8.2: 外部 URL 不会被 Agent 直接抓取（负向断言）。
+- **Notes**: 扫描器属于可选依赖，须动态 `import()` 且 provider-neutral。
+
+## Task 9: 管理后台与基础统计
+- **Status**: `pending`
+- **Priority**: medium
+- **Depends On**: Task 3, Task 5, Task 6, Task 7
+- **Description**:
+  - 扩展现有 `MessagingSettingsPanel`：连接列表/新建/凭证配置/Webhook 说明/Agent 绑定/路由规则编辑/消息记录/会话管理/接管工作台/失败重试/健康状态。
+  - 基础统计：消息量与响应时间，不做完整 BI。
+  - 文案最小化；敏感内容按权限脱敏；无裸 ID 上屏。
+- **Acceptance Criteria Addressed**: 全部 UI 相关
+- **Test Requirements**:
+  - `rule` TR-9.1: 新增屏幕有 web 测试覆盖打开路径。
+  - `rule` TR-9.2: 截图经 `ux-declutter` 复核。
+- **Notes**: 每个 UI 改动需 CI E2E 截图。
+
+## Task 10: 端到端与安全测试
+- **Status**: `pending`
+- **Priority**: high
+- **Depends On**: Task 2, Task 6, Task 7, Task 8
+- **Description**:
+  - 覆盖文档 §12 测试清单：验签、防重放、幂等、路由匹配、接管互斥、权限撤销、跨 Space、取消与超时、外部副作用重复执行防护。
+- **Acceptance Criteria Addressed**: AC-1 ~ AC-7
+- **Test Requirements**:
+  - `rule` TR-10.1: 伪造签名 / 过期时间戳 / 重放消息三类负向用例全部拒绝。
+  - `rule` TR-10.2: 权限撤销后接管与发送均被拒绝。
+  - `rule` TR-10.3: 跨 Space 全链路负向用例。
+- **Notes**: Postgres 相关用一次性库验证；e2e 交 CI。
+
+## 依赖与阻塞汇总
+
+```
+Task 0 (已完成) → Task 1 (已完成)
+                    ├─→ Task 2  Web Widget（D-001 已解锁）
+                    ├─→ Task 3 → Task 5 → Task 6
+                    ├─→ Task 4 → Task 7 人工接管（D-002 已解锁）
+                    │        └─→ Task 8
+                    └─→ Task 9 / Task 10（收尾）
+```
+
+- **D-001** 已解锁 Task 2（Web Widget = 独立 JS Snippet + iframe）。
+- **D-002** 已解锁 Task 7（接管复用 Space 成员/角色/权限）。
+- **OQ-3** 仍影响 Task 5（关键词是否允许 LLM 判定），不阻塞，默认仅确定性匹配。
+- Task 1 是全部任务的前置；Task 8 依赖 Task 4/7；Task 9/10 收尾。
+- 详细设计见 [adr-channel-gateway-web-widget-and-takeover.md](file:///Users/likai/Desktop/Ella/ella/docs/architecture/adr-channel-gateway-web-widget-and-takeover.md)。
