@@ -3349,6 +3349,11 @@ model MessagingInstallation {
   ciphertext String?
   /// Sender address of the person who installed it, as inbound messages carry it.
   ownerAddress String?
+  status String @default("active")
+  /// Opaque secret-store reference. Older rows keep it only in ciphertext.
+  connectionRef String?
+  healthStatus String @default("unknown")
+  healthCheckedAt DateTime?
   /// Pages allowed to embed the widget on this connection: scheme + host + port, matched exactly.
   widgetOrigins String[] @default([])
   createdAt DateTime @default(now())
