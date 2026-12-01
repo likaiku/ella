@@ -36,14 +36,33 @@ export const MessagingLinkedIdentitySchema = z.object({
   botName: z.string(),
 });
 
+export const MessagingConnectionStatusSchema = z.enum(["active", "disabled"]);
+export const MessagingConnectionHealthStatusSchema = z.enum(["healthy", "unhealthy", "unknown"]);
+const MessagingConnectionReasonSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]*$/)
+  .max(64)
+  .nullable();
+
 export const MessagingInstallationSummarySchema = z.object({
   id: Id,
   provider: z.string(),
   workspaceName: z.string(),
   botId: Id,
   botName: z.string().optional(),
+  status: MessagingConnectionStatusSchema,
+  healthStatus: MessagingConnectionHealthStatusSchema,
+  healthCheckedAt: z.string().nullable(),
 });
 export type MessagingInstallationSummary = z.infer<typeof MessagingInstallationSummarySchema>;
+
+export const MessagingInstallationHealthSchema = z.object({
+  healthStatus: MessagingConnectionHealthStatusSchema,
+  /** A stable safe code from this check; no provider message or credential material. */
+  healthReason: MessagingConnectionReasonSchema,
+  healthCheckedAt: z.string(),
+});
+export type MessagingInstallationHealth = z.infer<typeof MessagingInstallationHealthSchema>;
 export const MessagingInstallationsStatusSchema = z.object({
   available: z.boolean(),
   /** A teammate's workspace in this space accepts the user's personal DM link. */

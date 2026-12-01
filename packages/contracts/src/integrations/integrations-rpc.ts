@@ -31,7 +31,10 @@ import { McpCapturesLoopbackSchema, McpOAuthClientKindSchema } from "./mcp-oauth
 import {
   MessagingAgentConnectionSchema,
   MessagingChannelMembershipSchema,
+  MessagingConnectionStatusSchema,
   MessagingFailedDeliverySchema,
+  MessagingInstallationHealthSchema,
+  MessagingInstallationSummarySchema,
   MessagingInstallationsStatusSchema,
   MessagingLinkedIdentitySchema,
   MessagingStatusSchema,
@@ -270,6 +273,10 @@ export const integrationsRpc = {
         .input(z.object({ state: z.string().max(64), code: z.string().max(4096) }))
         .output(z.object({ ok: z.literal(true) })),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+      setStatus: oc
+        .input(z.object({ id: Id, status: MessagingConnectionStatusSchema }))
+        .output(MessagingInstallationSummarySchema),
+      checkHealth: oc.input(z.object({ id: Id })).output(MessagingInstallationHealthSchema),
       /** A bot's embeddable chat: which sites may embed it, and the id the page carries. */
       widget: {
         get: oc.input(z.object({ botId: Id })).output(WidgetConnectionSchema.nullable()),
