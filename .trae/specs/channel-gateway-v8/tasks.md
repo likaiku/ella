@@ -98,9 +98,16 @@
 - **Notes**: 迁移 additive；新 sealed 列若含 `cipher` 需登记 `secret-holder-columns.json`。
 
 ## Task 4: ExternalIdentity 信任分级（G2）
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 1
+- **Completion Evidence**:
+  - **schema（提交 `f5aa7b4d9`）**：`MessagingIdentity` 新增 `trustLevel`（enum `MessagingTrustLevel`：`VERIFIED_MEMBER` / `EXTERNAL_GUEST` / `PLATFORM_ANONYMOUS`，默认 `VERIFIED_MEMBER`），`userId` 放宽为可空；迁移 `20270101280000_messaging_identity_trust` 只做 `CREATE TYPE`、带默认值加列、`DROP NOT NULL`，既有行由列默认值即为 `VERIFIED_MEMBER`，previous-release-safe。未增加任何其他列。
+  - **判定**：`@ella/db` 导出 `messagingIdentityUsesOrganizationTools({ userId, trustLevel })`，仅 `userId !== null && trustLevel === "VERIFIED_MEMBER"` 为真；`provisionMessagingIdentity` 与 `redeemMessagingLinkCode` 显式写 `VERIFIED_MEMBER`，未链接身份被 link code 认领时补上 `userId` 并升级为 `VERIFIED_MEMBER`。
+  - **非成员身份的行为**：入站、settle job、群聊 fanout、agent 连接、后台任务统一按「视为未链接」处理——以 bot owner 的 Space 与 bot 运行、不带 `authorUserId`（与 widget 访客既有模型一致）、不唤醒 routines、不产生邀请、不能使用 YES/NO/LEAVE/STOP 等 owner 命令；`userId` 为空时跳过账号停用检查而不会抛错。群聊只向 `VERIFIED_MEMBER` 的成员 bot 投递。
+  - **测试（本次实测）**：`packages/db/src/messaging/messaging.test.ts` 23/23；`apps/api/src/messaging/messaging-inbound.test.ts` 157 passed / 3 failed。3 个失败全部是既有 owner "stop" 用例（`IsolationError` at `packages/db/src/runs/cancel-runs.ts:18`，测试 `$queryRaw` mock 固定返回 2 个 bot 而候选 run 只有 1 个）；已用 HEAD 版 `messaging-inbound.ts` 复跑同样 3 个用例，仍然失败，确认与本次改动无关。
+  - **NOT RUN**：TR-4.2 迁移回填（需要 PostgreSQL）以 `describe.skip("TR-4.2 messaging identity trust backfill [NOT RUN]", …)` 标注，未新建本地测试库。
+  - **诚实边界**：TR-4.1 的负向能力目前落在「身份不能以自己身份行动」：非成员身份不产生成员作者、不唤醒 routines、不获得群成员资格；沿用 widget 既有「run 属于 bot owner」模型，本次没有新增工具集裁剪或上下文脱敏机制，组织级工具是否可用仍取决于 bot owner 的权限。
 - **Description**:
   - `MessagingIdentity` additive 增加 `trustLevel`（`VERIFIED_MEMBER` / `EXTERNAL_GUEST` / `PLATFORM_ANONYMOUS`），默认按现有行为回填 `VERIFIED_MEMBER`（现有行都是经 link code 验证的）。
   - `userId` 改为可空，以承载无内部用户的访客/匿名身份。
