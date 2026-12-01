@@ -192,9 +192,16 @@
 - **Notes**: OQ-2 已由 D-002 决定（复用 Space 权限模型）。
 
 ## Task 8: 附件安全扫描与多模态受控接入（G6）
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: medium
 - **Depends On**: Task 4
+- **Completion Evidence**:
+  - **受控入库顺序**：入站附件先经 `storeInboundAttachment` 下载到内存（`attachment.fetch()`，通道适配器提供的闭包，不暴露 URL）并写入受控 artifact storage；扫描发生在字节校验之后、`storeOwnedArtifact` 之前，未通过的文件不会生成 artifact。
+  - **可插拔扫描器**：[attachment-scan.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapters/src/messaging/attachment-scan.ts) 定义 provider-neutral `AttachmentScanner`；`loadAttachmentScanner()` 按 `ELLA_ATTACHMENT_SCANNER` 动态 `import()` 可选模块（未配置即不扫描），配置了但加载失败则在启动时失败而不是静默放行。拒绝原因写入不可用行（`failed scan`），消息文本与其他附件照常进入上下文。
+  - **多模态降级**：语音仍走既有 `transcribe` 接口，未配置或失败只交付文件引用；图片按既有 artifact block 交给模型。未新增推测性的视觉/语音抽象。
+  - **TR-8.2**：`MessagingInboundAttachment` 契约只有 `{ name, mimeType, size?, fetch }`，没有 URL 字段；Agent 侧只拿到 artifact 引用与文件名，外部下载 URL 不进入 prompt/上下文。
+  - **测试（本次实测）**：[attachment-scan.test.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapters/src/messaging/attachment-scan.test.ts) 7/7（无扫描器放行、clean 放行、拒绝携带原因、加载可选模块、拒绝非扫描器模块）；[artifacts.test.ts](file:///Users/likai/Desktop/Ella/ella/apps/api/src/content/artifacts.test.ts) 37/37（含扫描通过才落库、拒绝时不写 storage、prompt 不含 URL）；[inbound-attachments.test.ts](file:///Users/likai/Desktop/Ella/ella/apps/api/src/messaging/inbound-attachments.test.ts) 2/2（TR-8.1：仅被拒文件不可用，文本与其他附件保留）。
+  - **诚实边界**：未内置具体杀毒实现（扫描器是部署侧可选依赖，未安装时保持既有行为）；未做浏览器 UI。
 - **Description**:
   - 入站附件先入受控 Storage，扫描通过后才允许进入 Agent 上下文；未通过标记为不可用并记录原因。
   - Agent 不得直接访问任意外部 URL；仅能读取已入库的 storage ref。

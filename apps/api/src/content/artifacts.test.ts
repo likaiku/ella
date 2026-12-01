@@ -1,6 +1,7 @@
 import type { ArtifactStore } from "@ella/adapter-kit";
+import type { AttachmentScanner } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
-import { attachmentComputerPath } from "@ella/core";
+import { attachmentComputerPath, promptTextForAttachments } from "@ella/core";
 import { deferred, flush } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import { IsolationError } from "@ella/db";
@@ -492,7 +493,11 @@ describe("configured artifact upload limit", () => {
 
 describe("storeInboundAttachment", () => {
   const reachedStorage = new Error("reached storage");
-  function setup(existing: unknown = null, downloadBudget?: DownloadBudget) {
+  function setup(
+    existing: unknown = null,
+    downloadBudget?: DownloadBudget,
+    scanner?: AttachmentScanner,
+  ) {
     const put = vi.fn().mockRejectedValue(reachedStorage);
     const findFirst = vi.fn(async () => existing);
     const deps = {
@@ -500,6 +505,7 @@ describe("storeInboundAttachment", () => {
       artifacts: { put } as unknown as ArtifactStore,
       maxUploadSizeBytes: 8,
       downloadBudget,
+      scanner,
     };
     const store = (
       attachment: Parameters<typeof storeInboundAttachment>[2]["attachment"],
@@ -532,6 +538,61 @@ describe("storeInboundAttachment", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps a file only after the scanner reports it clean", async () => {
+    const scan = vi.fn(async () => ({ clean: true }) as const);
+    const { put, store } = setup(null, undefined, { scan });
+    await expect(
+      store({
+        name: "a.png",
+        mimeType: "image/png",
+        fetch: async () => new Uint8Array([1, 2, 3]),
+      }),
+    ).rejects.toThrow("reached storage");
+    expect(scan).toHaveBeenCalledWith({
+      name: "a.png",
+      mimeType: "image/png",
+      size: 3,
+      bytes: new Uint8Array([1, 2, 3]),
+    });
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a flagged file before it reaches the artifact store", async () => {
+    const scan = vi.fn(async () => ({ clean: false, reason: "malware" }) as const);
+    const { put, store } = setup(null, undefined, { scan });
+    await expect(
+      store({
+        name: "invoice.pdf",
+        mimeType: "application/pdf",
+        fetch: async () => new Uint8Array([1, 2, 3]),
+      }),
+    ).rejects.toMatchObject({ reason: "failed scan" });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("hands the agent a stored reference, never a provider download URL", async () => {
+    // The inbound contract has no URL at all: the provider hands over a fetch closure, and only
+    // the stored artifact's name reaches the prompt.
+    const downloadUrl = "https://provider.example/private/invoice.pdf";
+    const attachment = {
+      name: "invoice.pdf",
+      mimeType: "application/pdf",
+      fetch: async () => {
+        void downloadUrl;
+        return new Uint8Array([1, 2, 3]);
+      },
+    };
+    expect(Object.keys(attachment)).not.toContain("url");
+    const stored = {
+      id: "artifact-1",
+      name: attachment.name,
+      mimeType: attachment.mimeType,
+      size: 3,
+    };
+    expect(promptTextForAttachments(undefined, [stored])).not.toContain(downloadUrl);
+    expect(promptTextForAttachments(undefined, [stored])).not.toMatch(/https?:\/\//);
   });
 
   it("retries a failed download up to attempts and stores the third try", async () => {

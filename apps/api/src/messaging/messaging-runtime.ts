@@ -7,8 +7,17 @@ import type {
   SandboxProvider,
   SecretStore,
 } from "@ella/adapter-kit";
-import type { MessagingDelivery, MessagingInstallations, TeamChat } from "@ella/adapters";
-import { applyMessagingOutboundStatus, createMessagingTeamChatHistory } from "@ella/adapters";
+import type {
+  AttachmentScanner,
+  MessagingDelivery,
+  MessagingInstallations,
+  TeamChat,
+} from "@ella/adapters";
+import {
+  applyMessagingOutboundStatus,
+  createMessagingTeamChatHistory,
+  loadAttachmentScanner,
+} from "@ella/adapters";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
 import { provisionMessagingIdentity, runAsSystem } from "@ella/db";
 import { getLogger } from "@ella/logging";
@@ -66,6 +75,7 @@ export async function startMessagingRuntime({
     prisma,
     artifacts,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
+    scanner: await loadAttachmentScanner(),
   });
   const inboundDeps = {
     prisma,
@@ -208,6 +218,7 @@ export function createInboundAttachmentStores(deps: {
   prisma: PrismaClient;
   artifacts: ArtifactStore;
   maxUploadSizeBytes: number;
+  scanner?: AttachmentScanner;
 }): { direct: InboundAttachmentStore; teamChat: InboundAttachmentStore } {
   const downloadBudget = createDownloadBudget(DOWNLOAD_BUDGET_FILES * deps.maxUploadSizeBytes);
   const store =

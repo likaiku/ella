@@ -14,6 +14,7 @@ export type UnavailableReason =
   | "too large"
   | "unsupported type"
   | "download failed"
+  | "failed scan"
   | "not received";
 
 /** A file the store did not take for a reason other than a failed download. */

@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
 import type { ArtifactStore, MessagingInboundAttachment } from "@ella/adapter-kit";
 import { createAdapterContext } from "@ella/adapter-kit";
-import { inboundAttachmentMimeType, inboundAttachmentRefusal } from "@ella/adapters";
+import type { AttachmentScanner } from "@ella/adapters";
+import {
+  ATTACHMENT_SCAN_REASON,
+  AttachmentScanRejectedError,
+  inboundAttachmentMimeType,
+  inboundAttachmentRefusal,
+  scanAttachment,
+} from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
@@ -80,6 +87,8 @@ export async function storeInboundAttachment(
     maxUploadSizeBytes?: number;
     /** This process's memory for downloads: each reserves its size before it starts. */
     downloadBudget?: DownloadBudget;
+    /** Optional malware scanner; files are kept only after it reports them clean. */
+    scanner?: AttachmentScanner;
   },
   owner: ArtifactOwner,
   input: {
@@ -171,6 +180,15 @@ export async function storeInboundAttachment(
   });
   if (bytes.byteLength === 0) throw new AttachmentValidationError("Attachment content is empty");
   if (bytes.byteLength > maxBytes) throw tooLarge;
+  try {
+    await scanAttachment(deps.scanner, { name, mimeType, size: bytes.byteLength, bytes });
+  } catch (error) {
+    if (!(error instanceof AttachmentScanRejectedError)) throw error;
+    throw new InboundAttachmentUnavailableError(
+      "failed scan",
+      error.message || ATTACHMENT_SCAN_REASON,
+    );
+  }
   const stored = await storeOwnedArtifact(deps, owner, {
     botId: input.botId,
     name,
