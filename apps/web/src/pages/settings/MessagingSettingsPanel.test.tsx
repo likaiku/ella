@@ -13,6 +13,10 @@ const messaging = vi.hoisted(() => ({
     list: vi.fn(async () => ({ available: false, installations: [] })),
     start: vi.fn(),
     remove: vi.fn(),
+    widget: {
+      get: vi.fn(async () => null),
+      set: vi.fn(async () => null),
+    },
   },
   channels: { list: vi.fn(async () => []), respond: vi.fn(), leave: vi.fn() },
   connections: { list: vi.fn(async () => []), respond: vi.fn(), revoke: vi.fn() },
@@ -62,6 +66,33 @@ vi.mock("@ella/ui-web", () => {
     ),
     Card: Pass,
     Dialog: Pass,
+    Field: Pass,
+    FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+    Input: (props: ComponentProps<"input">) => <input {...props} />,
+    OptionSelect: ({
+      value,
+      options,
+      onValueChange,
+      ...rest
+    }: ComponentProps<"select"> & {
+      options?: Array<{ value: string; label: string }>;
+      onValueChange?: (value: string | null) => void;
+      value?: string | null;
+    }) => (
+      <select
+        {...rest}
+        value={value ?? ""}
+        onChange={(event) => onValueChange?.(event.target.value)}
+      >
+        {(options ?? []).map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    ),
     DialogClose: Pass,
     DialogContent: Pass,
     DialogTitle: Pass,
@@ -321,7 +352,7 @@ it("connects Slack to the default bot through workspace authorization", async ()
   try {
     await renderOverlay();
     const buttons = [...container.querySelectorAll("button")];
-    expect(buttons.map((button) => button.textContent)).toEqual(["Connect"]);
+    expect(buttons.map((button) => button.textContent)).toEqual(["Connect", "Save"]);
     await act(async () => rowButton("Slack", "Connect").click());
     expect(messaging.installations.start).toHaveBeenCalledWith({});
     expect(messaging.link.start).not.toHaveBeenCalled();
@@ -741,4 +772,38 @@ it("says what each request asks and answers it by its own id", async () => {
     connectionId: "ac-1",
     accept: false,
   });
+});
+
+it("saves the sites a bot's chat may be embedded on and shows the line to paste", async () => {
+  messaging.status.mockResolvedValue(statusWith([]));
+  await renderOverlay();
+
+  const field = container.querySelector<HTMLInputElement>('[data-testid="messaging-widget"] input');
+  if (!field) throw new Error("no sites field");
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+    field,
+    "https://shop.test",
+  );
+  await act(async () => field.dispatchEvent(new Event("input", { bubbles: true })));
+
+  messaging.installations.widget.get.mockResolvedValue({
+    connectionId: "widget-1",
+    botId: "bot-1",
+    origins: ["https://shop.test"],
+  } as never);
+  const save = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Save",
+  );
+  await act(async () => {
+    save?.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+
+  expect(messaging.installations.widget.set).toHaveBeenCalledWith({
+    botId: "bot-1",
+    origins: ["https://shop.test"],
+  });
+  expect(container.querySelector('[data-testid="widget-snippet"]')?.textContent).toContain(
+    'data-connection="widget-1"',
+  );
 });

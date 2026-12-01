@@ -39,6 +39,7 @@ import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { ExternalConversationSettings } from "./ExternalConversationSettings";
+import { MessagingWidgetSettings } from "./MessagingWidgetSettings";
 
 const LINK_POLL_MS = 3_000;
 const NO_INSTALLATIONS: MessagingInstallationsStatus = { available: false, installations: [] };
@@ -724,6 +725,10 @@ export function MessagingSettingsPanel() {
             })}
           </ul>
         </section>
+      ) : null}
+
+      {bots.length ? (
+        <MessagingWidgetSettings bots={bots.map((bot) => ({ id: bot.id, name: bot.name }))} />
       ) : null}
     </div>
   );
