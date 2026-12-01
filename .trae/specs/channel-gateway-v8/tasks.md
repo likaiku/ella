@@ -44,11 +44,19 @@
 - **Depends On**: Task 1
 - **Unblocked By**: D-001（独立 JS Snippet + iframe，2026-12-01）
 - **Completion Evidence（部分）**:
-  - 已交付：`channel_visitor_sessions` 模型（`packages/db/prisma/schema.prisma`）+ `ROW_SECURITY_MODELS` 注册（`packages/db/src/database/row-security.ts`）+ additive 迁移 `20270101240000_channel_visitor_sessions`（`spaceId` 租户策略 + system 旁路）。
-  - 已交付：`packages/adapters/src/messaging/widget/visitor-session.ts` —— token 与 handle 只存 SHA-256 摘要、常量时间比较、origin 精确匹配（拒绝后缀仿冒与带凭据 URL）、绝对过期、过期判定优先于 origin。
-  - 已交付测试：`visitor-session.test.ts` 15/15 通过，覆盖 TR-2.1 的 token 与 origin 部分。
+  - **已提交到远端（`b94013ec0`）**：`visitor-session.ts`（token/handle 只存 SHA-256、常量时间比较、origin 精确匹配、绝对过期）与其 15 项测试；`20270101240000_channel_visitor_sessions` 迁移（含 RLS 双策略）。
+  - **已提交到远端（`1eb9f38cb`）**：`schema.prisma` 的 `ChannelVisitorSession` 模型（仅此 hunk，未混入 V6/V7 未完成模型）；`row-security.ts` 的 `ROW_SECURITY_MODELS` 注册（仅此一行）。
+  - **已实现但未提交**：无。工作区中与本任务相关的改动已全部提交；`schema.prisma` / `row-security.ts` 剩余 diff 属于 V6 Workflow 与 V7 BotRevision，不在本任务范围。
   - **架构偏差（已记录于 ADR）**：`messaging_identities.bot_id` 唯一，多访客无法复用该表；`SendUserMessageInput.authorUserId` 本就可省略。故访客身份只存在于 `channel_visitor_sessions`，不产生 `MessagingIdentity`、不产生 `Member` 行，也**不需要**放宽 `external_conversations.user_id` / `messaging_identities.user_id`（推迟到 Task 4）。
-  - **NOT DONE**：访客会话签发与校验的 HTTP 端点、入站消息接线到 `sendUserMessage`、出站回投、可嵌入 JS 片段与 iframe 页面、postgres 集成测试（TR-2.2 双向闭环、TR-2.3 零组织权限、RLS 跨 Space 负向）。
+  - **完整性检查结论**：
+    - `spaceId`：参与 RLS 租户策略，跨 Space 读写被策略拒绝；**未**建立到 `Space` 的外键关系（避免与 V6/V7 迁移纠缠，列为后续任务）。
+    - `connectionId`：当前为普通列 + 唯一键 `(connectionId, visitorHandleHash)`；**尚未**校验其属于同一 Space，需在服务层实现时补断言。
+    - `externalConversationId`：当前为普通列；**尚未**校验其归属连接与 Space，需在服务层实现时补断言。
+    - token / visitor handle：只存 `sha256:` 摘要，无明文。
+    - 访客不产生 `Member` 行，因此不进入组织权限解析。
+    - 旧版本应用忽略新增表（纯 additive，无列变更）。
+  - **NOT DONE**：访客会话签发与校验的 HTTP 端点、入站接线到 `sendUserMessage`、出站回投、可嵌入 JS 片段与 iframe 页面、`connectionId`/`externalConversationId` 归属校验、服务层集成测试、PostgreSQL RLS 集成测试（需专用库）。
+  - **测试状态**：`visitor-session.test.ts` 15/15 通过；`messaging-channel-contract.test.ts` 6/6 通过；`prisma validate` 通过；`row-security.postgres.test.ts` 需 `VERIFY_DATABASE` + 专用库，**NOT RUN**。
 - **Description**:
   - 新增 `WEB_WIDGET` 渠道：独立 JS Snippet + iframe 内嵌、域名白名单、服务端签发匿名 Visitor Session（按连接作用域 + 绝对过期）、postMessage Origin 严格校验；CORS 不作为鉴权机制；访客只能访问自身会话。
   - 入站走现有 webhook 安全管线（体积限制、频率限制、连接隔离）；出站走现有 `MessagingOutbound`。
