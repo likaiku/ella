@@ -39,10 +39,16 @@
 - **Notes**: TDD：先写类型/行为失败测试。不修改现有适配器签名，只扩展。
 
 ## Task 2: Web Widget 渠道（G1）
-- **Status**: `pending`
+- **Status**: `in_progress`
 - **Priority**: high
 - **Depends On**: Task 1
 - **Unblocked By**: D-001（独立 JS Snippet + iframe，2026-12-01）
+- **Completion Evidence（部分）**:
+  - 已交付：`channel_visitor_sessions` 模型（`packages/db/prisma/schema.prisma`）+ `ROW_SECURITY_MODELS` 注册（`packages/db/src/database/row-security.ts`）+ additive 迁移 `20270101240000_channel_visitor_sessions`（`spaceId` 租户策略 + system 旁路）。
+  - 已交付：`packages/adapters/src/messaging/widget/visitor-session.ts` —— token 与 handle 只存 SHA-256 摘要、常量时间比较、origin 精确匹配（拒绝后缀仿冒与带凭据 URL）、绝对过期、过期判定优先于 origin。
+  - 已交付测试：`visitor-session.test.ts` 15/15 通过，覆盖 TR-2.1 的 token 与 origin 部分。
+  - **架构偏差（已记录于 ADR）**：`messaging_identities.bot_id` 唯一，多访客无法复用该表；`SendUserMessageInput.authorUserId` 本就可省略。故访客身份只存在于 `channel_visitor_sessions`，不产生 `MessagingIdentity`、不产生 `Member` 行，也**不需要**放宽 `external_conversations.user_id` / `messaging_identities.user_id`（推迟到 Task 4）。
+  - **NOT DONE**：访客会话签发与校验的 HTTP 端点、入站消息接线到 `sendUserMessage`、出站回投、可嵌入 JS 片段与 iframe 页面、postgres 集成测试（TR-2.2 双向闭环、TR-2.3 零组织权限、RLS 跨 Space 负向）。
 - **Description**:
   - 新增 `WEB_WIDGET` 渠道：独立 JS Snippet + iframe 内嵌、域名白名单、服务端签发匿名 Visitor Session（按连接作用域 + 绝对过期）、postMessage Origin 严格校验；CORS 不作为鉴权机制；访客只能访问自身会话。
   - 入站走现有 webhook 安全管线（体积限制、频率限制、连接隔离）；出站走现有 `MessagingOutbound`。

@@ -72,6 +72,19 @@ Task 2 要求匿名访客能完成双向消息闭环，且**绝不映射为企�
 - 无删列，无需 `-- deferred`。
 - 回滚边界：应用回滚后新表被忽略，`trustLevel` 与可空列不影响旧代码运行；访客会话数据保留但不可用。
 
+## 实施偏差（2026-12-01，实现 Task 2 时发现）
+
+实现阶段发现两个事实，使前述「放宽两列」对本任务不再必要：
+
+1. `messaging_identities.bot_id` 是 `@unique`，即「一个 bot 至多一条外部身份」。多访客必然冲突，因此访客**本来就不能**使用 `MessagingIdentity`。
+2. `SendUserMessageInput.authorUserId` 已是可选，注释明确「当发送者不是已知用户时省略」；`userId` 表示会话归属人。因此访客消息可以 `authorUserId` 缺省，而 `userId` 取连接创建者，语义为「会话归属连接创建者」，不是「访客是这名成员」。
+
+**结论**：Task 2 只新增 `channel_visitor_sessions`（纯增量），不做任何列放宽。访客身份只存在于该表；不产生 `MessagingIdentity`、不产生 `Member` 行、不解析任何组织权限。
+
+`messaging_identities.user_id` 与 `external_conversations.user_id` 的可空化推迟到 Task 4：只有当需要表达「完全没有归属人的会话」时才需要，届时按本 ADR 原方案执行。
+
+本次实际变更：`channel_visitor_sessions` 表（`spaceId`、`connectionId`、`tokenHash`、`visitorHandleHash`、`externalConversationId`、`origin`、`expiresAt`、`lastSeenAt`）+ RLS + 纯函数 `visitor-session.ts`（哈希、常量时间比较、origin 精确匹配、过期判定）。
+
 ## Open Items
 
 - 迁移与实现前，必须先完成 `externalConversations.userId` 全部引用点的审计（预计集中在 messaging intake 与 web 端会话列表）。
