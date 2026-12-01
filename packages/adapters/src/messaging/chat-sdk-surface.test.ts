@@ -215,6 +215,8 @@ describe("ChatSdkMessagingSurface inbound", () => {
       {
         type: "message",
         provider: "mock",
+        direction: "INBOUND",
+        messageType: "TEXT",
         handle: "m-1",
         threadId: "mock:Duser:1",
         isDirect: true,

@@ -15,6 +15,7 @@ import type {
   MessagingSendResult,
   MessagingSurface,
 } from "@ella/adapter-kit";
+import { channelMessageTypeFor } from "@ella/adapter-kit";
 import { trimEndChars } from "@ella/contracts";
 import { deadlineSignal, MAX_RETRY_AFTER_MS, withAbort } from "@ella/core";
 import { bestEffort, getLogger } from "@ella/logging";
@@ -560,6 +561,8 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     const base: MessagingInboundMessage = {
       type: "message",
       provider: platform.provider,
+      direction: "INBOUND",
+      messageType: channelMessageTypeFor(attachments),
       ...(transport ? { transport } : {}),
       handle: message.id,
       threadId: toProviderThreadId(

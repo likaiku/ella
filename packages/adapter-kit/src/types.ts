@@ -13,6 +13,7 @@ import type {
   ToolQuestionAnswer,
   VoiceAccountErrorCode,
 } from "@ella/contracts";
+import type { ChannelMessageDirection, ChannelMessageType } from "./messaging-channel-contract.js";
 import type {
   SandboxPolicy,
   SandboxPolicyCapabilities,
@@ -1348,6 +1349,14 @@ export type TeamChatMessageKind = "direct" | "mention" | "ambient";
 export interface MessagingInboundMessage {
   type: "message";
   provider: string;
+  /** Always `INBOUND` for this type; mirrors the normalized channel message. */
+  direction?: ChannelMessageDirection;
+  /** Kind of payload the platform delivered, derived from its files when absent. */
+  messageType?: ChannelMessageType;
+  /** When the platform says the message was sent; the webhook's own time when it cannot. */
+  occurredAt?: Date;
+  /** Provider-specific extras routing may read; never a credential or raw token. */
+  metadata?: Record<string, unknown>;
   /** Per-message transport when one provider spans multiple networks (for example SMS vs RCS). */
   transport?: string;
   /** Provider message id; drives replay-safe client nonces downstream. */

@@ -10,6 +10,7 @@ export * from "./interfaces.js";
 export * from "./media-generation.js";
 export * from "./meeting-calendar.js";
 export * from "./meetings.js";
+export * from "./messaging-channel-contract.js";
 export * from "./messaging-installations.js";
 export * from "./model-errors.js";
 export * from "./paid-services.js";

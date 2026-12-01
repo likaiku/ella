@@ -1,4 +1,5 @@
 import type { ComputerSize } from "@ella/contracts";
+import type { ConnectionHealth } from "./messaging-channel-contract.js";
 import type { ConnectedCalendarProvider } from "./personal-calendar.js";
 import type {
   AdapterContext,
@@ -746,6 +747,12 @@ export interface MessagingSurface {
     request: MessagingSendRequest,
     context: AdapterContext,
   ): Promise<MessagingSendResult>;
+  /**
+   * Probe a mounted provider's credentials and reachability without posting a
+   * message. Absent when no platform can answer that cheaply; a probe that
+   * cannot run reports `unknown` (see `unknownConnectionHealth`), never healthy.
+   */
+  verifyConnection?(provider: string, context: AdapterContext): Promise<ConnectionHealth>;
   /** Resolve (or create) the 1:1 thread for a provider address. */
   openDirectThread(provider: string, address: string, context: AdapterContext): Promise<string>;
   /**
