@@ -119,9 +119,18 @@
 - **Notes**: OQ-3 决定关键词是否允许 LLM 判定；默认仅确定性匹配。
 
 ## Task 6: 出站可靠性、投递状态与失败重发（G5 后半）
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 3
+- **Completion Evidence**:
+  - 新增 [messaging-failed-deliveries.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapters/src/messaging/messaging-failed-deliveries.ts)（提交 `3c0076f4b`）：`createFailedDeliveries({ prisma, send })` → `list` / `resend`。
+  - 归属：`messaging_outbound` 自身没有 `spaceId`，故先由会话解析 Space（`identityId` → `messaging_identities`；`threadId` → `messaging_channels`，回落 `threads`）；未知或他人 Space 的行一律 `NOT_FOUND`（`messaging_delivery_not_found`）。
+  - 不暴露正文与凭证：列表只返回 `{ id, kind, failedAt }`，`kind` 归并为 `direct` / `group` / `team`；不含 `body`、`providerHandle`、`ciphertext`。
+  - 幂等（TR-6.1）：重发不改 `idempotencyKey`、不新建行，只把 `failed` 行改回 `pending` 并清 `claimedAt`，然后在本进程内 `send` 其 lane；备份任务仍由既有 `recordIn` / `retryLater` 记录。
+  - 永久失败与退避（TR-6.2）沿用既有语义：`failed` 为终态，只有人工重发才回到队列；可重试失败仍按 `retryAfterMs` 退避。
+  - 设置面板（提交 `276a8719b`）：仅有失败项时出现「Not delivered」段，每行是会话类型 + 时间 + 单个 Retry；无失败项时不渲染。
+  - 测试：`messaging-failed-deliveries.test.ts` 7/7（注入假 prisma：跨 Space 拒绝、未知 kind 跳过、已重开不再重发、无会话行拒绝、分页上限）；`MessagingSettingsPanel.test.tsx` 35/35（含新增重发用例）。
+  - 明确推迟：Task 9 的其余管理界面（路由规则、接管工作台、统计）与需要 PostgreSQL 的集成测试（未新建本地测试库）。
 - **Description**:
   - 复用 `MessagingOutbound` + 现有 Graphile Worker 备份任务；不新增队列。
   - 新增 RPC：查询投递状态、重发失败消息（按 `idempotencyKey` 幂等，重发不产生第二条）。
