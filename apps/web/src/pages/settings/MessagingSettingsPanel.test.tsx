@@ -20,6 +20,14 @@ const messaging = vi.hoisted(() => ({
   },
   channels: { list: vi.fn(async () => []), respond: vi.fn(), leave: vi.fn() },
   connections: { list: vi.fn(async () => []), respond: vi.fn(), revoke: vi.fn() },
+  deliveries: {
+    list: vi.fn(
+      async (): Promise<{ failed: Array<{ id: string; kind: string; failedAt: string }> }> => ({
+        failed: [],
+      }),
+    ),
+    resend: vi.fn(async () => ({ ok: true })),
+  },
   identities: { unlink: vi.fn(), setBot: vi.fn() },
   link: {
     start: vi.fn(async () => ({
@@ -806,4 +814,28 @@ it("saves the sites a bot's chat may be embedded on and shows the line to paste"
   expect(container.querySelector('[data-testid="widget-snippet"]')?.textContent).toContain(
     'data-connection="widget-1"',
   );
+});
+
+it("shows a reply that was not delivered and sends it again", async () => {
+  messaging.status.mockResolvedValue(statusWith([identity]));
+  messaging.deliveries.list.mockResolvedValue({
+    failed: [
+      { id: "out-1", kind: "direct", failedAt: new Date(Date.UTC(2026, 11, 1, 4)).toISOString() },
+    ],
+  });
+  await renderOverlay();
+
+  expect(container.textContent).toContain("Not delivered");
+  expect(container.textContent).toContain("Direct message");
+
+  // Sent again: the row leaves the list once the server reports nothing left.
+  messaging.deliveries.list.mockResolvedValue({ failed: [] });
+  const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Retry",
+  );
+  await act(async () => retry?.click());
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+
+  expect(messaging.deliveries.resend).toHaveBeenCalledWith({ id: "out-1" });
+  expect(container.textContent).not.toContain("Not delivered");
 });

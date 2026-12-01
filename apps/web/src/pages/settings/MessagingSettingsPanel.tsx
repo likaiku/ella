@@ -2,6 +2,7 @@ import { useTimeout } from "@ella/chat-ui/hooks";
 import type {
   MessagingAgentConnection,
   MessagingChannelMembership,
+  MessagingFailedDelivery,
   MessagingInstallationsStatus,
   MessagingStatus,
 } from "@ella/contracts";
@@ -168,12 +169,15 @@ export function MessagingSettingsPanel() {
   const botsOptions = queries.bots.list.queryOptions();
   const spacesOptions = queries.spaces.list.queryOptions();
   const installationsOptions = queries.messaging.installations.list.queryOptions();
+  const deliveriesOptions = queries.messaging.deliveries.list.queryOptions();
   const statusQuery = useQuery(statusOptions);
   const channelsQuery = useQuery(channelsOptions);
   const connectionsQuery = useQuery(connectionsOptions);
   const botsQuery = useQuery(botsOptions);
   const spacesQuery = useQuery(spacesOptions);
   const installationsQuery = useQuery(installationsOptions);
+  // A read that failed is a quiet absence here: it never hides the settings that did load.
+  const deliveriesQuery = useQuery(deliveriesOptions);
   const status = statusQuery.data ?? null;
   const channels = channelsQuery.data ?? [];
   const connections = connectionsQuery.data ?? [];
@@ -200,6 +204,7 @@ export function MessagingSettingsPanel() {
       fetchFresh(queryClient, botsOptions),
       fetchFresh(queryClient, spacesOptions),
       fetchFresh(queryClient, installationsOptions),
+      fetchFresh(queryClient, deliveriesOptions),
     ]);
   }
 
@@ -307,6 +312,7 @@ export function MessagingSettingsPanel() {
       connection.status === "approved" || (connection.status === "pending" && !connection.incoming),
   );
   const hasRequests = invites.length > 0 || connectionRequests.length > 0;
+  const failedDeliveries = deliveriesQuery.data?.failed ?? [];
   const hasConversations =
     joinedChannels.length > 0 || otherConnections.length > 0 || externalConversations.length > 0;
   const hasChatApps = showSlack || linkProviders.length > 0 || otherIdentities.length > 0;
@@ -341,6 +347,10 @@ export function MessagingSettingsPanel() {
       }
     });
   }
+
+  // What a retried reply was for, said the way the reader knows it: a conversation, not an id.
+  const deliveryKindLabel = (kind: MessagingFailedDelivery["kind"]) =>
+    kind === "direct" ? t`Direct message` : kind === "group" ? t`Group` : t`Team chat`;
 
   const connectLabel = (provider: string) => {
     const app = providerLabel(provider);
@@ -723,6 +733,35 @@ export function MessagingSettingsPanel() {
                 </li>
               );
             })}
+          </ul>
+        </section>
+      ) : null}
+
+      {failedDeliveries.length ? (
+        <section>
+          <SectionHeading variant="label">
+            <Trans>Not delivered</Trans>
+          </SectionHeading>
+          <ul className="mt-3 space-y-3">
+            {failedDeliveries.map((delivery) => (
+              <Row
+                key={delivery.id}
+                actions={
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      void act(() => rpc.messaging.deliveries.resend({ id: delivery.id }))
+                    }
+                  >
+                    <Trans>Retry</Trans>
+                  </Button>
+                }
+              >
+                {deliveryKindLabel(delivery.kind)}
+                <Meta>{new Date(delivery.failedAt).toLocaleString()}</Meta>
+              </Row>
+            ))}
           </ul>
         </section>
       ) : null}
