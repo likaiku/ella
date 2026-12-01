@@ -1,13 +1,15 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import type { JobPublisher } from "@ella/adapter-kit";
+import type { JobPublisher, RealtimeFanout } from "@ella/adapter-kit";
 import type { ClientErrorKind } from "@ella/core";
 import { ClientError } from "@ella/core";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
 import {
+  ChangeLatch,
   runAsSystem,
   SendClaimLostError,
   SpaceDeletionInProgressError,
   storedMessageBlocks,
+  threadTopic,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
@@ -31,6 +33,9 @@ export const WIDGET_MESSAGE_MAX_CHARS = 4_000;
 
 /** Replies one read returns, and the largest cursor step it makes. */
 export const WIDGET_REPLY_PAGE_SIZE = 50;
+
+/** How long one held reply stream waits before it wakes to re-read and send a heartbeat. */
+export const WIDGET_WATCH_HOLD_MS = 25_000;
 
 export type WidgetRefusalReason =
   | "not_found"
@@ -66,6 +71,9 @@ export type WidgetReply = {
   at: string;
 };
 
+/** One read of a visitor's conversation: replies from `after` on, and the cursor that follows them. */
+export type WidgetReplyPage = { cursor: number; replies: WidgetReply[] };
+
 export type WidgetSessionGrant = {
   token: string;
   expiresAt: Date;
@@ -78,6 +86,8 @@ export type WidgetIntakeDeps = {
   prisma: PrismaClient;
   events: Pick<ThreadEvents, "sendUserMessage">;
   jobs: Pick<JobPublisher, "enqueue">;
+  /** Wakes a held reply stream when the visitor's thread moves; without it the stream re-reads. */
+  realtime?: RealtimeFanout;
   now?: () => Date;
 };
 
@@ -102,6 +112,19 @@ export function createWidgetIntake(deps: WidgetIntakeDeps) {
     }) => runAsSystem("accept a widget visitor message", () => postMessage(deps, input)),
     readReplies: (input: { connectionId: string; origin: string; token: string; after: number }) =>
       runAsSystem("read widget visitor replies", () => readReplies(deps, input)),
+    /** Whether a page may call this connection at all; answered for CORS, without a session. */
+    allowsOrigin: (input: { connectionId: string; origin: string }) =>
+      runAsSystem("check a widget page origin", () => allowsOrigin(deps.prisma, input)),
+    /** The pages a widget frame may be embedded on, or null when the connection is not one. */
+    frameAncestors: (connectionId: string) =>
+      runAsSystem("read a widget's allowed pages", () => frameAncestors(deps.prisma, connectionId)),
+    watchReplies: (input: {
+      connectionId: string;
+      origin: string;
+      token: string;
+      after: number;
+      signal: AbortSignal;
+    }): Promise<AsyncGenerator<WidgetReplyPage>> => beginReplyStream(deps, input),
   };
 }
 
@@ -484,24 +507,41 @@ async function postMessage(
 async function readReplies(
   deps: WidgetIntakeDeps,
   input: { connectionId: string; origin: string; token: string; after: number },
-): Promise<{ cursor: number; replies: WidgetReply[] }> {
+): Promise<WidgetReplyPage> {
   const now = () => deps.now?.() ?? new Date();
   const { session, installation } = await authenticate(deps.prisma, now, input);
   await touch(deps.prisma, now, session.id);
-  const conversation = await conversationOf(deps.prisma, session, installation);
-  if (!conversation?.thread) return { cursor: input.after, replies: [] };
+  const { page } = await readReplyPage(
+    deps.prisma,
+    session,
+    installation,
+    Math.max(0, input.after),
+  );
+  return page;
+}
 
-  const rows = await deps.prisma.message.findMany({
+/** One page of the conversation, with the thread it lives in so a watcher can listen to it. */
+async function readReplyPage(
+  prisma: PrismaClient,
+  session: VisitorSession,
+  installation: WidgetInstallation,
+  after: number,
+): Promise<{ page: WidgetReplyPage; threadId: string | null }> {
+  const conversation = await conversationOf(prisma, session, installation);
+  const threadId = conversation?.thread?.id ?? null;
+  if (!threadId) return { page: { cursor: after, replies: [] }, threadId };
+
+  const rows = await prisma.message.findMany({
     where: {
-      threadId: conversation.thread.id,
-      seq: { gt: Math.max(0, input.after) },
+      threadId,
+      seq: { gt: after },
       role: { in: ["user", "bot"] },
     },
     orderBy: { seq: "asc" },
     take: WIDGET_REPLY_PAGE_SIZE,
     select: { id: true, seq: true, role: true, blocks: true, createdAt: true },
   });
-  const cursor = rows.at(-1)?.seq ?? Math.max(0, input.after);
+  const cursor = rows.at(-1)?.seq ?? after;
   const replies = rows.flatMap((row) => {
     const text = widgetReplyText(row);
     if (!text) return [];
@@ -514,7 +554,106 @@ async function readReplies(
       },
     ];
   });
-  return { cursor, replies };
+  return { page: { cursor, replies }, threadId };
+}
+
+/**
+ * Whether a page may call this connection at all. CORS asks this before a browser may read an
+ * answer, so it reads the allowlist alone: every call behind it re-checks the whole session.
+ */
+async function allowsOrigin(
+  prisma: PrismaClient,
+  input: { connectionId: string; origin: string },
+): Promise<boolean> {
+  const row = await prisma.messagingInstallation.findUnique({
+    where: { id: input.connectionId },
+    select: { provider: true, widgetOrigins: true },
+  });
+  if (!row || row.provider !== WIDGET_CONNECTION_PROVIDER) return false;
+  return originAllowed(input.origin, row.widgetOrigins);
+}
+
+/** The pages a widget frame may be embedded on; a connection that is not a widget has none. */
+async function frameAncestors(
+  prisma: PrismaClient,
+  connectionId: string,
+): Promise<string[] | null> {
+  const row = await prisma.messagingInstallation.findUnique({
+    where: { id: connectionId },
+    select: { provider: true, widgetOrigins: true },
+  });
+  if (!row || row.provider !== WIDGET_CONNECTION_PROVIDER) return null;
+  return row.widgetOrigins;
+}
+
+/**
+ * Answers, then holds: the page reads once and keeps the answer open, and every committed message in
+ * the visitor's thread wakes it to read what is new. A wake with nothing to send is a heartbeat, so
+ * a dead connection is noticed by the page rather than by a timer.
+ */
+async function beginReplyStream(
+  deps: WidgetIntakeDeps,
+  input: {
+    connectionId: string;
+    origin: string;
+    token: string;
+    after: number;
+    signal: AbortSignal;
+  },
+): Promise<AsyncGenerator<WidgetReplyPage>> {
+  const now = () => deps.now?.() ?? new Date();
+  const { session, installation } = await authenticate(deps.prisma, now, input);
+  await touch(deps.prisma, now, session.id);
+  return watchReplyPages(deps, session, installation, Math.max(0, input.after), input.signal);
+}
+
+async function* watchReplyPages(
+  deps: WidgetIntakeDeps,
+  session: VisitorSession,
+  installation: WidgetInstallation,
+  after: number,
+  signal: AbortSignal,
+): AsyncGenerator<WidgetReplyPage> {
+  const latch = new ChangeLatch();
+  let unsubscribe: (() => Promise<void>) | undefined;
+  let listening = false;
+  let cursor = after;
+  try {
+    for (;;) {
+      if (signal.aborted) return;
+      const { page, threadId } = await runAsSystem("read widget visitor replies", () =>
+        readReplyPage(deps.prisma, session, installation, cursor),
+      );
+      if (page.replies.length) {
+        cursor = page.cursor;
+        yield page;
+        continue;
+      }
+      // Nothing switches on the first message but a write, so the thread appears within a wake.
+      if (!listening && threadId) {
+        listening = true;
+        unsubscribe = await subscribeThread(deps.realtime, threadId, latch);
+      }
+      const generation = latch.generation;
+      await latch.waitForChange(generation, WIDGET_WATCH_HOLD_MS, signal);
+      if (signal.aborted) return;
+      // A wake means the thread may have moved, so the next read answers it; a hold that ran out
+      // with nothing to say is a heartbeat, which is how the page learns the connection is alive.
+      if (latch.generation === generation) yield { cursor, replies: [] };
+    }
+  } finally {
+    await unsubscribe?.();
+  }
+}
+
+async function subscribeThread(
+  realtime: RealtimeFanout | undefined,
+  threadId: string,
+  latch: ChangeLatch,
+): Promise<(() => Promise<void>) | undefined> {
+  if (!realtime) return undefined;
+  // A fanout that is down costs wakeups, not replies: the hold wakes the stream and it re-reads.
+  return realtime.subscribe(threadTopic(threadId), () => latch.notify()).catch(() => undefined);
 }
 
 /** The plain text of a stored message; a block that lost its text is skipped, not guessed. */

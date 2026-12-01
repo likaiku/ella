@@ -1,3 +1,4 @@
+import type { RealtimeFanout } from "@ella/adapter-kit";
 import type { PrismaClient } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import { hashVisitorSecret } from "./visitor-session.js";
@@ -133,7 +134,7 @@ function fakePrisma(input: {
 
 function intake(
   prisma: PrismaClient,
-  options: { sendUserMessage?: ReturnType<typeof vi.fn> } = {},
+  options: { sendUserMessage?: ReturnType<typeof vi.fn>; realtime?: RealtimeFanout } = {},
 ) {
   const sendUserMessage =
     options.sendUserMessage ??
@@ -149,9 +150,36 @@ function intake(
     prisma,
     events: { sendUserMessage },
     jobs: { enqueue },
+    ...(options.realtime ? { realtime: options.realtime } : {}),
     now: () => NOW,
   } as unknown as WidgetIntakeDeps;
   return { widget: createWidgetIntake(deps), sendUserMessage, enqueue };
+}
+
+/** A fanout that only reaches this process, which is all one held stream needs to be woken. */
+function fakeRealtime() {
+  const listeners = new Map<string, Set<(payload: string) => void>>();
+  const fanout: RealtimeFanout = {
+    describe: () => ({
+      id: "test",
+      contractVersion: "1",
+      adapterVersion: "0.1.0",
+      capabilities: { distributed: false, push: true },
+    }),
+    publish: async (topic) => {
+      for (const notify of listeners.get(topic) ?? []) notify("{}");
+    },
+    subscribe: async (topic, onMessage) => {
+      const set = listeners.get(topic) ?? new Set();
+      set.add(onMessage);
+      listeners.set(topic, set);
+      return async () => {
+        set.delete(onMessage);
+      };
+    },
+    close: async () => {},
+  };
+  return { fanout, listening: (topic: string) => (listeners.get(topic)?.size ?? 0) > 0 };
 }
 
 describe("widget intake", () => {
@@ -405,6 +433,110 @@ describe("widget intake", () => {
         after: 4,
       }),
     ).toEqual({ cursor: 4, replies: [] });
+  });
+
+  it("tells CORS which pages may call the connection, without asking for a session", async () => {
+    const { widget } = intake(fakePrisma({}).prisma);
+    await expect(
+      widget.allowsOrigin({ connectionId: "connection-1", origin: ORIGIN }),
+    ).resolves.toBe(true);
+    await expect(
+      widget.allowsOrigin({
+        connectionId: "connection-1",
+        origin: "https://example.test.evil.test",
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it("answers no page and no frame when the connection is not a widget", async () => {
+    const { widget } = intake(
+      fakePrisma({ installation: { ...installation, provider: "slack" } }).prisma,
+    );
+    await expect(
+      widget.allowsOrigin({ connectionId: "connection-1", origin: ORIGIN }),
+    ).resolves.toBe(false);
+    await expect(widget.frameAncestors("connection-1")).resolves.toBeNull();
+  });
+
+  it("names the pages that may frame the widget", async () => {
+    const { widget } = intake(fakePrisma({}).prisma);
+    await expect(widget.frameAncestors("connection-1")).resolves.toEqual([ORIGIN]);
+  });
+
+  it("holds a reply stream for the visitor and ends it with the page", async () => {
+    const createdAt = new Date(NOW.getTime() - 60_000);
+    const { prisma } = fakePrisma({
+      sessions: [sessionRow()],
+      conversation: {
+        id: "conversation-1",
+        spaceId: "space-1",
+        botId: "bot-1",
+        provider: "web_widget",
+        workspaceId: "site-1",
+        externalKey: widgetVisitorKey(hashVisitorSecret("handle")),
+        thread: { id: "thread-1" },
+      },
+      messages: [
+        { id: "m1", seq: 1, role: "bot", blocks: [{ kind: "text", text: "Hello" }], createdAt },
+      ],
+    });
+    const { widget } = intake(prisma);
+    const page = new AbortController();
+    const stream = await widget.watchReplies({
+      connectionId: "connection-1",
+      origin: ORIGIN,
+      token: TOKEN,
+      after: 0,
+      signal: page.signal,
+    });
+    expect((await stream.next()).value).toEqual({
+      cursor: 1,
+      replies: [{ seq: 1, role: "bot", text: "Hello", at: createdAt.toISOString() }],
+    });
+    page.abort();
+    await expect(stream.next()).resolves.toEqual({ done: true, value: undefined });
+  });
+
+  it("answers a held stream as soon as the visitor's thread moves", async () => {
+    const createdAt = new Date(NOW.getTime() - 60_000);
+    const { prisma, state } = fakePrisma({
+      sessions: [sessionRow()],
+      conversation: {
+        id: "conversation-1",
+        spaceId: "space-1",
+        botId: "bot-1",
+        provider: "web_widget",
+        workspaceId: "site-1",
+        externalKey: widgetVisitorKey(hashVisitorSecret("handle")),
+        thread: { id: "thread-1" },
+      },
+      messages: [],
+    });
+    const realtime = fakeRealtime();
+    const { widget } = intake(prisma, { realtime: realtime.fanout });
+    const page = new AbortController();
+    const stream = await widget.watchReplies({
+      connectionId: "connection-1",
+      origin: ORIGIN,
+      token: TOKEN,
+      after: 0,
+      signal: page.signal,
+    });
+    const waiting = stream.next();
+    await vi.waitFor(() => expect(realtime.listening("thread:thread-1")).toBe(true));
+    state.messages.push({
+      id: "m2",
+      seq: 4,
+      role: "bot",
+      blocks: [{ kind: "text", text: "Wednesday works" }],
+      createdAt,
+    });
+    await realtime.fanout.publish("thread:thread-1", "{}");
+    expect((await waiting).value).toEqual({
+      cursor: 4,
+      replies: [{ seq: 4, role: "bot", text: "Wednesday works", at: createdAt.toISOString() }],
+    });
+    page.abort();
   });
 });
 

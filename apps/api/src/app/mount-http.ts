@@ -623,7 +623,9 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
   // The widget is a channel of its own: it runs wherever the API does, not only beside a
   // configured chat platform.
-  mountMessagingWidgetRoutes(app, { widget: createWidgetIntake({ prisma, events, jobs }) });
+  mountMessagingWidgetRoutes(app, {
+    widget: createWidgetIntake({ prisma, events, jobs, realtime }),
+  });
   mountWebhookHttpRoutes(app, {
     prisma,
     secrets,

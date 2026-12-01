@@ -94,10 +94,12 @@ export * from "./spaces/workspace.js";
 export * from "./speech/costs.js";
 export * from "./threads/chat-alerts.js";
 export {
+  ChangeLatch,
   eventsAfter,
   followThreadEvents,
   notifyRealtime,
   observeThreadChanges,
+  threadTopic,
 } from "./threads/event-stream.js";
 export * from "./threads/events.js";
 export * from "./threads/message-blocks.js";
