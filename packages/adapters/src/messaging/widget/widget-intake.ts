@@ -11,7 +11,7 @@ import {
   storedMessageBlocks,
   threadTopic,
 } from "@ella/db";
-import { getLogger } from "@ella/logging";
+import { bestEffort, getLogger } from "@ella/logging";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import {
   hashVisitorSecret,
@@ -653,7 +653,10 @@ async function subscribeThread(
 ): Promise<(() => Promise<void>) | undefined> {
   if (!realtime) return undefined;
   // A fanout that is down costs wakeups, not replies: the hold wakes the stream and it re-reads.
-  return realtime.subscribe(threadTopic(threadId), () => latch.notify()).catch(() => undefined);
+  return bestEffort(
+    "subscribe a widget reply stream",
+    realtime.subscribe(threadTopic(threadId), () => latch.notify()),
+  );
 }
 
 /** The plain text of a stored message; a block that lost its text is skipped, not guessed. */
