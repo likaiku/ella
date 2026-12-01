@@ -68,6 +68,7 @@ export * from "./integrations/mcp-app.js";
 export * from "./integrations/mcp-oauth-return.js";
 export * from "./integrations/messaging.js";
 export * from "./integrations/messaging-routing.js";
+export * from "./integrations/messaging-takeover.js";
 export * from "./integrations/organization-integration-console.js";
 export * from "./integrations/organization-integration-credentials.js";
 export * from "./integrations/organization-integration-grants.js";

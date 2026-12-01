@@ -104,6 +104,8 @@ function setup(
       teamChatAmbientEnabled: boolean | null;
       teamChatRules: string | null;
       automatedSenderPolicies: unknown;
+      takeoverStatus: string;
+      takeoverExpiresAt: Date | null;
     }>;
     bot?: Partial<{ teamChatAmbientEnabled: boolean; teamChatRules: string }>;
     /** null leaves the judge out, as when no model is configured for it. */
@@ -123,6 +125,8 @@ function setup(
     teamChatAmbientEnabled: null as boolean | null,
     teamChatRules: null as string | null,
     automatedSenderPolicies: {} as unknown,
+    takeoverStatus: "bot_active" as string,
+    takeoverExpiresAt: null as Date | null,
     ...options.conversation,
   };
   const bot = {
@@ -385,6 +389,26 @@ const file = (n: number): MessageBlock => ({
 });
 
 describe("TeamChat.startAgentRun", () => {
+  it("keeps the message but starts no run while a person is answering", async () => {
+    const chat = setup({
+      conversation: {
+        takeoverStatus: "human_active",
+        takeoverExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const message = chat.record({ content: "Can you take this one?" });
+
+    await chat.teamChat.startAgentRun(message.id, ["received"]);
+
+    expect(chat.sendUserMessage).not.toHaveBeenCalled();
+    expect(chat.jobs.has(teamChatEngageJobKey(message.id))).toBe(false);
+    expect(chat.row(message.id)).toMatchObject({
+      status: "ignored",
+      engagementReason: "human_takeover",
+      runId: null,
+    });
+  });
+
   it("settles a message whose run history retention already removed, so it stops retrying", async () => {
     const chat = setup();
     const message = chat.record({ content: "Status?" });

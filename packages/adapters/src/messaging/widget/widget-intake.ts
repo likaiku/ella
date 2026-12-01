@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { JobPublisher, RealtimeFanout } from "@ella/adapter-kit";
 import type { ClientErrorKind } from "@ella/core";
-import { ClientError } from "@ella/core";
+import { ClientError, takeoverPausesAgent } from "@ella/core";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
 import {
   ChangeLatch,
@@ -189,6 +189,8 @@ type VisitorConversation = {
   provider: string;
   workspaceId: string;
   externalKey: string;
+  takeoverStatus: string;
+  takeoverExpiresAt: Date | null;
   thread: { id: string } | null;
 };
 
@@ -199,6 +201,8 @@ const CONVERSATION_SELECT = {
   provider: true,
   workspaceId: true,
   externalKey: true,
+  takeoverStatus: true,
+  takeoverExpiresAt: true,
   thread: { select: { id: true } },
 } as const;
 
@@ -272,7 +276,10 @@ async function authenticate(
 export function assertVisitorOwnership(input: {
   session: Pick<VisitorSession, "spaceId" | "visitorHandleHash">;
   installation: Pick<WidgetInstallation, "spaceId" | "botId" | "workspaceId">;
-  conversation: Omit<VisitorConversation, "thread">;
+  conversation: Pick<
+    VisitorConversation,
+    "spaceId" | "botId" | "provider" | "workspaceId" | "externalKey"
+  >;
 }): void {
   const { session, installation, conversation } = input;
   if (
@@ -471,6 +478,15 @@ async function postMessage(
     select: { id: true, status: true },
   });
   if (recorded.status !== "received") return { duplicate: true };
+
+  // A person answering this visitor keeps the reply: the message is stored, the bot stays quiet.
+  if (takeoverPausesAgent(opened)) {
+    await deps.prisma.externalMessage.updateMany({
+      where: { id: recorded.id, status: "received" },
+      data: { status: "ignored", engagementReason: "human_takeover" },
+    });
+    return { duplicate: false };
+  }
 
   let sent: Awaited<ReturnType<WidgetIntakeDeps["events"]["sendUserMessage"]>>;
   try {

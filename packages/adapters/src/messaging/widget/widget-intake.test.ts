@@ -329,6 +329,40 @@ describe("widget intake", () => {
     ).rejects.toMatchObject({ reason: "origin_not_allowed" });
   });
 
+  it("stores the visitor's message without waking the agent while a person is answering", async () => {
+    const { prisma, state } = fakePrisma({
+      sessions: [sessionRow()],
+      conversation: {
+        id: "conversation-1",
+        spaceId: "space-1",
+        botId: "bot-1",
+        provider: "web_widget",
+        workspaceId: "site-1",
+        externalKey: widgetVisitorKey(hashVisitorSecret("handle")),
+        takeoverStatus: "human_active",
+        takeoverExpiresAt: new Date(Date.now() + 60_000),
+        thread: { id: "thread-1" },
+      },
+    });
+    const { widget, sendUserMessage, enqueue } = intake(prisma);
+
+    expect(
+      await widget.postMessage({
+        connectionId: "connection-1",
+        origin: ORIGIN,
+        token: TOKEN,
+        clientNonce: "nonce-12345678",
+        content: "When do you open?",
+      }),
+    ).toEqual({ duplicate: false });
+
+    expect(sendUserMessage).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(state.external).toEqual([
+      expect.objectContaining({ status: "ignored", engagementReason: "human_takeover" }),
+    ]);
+  });
+
   it("sends the visitor's message as the connection's owner and wakes the run", async () => {
     const { prisma, state } = fakePrisma({ sessions: [sessionRow()] });
     const { widget, sendUserMessage, enqueue } = intake(prisma);

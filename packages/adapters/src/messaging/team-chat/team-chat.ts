@@ -10,6 +10,7 @@ import { ATTACHMENT_MAX_COUNT, AutomatedSenderPoliciesSchema } from "@ella/contr
 import {
   messageBlockForArtifact,
   promptTextForAttachments,
+  takeoverPausesAgent,
   teamChatAmbientPrompt,
   teamChatPrompt,
 } from "@ella/core";
@@ -65,6 +66,8 @@ type Conversation = {
   spaceId: string;
   botId: string;
   userId: string;
+  takeoverStatus: string;
+  takeoverExpiresAt: Date | null;
   thread: { id: string } | null;
 };
 
@@ -95,6 +98,8 @@ const CONVERSATION = {
   spaceId: true,
   botId: true,
   userId: true,
+  takeoverStatus: true,
+  takeoverExpiresAt: true,
   thread: { select: { id: true } },
 } as const;
 
@@ -225,6 +230,15 @@ export class TeamChat {
     const conversation = message.externalConversation;
     const thread = conversation.thread;
     if (!thread) throw new Error("Team chat conversation has no Ella thread");
+    // A person answering this conversation owns the reply: the message is kept as the record
+    // of what was said, but starts no run until the hand-over ends (or lapses).
+    if (takeoverPausesAgent(conversation)) {
+      await this.settle(message.id, from, {
+        status: "ignored",
+        engagementReason: "human_takeover",
+      });
+      return;
+    }
     // A routine the previous release woke without claiming the message already answers it. Rows
     // it left stay in the database, so this goes only with a migration that settles them.
     if (await this.routineWoken(message)) {

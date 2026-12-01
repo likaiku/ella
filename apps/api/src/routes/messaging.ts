@@ -1,9 +1,10 @@
 import { MessagingInstallRefusedError } from "@ella/adapter-kit";
-import { createFailedDeliveries, createWidgetConnections } from "@ella/adapters";
+import { createFailedDeliveries, createWidgetConnections, wakeRun } from "@ella/adapters";
 import { ClientError, displayName } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import {
   createChannelRoutingPolicies,
+  createConversationTakeover,
   crossSpaceCommunicationAllowed,
   formatMessagingLinkCode,
   issueMessagingLinkCode,
@@ -11,6 +12,7 @@ import {
   runAsSystem,
   spaceIsShared,
 } from "@ella/db";
+import { bestEffort } from "@ella/logging";
 import { ORPCError } from "@orpc/server";
 import type { RouterContext } from "./context.js";
 
@@ -19,6 +21,7 @@ export function messagingRoutes(ctx: RouterContext) {
   // A widget is a channel of its own: it needs no configured chat platform and holds no credential.
   const widgetConnections = createWidgetConnections({ prisma: deps.prisma });
   const routingPolicies = createChannelRoutingPolicies(deps.prisma);
+  const conversationTakeover = createConversationTakeover(deps.prisma);
   // A send again starts now, in this process; the row keeps the backup job it was recorded with.
   const failedDeliveries = () => {
     const delivery = deps.messagingDelivery;
@@ -108,6 +111,26 @@ export function messagingRoutes(ctx: RouterContext) {
           if (!deliveries) throw new ClientError("NOT_FOUND", "Message not found.");
           await deliveries.resend({ spaceId: context.actor.spaceId, id: input.id });
           return { ok: true as const };
+        }),
+      },
+      conversations: {
+        takeover: authed.messaging.conversations.takeover.handler(async ({ context, input }) =>
+          conversationTakeover.takeover(context.actor, input.conversationId),
+        ),
+        release: authed.messaging.conversations.release.handler(async ({ context, input }) => {
+          const result = await conversationTakeover.release(
+            context.actor,
+            input.conversationId,
+            input.summary ?? null,
+          );
+          // The hand-over is committed; a failed resume turn must not report the release as failed.
+          if (input.summary) {
+            await bestEffort(
+              "resume a released conversation with its hand-over summary",
+              resumeConversation(deps, context.actor.spaceId, input.conversationId, input.summary),
+            );
+          }
+          return result;
         }),
       },
       routing: {
@@ -430,6 +453,39 @@ export function messagingRoutes(ctx: RouterContext) {
       },
     },
   };
+}
+
+/**
+ * Opens the released conversation's resumed turn: the hand-over summary is the person's opening
+ * context for the agent, which then answers in the same thread as every other message.
+ */
+async function resumeConversation(
+  deps: RouterContext["deps"],
+  spaceId: string,
+  conversationId: string,
+  summary: string,
+): Promise<void> {
+  const conversation = await deps.prisma.externalConversation.findFirst({
+    where: { id: conversationId, spaceId },
+    select: {
+      spaceId: true,
+      botId: true,
+      userId: true,
+      thread: { select: { id: true } },
+    },
+  });
+  if (!conversation?.thread) return;
+  const sent = await deps.events.sendUserMessage({
+    spaceId: conversation.spaceId,
+    threadId: conversation.thread.id,
+    botId: conversation.botId,
+    userId: conversation.userId,
+    blocks: [{ kind: "text", text: summary }],
+    prompt: summary,
+    trigger: "messaging",
+    clientNonce: `takeover-release:${conversationId}:${Date.now()}`,
+  });
+  if (sent.runId) await wakeRun(deps.jobs, sent.runId);
 }
 
 const ACTIVE_CHANNEL_MEMBERS = {

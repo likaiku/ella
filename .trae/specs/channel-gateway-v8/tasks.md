@@ -167,10 +167,18 @@
 - **Notes**: 已有 `messaging-delivery.postgres.test.ts` 扩展，不新建平行测试框架。
 
 ## Task 7: 人工客服接管（G3）
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 4, Task 5
 - **Unblocked By**: D-002（复用 Space 成员/角色/权限 + 5 个 `conversation.*` 权限，2026-12-01）
+- **Completion Evidence**:
+  - **模型与迁移**：`ExternalConversation` additive 增加 `takeoverStatus String @default("bot_active")`、`takeoverUserId`、`takeoverStartedAt`、`takeoverExpiresAt` 与 `@@index([spaceId, takeoverStatus])`；迁移 `20270101300000_external_conversation_takeover` 只加列与索引。新增迁移 `20270101310000_conversation_permissions` 写入 5 个权限键（`conversation:read|takeover|transfer|release|manage`）并给 owner/admin 全部、member 读/接管/释放；[roles.ts](file:///Users/likai/Desktop/Ella/ella/packages/core/src/authorization/roles.ts) 同步默认角色，既有组织由迁移补齐。
+  - **领域服务**：[messaging-takeover.ts](file:///Users/likai/Desktop/Ella/ella/packages/db/src/messaging/messaging-takeover.ts) 用 `SELECT … FOR UPDATE` 在同一事务里完成状态校验、写状态与写审计。`takeover` 仅允许从 `bot_active` / `waiting_human` / `bot_resuming`；`closed` 拒绝（`CONVERSATION_CLOSED`）；已被他人持有时拒绝（`CONVERSATION_TAKEN`）；本人重复接管只续期不改归属。`release` 只允许 `human_active`；非持有人需要 `conversation:manage`。权限默认走 Space 授权策略（`resolveAuthorizationContext` + `evaluateAuthorization`），也可注入以便测试。
+  - **超时**：`takeoverExpiresAt` 为 30 分钟；`takeoverPausesAgent` 对已过期的手动接管不再暂停；`expireConversationTakeover` 在同一事务里把过期接管改为 `waiting_human`、清空持有人并审计 `messaging.conversation.expire`。过期后 Agent 可正常回复，消息不会被静默丢弃。
+  - **入站静默**：群聊 [team-chat.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapters/src/messaging/team-chat/team-chat.ts) 的 `startAgentRun` 与 Web Widget [widget-intake.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapters/src/messaging/widget/widget-intake.ts) 的 `postMessage` 在 `HUMAN_ACTIVE`（未过期）时只保存消息并把状态记为 `ignored` / `engagementReason = human_takeover`，不调用 `sendUserMessage`、不唤醒 Run。
+  - **RPC**：`messaging.conversations.takeover` / `messaging.conversations.release`；释放可附摘要，释放成功后以该摘要作为 Agent 恢复回合的输入（`sendUserMessage` + `wakeRun`），投递失败只记日志不回滚已完成的释放。
+  - **测试（本次实测）**：[messaging-takeover.test.ts](file:///Users/likai/Desktop/Ella/ella/packages/db/src/messaging/messaging-takeover.test.ts) 10/10、[messaging-takeover.test.ts](file:///Users/likai/Desktop/Ella/ella/packages/core/src/messaging/messaging-takeover.test.ts) 6/6；适配器 [team-chat.test.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapters/src/messaging/team-chat/team-chat.test.ts) 51/51 与 [widget-intake.test.ts](file:///Users/likai/Desktop/Ella/ella/packages/adapters/src/messaging/widget/widget-intake.test.ts) 27/27（含 TR-7.1 负向：`HUMAN_ACTIVE` 期间不调用 `sendUserMessage`、不创建 Run、消息仍入库）。授权回归 `core/authorization` + `contracts/authorization` + `seeding.test.ts` 共 38 项通过。`prisma validate` / `prisma generate` 通过；`@ella/api`、`@ella/core`、`@ella/contracts`、`@ella/db` `tsc --noEmit` 通过（db 仅预存 `organization-integration-release.postgres.test.ts` 错误），`@ella/adapters` 仅预存 `src/integrations/*.test.ts` 错误。
+  - **诚实边界**：需要 PostgreSQL 的接管持久化/RLS 集成用例 **NOT RUN**（未新建本地测试库）；状态机、权限与审计写入顺序由无数据库单测覆盖。Task 7 只提供接管/释放 RPC，会话列表与工作台界面属于 Task 9。
 - **Description**:
   - `ExternalConversation` additive 增加 `takeoverStatus`（`BOT_ACTIVE` / `WAITING_HUMAN` / `HUMAN_ACTIVE` / `BOT_RESUMING` / `CLOSED`）与接管人、接管时间、超时时间。
   - 状态迁移由服务端 Domain Service 控制；`HUMAN_ACTIVE` 期间入站消息只入库不触发 Run。
@@ -181,7 +189,7 @@
   - `rule` TR-7.2: 非法状态迁移被拒绝（如 `CLOSED` → `HUMAN_ACTIVE`）。
   - `rule` TR-7.3: 接管与释放产生审计记录；无权限用户接管被拒绝。
   - `rule` TR-7.4: 接管超时后自动回到 `BOT_ACTIVE` 或 `WAITING_HUMAN`（不得静默丢弃）。
-- **Notes**: OQ-2 决定前不写代码。
+- **Notes**: OQ-2 已由 D-002 决定（复用 Space 权限模型）。
 
 ## Task 8: 附件安全扫描与多模态受控接入（G6）
 - **Status**: `pending`

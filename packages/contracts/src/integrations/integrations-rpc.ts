@@ -47,6 +47,11 @@ import {
   ChannelRoutingPolicyVersionSchema,
 } from "./messaging-routing.js";
 import {
+  ConversationReleaseInputSchema,
+  ConversationTakeoverInputSchema,
+  ConversationTakeoverSchema,
+} from "./messaging-takeover.js";
+import {
   CapabilityInstallSchema,
   PluginMarketplaceCatalogSchema,
   PluginPartSchema,
@@ -294,6 +299,12 @@ export const integrationsRpc = {
           )
           .output(WidgetConnectionSchema.nullable()),
       },
+    },
+    /** Conversation hand-over: a person answers while the bot stays silent. */
+    conversations: {
+      takeover: oc.input(ConversationTakeoverInputSchema).output(ConversationTakeoverSchema),
+      /** Hands the conversation back to the bot; the summary opens its resumed turn. */
+      release: oc.input(ConversationReleaseInputSchema).output(ConversationTakeoverSchema),
     },
     status: oc.output(MessagingStatusSchema),
     /** Versioned routing policies: which agent answers an inbound conversation. */

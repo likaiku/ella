@@ -2991,6 +2991,11 @@ model ExternalConversation {
   teamChatAmbientEnabled   Boolean?
   teamChatRules            String?
   automatedSenderPolicies  Json              @default("{}")
+  /// Conversation hand-over: bot_active, waiting_human, human_active, bot_resuming or closed.
+  takeoverStatus           String            @default("bot_active")
+  takeoverUserId           String?
+  takeoverStartedAt        DateTime?
+  takeoverExpiresAt        DateTime?
   spaceId                  String
   space                    Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   botId                    String
@@ -3003,6 +3008,7 @@ model ExternalConversation {
 
   @@unique([provider, workspaceId, externalKey])
   @@index([spaceId, botId])
+  @@index([spaceId, takeoverStatus])
   @@map("external_conversations")
 }
 
