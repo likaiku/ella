@@ -31,6 +31,7 @@ import { McpCapturesLoopbackSchema, McpOAuthClientKindSchema } from "./mcp-oauth
 import {
   MessagingAgentConnectionSchema,
   MessagingChannelMembershipSchema,
+  MessagingFailedDeliverySchema,
   MessagingInstallationsStatusSchema,
   MessagingLinkedIdentitySchema,
   MessagingStatusSchema,
@@ -283,6 +284,12 @@ export const integrationsRpc = {
       },
     },
     status: oc.output(MessagingStatusSchema),
+    /** Chat replies that never reached their chat app, and sending one again. */
+    deliveries: {
+      list: oc.output(z.object({ failed: z.array(MessagingFailedDeliverySchema) })),
+      /** Same row, same idempotency key: a retried delivery never posts twice. */
+      resend: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
+    },
     link: {
       /** Issue a short-lived code the user sends to the line from a chat app. */
       start: oc.input(z.object({ botId: Id })).output(

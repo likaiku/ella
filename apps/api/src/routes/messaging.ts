@@ -1,5 +1,5 @@
 import { MessagingInstallRefusedError } from "@ella/adapter-kit";
-import { createWidgetConnections } from "@ella/adapters";
+import { createFailedDeliveries, createWidgetConnections } from "@ella/adapters";
 import { ClientError, displayName } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import {
@@ -17,6 +17,15 @@ export function messagingRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
   // A widget is a channel of its own: it needs no configured chat platform and holds no credential.
   const widgetConnections = createWidgetConnections({ prisma: deps.prisma });
+  // A send again starts now, in this process; the row keeps the backup job it was recorded with.
+  const failedDeliveries = () => {
+    const delivery = deps.messagingDelivery;
+    if (!delivery) return undefined;
+    return createFailedDeliveries({
+      prisma: deps.prisma,
+      send: (lanes) => delivery.send(lanes),
+    });
+  };
   return {
     messaging: {
       installations: {
@@ -66,6 +75,20 @@ export function messagingRoutes(ctx: RouterContext) {
             }),
           ),
         },
+      },
+      deliveries: {
+        list: authed.messaging.deliveries.list.handler(async ({ context }) => {
+          const deliveries = failedDeliveries();
+          return {
+            failed: deliveries ? await deliveries.list({ spaceId: context.actor.spaceId }) : [],
+          };
+        }),
+        resend: authed.messaging.deliveries.resend.handler(async ({ context, input }) => {
+          const deliveries = failedDeliveries();
+          if (!deliveries) throw new ClientError("NOT_FOUND", "Message not found.");
+          await deliveries.resend({ spaceId: context.actor.spaceId, id: input.id });
+          return { ok: true as const };
+        }),
       },
       status: authed.messaging.status.handler(async ({ context }) => {
         const identities = await acrossChatIdentities(() =>
