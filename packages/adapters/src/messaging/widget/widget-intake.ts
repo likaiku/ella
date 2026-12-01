@@ -1,0 +1,526 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import type { JobPublisher } from "@ella/adapter-kit";
+import type { ClientErrorKind } from "@ella/core";
+import { ClientError } from "@ella/core";
+import type { PrismaClient, ThreadEvents } from "@ella/db";
+import {
+  runAsSystem,
+  SendClaimLostError,
+  SpaceDeletionInProgressError,
+  storedMessageBlocks,
+} from "@ella/db";
+import { getLogger } from "@ella/logging";
+import { wakeRun } from "../../runs/wakeups/wake-run.js";
+import {
+  hashVisitorSecret,
+  normalizeOrigin,
+  originAllowed,
+  VISITOR_TOKEN_PREFIX,
+  verifyVisitorToken,
+  visitorSessionExpiresAt,
+} from "./visitor-session.js";
+
+/** The provider a widget connection installs under; no chat vendor sits behind it. */
+export const WIDGET_CONNECTION_PROVIDER = "web_widget";
+
+/** How long an issued visitor session lasts. Its deadline never moves; only `lastSeenAt` does. */
+export const WIDGET_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+/** The most one visitor message may carry; the route refuses a larger body before this. */
+export const WIDGET_MESSAGE_MAX_CHARS = 4_000;
+
+/** Replies one read returns, and the largest cursor step it makes. */
+export const WIDGET_REPLY_PAGE_SIZE = 50;
+
+export type WidgetRefusalReason =
+  | "not_found"
+  | "origin_not_allowed"
+  | "unknown_session"
+  | "expired"
+  | "invalid_request";
+
+const REFUSAL: Record<WidgetRefusalReason, { kind: ClientErrorKind; message: string }> = {
+  not_found: { kind: "NOT_FOUND", message: "This chat is unavailable." },
+  origin_not_allowed: { kind: "FORBIDDEN", message: "This site may not use this chat." },
+  unknown_session: { kind: "UNAUTHORIZED", message: "Unknown chat session." },
+  expired: { kind: "UNAUTHORIZED", message: "This chat session has expired." },
+  invalid_request: { kind: "BAD_REQUEST", message: "That message can't be sent." },
+};
+
+/**
+ * A refusal the visitor caused: an unknown connection, a page outside the allowlist, or a token
+ * that is unknown, expired or issued for another connection. It never carries a token or content.
+ */
+export class WidgetRefusedError extends ClientError {
+  constructor(readonly reason: WidgetRefusalReason) {
+    super(REFUSAL[reason].kind, REFUSAL[reason].message, `widget_${reason}`);
+    this.name = "WidgetRefusedError";
+  }
+}
+
+/** What a visitor sees: their own conversation only, as replies with plain text. */
+export type WidgetReply = {
+  seq: number;
+  role: "user" | "bot";
+  text: string;
+  at: string;
+};
+
+export type WidgetSessionGrant = {
+  token: string;
+  expiresAt: Date;
+  botName: string;
+  /** True when the presented token was still valid, so the same conversation continues. */
+  resumed: boolean;
+};
+
+export type WidgetIntakeDeps = {
+  prisma: PrismaClient;
+  events: Pick<ThreadEvents, "sendUserMessage">;
+  jobs: Pick<JobPublisher, "enqueue">;
+  now?: () => Date;
+};
+
+/**
+ * The widget's server side: anonymous visitor sessions and the messages they carry. It is a
+ * channel of its own, not a platform adapter: the browser holds a bearer token, and every call
+ * re-reads the connection and re-checks that the token, the origin and the conversation all
+ * belong to the same Space and connection. No path here maps a visitor to a User, a Member or
+ * any organization permission.
+ */
+export function createWidgetIntake(deps: WidgetIntakeDeps) {
+  const now = () => deps.now?.() ?? new Date();
+  return {
+    issueSession: (input: { connectionId: string; origin: string; token?: string }) =>
+      runAsSystem("issue a widget visitor session", () => issueSession(deps, now, input)),
+    postMessage: (input: {
+      connectionId: string;
+      origin: string;
+      token: string;
+      clientNonce: string;
+      content: string;
+    }) => runAsSystem("accept a widget visitor message", () => postMessage(deps, input)),
+    readReplies: (input: { connectionId: string; origin: string; token: string; after: number }) =>
+      runAsSystem("read widget visitor replies", () => readReplies(deps, input)),
+  };
+}
+
+export type WidgetIntake = ReturnType<typeof createWidgetIntake>;
+
+/** The per-connection key of one visitor's conversation; a hash, never the stored secret itself. */
+export function widgetVisitorKey(visitorHandleHash: string): string {
+  return `widget-visitor:${visitorHandleHash}`;
+}
+
+type WidgetInstallation = {
+  id: string;
+  provider: string;
+  workspaceId: string;
+  spaceId: string;
+  userId: string;
+  botId: string;
+  widgetOrigins: string[];
+  bot: { name: string; archivedAt: Date | null };
+};
+
+const INSTALLATION_SELECT = {
+  id: true,
+  provider: true,
+  workspaceId: true,
+  spaceId: true,
+  userId: true,
+  botId: true,
+  widgetOrigins: true,
+  bot: { select: { name: true, archivedAt: true } },
+} as const;
+
+type VisitorSession = {
+  id: string;
+  spaceId: string;
+  connectionId: string;
+  tokenHash: string;
+  visitorHandleHash: string;
+  externalConversationId: string;
+  origin: string;
+  expiresAt: Date;
+};
+
+const SESSION_SELECT = {
+  id: true,
+  spaceId: true,
+  connectionId: true,
+  tokenHash: true,
+  visitorHandleHash: true,
+  externalConversationId: true,
+  origin: true,
+  expiresAt: true,
+} as const;
+
+/** One visitor's conversation as stored, with the thread its messages live in. */
+type VisitorConversation = {
+  id: string;
+  spaceId: string;
+  botId: string;
+  provider: string;
+  workspaceId: string;
+  externalKey: string;
+  thread: { id: string } | null;
+};
+
+const CONVERSATION_SELECT = {
+  id: true,
+  spaceId: true,
+  botId: true,
+  provider: true,
+  workspaceId: true,
+  externalKey: true,
+  thread: { select: { id: true } },
+} as const;
+
+/**
+ * The connection a visitor presents must be a live widget connection of the Space it claims: its
+ * bot is not archived and its owner still belongs to the Space. A connection that moved on takes
+ * no visitors, and says so as if it never existed.
+ */
+async function loadInstallation(
+  prisma: PrismaClient,
+  connectionId: string,
+): Promise<WidgetInstallation> {
+  const row = await prisma.messagingInstallation.findUnique({
+    where: { id: connectionId },
+    select: INSTALLATION_SELECT,
+  });
+  if (!row || row.provider !== WIDGET_CONNECTION_PROVIDER || row.bot.archivedAt)
+    throw new WidgetRefusedError("not_found");
+  const member = await prisma.spaceMember.findFirst({
+    where: { spaceId: row.spaceId, userId: row.userId },
+    select: { id: true },
+  });
+  if (!member) throw new WidgetRefusedError("not_found");
+  return row;
+}
+
+/**
+ * Who is calling: a live token for this very connection, presented from the origin it was issued
+ * to, on a connection still allowed to embed on that origin. Every later step re-checks the
+ * conversation against the same Space, bot and visitor key.
+ */
+async function authenticate(
+  prisma: PrismaClient,
+  now: () => Date,
+  input: { connectionId: string; origin: string; token: string },
+): Promise<{ session: VisitorSession; installation: WidgetInstallation }> {
+  const session = await prisma.channelVisitorSession.findUnique({
+    where: { tokenHash: hashVisitorSecret(input.token) },
+    select: SESSION_SELECT,
+  });
+  // A token issued for another connection is no more than one nobody ever had.
+  if (!session || session.connectionId !== input.connectionId)
+    throw new WidgetRefusedError("unknown_session");
+  const verdict = verifyVisitorToken({
+    token: input.token,
+    storedHash: session.tokenHash,
+    expiresAt: session.expiresAt,
+    sessionOrigin: session.origin,
+    requestOrigin: input.origin,
+    now: now(),
+  });
+  if (!verdict.ok)
+    throw new WidgetRefusedError(verdict.reason === "expired" ? "expired" : "origin_not_allowed");
+  const installation = await loadInstallation(prisma, input.connectionId);
+  if (installation.spaceId !== session.spaceId) throw new WidgetRefusedError("unknown_session");
+  // The allowlist may have shrunk since the session was issued.
+  if (!originAllowed(input.origin, installation.widgetOrigins))
+    throw new WidgetRefusedError("origin_not_allowed");
+  return { session, installation };
+}
+
+/**
+ * A session's conversation belongs to the same Space and connection, and to the same visitor key.
+ * A row that fails any of these is refused rather than read: it is not this visitor's.
+ */
+export function assertVisitorOwnership(input: {
+  session: Pick<VisitorSession, "spaceId" | "visitorHandleHash">;
+  installation: Pick<WidgetInstallation, "spaceId" | "botId" | "workspaceId">;
+  conversation: Omit<VisitorConversation, "thread">;
+}): void {
+  const { session, installation, conversation } = input;
+  if (
+    conversation.spaceId !== session.spaceId ||
+    conversation.spaceId !== installation.spaceId ||
+    conversation.botId !== installation.botId ||
+    conversation.provider !== WIDGET_CONNECTION_PROVIDER ||
+    conversation.workspaceId !== installation.workspaceId ||
+    conversation.externalKey !== widgetVisitorKey(session.visitorHandleHash)
+  ) {
+    throw new WidgetRefusedError("unknown_session");
+  }
+}
+
+/** The visitor's conversation, if a message has already opened one. */
+async function conversationOf(
+  prisma: PrismaClient,
+  session: VisitorSession,
+  installation: WidgetInstallation,
+): Promise<VisitorConversation | null> {
+  const conversation = await prisma.externalConversation.findUnique({
+    where: {
+      provider_workspaceId_externalKey: {
+        provider: WIDGET_CONNECTION_PROVIDER,
+        workspaceId: installation.workspaceId,
+        externalKey: widgetVisitorKey(session.visitorHandleHash),
+      },
+    },
+    select: CONVERSATION_SELECT,
+  });
+  if (!conversation) return null;
+  assertVisitorOwnership({ session, installation, conversation });
+  return conversation;
+}
+
+/**
+ * The visitor's conversation and thread, created on first use. Both upserts are keyed by the
+ * connection and visitor, so two first messages arriving together open one conversation, and a
+ * retried first message reuses the one already there.
+ */
+async function openConversation(
+  prisma: PrismaClient,
+  session: VisitorSession,
+  installation: WidgetInstallation,
+): Promise<VisitorConversation & { thread: { id: string } }> {
+  const conversation = await prisma.externalConversation.upsert({
+    where: {
+      provider_workspaceId_externalKey: {
+        provider: WIDGET_CONNECTION_PROVIDER,
+        workspaceId: installation.workspaceId,
+        externalKey: widgetVisitorKey(session.visitorHandleHash),
+      },
+    },
+    create: {
+      id: session.externalConversationId,
+      provider: WIDGET_CONNECTION_PROVIDER,
+      workspaceId: installation.workspaceId,
+      externalKey: widgetVisitorKey(session.visitorHandleHash),
+      conversationId: session.id,
+      spaceId: session.spaceId,
+      botId: installation.botId,
+      userId: installation.userId,
+    },
+    update: {},
+    select: CONVERSATION_SELECT,
+  });
+  assertVisitorOwnership({ session, installation, conversation });
+  const thread =
+    conversation.thread ??
+    (await prisma.thread.upsert({
+      where: { externalConversationId: conversation.id },
+      create: {
+        spaceId: session.spaceId,
+        userId: installation.userId,
+        externalConversationId: conversation.id,
+      },
+      update: {},
+      select: { id: true },
+    }));
+  return { ...conversation, thread };
+}
+
+async function touch(prisma: PrismaClient, now: () => Date, sessionId: string): Promise<void> {
+  await prisma.channelVisitorSession.update({
+    where: { id: sessionId },
+    data: { lastSeenAt: now() },
+  });
+}
+
+/**
+ * Issues a visitor session for an allowlisted origin, or hands back the session a live token
+ * already names. An expired or foreign token starts a new conversation instead of failing the
+ * page: the visitor never sees a stale session as an error.
+ */
+async function issueSession(
+  deps: WidgetIntakeDeps,
+  now: () => Date,
+  input: { connectionId: string; origin: string; token?: string },
+): Promise<WidgetSessionGrant> {
+  const installation = await loadInstallation(deps.prisma, input.connectionId);
+  if (!originAllowed(input.origin, installation.widgetOrigins))
+    throw new WidgetRefusedError("origin_not_allowed");
+  const origin = normalizeOrigin(input.origin);
+  if (!origin) throw new WidgetRefusedError("origin_not_allowed");
+
+  const presented = input.token;
+  if (presented) {
+    let resumed: VisitorSession | null = null;
+    try {
+      resumed = await resumableSession(deps, now, { ...input, token: presented });
+    } catch (error) {
+      // Only this visitor's own refusal falls back to a new session; anything else is a failure.
+      if (!(error instanceof WidgetRefusedError)) throw error;
+    }
+    if (resumed) {
+      return {
+        token: presented,
+        expiresAt: resumed.expiresAt,
+        botName: installation.bot.name,
+        resumed: true,
+      };
+    }
+  }
+
+  const token = `${VISITOR_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+  const session = await deps.prisma.channelVisitorSession.create({
+    data: {
+      spaceId: installation.spaceId,
+      connectionId: installation.id,
+      tokenHash: hashVisitorSecret(token),
+      // The handle names the conversation and never reaches the browser, so it cannot be replayed.
+      visitorHandleHash: hashVisitorSecret(randomBytes(32).toString("base64url")),
+      externalConversationId: randomUUID(),
+      origin,
+      expiresAt: visitorSessionExpiresAt(now(), WIDGET_SESSION_TTL_MS),
+    },
+    select: { expiresAt: true },
+  });
+  return { token, expiresAt: session.expiresAt, botName: installation.bot.name, resumed: false };
+}
+
+async function resumableSession(
+  deps: WidgetIntakeDeps,
+  now: () => Date,
+  input: { connectionId: string; origin: string; token: string },
+): Promise<VisitorSession> {
+  const { session } = await authenticate(deps.prisma, now, input);
+  await touch(deps.prisma, now, session.id);
+  return session;
+}
+
+/**
+ * One visitor message, recorded once however often it is delivered, then handed to the agent
+ * through the same send-and-wake path every other channel uses. The visitor is not the author of
+ * the record: `authorUserId` stays unset and the conversation belongs to the connection's owner,
+ * so nothing here reads as a member speaking.
+ */
+async function postMessage(
+  deps: WidgetIntakeDeps,
+  input: {
+    connectionId: string;
+    origin: string;
+    token: string;
+    clientNonce: string;
+    content: string;
+  },
+): Promise<{ duplicate: boolean }> {
+  const content = input.content.trim();
+  if (!content || content.length > WIDGET_MESSAGE_MAX_CHARS)
+    throw new WidgetRefusedError("invalid_request");
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(input.clientNonce))
+    throw new WidgetRefusedError("invalid_request");
+  const now = () => deps.now?.() ?? new Date();
+  const { session, installation } = await authenticate(deps.prisma, now, input);
+  await touch(deps.prisma, now, session.id);
+
+  const opened = await openConversation(deps.prisma, session, installation);
+  // A redelivery of a message already started changes nothing.
+  const recorded = await deps.prisma.externalMessage.upsert({
+    where: {
+      externalConversationId_providerEventId: {
+        externalConversationId: opened.id,
+        providerEventId: input.clientNonce,
+      },
+    },
+    create: {
+      externalConversationId: opened.id,
+      providerEventId: input.clientNonce,
+      kind: "direct",
+      senderId: session.id,
+      senderName: "Website visitor",
+      content,
+      status: "received",
+    },
+    update: {},
+    select: { id: true, status: true },
+  });
+  if (recorded.status !== "received") return { duplicate: true };
+
+  let sent: Awaited<ReturnType<WidgetIntakeDeps["events"]["sendUserMessage"]>>;
+  try {
+    sent = await deps.events.sendUserMessage({
+      spaceId: session.spaceId,
+      threadId: opened.thread.id,
+      botId: installation.botId,
+      // The conversation belongs to the connection's owner; the visitor authorizes nothing.
+      userId: installation.userId,
+      blocks: [{ kind: "text", text: content }],
+      prompt: content,
+      trigger: "messaging",
+      clientNonce: `widget:${session.id}:${input.clientNonce}`,
+      claim: async (tx, { runId }) => {
+        if (!runId) return false;
+        const claimed = await tx.externalMessage.updateMany({
+          where: { id: recorded.id, status: "received" },
+          data: { status: "running", runId },
+        });
+        return claimed.count === 1;
+      },
+    });
+  } catch (error) {
+    // A concurrent delivery of the same message already started its run.
+    if (error instanceof SendClaimLostError) return { duplicate: true };
+    // A Space being deleted takes no turns; the visitor's page is going away with it.
+    if (error instanceof SpaceDeletionInProgressError) {
+      getLogger().info("widget message dropped", { reason: "space being deleted" });
+      return { duplicate: false };
+    }
+    throw error;
+  }
+  if (sent.runId) await wakeRun(deps.jobs, sent.runId);
+  return { duplicate: false };
+}
+
+/**
+ * The visitor's own conversation, from `after` on: their messages and the agent's replies. Other
+ * conversations of the same bot never appear, because each visitor has a thread of their own.
+ */
+async function readReplies(
+  deps: WidgetIntakeDeps,
+  input: { connectionId: string; origin: string; token: string; after: number },
+): Promise<{ cursor: number; replies: WidgetReply[] }> {
+  const now = () => deps.now?.() ?? new Date();
+  const { session, installation } = await authenticate(deps.prisma, now, input);
+  await touch(deps.prisma, now, session.id);
+  const conversation = await conversationOf(deps.prisma, session, installation);
+  if (!conversation?.thread) return { cursor: input.after, replies: [] };
+
+  const rows = await deps.prisma.message.findMany({
+    where: {
+      threadId: conversation.thread.id,
+      seq: { gt: Math.max(0, input.after) },
+      role: { in: ["user", "bot"] },
+    },
+    orderBy: { seq: "asc" },
+    take: WIDGET_REPLY_PAGE_SIZE,
+    select: { id: true, seq: true, role: true, blocks: true, createdAt: true },
+  });
+  const cursor = rows.at(-1)?.seq ?? Math.max(0, input.after);
+  const replies = rows.flatMap((row) => {
+    const text = widgetReplyText(row);
+    if (!text) return [];
+    return [
+      {
+        seq: row.seq,
+        role: row.role === "bot" ? ("bot" as const) : ("user" as const),
+        text,
+        at: row.createdAt.toISOString(),
+      },
+    ];
+  });
+  return { cursor, replies };
+}
+
+/** The plain text of a stored message; a block that lost its text is skipped, not guessed. */
+export function widgetReplyText(message: { id: string; blocks: unknown }): string {
+  return storedMessageBlocks(message)
+    .flatMap((block) => (block.kind === "text" ? [block.text] : []))
+    .join("\n")
+    .trim();
+}

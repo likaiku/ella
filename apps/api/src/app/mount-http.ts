@@ -22,7 +22,7 @@ import type {
   UserDeviceHub,
   UserDevices,
 } from "@ella/adapters";
-import { messagingAddresses, verifyModelServesAgents } from "@ella/adapters";
+import { createWidgetIntake, messagingAddresses, verifyModelServesAgents } from "@ella/adapters";
 import type { createAuth, createDirectory, DirectoryAccountChange } from "@ella/auth";
 import { isBlockedAuthPath, publicSignInProviders } from "@ella/auth";
 import type { AuthCapabilities } from "@ella/contracts";
@@ -73,6 +73,7 @@ import { mountMeetingCalendarHttp } from "../meetings/calendar/calendar-routes.j
 import { createMeetingAnswers } from "../meetings/meeting-answers.js";
 import { mountMeetingWebhook } from "../meetings/meeting-routes.js";
 import { startMessagingRuntime } from "../messaging/messaging-runtime.js";
+import { mountMessagingWidgetRoutes } from "../messaging/messaging-widget.js";
 import { createRouter } from "../router.js";
 import {
   DATABASE_RETRY_AFTER_SECONDS,
@@ -620,6 +621,9 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
   if (meetingProvider) mountMeetingWebhook(app, meetings);
   meetingMedia?.mount(app);
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
+  // The widget is a channel of its own: it runs wherever the API does, not only beside a
+  // configured chat platform.
+  mountMessagingWidgetRoutes(app, { widget: createWidgetIntake({ prisma, events, jobs }) });
   mountWebhookHttpRoutes(app, {
     prisma,
     secrets,

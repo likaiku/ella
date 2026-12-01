@@ -46,17 +46,22 @@
 - **Completion Evidence（部分）**:
   - **已提交到远端（`b94013ec0`）**：`visitor-session.ts`（token/handle 只存 SHA-256、常量时间比较、origin 精确匹配、绝对过期）与其 15 项测试；`20270101240000_channel_visitor_sessions` 迁移（含 RLS 双策略）。
   - **已提交到远端（`1eb9f38cb`）**：`schema.prisma` 的 `ChannelVisitorSession` 模型（仅此 hunk，未混入 V6/V7 未完成模型）；`row-security.ts` 的 `ROW_SECURITY_MODELS` 注册（仅此一行）。
-  - **已实现但未提交**：无。工作区中与本任务相关的改动已全部提交；`schema.prisma` / `row-security.ts` 剩余 diff 属于 V6 Workflow 与 V7 BotRevision，不在本任务范围。
-  - **架构偏差（已记录于 ADR）**：`messaging_identities.bot_id` 唯一，多访客无法复用该表；`SendUserMessageInput.authorUserId` 本就可省略。故访客身份只存在于 `channel_visitor_sessions`，不产生 `MessagingIdentity`、不产生 `Member` 行，也**不需要**放宽 `external_conversations.user_id` / `messaging_identities.user_id`（推迟到 Task 4）。
+  - **已实现但未提交**：
+    - `packages/adapters/src/messaging/widget/widget-intake.ts`：`issueSession`（allowlist 精确匹配 + 复用仍有效的 token）、`postMessage`（写 `ExternalMessage` → `sendUserMessage` → `wakeRun`）、`readReplies`（按 `seq` 游标只读本人会话）、`assertVisitorOwnership`（Space / bot / provider / workspace / visitor key 五重归属校验）。
+    - `apps/api/src/messaging/messaging-widget.ts`：`POST /api/v1/messaging/widget/:connectionId/session`、`POST /api/v1/messaging/widget/:connectionId/messages`、`GET …/messages`；`Origin` 与 `Authorization: Bearer` 由服务层判定，拒绝以 `WidgetRefusedError` 的稳定 code 返回，`Cache-Control: no-store`。
+    - `apps/api/src/app/mount-http.ts`：在 API 进程挂载（不依赖第三方 chat adapter 是否配置）。
+    - `packages/db/prisma/schema.prisma` + `20270101250000_messaging_installation_widget_origins`：`MessagingInstallation.widgetOrigins String[] @default([])`，纯增量列，旧发布忽略。
+    - 每个访客会话拥有自己的 `ExternalConversation`（`externalKey = widget-visitor:<visitorHandleHash>`）与自己的 `Thread`（`externalConversationId` 关联），首条消息时创建；`userId` 取连接创建者，`authorUserId` 缺省，不产生 `MessagingIdentity` / `Member`。
+    - **架构偏差（已记录于 ADR）**：`messaging_identities.bot_id` 唯一，多访客无法复用该表；`SendUserMessageInput.authorUserId` 本就可省略。故访客身份只存在于 `channel_visitor_sessions`，不产生 `MessagingIdentity`、不产生 `Member` 行，也**不需要**放宽 `external_conversations.user_id` / `messaging_identities.user_id`（推迟到 Task 4）。
   - **完整性检查结论**：
     - `spaceId`：参与 RLS 租户策略，跨 Space 读写被策略拒绝；**未**建立到 `Space` 的外键关系（避免与 V6/V7 迁移纠缠，列为后续任务）。
-    - `connectionId`：当前为普通列 + 唯一键 `(connectionId, visitorHandleHash)`；**尚未**校验其属于同一 Space，需在服务层实现时补断言。
-    - `externalConversationId`：当前为普通列；**尚未**校验其归属连接与 Space，需在服务层实现时补断言。
+    - `connectionId`：`(connectionId, visitorHandleHash)` 唯一；服务层 `authenticate` 要求请求路径的连接与 token 的 `connectionId` 相同，且该连接仍是同一 Space 的存活 widget 连接（bot 未归档、owner 仍是 Space 成员）。
+    - `externalConversationId`：服务层 `assertVisitorOwnership` 要求会话的 `spaceId` / `botId` / `provider` / `workspaceId` / `externalKey`（`widget-visitor:<visitorHandleHash>`）全部与连接及访客一致，否则按未知会话拒绝。
     - token / visitor handle：只存 `sha256:` 摘要，无明文。
     - 访客不产生 `Member` 行，因此不进入组织权限解析。
-    - 旧版本应用忽略新增表（纯 additive，无列变更）。
-  - **NOT DONE**：访客会话签发与校验的 HTTP 端点、入站接线到 `sendUserMessage`、出站回投、可嵌入 JS 片段与 iframe 页面、`connectionId`/`externalConversationId` 归属校验、服务层集成测试、PostgreSQL RLS 集成测试（需专用库）。
-  - **测试状态**：`visitor-session.test.ts` 15/15 通过；`messaging-channel-contract.test.ts` 6/6 通过；`prisma validate` 通过；`row-security.postgres.test.ts` 需 `VERIFY_DATABASE` + 专用库，**NOT RUN**。
+    - 旧版本应用忽略新增表与新增列（`channel_visitor_sessions` 与 `messaging_installations.widgetOrigins` 均为 additive）。
+  - **NOT DONE**：可嵌入 JS 片段与 iframe 页面、`frame-ancestors` CSP、`widgetOrigins` 的管理 RPC / 管理后台入口、访客附件（Phase 2）、服务层与 PostgreSQL 集成测试（需专用库）。
+  - **测试状态（本次实测）**：`visitor-session.test.ts` 15/15；`widget-intake.test.ts` 19/19（无数据库，注入假 prisma 与假 `ThreadEvents`）；`apps/api/src/messaging/messaging-widget.test.ts` 9/9（Hono 路由层）；`prisma validate` 通过；`prisma generate` 后 `@ella/adapters` 与 `apps/api` 的 `tsc --noEmit` 无新增错误（`@ella/adapters` 仅预存的 `src/integrations/*.test.ts` 5 个错误）。需要数据库的 `row-security.postgres.test.ts`、访客闭环集成测试 **NOT RUN**（未新建本地测试库）。
 - **Description**:
   - 新增 `WEB_WIDGET` 渠道：独立 JS Snippet + iframe 内嵌、域名白名单、服务端签发匿名 Visitor Session（按连接作用域 + 绝对过期）、postMessage Origin 严格校验；CORS 不作为鉴权机制；访客只能访问自身会话。
   - 入站走现有 webhook 安全管线（体积限制、频率限制、连接隔离）；出站走现有 `MessagingOutbound`。

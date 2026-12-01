@@ -85,6 +85,14 @@ Task 2 要求匿名访客能完成双向消息闭环，且**绝不映射为企�
 
 本次实际变更：`channel_visitor_sessions` 表（`spaceId`、`connectionId`、`tokenHash`、`visitorHandleHash`、`externalConversationId`、`origin`、`expiresAt`、`lastSeenAt`）+ RLS + 纯函数 `visitor-session.ts`（哈希、常量时间比较、origin 精确匹配、过期判定）。
 
+## 实现补充（2026-12-01，Task 2 服务端与端点）
+
+- **连接的 origin allowlist**：`messaging_installations` 增加 `widgetOrigins String[] @default([])`（纯增量，旧发布忽略）。空 allowlist 拒绝所有 origin，因此未配置的连接不会悄悄开放。
+- **Origin 语义**：签发与后续每次读取/投递都要求 HTTP `Origin` 与该连接的 allowlist 项按 scheme + host + port 精确相等；token 与签发时的 origin 绑定，换 origin 即拒绝。CORS 只决定浏览器能否读到响应，所有拒绝都在服务端完成。
+- **访客会话的落点**：每个访客会话有自己的 `ExternalConversation`（`externalKey = widget-visitor:<visitorHandleHash>`，`provider = web_widget`，`conversationId` = 会话 id）和自己的 `Thread`（`externalConversationId` 关联，无 `botId`，与 team chat 同构），首条消息时创建。消息 `userId` 取连接创建者（会话归属），`authorUserId` 缺省（访客不是作者），不产生 `MessagingIdentity` / `Member`。
+- **幂等**：`ExternalMessage @@unique([externalConversationId, providerEventId])` + `sendUserMessage` 的 `claim` 在同一事务内认领；重复投递不产生第二个 Run。
+- **仍未实现**：可嵌入 JS 片段与 iframe 页面、`frame-ancestors` CSP、`widgetOrigins` 的管理 RPC 与后台入口、访客附件、需要数据库的集成测试（本阶段未新建本地测试库）。
+
 ## Open Items
 
 - 迁移与实现前，必须先完成 `externalConversations.userId` 全部引用点的审计（预计集中在 messaging intake 与 web 端会话列表）。

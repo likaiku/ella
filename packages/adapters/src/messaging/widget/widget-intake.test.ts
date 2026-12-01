@@ -1,0 +1,450 @@
+import type { PrismaClient } from "@ella/db";
+import { describe, expect, it, vi } from "vitest";
+import { hashVisitorSecret } from "./visitor-session.js";
+import type { WidgetIntakeDeps } from "./widget-intake.js";
+import {
+  assertVisitorOwnership,
+  createWidgetIntake,
+  WIDGET_SESSION_TTL_MS,
+  widgetVisitorKey,
+} from "./widget-intake.js";
+
+const NOW = new Date("2026-12-01T00:00:00.000Z");
+const ORIGIN = "https://example.test";
+const TOKEN = "wv_live-token";
+
+type Row = Record<string, unknown>;
+
+const installation = {
+  id: "connection-1",
+  provider: "web_widget",
+  workspaceId: "site-1",
+  spaceId: "space-1",
+  userId: "owner-1",
+  botId: "bot-1",
+  widgetOrigins: [ORIGIN],
+  bot: { name: "Support", archivedAt: null },
+};
+
+function sessionRow(overrides: Row = {}): Row {
+  return {
+    id: "session-1",
+    spaceId: "space-1",
+    connectionId: "connection-1",
+    tokenHash: hashVisitorSecret(TOKEN),
+    visitorHandleHash: hashVisitorSecret("handle"),
+    externalConversationId: "conversation-1",
+    origin: ORIGIN,
+    expiresAt: new Date(NOW.getTime() + WIDGET_SESSION_TTL_MS),
+    ...overrides,
+  };
+}
+
+/** Only the calls the intake makes, so a test states exactly what the database answered. */
+function fakePrisma(input: {
+  installation?: Row | null;
+  member?: boolean;
+  sessions?: Row[];
+  conversation?: Row | null;
+  messages?: Row[];
+}) {
+  const state = {
+    sessions: [...(input.sessions ?? [])],
+    conversation: input.conversation ?? null,
+    messages: input.messages ?? [],
+    created: [] as Row[],
+    external: [] as Row[],
+  };
+  const keyOf = (where: Row) =>
+    (where as { provider_workspaceId_externalKey: { externalKey: string } })
+      .provider_workspaceId_externalKey.externalKey;
+  const prisma = {
+    messagingInstallation: {
+      findUnique: async () =>
+        input.installation === undefined ? installation : input.installation,
+    },
+    spaceMember: {
+      findFirst: async () => (input.member === false ? null : { id: "member" }),
+    },
+    channelVisitorSession: {
+      findUnique: async ({ where }: { where: { tokenHash: string } }) =>
+        state.sessions.find((row) => row.tokenHash === where.tokenHash) ?? null,
+      create: async ({ data }: { data: Row }) => {
+        const row: Row = { id: `session-${state.sessions.length + 1}`, ...data };
+        state.sessions.push(row);
+        state.created.push(row);
+        return { expiresAt: row.expiresAt };
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Row }) => {
+        const row = state.sessions.find((entry) => entry.id === where.id);
+        if (row) Object.assign(row, data);
+        return row;
+      },
+    },
+    externalConversation: {
+      findUnique: async ({ where }: { where: Row }) =>
+        state.conversation && state.conversation.externalKey === keyOf(where)
+          ? state.conversation
+          : null,
+      upsert: async ({ where, create }: { where: Row; create: Row }) => {
+        if (state.conversation && state.conversation.externalKey === keyOf(where))
+          return state.conversation;
+        state.conversation = { ...create, thread: null };
+        return state.conversation;
+      },
+    },
+    thread: {
+      upsert: async () => {
+        state.conversation = { ...state.conversation, thread: { id: "thread-1" } };
+        return { id: "thread-1" };
+      },
+    },
+    externalMessage: {
+      upsert: async ({
+        where,
+        create,
+      }: {
+        where: { externalConversationId_providerEventId: { providerEventId: string } };
+        create: Row;
+      }) => {
+        const eventId = where.externalConversationId_providerEventId.providerEventId;
+        const existing = state.external.find((entry) => entry.providerEventId === eventId);
+        if (existing) return { id: existing.id, status: existing.status };
+        const row: Row = { id: `external-${state.external.length + 1}`, ...create };
+        state.external.push(row);
+        return { id: row.id, status: row.status };
+      },
+      updateMany: async ({ where, data }: { where: { id: string; status: string }; data: Row }) => {
+        const row = state.external.find(
+          (entry) => entry.id === where.id && entry.status === where.status,
+        );
+        if (!row) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
+      },
+    },
+    message: {
+      findMany: async ({ where, take }: { where: { seq: { gt: number } }; take: number }) =>
+        state.messages.filter((row) => Number(row.seq) > where.seq.gt).slice(0, take),
+    },
+  };
+  return { prisma: prisma as unknown as PrismaClient, state };
+}
+
+function intake(
+  prisma: PrismaClient,
+  options: { sendUserMessage?: ReturnType<typeof vi.fn> } = {},
+) {
+  const sendUserMessage =
+    options.sendUserMessage ??
+    vi.fn(async (input: { claim?: (tx: unknown, sent: unknown) => Promise<boolean> }) => {
+      await input.claim?.(
+        { externalMessage: (prisma as unknown as { externalMessage: object }).externalMessage },
+        { messageId: "message-1", runId: "run-1" },
+      );
+      return { messageId: "message-1", seq: 1, taskId: "task-1", runId: "run-1" };
+    });
+  const enqueue = vi.fn(async () => undefined);
+  const deps = {
+    prisma,
+    events: { sendUserMessage },
+    jobs: { enqueue },
+    now: () => NOW,
+  } as unknown as WidgetIntakeDeps;
+  return { widget: createWidgetIntake(deps), sendUserMessage, enqueue };
+}
+
+describe("widget intake", () => {
+  it("refuses an origin the connection does not allow", async () => {
+    const { prisma } = fakePrisma({});
+    const { widget } = intake(prisma);
+    await expect(
+      widget.issueSession({ connectionId: "connection-1", origin: "https://evil.test" }),
+    ).rejects.toMatchObject({ reason: "origin_not_allowed" });
+  });
+
+  it("refuses a connection that is not a widget connection", async () => {
+    const { prisma } = fakePrisma({ installation: { ...installation, provider: "slack" } });
+    const { widget } = intake(prisma);
+    await expect(
+      widget.issueSession({ connectionId: "connection-1", origin: ORIGIN }),
+    ).rejects.toMatchObject({ reason: "not_found" });
+  });
+
+  it("refuses a connection whose owner left the Space", async () => {
+    const { prisma } = fakePrisma({ member: false });
+    const { widget } = intake(prisma);
+    await expect(
+      widget.issueSession({ connectionId: "connection-1", origin: ORIGIN }),
+    ).rejects.toMatchObject({ reason: "not_found" });
+  });
+
+  it("stores only digests of the token and the visitor handle", async () => {
+    const { prisma, state } = fakePrisma({});
+    const { widget } = intake(prisma);
+    const grant = await widget.issueSession({ connectionId: "connection-1", origin: ORIGIN });
+    expect(grant.token.startsWith("wv_")).toBe(true);
+    expect(grant.resumed).toBe(false);
+    expect(grant.botName).toBe("Support");
+    const [created] = state.created;
+    expect(created?.tokenHash).toBe(hashVisitorSecret(grant.token));
+    expect(created?.tokenHash).not.toBe(grant.token);
+    expect(String(created?.visitorHandleHash).startsWith("sha256:")).toBe(true);
+    expect(created?.origin).toBe(ORIGIN);
+  });
+
+  it("keeps the session a live token names instead of opening another", async () => {
+    const { prisma, state } = fakePrisma({ sessions: [sessionRow()] });
+    const { widget } = intake(prisma);
+    const grant = await widget.issueSession({
+      connectionId: "connection-1",
+      origin: ORIGIN,
+      token: TOKEN,
+    });
+    expect(grant).toMatchObject({ token: TOKEN, resumed: true });
+    expect(state.created).toHaveLength(0);
+  });
+
+  it("starts a new session when the presented token has expired", async () => {
+    const { prisma, state } = fakePrisma({
+      sessions: [sessionRow({ expiresAt: new Date(NOW.getTime() - 1) })],
+    });
+    const { widget } = intake(prisma);
+    const grant = await widget.issueSession({
+      connectionId: "connection-1",
+      origin: ORIGIN,
+      token: TOKEN,
+    });
+    expect(grant.resumed).toBe(false);
+    expect(grant.token).not.toBe(TOKEN);
+    expect(state.created).toHaveLength(1);
+  });
+
+  it("refuses a token issued for another connection", async () => {
+    const { prisma } = fakePrisma({ sessions: [sessionRow()] });
+    const { widget } = intake(prisma);
+    await expect(
+      widget.postMessage({
+        connectionId: "connection-2",
+        origin: ORIGIN,
+        token: TOKEN,
+        clientNonce: "nonce-12345678",
+        content: "Hi",
+      }),
+    ).rejects.toMatchObject({ reason: "unknown_session" });
+  });
+
+  it("refuses an unknown token", async () => {
+    const { prisma } = fakePrisma({ sessions: [] });
+    const { widget } = intake(prisma);
+    await expect(
+      widget.postMessage({
+        connectionId: "connection-1",
+        origin: ORIGIN,
+        token: "wv_unknown",
+        clientNonce: "nonce-12345678",
+        content: "Hi",
+      }),
+    ).rejects.toMatchObject({ reason: "unknown_session" });
+  });
+
+  it("refuses an expired session", async () => {
+    const { prisma } = fakePrisma({
+      sessions: [sessionRow({ expiresAt: new Date(NOW.getTime() - 1) })],
+    });
+    const { widget } = intake(prisma);
+    await expect(
+      widget.postMessage({
+        connectionId: "connection-1",
+        origin: ORIGIN,
+        token: TOKEN,
+        clientNonce: "nonce-12345678",
+        content: "Hi",
+      }),
+    ).rejects.toMatchObject({ reason: "expired" });
+  });
+
+  it("refuses a request from an origin other than the one the token was issued to", async () => {
+    const { prisma } = fakePrisma({ sessions: [sessionRow()] });
+    const { widget } = intake(prisma);
+    await expect(
+      widget.postMessage({
+        connectionId: "connection-1",
+        origin: "https://evil.test",
+        token: TOKEN,
+        clientNonce: "nonce-12345678",
+        content: "Hi",
+      }),
+    ).rejects.toMatchObject({ reason: "origin_not_allowed" });
+  });
+
+  it("sends the visitor's message as the connection's owner and wakes the run", async () => {
+    const { prisma, state } = fakePrisma({ sessions: [sessionRow()] });
+    const { widget, sendUserMessage, enqueue } = intake(prisma);
+    const result = await widget.postMessage({
+      connectionId: "connection-1",
+      origin: ORIGIN,
+      token: TOKEN,
+      clientNonce: "nonce-12345678",
+      content: "  When do you open?  ",
+    });
+    expect(result).toEqual({ duplicate: false });
+    const sent = sendUserMessage.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(sent).toMatchObject({
+      spaceId: "space-1",
+      threadId: "thread-1",
+      botId: "bot-1",
+      userId: "owner-1",
+      blocks: [{ kind: "text", text: "When do you open?" }],
+      prompt: "When do you open?",
+      trigger: "messaging",
+      clientNonce: "widget:session-1:nonce-12345678",
+    });
+    // The visitor is not a member of the Space, so nothing claims them as the author.
+    expect(sent).not.toHaveProperty("authorUserId");
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(state.external.map((row) => row.status)).toEqual(["running"]);
+    expect(state.conversation?.externalKey).toBe(widgetVisitorKey(hashVisitorSecret("handle")));
+  });
+
+  it("does not send a message twice for one client nonce", async () => {
+    const { prisma } = fakePrisma({ sessions: [sessionRow()] });
+    const { widget, sendUserMessage } = intake(prisma);
+    const input = {
+      connectionId: "connection-1",
+      origin: ORIGIN,
+      token: TOKEN,
+      clientNonce: "nonce-12345678",
+      content: "Hi",
+    };
+    expect(await widget.postMessage(input)).toEqual({ duplicate: false });
+    expect(await widget.postMessage(input)).toEqual({ duplicate: true });
+    expect(sendUserMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a message whose length or nonce is out of range", async () => {
+    const { prisma } = fakePrisma({ sessions: [sessionRow()] });
+    const { widget } = intake(prisma);
+    const base = { connectionId: "connection-1", origin: ORIGIN, token: TOKEN };
+    await expect(
+      widget.postMessage({ ...base, clientNonce: "short", content: "Hi" }),
+    ).rejects.toMatchObject({ reason: "invalid_request" });
+    await expect(
+      widget.postMessage({ ...base, clientNonce: "nonce-12345678", content: " " }),
+    ).rejects.toMatchObject({ reason: "invalid_request" });
+    await expect(
+      widget.postMessage({ ...base, clientNonce: "nonce-12345678", content: "x".repeat(4_001) }),
+    ).rejects.toMatchObject({ reason: "invalid_request" });
+  });
+
+  it("refuses a conversation whose binding names another Space", async () => {
+    const { prisma } = fakePrisma({
+      sessions: [sessionRow()],
+      conversation: {
+        id: "conversation-1",
+        spaceId: "space-2",
+        botId: "bot-1",
+        provider: "web_widget",
+        workspaceId: "site-1",
+        externalKey: widgetVisitorKey(hashVisitorSecret("handle")),
+        thread: { id: "thread-9" },
+      },
+    });
+    const { widget } = intake(prisma);
+    await expect(
+      widget.postMessage({
+        connectionId: "connection-1",
+        origin: ORIGIN,
+        token: TOKEN,
+        clientNonce: "nonce-12345678",
+        content: "Hi",
+      }),
+    ).rejects.toMatchObject({ reason: "unknown_session" });
+  });
+
+  it("returns the conversation's messages after the cursor", async () => {
+    const createdAt = new Date(NOW.getTime() - 60_000);
+    const { prisma } = fakePrisma({
+      sessions: [sessionRow()],
+      conversation: {
+        id: "conversation-1",
+        spaceId: "space-1",
+        botId: "bot-1",
+        provider: "web_widget",
+        workspaceId: "site-1",
+        externalKey: widgetVisitorKey(hashVisitorSecret("handle")),
+        thread: { id: "thread-1" },
+      },
+      messages: [
+        { id: "m1", seq: 1, role: "user", blocks: [{ kind: "text", text: "Hi" }], createdAt },
+        { id: "m2", seq: 2, role: "bot", blocks: [{ kind: "text", text: "Hello" }], createdAt },
+      ],
+    });
+    const { widget } = intake(prisma);
+    expect(
+      await widget.readReplies({
+        connectionId: "connection-1",
+        origin: ORIGIN,
+        token: TOKEN,
+        after: 1,
+      }),
+    ).toEqual({
+      cursor: 2,
+      replies: [{ seq: 2, role: "bot", text: "Hello", at: createdAt.toISOString() }],
+    });
+  });
+
+  it("answers an unread conversation with its own cursor and nothing else", async () => {
+    const { prisma } = fakePrisma({ sessions: [sessionRow()] });
+    const { widget } = intake(prisma);
+    expect(
+      await widget.readReplies({
+        connectionId: "connection-1",
+        origin: ORIGIN,
+        token: TOKEN,
+        after: 4,
+      }),
+    ).toEqual({ cursor: 4, replies: [] });
+  });
+});
+
+describe("visitor conversation ownership", () => {
+  const session = { spaceId: "space-1", visitorHandleHash: hashVisitorSecret("handle") };
+  const owner = { spaceId: "space-1", botId: "bot-1", workspaceId: "site-1" };
+  const conversation = {
+    id: "conversation-1",
+    spaceId: "space-1",
+    botId: "bot-1",
+    provider: "web_widget",
+    workspaceId: "site-1",
+    externalKey: widgetVisitorKey(hashVisitorSecret("handle")),
+  };
+
+  it("accepts the conversation its own visitor opened", () => {
+    expect(() =>
+      assertVisitorOwnership({ session, installation: owner, conversation }),
+    ).not.toThrow();
+  });
+
+  it("refuses a conversation of another Space", () => {
+    expect(() =>
+      assertVisitorOwnership({
+        session,
+        installation: owner,
+        conversation: { ...conversation, spaceId: "space-2" },
+      }),
+    ).toThrowError(expect.objectContaining({ reason: "unknown_session" }));
+  });
+
+  it("refuses a conversation of another bot, site or visitor", () => {
+    for (const mismatched of [
+      { ...conversation, botId: "bot-2" },
+      { ...conversation, workspaceId: "site-2" },
+      { ...conversation, externalKey: widgetVisitorKey(hashVisitorSecret("other")) },
+    ]) {
+      expect(() =>
+        assertVisitorOwnership({ session, installation: owner, conversation: mismatched }),
+      ).toThrowError(expect.objectContaining({ reason: "unknown_session" }));
+    }
+  });
+});

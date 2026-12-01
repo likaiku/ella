@@ -3348,6 +3348,8 @@ model MessagingInstallation {
   ciphertext String
   /// Sender address of the person who installed it, as inbound messages carry it.
   ownerAddress String?
+  /// Pages allowed to embed the widget on this connection: scheme + host + port, matched exactly.
+  widgetOrigins String[] @default([])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@unique([provider, workspaceId])
