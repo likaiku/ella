@@ -58,6 +58,24 @@ export function messagingRoutes(ctx: RouterContext) {
           await deps.messagingInstallations.remove(context.actor, input.id);
           return { ok: true as const };
         }),
+        setStatus: authed.messaging.installations.setStatus.handler(async ({ context, input }) => {
+          if (!deps.messagingInstallations) throw new ORPCError("BAD_REQUEST");
+          return deps.messagingInstallations.setStatus(context.actor, input.id, input.status);
+        }),
+        checkHealth: authed.messaging.installations.checkHealth.handler(
+          async ({ context, input }) => {
+            const installations = deps.messagingInstallations;
+            const verifyConnection = deps.messaging?.verifyConnection;
+            if (!installations || !verifyConnection) throw new ORPCError("BAD_REQUEST");
+            return installations.checkHealth(
+              context.actor,
+              input.id,
+              (adapterContext) =>
+                verifyConnection(installations.provider.provider, adapterContext, input.id),
+              context.signal,
+            );
+          },
+        ),
         widget: {
           get: authed.messaging.installations.widget.get.handler(async ({ context, input }) =>
             widgetConnections.get({

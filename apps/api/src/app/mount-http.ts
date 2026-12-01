@@ -286,6 +286,7 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
         return messagingAddresses(messaging?.platforms() ?? []);
       },
       resolveAddresses: messaging?.resolveAddresses?.bind(messaging),
+      verifyConnection: messaging?.verifyConnection?.bind(messaging),
       openSignup: env.messagingOpenSignup,
     },
     env: {

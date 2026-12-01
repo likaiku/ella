@@ -1069,6 +1069,94 @@ describe("adapter refusals answered by type", () => {
     });
   });
 
+  describe("managing chat workspace connections", () => {
+    it("changes status only through the installation service", async () => {
+      const setStatus = vi.fn(async () => ({
+        id: "installation-a",
+        provider: "slack",
+        workspaceName: "Workspace",
+        botId: "bot-a",
+        botName: "Bot",
+        status: "disabled",
+        healthStatus: "unknown",
+        healthCheckedAt: null,
+      }));
+      const response = await call(
+        {
+          prisma: {},
+          env: { sandboxProvider: "fake" },
+          messagingInstallations: { setStatus },
+        } as unknown as RouterDeps,
+        "messaging/installations/setStatus",
+        { id: "installation-a", status: "disabled" },
+      );
+      expect(response.status).toBe(200);
+      expect(setStatus).toHaveBeenCalledWith(actor, "installation-a", "disabled");
+      expect(await response.json()).toEqual({
+        json: {
+          id: "installation-a",
+          provider: "slack",
+          workspaceName: "Workspace",
+          botId: "bot-a",
+          botName: "Bot",
+          status: "disabled",
+          healthStatus: "unknown",
+          healthCheckedAt: null,
+        },
+      });
+    });
+
+    it("wires a health check to the named connection and returns no credential fields", async () => {
+      const result = {
+        healthStatus: "unhealthy",
+        healthReason: "probe_failed",
+        healthCheckedAt: "2026-12-02T02:00:00.000Z",
+      };
+      const checkHealth = vi.fn(
+        async (
+          _actor: Actor,
+          _id: string,
+          _probe: (context: Record<string, unknown>) => Promise<unknown>,
+          _signal?: AbortSignal,
+        ) => result,
+      );
+      const verifyConnection = vi.fn(async () => ({
+        status: "healthy" as const,
+        checkedAt: new Date(),
+      }));
+      const response = await call(
+        {
+          prisma: {},
+          env: { sandboxProvider: "fake" },
+          messagingInstallations: { checkHealth, provider: { provider: "slack" } },
+          messaging: { verifyConnection },
+        } as unknown as RouterDeps,
+        "messaging/installations/checkHealth",
+        { id: "installation-a" },
+      );
+      expect(response.status).toBe(200);
+      expect(checkHealth).toHaveBeenCalledWith(
+        actor,
+        "installation-a",
+        expect.any(Function),
+        undefined,
+      );
+      const probe = checkHealth.mock.calls[0]![2];
+      const adapterContext = {
+        operationId: "messaging.connection.health",
+        traceId: "messaging.connection.health",
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        signal: new AbortController().signal,
+      };
+      await probe(adapterContext);
+      expect(verifyConnection).toHaveBeenCalledWith("slack", adapterContext, "installation-a");
+      expect(await response.json()).toEqual({ json: result });
+      expect(JSON.stringify(result)).not.toContain("ciphertext");
+      expect(JSON.stringify(result)).not.toContain("connectionRef");
+    });
+  });
+
   describe("linking a chat identity to a bot", () => {
     const link = (failure: Error) =>
       call(

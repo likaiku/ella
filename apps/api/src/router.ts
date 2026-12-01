@@ -3,6 +3,7 @@ import type {
   ArtifactStore,
   JobPublisher,
   MemoryStore,
+  MessagingSurface,
   NotificationProvider,
   PaymentWalletProvider,
   ProductAnalytics,
@@ -141,6 +142,7 @@ export interface RouterDeps {
     providers: string[];
     addresses: Record<string, string>;
     resolveAddresses?: (signal?: AbortSignal) => Promise<Record<string, string>>;
+    verifyConnection?: MessagingSurface["verifyConnection"];
     openSignup: boolean;
   };
   /** Present only when the deployment bills; self-hosted installs leave it unset. */
