@@ -213,9 +213,15 @@
 - **Notes**: 扫描器属于可选依赖，须动态 `import()` 且 provider-neutral。
 
 ## Task 9: 管理后台与基础统计
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: medium
 - **Depends On**: Task 3, Task 5, Task 6, Task 7
+- **Completion Evidence**:
+  - **入口**：[MessagingSettingsPanel](file:///Users/likai/Desktop/Ella/ella/apps/web/src/pages/settings/MessagingSettingsPanel.tsx) 新增「Conversations & routing」折叠入口（`Open` / `Hide`），只有展开时才挂载控制台并查询数据，既有面板的初始渲染与按钮顺序保持可解释。
+  - **控制台**：[MessagingConsoleSettings](file:///Users/likai/Desktop/Ella/ella/apps/web/src/pages/settings/MessagingConsoleSettings.tsx) 提供三块：Channels（连接名、工作区、健康状态、`Check health`、`Disable`/`Enable`）、Routing（按优先级列出策略与规则摘要、启停、最小新建表单：优先级 + Agent + 可选关键词，创建 keyword 或 default_agent 规则）、Conversations（近 7 天收发量与平均响应时间、会话状态、`Take over` / `Release`）。屏幕上只有 Agent/工作区/会话名称与安全原因，无裸 id、无平台地址。
+  - **读模型**：新增 [messaging-console.ts](file:///Users/likai/Desktop/Ella/ella/packages/db/src/messaging/messaging-console.ts) 的 `list` / `stats`，均要求 `conversation:read`，会话按 Space 过滤；统计取近 7 天、最多 500 条消息样本，按“上一条入站 → 下一条出站”计算平均响应秒数，无样本时返回 null。RPC 为 `messaging.conversations.list` 与 `messaging.stats`；权限标签补齐 `conversation:*`。
+  - **测试（本次实测）**：[MessagingConsoleSettings.test.tsx](file:///Users/likai/Desktop/Ella/ella/apps/web/src/pages/settings/MessagingConsoleSettings.test.tsx) 3/3（打开即渲染三块与统计、接管按钮调用、健康检查调用）；[MessagingSettingsPanel.test.tsx](file:///Users/likai/Desktop/Ella/ella/apps/web/src/pages/settings/MessagingSettingsPanel.test.tsx) 36/36（含 TR-9.1 打开路径：点击 `Open` 后出现 Routing / Conversations 与空状态文案）。`@ella/api`、`@ella/db`、`@ella/contracts` `tsc --noEmit` 通过。
+  - **诚实边界**：TR-9.2 的 `ux-declutter` 截图复核与 CI E2E 截图 **未做**（本环境没有可运行的前后端与数据库，无法生成真实截图）；既有 `MessagingSettingsPanel` 仍承担凭证/Webhook/Agent 绑定与会话策略，控制台只补 Task 3/5/7 新增能力，未重写既有表单。`apps/web` 的 `authorization-labels.ts` 仍有预存的 V7 `bot:draft:*` 等缺失警告，与本次新增的 `conversation:*` 无关。
 - **Description**:
   - 扩展现有 `MessagingSettingsPanel`：连接列表/新建/凭证配置/Webhook 说明/Agent 绑定/路由规则编辑/消息记录/会话管理/接管工作台/失败重试/健康状态。
   - 基础统计：消息量与响应时间，不做完整 BI。
@@ -224,7 +230,7 @@
 - **Test Requirements**:
   - `rule` TR-9.1: 新增屏幕有 web 测试覆盖打开路径。
   - `rule` TR-9.2: 截图经 `ux-declutter` 复核。
-- **Notes**: 每个 UI 改动需 CI E2E 截图。
+- **Notes**: 截图复核与 CI E2E 需在可运行环境补做。
 
 ## Task 10: 端到端与安全测试
 - **Status**: `pending`

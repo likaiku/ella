@@ -32,3 +32,31 @@ export const ConversationReleaseInputSchema = z.object({
   summary: z.string().trim().min(1).max(4000).optional(),
 });
 export type ConversationReleaseInput = z.infer<typeof ConversationReleaseInputSchema>;
+
+/** One conversation as the hand-over workbench lists it: names, not ids, reach the reader. */
+export const MessagingConversationSummarySchema = z.object({
+  id: Id,
+  provider: z.string(),
+  name: z.string().nullable(),
+  botId: Id,
+  botName: z.string(),
+  takeoverStatus: ConversationTakeoverStatusSchema,
+  takeoverExpiresAt: z.string().nullable(),
+  lastMessageAt: z.string().nullable(),
+});
+export type MessagingConversationSummary = z.infer<typeof MessagingConversationSummarySchema>;
+
+export const MessagingConversationListSchema = z.object({
+  conversations: z.array(MessagingConversationSummarySchema),
+});
+export type MessagingConversationList = z.infer<typeof MessagingConversationListSchema>;
+
+export const MessagingStatsSchema = z.object({
+  /** The trailing window the counts cover. */
+  windowDays: z.number().int().positive(),
+  inbound: z.number().int().nonnegative(),
+  outbound: z.number().int().nonnegative(),
+  /** Mean seconds from a message to the bot's reply inside the window; null without replies. */
+  averageResponseSeconds: z.number().nonnegative().nullable(),
+});
+export type MessagingStats = z.infer<typeof MessagingStatsSchema>;

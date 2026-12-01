@@ -40,6 +40,7 @@ import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { ExternalConversationSettings } from "./ExternalConversationSettings";
+import { MessagingConsoleSettings } from "./MessagingConsoleSettings";
 import { MessagingWidgetSettings } from "./MessagingWidgetSettings";
 
 const LINK_POLL_MS = 3_000;
@@ -140,6 +141,7 @@ function AppLabel({ provider, detail }: { provider: string; detail?: string }) {
 export function MessagingSettingsPanel() {
   const { t } = useLingui();
   const [settingsConversationId, setSettingsConversationId] = useState<string | null>(null);
+  const [consoleOpen, setConsoleOpen] = useState(false);
   const queryClient = useQueryClient();
   const userId = useQueryUserId();
   const linkGuard = useMemo(
@@ -736,6 +738,18 @@ export function MessagingSettingsPanel() {
           </ul>
         </section>
       ) : null}
+
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <SectionHeading variant="label">
+            <Trans>Conversations & routing</Trans>
+          </SectionHeading>
+          <Button size="sm" variant="secondary" onClick={() => setConsoleOpen(!consoleOpen)}>
+            {consoleOpen ? <Trans>Hide</Trans> : <Trans>Open</Trans>}
+          </Button>
+        </div>
+        {consoleOpen ? <MessagingConsoleSettings /> : null}
+      </section>
 
       {failedDeliveries.length ? (
         <section>

@@ -5,6 +5,7 @@ import type { PrismaClient } from "@ella/db";
 import {
   createChannelRoutingPolicies,
   createConversationTakeover,
+  createMessagingConsole,
   crossSpaceCommunicationAllowed,
   formatMessagingLinkCode,
   issueMessagingLinkCode,
@@ -22,6 +23,7 @@ export function messagingRoutes(ctx: RouterContext) {
   const widgetConnections = createWidgetConnections({ prisma: deps.prisma });
   const routingPolicies = createChannelRoutingPolicies(deps.prisma);
   const conversationTakeover = createConversationTakeover(deps.prisma);
+  const messagingConsole = createMessagingConsole(deps.prisma);
   // A send again starts now, in this process; the row keeps the backup job it was recorded with.
   const failedDeliveries = () => {
     const delivery = deps.messagingDelivery;
@@ -114,6 +116,9 @@ export function messagingRoutes(ctx: RouterContext) {
         }),
       },
       conversations: {
+        list: authed.messaging.conversations.list.handler(async ({ context }) =>
+          messagingConsole.list(context.actor),
+        ),
         takeover: authed.messaging.conversations.takeover.handler(async ({ context, input }) =>
           conversationTakeover.takeover(context.actor, input.conversationId),
         ),
@@ -133,6 +138,9 @@ export function messagingRoutes(ctx: RouterContext) {
           return result;
         }),
       },
+      stats: authed.messaging.stats.handler(async ({ context }) =>
+        messagingConsole.stats(context.actor),
+      ),
       routing: {
         list: authed.messaging.routing.list.handler(async ({ context }) =>
           routingPolicies.list(context.actor),

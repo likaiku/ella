@@ -13,11 +13,29 @@ const messaging = vi.hoisted(() => ({
     list: vi.fn(async () => ({ available: false, installations: [] })),
     start: vi.fn(),
     remove: vi.fn(),
+    setStatus: vi.fn(async () => ({})),
+    checkHealth: vi.fn(async () => ({})),
     widget: {
       get: vi.fn(async () => null),
       set: vi.fn(async () => null),
     },
   },
+  routing: {
+    list: vi.fn(async () => []),
+    save: vi.fn(async () => ({})),
+    history: vi.fn(async () => []),
+  },
+  conversations: {
+    list: vi.fn(async () => ({ conversations: [] })),
+    takeover: vi.fn(async () => ({})),
+    release: vi.fn(async () => ({})),
+  },
+  stats: vi.fn(async () => ({
+    windowDays: 7,
+    inbound: 0,
+    outbound: 0,
+    averageResponseSeconds: null,
+  })),
   channels: { list: vi.fn(async () => []), respond: vi.fn(), leave: vi.fn() },
   connections: { list: vi.fn(async () => []), respond: vi.fn(), revoke: vi.fn() },
   deliveries: {
@@ -360,7 +378,7 @@ it("connects Slack to the default bot through workspace authorization", async ()
   try {
     await renderOverlay();
     const buttons = [...container.querySelectorAll("button")];
-    expect(buttons.map((button) => button.textContent)).toEqual(["Connect", "Save"]);
+    expect(buttons.map((button) => button.textContent)).toEqual(["Connect", "Open", "Save"]);
     await act(async () => rowButton("Slack", "Connect").click());
     expect(messaging.installations.start).toHaveBeenCalledWith({});
     expect(messaging.link.start).not.toHaveBeenCalled();
@@ -838,4 +856,22 @@ it("shows a reply that was not delivered and sends it again", async () => {
 
   expect(messaging.deliveries.resend).toHaveBeenCalledWith({ id: "out-1" });
   expect(container.textContent).not.toContain("Not delivered");
+});
+
+it("opens the conversation console with channel health, routing and conversations", async () => {
+  messaging.status.mockResolvedValue(statusWith([]));
+  messaging.installations.list.mockResolvedValue({ available: true, installations: [] } as never);
+  await renderOverlay();
+
+  const open = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Open",
+  );
+  await act(async () => open?.click());
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+
+  const text = container.textContent ?? "";
+  expect(text).toContain("Routing");
+  expect(text).toContain("No routing rules yet");
+  expect(text).toContain("Conversations");
 });

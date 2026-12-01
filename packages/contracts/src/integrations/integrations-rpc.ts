@@ -50,6 +50,8 @@ import {
   ConversationReleaseInputSchema,
   ConversationTakeoverInputSchema,
   ConversationTakeoverSchema,
+  MessagingConversationListSchema,
+  MessagingStatsSchema,
 } from "./messaging-takeover.js";
 import {
   CapabilityInstallSchema,
@@ -302,10 +304,14 @@ export const integrationsRpc = {
     },
     /** Conversation hand-over: a person answers while the bot stays silent. */
     conversations: {
+      /** The Space's latest conversations, for the hand-over workbench. */
+      list: oc.output(MessagingConversationListSchema),
       takeover: oc.input(ConversationTakeoverInputSchema).output(ConversationTakeoverSchema),
       /** Hands the conversation back to the bot; the summary opens its resumed turn. */
       release: oc.input(ConversationReleaseInputSchema).output(ConversationTakeoverSchema),
     },
+    /** Message volume and reply time for the trailing week; not a full analytics surface. */
+    stats: oc.output(MessagingStatsSchema),
     status: oc.output(MessagingStatusSchema),
     /** Versioned routing policies: which agent answers an inbound conversation. */
     routing: {
