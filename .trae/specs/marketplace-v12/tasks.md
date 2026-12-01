@@ -153,3 +153,10 @@ Task 0 (已完成) → Task 1
 ## 五、未提交说明
 
 五个决策项（D1–D5）未确认前，Task 2/3/4/6/7/8/9 保持 `blocked`，不进入实现；Task 1 与 Task 5 可在确认后先行。本文档提交即视为「计划完整」，但不代表任何任务已完成。
+
+## 六、决策记录（ADR）
+
+- D1 Publisher、D2 公共索引、D4 企业私有市场：[adr-marketplace-publisher-and-index.md](file:///Users/likai/Desktop/Ella/ella/docs/architecture/adr-marketplace-publisher-and-index.md)
+- D3 静态安全扫描、D5 版本签名与 Digest：[adr-marketplace-supply-chain.md](file:///Users/likai/Desktop/Ella/ella/docs/architecture/adr-marketplace-supply-chain.md)
+
+本节与第一部分内容冲突时，以 ADR 为准。
