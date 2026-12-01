@@ -42,6 +42,11 @@ import {
   WidgetConnectionSchema,
 } from "./messaging.js";
 import {
+  ChannelRoutingPolicySaveInputSchema,
+  ChannelRoutingPolicySchema,
+  ChannelRoutingPolicyVersionSchema,
+} from "./messaging-routing.js";
+import {
   CapabilityInstallSchema,
   PluginMarketplaceCatalogSchema,
   PluginPartSchema,
@@ -291,6 +296,16 @@ export const integrationsRpc = {
       },
     },
     status: oc.output(MessagingStatusSchema),
+    /** Versioned routing policies: which agent answers an inbound conversation. */
+    routing: {
+      list: oc.output(z.array(ChannelRoutingPolicySchema)),
+      /** Creates a policy when `policyId` is omitted; every change appends an immutable version. */
+      save: oc.input(ChannelRoutingPolicySaveInputSchema).output(ChannelRoutingPolicySchema),
+      /** Every version of a policy, newest first. Old versions are readable, never editable. */
+      history: oc
+        .input(z.object({ policyId: Id }))
+        .output(z.array(ChannelRoutingPolicyVersionSchema)),
+    },
     /** Chat replies that never reached their chat app, and sending one again. */
     deliveries: {
       list: oc.output(z.object({ failed: z.array(MessagingFailedDeliverySchema) })),

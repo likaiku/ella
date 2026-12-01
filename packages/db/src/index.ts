@@ -61,6 +61,7 @@ export * from "./integrations/organization-integration-grants.js";
 export * from "./integrations/organization-integration-mcp-servers.js";
 export * from "./integrations/organization-integrations.js";
 export * from "./messaging/messaging.js";
+export * from "./messaging/messaging-routing.js";
 export * from "./models/model-credentials.js";
 export * from "./models/model-roles.js";
 export * from "./models/voice-credentials.js";

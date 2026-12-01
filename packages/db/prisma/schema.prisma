@@ -2748,6 +2748,43 @@ model ChannelVisitorSession {
   @@map("channel_visitor_sessions")
 }
 
+/// Which agent answers an inbound conversation. Lower `priority` is consulted first; the first
+/// enabled policy with a matching enabled rule decides. `rules` holds an ordered rule list.
+model ChannelRoutingPolicy {
+  id           String   @id @default(cuid())
+  spaceId      String
+  /// One connection this policy applies to; null applies to every connection in the Space.
+  connectionId String?
+  priority     Int
+  enabled      Boolean  @default(true)
+  /// The current rules' version. Every change appends an immutable version row.
+  version      Int      @default(1)
+  rules        Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  versions ChannelRoutingPolicyVersion[]
+
+  @@index([spaceId, enabled, priority])
+  @@map("channel_routing_policies")
+}
+
+/// One immutable snapshot of a policy's rules. Rows are only inserted; a database trigger
+/// rejects every UPDATE, so an old version stays exactly as it was published.
+model ChannelRoutingPolicyVersion {
+  id        String               @id @default(cuid())
+  policyId  String
+  policy    ChannelRoutingPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  spaceId   String
+  version   Int
+  rules     Json
+  createdAt DateTime             @default(now())
+
+  @@unique([policyId, version])
+  @@index([spaceId, policyId])
+  @@map("channel_routing_policy_versions")
+}
+
 model MessagingChannel {
   id            String              @id @default(cuid())
   provider      String

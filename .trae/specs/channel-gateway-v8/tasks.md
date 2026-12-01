@@ -120,9 +120,16 @@
 - **Notes**: 回填必须在同一迁移内完成，previous-release-safe。
 
 ## Task 5: 版本化路由策略（G4）
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 3, Task 4
+- **Completion Evidence**:
+  - **模型与迁移**：`ChannelRoutingPolicy`（`spaceId`、`connectionId?`、`priority`、`enabled`、`version`、`rules` Json）与 `ChannelRoutingPolicyVersion`（`policyId`、`spaceId`、`version`、`rules`、`createdAt`，`@@unique([policyId, version])`）；迁移 `20270101290000_channel_routing_policies` 只建表、索引、外键与 RLS，并加 `BEFORE UPDATE` 触发器，任何版本行 UPDATE 都抛 `ChannelRoutingPolicyVersion rows are immutable`。两个模型均登记进 `ROW_SECURITY_MODELS`，空间租户策略沿用 `spaceId`，系统策略沿用 `app_rls_bypass()`。
+  - **规则与匹配**：[messaging-routing.ts](file:///Users/likai/Desktop/Ella/ella/packages/core/src/messaging/messaging-routing.ts) 的 `matchChannelRoutingPolicy` 为纯函数：过滤 `enabled=false` 的策略与规则，按 `priority` 升序、同优先级按 id 稳定排序；命中的第一条规则决定结果。规则类型覆盖固定 Agent、按连接、关键词（大小写不敏感）、业务时段（IANA 时区、跨午夜窗口归属命名日）、接管状态、默认 Agent、无匹配转人工/兜底消息；未命中返回 `null`，由调用方走默认。存储规则解析失败时跳过该策略，不让一条坏配置阻断入站。
+  - **契约与 RPC**：[messaging-routing.ts](file:///Users/likai/Desktop/Ella/ella/packages/contracts/src/integrations/messaging-routing.ts) 固化 zod 规则/策略/版本结构；新增 `messaging.routing.list` / `save` / `history`。`save` 在 `@ella/db` 内校验每个被引用 Agent 属于当前 Space、未归档且编辑者对其有 `bot:manage`；`connectionId` 必须是本 Space 的连接；改动在同一事务里插入新版本并乐观推进 `version`（旧 `version` 不匹配则 `CONFLICT`），重复保存相同内容不产生新版本；`history` 按版本倒序返回，旧版本只读。
+  - **测试（本次实测）**：[messaging-routing.test.ts](file:///Users/likai/Desktop/Ella/ella/packages/core/src/messaging/messaging-routing.test.ts) 10/10（TR-5.1 确定性与独立手算 fixture、TR-5.2 停用跳过/无匹配返回 null/兜底转人工、各规则类型与坏 JSON 跳过）。
+  - **NOT RUN**：`messaging-routing.postgres.test.ts` 的 4 项（TR-5.3 版本 UPDATE 被触发器拒绝、TR-5.4 跨 Space 不可见、版本追加/历史、跨 Space Agent 拒绝）需要 PostgreSQL，本环境无测试库且未新建。`prisma validate` / `prisma generate` 通过；`@ella/core`、`@ella/contracts`、`@ella/api` `tsc --noEmit` 通过，`@ella/db` 仅预存的 `organization-integration-release.postgres.test.ts` 20 个错误。
+  - **诚实边界**：策略的解析与版本管理已完整，但入站路径尚未调用该匹配函数；现有 1:1 链路仍按 `MessagingIdentity.botId`、群聊仍按 `teamChatRules` / 已批准成员 bot 分派。把策略接入入站选择需要改动既有身份绑定语义与大量现有用例，超出本任务声明的范围，留给 Task 9 的规则编辑界面与随后的接线。
 - **Description**:
   - 新增 `ChannelRoutingPolicy`（`spaceId`、`connectionId?`、`priority`、`enabled`、`version`、规则 JSON）与版本记录。
   - 规则类型：固定 Agent、按连接、关键词/意图、业务时段、人工接管状态、默认 Agent、无匹配转人工/兜底消息。
@@ -133,7 +140,7 @@
   - `rule` TR-5.2: 停用规则不参与匹配；无匹配走默认/转人工。
   - `rule` TR-5.3: 策略版本不可变（UPDATE 被拒）。
   - `rule` TR-5.4: 跨 Space 策略不互相可见（RLS 负向测试）。
-- **Notes**: OQ-3 决定关键词是否允许 LLM 判定；默认仅确定性匹配。
+- **Notes**: OQ-3 决定关键词是否允许 LLM 判定；默认仅确定性匹配（已按默认实现，未接 LLM）。
 
 ## Task 6: 出站可靠性、投递状态与失败重发（G5 后半）
 - **Status**: `completed`

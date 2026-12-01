@@ -3,6 +3,7 @@ import { createFailedDeliveries, createWidgetConnections } from "@ella/adapters"
 import { ClientError, displayName } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import {
+  createChannelRoutingPolicies,
   crossSpaceCommunicationAllowed,
   formatMessagingLinkCode,
   issueMessagingLinkCode,
@@ -17,6 +18,7 @@ export function messagingRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
   // A widget is a channel of its own: it needs no configured chat platform and holds no credential.
   const widgetConnections = createWidgetConnections({ prisma: deps.prisma });
+  const routingPolicies = createChannelRoutingPolicies(deps.prisma);
   // A send again starts now, in this process; the row keeps the backup job it was recorded with.
   const failedDeliveries = () => {
     const delivery = deps.messagingDelivery;
@@ -107,6 +109,17 @@ export function messagingRoutes(ctx: RouterContext) {
           await deliveries.resend({ spaceId: context.actor.spaceId, id: input.id });
           return { ok: true as const };
         }),
+      },
+      routing: {
+        list: authed.messaging.routing.list.handler(async ({ context }) =>
+          routingPolicies.list(context.actor),
+        ),
+        save: authed.messaging.routing.save.handler(async ({ context, input }) =>
+          routingPolicies.save(context.actor, input),
+        ),
+        history: authed.messaging.routing.history.handler(async ({ context, input }) =>
+          routingPolicies.history(context.actor, input.policyId),
+        ),
       },
       status: authed.messaging.status.handler(async ({ context }) => {
         const identities = await acrossChatIdentities(() =>
