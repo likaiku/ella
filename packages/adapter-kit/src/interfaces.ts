@@ -132,11 +132,7 @@ export interface SandboxProvider {
     computer: ComputerRef,
   ): Record<string, string> | Promise<Record<string, string>>;
   /** Redeem an opaque vault handle through the provider's authenticated host boundary. */
-  redeemSecret?(
-    computer: ComputerRef,
-    request: unknown,
-    context: AdapterContext,
-  ): Promise<unknown>;
+  redeemSecret?(computer: ComputerRef, request: unknown, context: AdapterContext): Promise<unknown>;
   /** Optional live browser on the same leased screen as observe/act. */
   pageBrowser?(
     computer: ComputerRef,
