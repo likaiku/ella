@@ -3,6 +3,7 @@ export const message =
 
 export const include = [
   "apps/web/src/**/*.{ts,tsx,css}",
+  "apps/desktop/src/setup-renderer/*.{html,js,css}",
   "apps/mobile/{app,components,lib}/**/*.{ts,tsx}",
   "packages/ui-web/src/**/*.{ts,tsx,css}",
   "packages/chat-ui/src/**/*.{ts,tsx,css}",
@@ -12,14 +13,16 @@ export const include = [
 export const exclude = ["**/beui/**", "**/*.{test,spec}.*", "**/*.stories.*"];
 
 const included =
-  /^(?:apps\/web\/src\/.*\.(?:ts|tsx|css)|apps\/mobile\/(?:app|components|lib)\/.*\.(?:ts|tsx)|packages\/(?:ui-web|chat-ui|page-kit)\/src\/.*\.(?:ts|tsx|css))$/;
+  /^(?:apps\/web\/src\/.*\.(?:ts|tsx|css)|apps\/desktop\/src\/setup-renderer\/.*\.(?:html|js|css)|apps\/mobile\/(?:app|components|lib)\/.*\.(?:ts|tsx)|packages\/(?:ui-web|chat-ui|page-kit)\/src\/.*\.(?:ts|tsx|css))$/;
 const excluded = /(?:\/beui\/|\.(?:test|spec)\.|\.stories\.)/;
 const animatedClass =
   /(?:^|[\s"'`])(?:[^\s"'`]+:)*(?:motion-safe:|motion-reduce:)?animate-(?!none\b)[^\s"'`]+|(?:^|[\s"'`])transition-(?!none\b)[^\s"'`]+/;
+const surfaceMotion =
+  /(?:^|[\s"'`])(?:[^\s"'`]+:)*(?:data-(?:open|closed|starting-style|ending-style):)?(?:zoom|slide)-(?:in|out)-[^\s"'`]+|(?:^|[\s"'`])(?:[^\s"'`]+:)*(?:duration|delay|ease|fill-mode)-[^\s"'`]+/;
 const nativeMotion =
   /\b(?:useAnimatedStyle|useDerivedValue|useSharedValue|withSpring|withTiming|withDecay|withDelay|FadeIn|FadeOut|SlideIn|SlideOut|ZoomIn|ZoomOut|LayoutAnimation)\b|from\s+["']react-native-reanimated["']/;
 const webMotion =
-  /\b(?:startViewTransition|@keyframes)\b|(?:^|[;\s])animation\s*:|\.\s*animate\s*\(|from\s+["']motion\/react["']/;
+  /\bstartViewTransition\b|@keyframes|\brequestAnimationFrame\(\s*(?:draw|tick|animate|render|paint|loop|step)\s*\)|(?:^|[;\s])animation\s*:|(?:^|[;\s])transition\s*:(?!\s*none\b)|\.\s*animate\s*\(|from\s+["']motion\/react["']/;
 const nativeAnimated = /\bAnimated\.(?:timing|spring|decay|parallel|sequence|stagger|loop|event)\b/;
 
 export function includes(file) {
@@ -34,8 +37,10 @@ export function count(text) {
   const hits = [];
   const lines = text.split("\n");
   for (const [index, line] of lines.entries()) {
+    if (/^\s*(?:\/\/|\/\*|\*)/.test(line)) continue;
     if (
       animatedClass.test(line) ||
+      surfaceMotion.test(line) ||
       nativeMotion.test(line) ||
       webMotion.test(line) ||
       nativeAnimated.test(line)

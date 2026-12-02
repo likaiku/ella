@@ -10,15 +10,28 @@ const source = [
   "entering={FadeIn.duration(200)}",
   'import { motion } from "motion/react";',
   'bar.animate([{ height: "0px" }, { height: "40px" }], { duration: 120 });',
+  ".row { transition: background-color .14s; }",
+  "frame = requestAnimationFrame(draw);",
+  'className="data-open:zoom-in-95 data-closed:opacity-0"',
+  'className="duration-300 ease-out"',
 ].join("\n");
 
 test("finds hand-written web and native animation outside the BEUI implementation", () => {
   const hits = count(source, "apps/web/src/example.tsx");
-  assert.equal(hits.length, 7);
+  assert.equal(hits.length, 11);
   assert.deepEqual(
     hits.map((hit) => hit.line),
-    [1, 2, 3, 4, 5, 6, 7],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
   );
+});
+
+test("allows frame scheduling and comments that do not animate", () => {
+  const source = [
+    "requestAnimationFrame(() => input.focus());",
+    "window.cancelAnimationFrame(frame);",
+    "/** Updates as a transition: a busy thread must not starve navigation. */",
+  ].join("\n");
+  assert.equal(count(source, "apps/web/src/example.tsx").length, 0);
 });
 
 test("allows the vendored BEUI implementation but still flags color transitions", () => {
