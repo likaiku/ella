@@ -240,6 +240,8 @@ export interface SendUserMessageInput {
     modelId: string;
     thinkingLevel: string | null;
   };
+  /** Called if the persisted nonce already owns this send, including history pruned later. */
+  onReplay?: () => Promise<void>;
   /**
    * Runs in the send's transaction once its message and run exist. Returning false rolls the
    * send back with SendClaimLostError, so a row the caller owns decides between two sends that
@@ -493,7 +495,10 @@ export async function sendUserMessage(
     };
   };
   const existing = await replay();
-  if (existing) return existing;
+  if (existing) {
+    await input.onReplay?.();
+    return existing;
+  }
 
   await loadSpaceContentKeys(prisma, input.spaceId);
   const commit = () =>
@@ -662,7 +667,10 @@ export async function sendUserMessage(
     if (winner) return { replay: winner } as const;
     throw error;
   });
-  if ("replay" in committed) return committed.replay;
+  if ("replay" in committed) {
+    await input.onReplay?.();
+    return committed.replay;
+  }
   analytics?.capture(
     input.userId,
     { name: "message_sent", trigger: input.trigger },

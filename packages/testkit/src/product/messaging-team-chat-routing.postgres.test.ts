@@ -36,21 +36,24 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
       });
       const db = asSystem(prisma);
       try {
-        const signup = await app.request("/api/auth/sign-up/email", {
-          method: "POST",
-          headers: { origin, "content-type": "application/json" },
-          body: JSON.stringify({
-            email: `team-routing-${randomUUID()}@example.test`,
-            name: "Support owner",
-            password: "fake-team-routing-password",
-          }),
-        });
-        expect(signup.status).toBe(200);
-        const cookie = sessionCookieHeader(signup);
-        async function rpc<T>(procedure: string, input: unknown): Promise<T> {
+        async function signUpOwner() {
+          const signup = await app.request("/api/auth/sign-up/email", {
+            method: "POST",
+            headers: { origin, "content-type": "application/json" },
+            body: JSON.stringify({
+              email: `team-routing-${randomUUID()}@example.test`,
+              name: "Support owner",
+              password: "fake-team-routing-password",
+            }),
+          });
+          expect(signup.status).toBe(200);
+          return sessionCookieHeader(signup);
+        }
+        const cookie = await signUpOwner();
+        async function rpc<T>(procedure: string, input: unknown, session = cookie): Promise<T> {
           const response = await app.request(`/rpc/${procedure}`, {
             method: "POST",
-            headers: { origin, cookie, "content-type": "application/json" },
+            headers: { origin, cookie: session, "content-type": "application/json" },
             body: JSON.stringify({ json: input }),
           });
           expect(response.status, procedure).toBe(200);
@@ -147,6 +150,17 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
           await save([{ kind: "default_agent", botId: defaultBotId, enabled: true }], first.id),
         ).toMatchObject({ version: 2 });
         await emulator.emitInbound({ ...inbound, handle: event.handle });
+        const auditFilter = { action: "messaging.inbound.replay_blocked", spaceId };
+        const { events } = await rpc<{ events: unknown[] }>("audit/events", auditFilter);
+        expect(events).toEqual([
+          expect.objectContaining({
+            ...auditFilter,
+            outcome: "denied",
+            metadata: { provider: "slack" },
+          }),
+        ]);
+        const outsider = await signUpOwner();
+        expect(await rpc("audit/events", auditFilter, outsider)).toMatchObject({ events: [] });
         expect(await tracked(event.handle)).toMatchObject({
           routingPolicyId: first.id,
           routingPolicyVersion: 1,

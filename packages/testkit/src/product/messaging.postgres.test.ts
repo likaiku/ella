@@ -39,6 +39,7 @@ type App = {
 describeMessaging("messaging surface journeys", () => {
   let app: App;
   let stop: () => Promise<void>;
+  let stopReplica: (() => Promise<void>) | undefined;
   let prisma: PrismaClient;
   const emulator = new SendBlueEmulator();
   const platform = createEmulatedSendbluePlatform(emulator);
@@ -136,6 +137,7 @@ describeMessaging("messaging surface journeys", () => {
   });
 
   afterAll(async () => {
+    await stopReplica?.();
     await stop?.();
   });
 
@@ -531,6 +533,58 @@ describeMessaging("messaging surface journeys", () => {
     expect(emulator.sent.filter((send) => send.kind === "dm" && send.to === sender)).toHaveLength(
       1,
     );
+  });
+
+  it("audits durable duplicate messages in the original Space across API instances", async () => {
+    const fromNumber = uniqueNumber();
+    const handle = `replica-dm-${stamp}`;
+    const content = "Hello from the delivery replica test";
+    const identity = await dmAndWaitForReply(fromNumber, content, handle);
+    const thread = await prisma.thread.findFirstOrThrow({ where: { botId: identity.botId } });
+    const original = await prisma.message.findUniqueOrThrow({
+      where: {
+        threadId_clientNonce: { threadId: thread.id, clientNonce: `messaging:sendblue:${handle}` },
+      },
+    });
+    await waitForDatabase(() =>
+      prisma.messagingOutbound.findFirst({
+        where: { identityId: identity.id, providerHandle: { not: null } },
+      }),
+    );
+
+    const { createApp } = await import("@ella/api/app");
+    const replica = await createApp({
+      databaseUrl: process.env.DATABASE_URL!,
+      dataDir: mkdtempSync(path.join(tmpdir(), "ella-messaging-replica-")),
+      sandboxProvider: "fake",
+      agentRuntime: "scripted",
+      messagingOpenSignup: true,
+      messaging: new ChatSdkMessagingSurface([createEmulatedSendbluePlatform(emulator)]),
+    });
+    stopReplica = replica.stop;
+
+    const response = await replica.app.request(
+      emulator.buildInboundRequest({ fromNumber, content, handle }),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      await prisma.auditEvent.findMany({
+        where: { action: "messaging.inbound.replay_blocked", spaceId: identity.spaceId },
+        select: { scope: true, actorType: true, outcome: true, metadata: true },
+      }),
+    ).toEqual([
+      {
+        scope: "organization",
+        actorType: "system",
+        outcome: "denied",
+        metadata: { provider: "sendblue" },
+      },
+    ]);
+    expect(await prisma.message.count({ where: { threadId: thread.id, role: "user" } })).toBe(1);
+    expect(await prisma.run.count({ where: { sourceMessageId: original.id } })).toBe(1);
+    expect(
+      await prisma.messagingOutbound.count({ where: { identityId: identity.id, kind: "dm" } }),
+    ).toBe(1);
   });
 
   it("scans downloaded attachments and keeps their links out of messages and prompts", async () => {

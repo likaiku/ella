@@ -577,6 +577,7 @@ describe("createMessagingInboundHandler DM routing", () => {
       prompt: "hello bot",
       trigger: "messaging",
       clientNonce: "messaging:sendblue:handle-1",
+      onReplay: expect.any(Function),
     });
     expect(deps.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ name: "run.continue", payload: { runId: "run-1" } }),

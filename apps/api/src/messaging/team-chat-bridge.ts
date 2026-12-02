@@ -12,11 +12,12 @@ import {
 } from "@ella/adapters";
 import { ATTACHMENT_MAX_COUNT } from "@ella/contracts";
 import type { Prisma, PrismaClient } from "@ella/db";
-import { isUniqueViolation } from "@ella/db";
+import { isUniqueViolation, recordAuditEvent } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { storeInboundAttachments } from "./inbound-attachments.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
+import { messagingInboundReplayAudit } from "./messaging-replay.js";
 
 export interface TeamChatBridgeDeps {
   prisma: PrismaClient;
@@ -75,7 +76,10 @@ export class TeamChatBridge {
       : message.kind === "ambient"
         ? "observed"
         : "received";
-    const recorded = await this.record(conversation, message, status);
+    const { recorded, replayed } = await this.record(conversation, message, status);
+    if (replayed) {
+      await recordAuditEvent(messagingInboundReplayAudit(conversation.spaceId, this.providerId));
+    }
     if (message.kind !== "ambient") {
       const externalMessageId = recorded.id;
       this.deps.acknowledge?.(message.conversationId, message.eventId, () =>
@@ -119,7 +123,8 @@ export class TeamChatBridge {
           },
         };
         const existing = await tx.externalMessage.findUnique({ where: key });
-        if (existing && existing.engagementReason !== "thread_history") return existing;
+        if (existing && existing.engagementReason !== "thread_history")
+          return { recorded: existing, replayed: true };
         const recorded = existing
           ? await tx.externalMessage.update({
               where: { id: existing.id },
@@ -139,7 +144,7 @@ export class TeamChatBridge {
               },
             });
         await this.scheduleIn(tx, recorded.id, conversation.id, status);
-        return recorded;
+        return { recorded, replayed: false };
       });
     // Two deliveries of one event can both miss the row; the second then finds the first's.
     return write().catch((error: unknown) => {

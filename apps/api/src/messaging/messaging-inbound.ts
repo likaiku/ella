@@ -54,6 +54,7 @@ import {
   lockConversation,
   messagingIdentityUsesOrganizationTools,
   normalizeMessagingLinkCode,
+  recordAuditEvent,
   redeemMessagingLinkCode,
   SendClaimLostError,
   SpaceDeletionInProgressError,
@@ -86,6 +87,7 @@ import {
   settleJobDueAt,
 } from "./intake/settle-job.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
+import { messagingInboundReplayAudit } from "./messaging-replay.js";
 
 export interface MessagingInboundDeps {
   prisma: PrismaClient;
@@ -872,6 +874,9 @@ async function deliverDirectMessage(
       prompt: promptTextForAttachments(body, stored.artifacts),
       trigger: "messaging",
       clientNonce: messagingMessageClientNonce(event.provider, event.handle),
+      onReplay: async () => {
+        await recordAuditEvent(messagingInboundReplayAudit(ids.spaceId, event.provider));
+      },
     },
   });
   if (sent.runId) {
@@ -1698,6 +1703,9 @@ async function handleChannelEvent(
           prompt: promptTextForAttachments(caption, artifacts),
           trigger: "messaging",
           clientNonce: messagingMessageClientNonce(event.provider, event.handle),
+          onReplay: async () => {
+            await recordAuditEvent(messagingInboundReplayAudit(target.spaceId, event.provider));
+          },
         },
       });
       if (sent.runId) {
