@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
+import { WIDGET_MESSAGE_MAX_CHARS } from "./messaging.js";
 
 /** The conversation hand-over state machine. Only `human_active` pauses the bot. */
 export const ConversationTakeoverStatusSchema = z.enum([
@@ -25,6 +26,12 @@ export type ConversationTakeover = z.infer<typeof ConversationTakeoverSchema>;
 export const ConversationTakeoverInputSchema = z.object({
   conversationId: Id,
 });
+
+export const ConversationReplyInputSchema = ConversationTakeoverInputSchema.extend({
+  clientNonce: z.uuid(),
+  content: z.string().trim().min(1).max(WIDGET_MESSAGE_MAX_CHARS),
+});
+export type ConversationReplyInput = z.infer<typeof ConversationReplyInputSchema>;
 
 export const ConversationReleaseInputSchema = z.object({
   conversationId: Id,

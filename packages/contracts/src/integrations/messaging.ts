@@ -3,6 +3,12 @@ import { Id } from "../ids.js";
 
 /** The most pages one widget may be embedded on; each is matched exactly, never by suffix. */
 export const WIDGET_MAX_ORIGINS = 20;
+export const WIDGET_CONNECTION_PROVIDER = "web_widget";
+export const WIDGET_MESSAGE_MAX_CHARS = 4_000;
+
+/** Reserved for messages written through the public visitor and authorized operator endpoints. */
+export const WIDGET_VISITOR_NONCE_PREFIX = "widget:";
+export const WIDGET_OPERATOR_NONCE_PREFIX = "widget-operator:";
 
 /**
  * A bot's embeddable chat, reached from a browser rather than a chat platform. `connectionId` is

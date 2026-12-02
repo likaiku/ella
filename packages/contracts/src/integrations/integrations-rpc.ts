@@ -50,6 +50,7 @@ import {
 } from "./messaging-routing.js";
 import {
   ConversationReleaseInputSchema,
+  ConversationReplyInputSchema,
   ConversationTakeoverInputSchema,
   ConversationTakeoverSchema,
   MessagingConversationListSchema,
@@ -311,6 +312,7 @@ export const integrationsRpc = {
       /** The Space's latest conversations, for the hand-over workbench. */
       list: oc.output(MessagingConversationListSchema),
       takeover: oc.input(ConversationTakeoverInputSchema).output(ConversationTakeoverSchema),
+      reply: oc.input(ConversationReplyInputSchema).output(z.object({ messageId: Id })),
       /** Hands the conversation back to the bot; the summary opens its resumed turn. */
       release: oc.input(ConversationReleaseInputSchema).output(ConversationTakeoverSchema),
     },

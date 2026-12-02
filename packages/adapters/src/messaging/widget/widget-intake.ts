@@ -1,6 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { JobPublisher, RealtimeFanout } from "@ella/adapter-kit";
 import type { SatisfactionAnswers } from "@ella/contracts";
+import {
+  WIDGET_CONNECTION_PROVIDER,
+  WIDGET_MESSAGE_MAX_CHARS,
+  WIDGET_OPERATOR_NONCE_PREFIX,
+  WIDGET_VISITOR_NONCE_PREFIX,
+} from "@ella/contracts";
 import type { ClientErrorKind } from "@ella/core";
 import { ClientError, takeoverPausesAgent } from "@ella/core";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
@@ -24,14 +30,10 @@ import {
   visitorSessionExpiresAt,
 } from "./visitor-session.js";
 
-/** The provider a widget connection installs under; no chat vendor sits behind it. */
-export const WIDGET_CONNECTION_PROVIDER = "web_widget";
+export { WIDGET_CONNECTION_PROVIDER, WIDGET_MESSAGE_MAX_CHARS };
 
 /** How long an issued visitor session lasts. Its deadline never moves; only `lastSeenAt` does. */
 export const WIDGET_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-
-/** The most one visitor message may carry; the route refuses a larger body before this. */
-export const WIDGET_MESSAGE_MAX_CHARS = 4_000;
 
 /** Replies one read returns, and the largest cursor step it makes. */
 export const WIDGET_REPLY_PAGE_SIZE = 50;
@@ -69,6 +71,7 @@ export class WidgetRefusedError extends ClientError {
 export type WidgetReply = {
   seq: number;
   role: "user" | "bot";
+  sender?: "operator";
   text: string;
   at: string;
 };
@@ -517,7 +520,7 @@ async function postMessage(
       blocks: [{ kind: "text", text: content }],
       prompt: content,
       trigger: "messaging",
-      clientNonce: `widget:${session.id}:${input.clientNonce}`,
+      clientNonce: `${WIDGET_VISITOR_NONCE_PREFIX}${session.id}:${input.clientNonce}`,
       claim: async (tx, { runId }) => {
         if (!runId) return false;
         const claimed = await tx.externalMessage.updateMany({
@@ -576,20 +579,26 @@ async function readReplyPage(
     where: {
       threadId,
       seq: { gt: after },
-      role: { in: ["user", "bot"] },
+      OR: [
+        { role: "bot" },
+        { role: "user", clientNonce: { startsWith: WIDGET_VISITOR_NONCE_PREFIX } },
+        { role: "user", clientNonce: { startsWith: WIDGET_OPERATOR_NONCE_PREFIX } },
+      ],
     },
     orderBy: { seq: "asc" },
     take: WIDGET_REPLY_PAGE_SIZE,
-    select: { id: true, seq: true, role: true, blocks: true, createdAt: true },
+    select: { id: true, seq: true, role: true, blocks: true, createdAt: true, clientNonce: true },
   });
   const cursor = rows.at(-1)?.seq ?? after;
   const replies = rows.flatMap((row) => {
     const text = widgetReplyText(row);
     if (!text) return [];
+    const operator = row.clientNonce?.startsWith(WIDGET_OPERATOR_NONCE_PREFIX);
     return [
       {
         seq: row.seq,
-        role: row.role === "bot" ? ("bot" as const) : ("user" as const),
+        role: row.role === "bot" || operator ? ("bot" as const) : ("user" as const),
+        ...(operator ? { sender: "operator" as const } : {}),
         text,
         at: row.createdAt.toISOString(),
       },

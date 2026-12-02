@@ -1,9 +1,25 @@
-import type { Actor, ConversationTakeover } from "@ella/contracts";
-import { ClientError, evaluateAuthorization, takeoverStatusAfterExpiry } from "@ella/core";
+import type {
+  Actor,
+  ConversationReplyInput,
+  ConversationTakeover,
+  MessageBlock,
+} from "@ella/contracts";
+import { WIDGET_CONNECTION_PROVIDER, WIDGET_OPERATOR_NONCE_PREFIX } from "@ella/contracts";
+import {
+  ClientError,
+  evaluateAuthorization,
+  takeoverPausesAgent,
+  takeoverStatusAfterExpiry,
+} from "@ella/core";
 import type { AuditEventInput } from "../account/audit-events.js";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import { resolveAuthorizationContext } from "../authorization/context.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
+import { runAsSystemInTransaction } from "../database/row-security.js";
+import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
+import { loadSpaceContentKeys } from "../encryption/content-encryption.js";
+import { appendEventInTransaction } from "../threads/events.js";
+import { createThreadMessageInTransaction, loadMessageAuthor } from "../threads/messages.js";
 
 /** How long a takeover lasts before the conversation falls back to waiting for a person. */
 export const CONVERSATION_TAKEOVER_TTL_MS = 30 * 60 * 1000;
@@ -197,6 +213,14 @@ export interface ConversationTakeoverOptions {
 
 export interface ConversationTakeoverService {
   takeover(actor: Actor, conversationId: string): Promise<ConversationTakeover>;
+  reply(
+    actor: Actor,
+    input: ConversationReplyInput,
+  ): Promise<{
+    messageId: string;
+    threadId: string;
+    eventSeq: number | null;
+  }>;
   release(
     actor: Actor,
     conversationId: string,
@@ -327,6 +351,29 @@ export function createConversationTakeover(
       });
     },
 
+    async reply(actor, input) {
+      await loadSpaceContentKeys(prisma, actor.spaceId);
+      return prisma.$transaction(async (tx) => {
+        const current = await lockConversation(tx, input.conversationId, actor.spaceId);
+        await requirePermission(tx, actor, current, "conversation:takeover");
+        if (!takeoverPausesAgent(current, now())) {
+          throw new ConversationTakeoverError(
+            "CONFLICT",
+            "Take over the conversation before replying.",
+            "CONVERSATION_NOT_TAKEN",
+          );
+        }
+        if (current.takeoverUserId !== actor.userId) {
+          throw new ConversationTakeoverError(
+            "FORBIDDEN",
+            "Only the person answering this conversation can reply.",
+            "CONVERSATION_FORBIDDEN",
+          );
+        }
+        return recordWidgetOperatorReply(tx, current, actor, input, audit);
+      }, THREAD_LOCK_TRANSACTION_OPTIONS);
+    },
+
     async release(actor, conversationId, summary = null) {
       return prisma.$transaction(async (tx) => {
         const row = await lockConversation(tx, conversationId, actor.spaceId);
@@ -379,4 +426,93 @@ export function createConversationTakeover(
       });
     },
   };
+}
+
+async function recordWidgetOperatorReply(
+  tx: Prisma.TransactionClient,
+  conversation: TakeoverConversation,
+  actor: Actor,
+  input: ConversationReplyInput,
+  audit: Audit,
+) {
+  if (conversation.provider !== WIDGET_CONNECTION_PROVIDER) {
+    throw new ConversationTakeoverError(
+      "CONFLICT",
+      "Replies are unavailable for this channel.",
+      "CONVERSATION_REPLY_UNAVAILABLE",
+    );
+  }
+  const active = await runAsSystemInTransaction(
+    tx,
+    "check the authorized conversation's widget connection",
+    async () => {
+      const installation = await tx.messagingInstallation.findFirst({
+        where: {
+          provider: conversation.provider,
+          workspaceId: conversation.workspaceId,
+          spaceId: conversation.spaceId,
+          botId: conversation.botId,
+          status: "active",
+          bot: { archivedAt: null },
+        },
+        select: { userId: true },
+      });
+      return (
+        installation &&
+        (await tx.spaceMember.findUnique({
+          where: { spaceId_userId: { spaceId: conversation.spaceId, userId: installation.userId } },
+          select: { id: true },
+        }))
+      );
+    },
+  );
+  const thread =
+    active &&
+    (await tx.thread.findFirst({
+      where: { externalConversationId: conversation.id, spaceId: conversation.spaceId },
+      select: { id: true },
+    }));
+  if (!thread) {
+    throw new ConversationTakeoverError(
+      "CONFLICT",
+      "This chat is unavailable.",
+      "CONVERSATION_REPLY_UNAVAILABLE",
+    );
+  }
+
+  const threadId = thread.id;
+  const clientNonce = `${WIDGET_OPERATOR_NONCE_PREFIX}${actor.userId}:${input.clientNonce}`;
+  const key = { threadId_clientNonce: { threadId, clientNonce } };
+  const existing = await tx.message.findUnique({ where: key, select: { id: true } });
+  if (existing) return { messageId: existing.id, threadId, eventSeq: null };
+  const pruned = await tx.prunedMessageNonce.findUnique({
+    where: key,
+    select: { messageId: true },
+  });
+  if (pruned) return { messageId: pruned.messageId, threadId, eventSeq: null };
+
+  const blocks: MessageBlock[] = [{ kind: "text", text: input.content }];
+  const message = await createThreadMessageInTransaction(tx, {
+    threadId,
+    role: "user",
+    authorUserId: actor.userId,
+    clientNonce,
+    blocks,
+  });
+  const author = await loadMessageAuthor(tx, actor.userId);
+  const event = await appendEventInTransaction(tx, {
+    spaceId: conversation.spaceId,
+    threadId,
+    botId: conversation.botId,
+    type: "thread.message.created",
+    payload: { messageId: message.id, role: "user", blocks, author },
+  });
+  await audit(tx, {
+    action: "messaging.conversation.reply",
+    actor: { type: "user", id: actor.userId },
+    spaceId: conversation.spaceId,
+    target: { type: "external_conversation", id: conversation.id },
+    metadata: { messageId: message.id },
+  });
+  return { messageId: message.id, threadId, eventSeq: event.seq };
 }

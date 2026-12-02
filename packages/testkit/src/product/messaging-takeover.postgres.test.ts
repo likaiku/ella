@@ -13,7 +13,7 @@ const widgetOrigin = "https://help.example.test";
 describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
   "widget conversation takeover (PostgreSQL)",
   () => {
-    it("honors role revocation while takeover or release is waiting for the conversation lock", async () => {
+    it("checks permission under the takeover lock and delivers an operator reply once", async () => {
       const dataDir = await mkdtemp(path.join(tmpdir(), "ella-takeover-fixture-"));
       const { createApp } = await import("@ella/api/app");
       const { app, prisma, stop } = await createApp({
@@ -130,6 +130,16 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
           });
           expect(response.status).toBe(200);
         }
+        async function visitorReplies() {
+          const response = await app.request(`${widgetPath}/messages`, {
+            headers: { origin: widgetOrigin, authorization: `Bearer ${token}` },
+          });
+          expect(response.status).toBe(200);
+          const page = (await response.json()) as {
+            replies: Array<{ text: string; role: string; sender?: string }>;
+          };
+          return page.replies;
+        }
 
         await sendVisitorMessage("Can I return this item?");
         const conversation = await db.externalConversation.findFirstOrThrow({
@@ -149,7 +159,12 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
 
         async function revokeDuring(
           procedure: string,
-          input: { conversationId: string; summary?: string },
+          input: {
+            conversationId: string;
+            summary?: string;
+            content?: string;
+            clientNonce?: string;
+          },
         ): Promise<Response> {
           const holder = await pool.connect();
           let pending: Promise<Response> | undefined;
@@ -202,6 +217,35 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
           }),
         ).toMatchObject({ status: "ignored", engagementReason: "human_takeover", runId: null });
 
+        const replyProcedure = "messaging/conversations/reply";
+        const reply = {
+          conversationId,
+          content: "I can help you return it.",
+          clientNonce: randomUUID(),
+        };
+        expect((await request(owner, replyProcedure, reply)).status).toBe(403);
+        expect((await request(operator, replyProcedure, reply)).status).toBe(404);
+        expect((await revokeDuring(replyProcedure, reply)).status).toBe(403);
+        expect((await visitorReplies()).some((message) => message.text === reply.content)).toBe(
+          false,
+        );
+        await grant();
+        const sent = await rpc<{ messageId: string }>(operator, replyProcedure, reply, spaceId);
+        expect(await rpc(operator, replyProcedure, reply, spaceId)).toEqual(sent);
+        expect(await db.message.findUniqueOrThrow({ where: { id: sent.messageId } })).toMatchObject(
+          {
+            threadId,
+            authorUserId: userId,
+            runId: null,
+          },
+        );
+        expect(await db.run.count({ where: { sourceMessageId: sent.messageId } })).toBe(0);
+        expect(
+          (await visitorReplies()).filter((message) => message.text === reply.content),
+        ).toEqual([
+          expect.objectContaining({ role: "bot", sender: "operator", text: reply.content }),
+        ]);
+
         const summary = "The visitor is asking about a return.";
         expect(
           (await revokeDuring("messaging/conversations/release", { conversationId, summary }))
@@ -230,6 +274,8 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
           select: { id: true },
         });
         expect(await db.run.count({ where: { sourceMessageId: resumed.id } })).toBe(1);
+        expect((await visitorReplies()).some((message) => message.text === summary)).toBe(false);
+        expect((await request(operator, replyProcedure, reply, spaceId)).status).toBe(409);
         expect(
           await db.auditEvent.findMany({
             where: { spaceId, targetType: "external_conversation", targetId: conversationId },
@@ -238,6 +284,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
           }),
         ).toEqual([
           { action: "messaging.conversation.release", actorId: userId },
+          { action: "messaging.conversation.reply", actorId: userId },
           { action: "messaging.conversation.takeover", actorId: userId },
         ]);
       } finally {

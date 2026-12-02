@@ -128,6 +128,14 @@ export function messagingRoutes(ctx: RouterContext) {
         takeover: authed.messaging.conversations.takeover.handler(async ({ context, input }) =>
           conversationTakeover.takeover(context.actor, input.conversationId),
         ),
+        reply: authed.messaging.conversations.reply.handler(async ({ context, input }) => {
+          const { messageId, threadId, eventSeq } = await conversationTakeover.reply(
+            context.actor,
+            input,
+          );
+          if (eventSeq !== null) await deps.events.notify(threadId, eventSeq);
+          return { messageId };
+        }),
         release: authed.messaging.conversations.release.handler(async ({ context, input }) => {
           const result = await conversationTakeover.release(
             context.actor,
