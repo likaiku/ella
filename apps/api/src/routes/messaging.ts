@@ -27,6 +27,7 @@ export function messagingRoutes(ctx: RouterContext) {
   const widgetConnections = createWidgetConnections({ prisma: deps.prisma });
   const routingPolicies = createChannelRoutingPolicies(deps.prisma);
   const conversationTakeover = createConversationTakeover(deps.prisma, {
+    teamChatResume: deps.teamChatResume ?? { staticProviders: [] },
     async prepareTakeover(tx, actor, conversation) {
       if (conversation.provider !== WIDGET_CONNECTION_PROVIDER) return;
       const thread = await tx.thread.findFirst({

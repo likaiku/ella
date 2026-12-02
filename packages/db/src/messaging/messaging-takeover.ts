@@ -8,6 +8,7 @@ import { WIDGET_CONNECTION_PROVIDER, WIDGET_OPERATOR_NONCE_PREFIX } from "@ella/
 import {
   ClientError,
   evaluateAuthorization,
+  messagingThreadRoute,
   takeoverPausesAgent,
   takeoverStatusAfterExpiry,
 } from "@ella/core";
@@ -220,7 +221,15 @@ export interface ConversationTakeoverOptions {
     actor: Actor,
     conversation: TakeoverConversation,
   ) => Promise<(() => Promise<void>) | undefined>;
+  /** The HTTP service supplies the deployment's current team-chat routes. */
+  teamChatResume?: TeamChatResumeRoutes;
   now?: () => Date;
+}
+
+export interface TeamChatResumeRoutes {
+  installedProvider?: string;
+  staticBotId?: string;
+  staticProviders: readonly string[];
 }
 
 export interface ConversationTakeoverService {
@@ -413,13 +422,15 @@ export function createConversationTakeover(
         if (current.takeoverUserId !== null && current.takeoverUserId !== actor.userId) {
           await requirePermission(tx, actor, current, "conversation:manage");
         }
-        if (
-          current.provider === WIDGET_CONNECTION_PROVIDER &&
-          !(await widgetCanResume(tx, current))
-        ) {
+        const canResume =
+          current.provider === WIDGET_CONNECTION_PROVIDER
+            ? await widgetCanResume(tx, current)
+            : !options.teamChatResume ||
+              (await teamChatCanResume(tx, current, options.teamChatResume));
+        if (!canResume) {
           throw new ConversationTakeoverError(
             "CONFLICT",
-            "The agent or web chat is unavailable. You still have this conversation.",
+            "The agent or channel is unavailable. A person still has this conversation.",
             "CONVERSATION_RESUME_UNAVAILABLE",
           );
         }
@@ -511,35 +522,88 @@ async function widgetCanResume(
       });
       if (!session) return false;
 
-      const organizationId = installation.space.organizationId;
-      const subject = await resolveAuthorizationContext(tx, {
-        userId: conversation.userId,
-        workspaceId: conversation.spaceId,
-        organizationId,
+      return agentCanUseChannel(tx, conversation, installation.space.organizationId, {
+        botOwner: installation.bot.userId,
+        connection: { id: installation.id, ownerUserId: installation.userId },
       });
-      if (!subject) return false;
-      const scope = { organizationId, spaceId: conversation.spaceId };
-      return (
-        evaluateAuthorization(subject, {
-          action: "bot:run",
-          resource: {
-            ...scope,
-            type: "bot",
-            id: conversation.botId,
-            ownerUserId: installation.bot.userId,
-          },
-        }).allowed &&
-        evaluateAuthorization(subject, {
-          action: "connection:use",
-          resource: {
-            ...scope,
-            type: "connection",
-            id: installation.id,
-            ownerUserId: installation.userId,
-          },
-        }).allowed
-      );
     },
+  );
+}
+
+async function teamChatCanResume(
+  tx: Prisma.TransactionClient,
+  conversation: TakeoverConversation,
+  routes: TeamChatResumeRoutes,
+): Promise<boolean> {
+  const route = messagingThreadRoute(conversation.conversationId);
+  if (!route?.address) return false;
+  return runAsSystemInTransaction(
+    tx,
+    "recheck execution access for the authorized team chat",
+    async () => {
+      const scope = { spaceId: conversation.spaceId, userId: conversation.userId };
+      const bot = await tx.bot.findFirst({
+        where: { ...scope, id: conversation.botId, archivedAt: null },
+        select: { userId: true, space: { select: { organizationId: true } } },
+      });
+      if (!bot) return false;
+      let connection: { id: string; ownerUserId?: string };
+      if (route.installationId) {
+        if (route.provider !== routes.installedProvider) return false;
+        const installation = await tx.messagingInstallation.findFirst({
+          where: {
+            ...scope,
+            id: route.installationId,
+            provider: route.provider,
+            workspaceId: conversation.workspaceId,
+            botId: conversation.botId,
+            status: "active",
+            OR: [{ connectionRef: { not: null } }, { ciphertext: { not: null } }],
+          },
+          select: { id: true, userId: true },
+        });
+        if (!installation) return false;
+        connection = { id: installation.id, ownerUserId: installation.userId };
+      } else {
+        if (
+          routes.staticBotId !== conversation.botId ||
+          !routes.staticProviders.includes(route.provider)
+        ) {
+          return false;
+        }
+        connection = { id: route.provider };
+      }
+      return agentCanUseChannel(tx, conversation, bot.space.organizationId, {
+        botOwner: bot.userId,
+        connection,
+      });
+    },
+  );
+}
+
+/** The operator may hand off, but the connection's execution identity must still be allowed to run. */
+async function agentCanUseChannel(
+  tx: Prisma.TransactionClient,
+  conversation: TakeoverConversation,
+  organizationId: string,
+  resource: { botOwner: string; connection: { id: string; ownerUserId?: string } },
+): Promise<boolean> {
+  const subject = await resolveAuthorizationContext(tx, {
+    userId: conversation.userId,
+    workspaceId: conversation.spaceId,
+    organizationId,
+  });
+  if (!subject) return false;
+  const scope = { organizationId, spaceId: conversation.spaceId };
+  return (
+    evaluateAuthorization(subject, {
+      action: "bot:run",
+      resource: { ...scope, type: "bot", id: conversation.botId, ownerUserId: resource.botOwner },
+    }).allowed &&
+    evaluateAuthorization(subject, {
+      action: "connection:use",
+      resource: { ...scope, type: "connection", ...resource.connection },
+    }).allowed
   );
 }
 

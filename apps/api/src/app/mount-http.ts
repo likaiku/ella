@@ -134,6 +134,7 @@ export interface HttpMountInput {
   meetingMedia?: { mount: (app: Hono) => void };
   pageRevisions: RouterDeps["pageRevisions"];
   messaging?: MessagingSurface;
+  staticTeamChatProviders: string[];
   messagingInstallations?: RouterDeps["messagingInstallations"];
   messagingDelivery?: RouterDeps["messagingDelivery"];
   teamChat?: Parameters<typeof startMessagingRuntime>[0]["teamChat"];
@@ -204,6 +205,7 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
     meetingMedia,
     pageRevisions,
     messaging,
+    staticTeamChatProviders,
     messagingInstallations,
     messagingDelivery,
     teamChat,
@@ -279,6 +281,14 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
     billing,
     messagingInstallations,
     messagingDelivery,
+    teamChatResume:
+      messaging && teamChat
+        ? {
+            installedProvider: messagingInstallations?.provider.provider,
+            staticBotId: env.teamChatBotId,
+            staticProviders: staticTeamChatProviders,
+          }
+        : undefined,
     messaging: {
       enabled: Boolean(messaging),
       providers: messaging?.platforms().map((platform) => platform.provider) ?? [],

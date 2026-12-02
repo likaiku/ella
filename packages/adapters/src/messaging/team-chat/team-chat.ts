@@ -9,6 +9,7 @@ import type { AutomatedSenderPolicies } from "@ella/contracts";
 import { ATTACHMENT_MAX_COUNT, AutomatedSenderPoliciesSchema } from "@ella/contracts";
 import {
   messageBlockForArtifact,
+  messagingThreadRoute,
   promptTextForAttachments,
   takeoverPausesAgent,
   teamChatAmbientPrompt,
@@ -642,7 +643,7 @@ export class TeamChat {
 
   /** A workspace that removed the bot gets no more answers; the static workspace always does. */
   private async available(conversation: { conversationId: string }): Promise<boolean> {
-    const installationId = /^[^~:]+~([^:]+):/.exec(conversation.conversationId)?.[1];
+    const installationId = messagingThreadRoute(conversation.conversationId)?.installationId;
     if (!installationId) return true;
     return (await this.deps.isInstallationActive?.(installationId)) ?? false;
   }
