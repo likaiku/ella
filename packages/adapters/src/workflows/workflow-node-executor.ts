@@ -176,6 +176,7 @@ export async function executeWorkflowNode(
       const wakeTransitionKey = `node-wake:${row.id}:${input.ordinal}`;
       if (
         (fromStatus !== "queued" && fromStatus !== "running") ||
+        (fromStatus === "queued" && input.ordinal !== (current.currentOrdinal ?? 0) + 1) ||
         (isDelay && (current.currentOrdinal ?? 0) > input.ordinal)
       ) {
         return;

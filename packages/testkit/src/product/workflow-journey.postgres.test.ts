@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { workflowExecuteNodeJob } from "@ella/adapter-kit";
+import { workflowExecuteNodeJob, workflowExecuteNodeJobKey } from "@ella/adapter-kit";
 import {
   createBackgroundJobHandlers,
+  createRunReconciler,
   EncryptedSecretStore,
   GraphileJobPublisher,
   GraphileJobWorkerHost,
@@ -200,6 +201,112 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
         { nodeKey: "transform", output: { queue: "orders", request_status: "open" } },
       ]),
     );
+  }, 20_000);
+
+  it("recovers the queued retry and ignores a redelivered completed attempt", async () => {
+    const owner = await signup();
+    const { id: definitionId } = await rpc<{ id: string }>(owner, "workflows/create", {
+      name: "Recover manual retry",
+      definition: {
+        schemaVersion: 1,
+        failurePolicy: "continue",
+        nodes: [
+          {
+            nodeKey: "check",
+            type: "condition",
+            config: { when: { op: "gt", path: "amount", value: 0 } },
+          },
+          { nodeKey: "hold", type: "delay", config: { delayMs: 60_000 } },
+          { nodeKey: "end", type: "end", config: {} },
+        ],
+        edges: [
+          { source: "check", target: "end" },
+          { source: "hold", target: "end" },
+        ],
+      },
+    });
+    const { versionId } = await rpc<{ versionId: string }>(owner, "workflows/publish", {
+      definitionId,
+    });
+    const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", {
+      versionId,
+      input: { amount: "invalid" },
+    });
+    const db = asSystem(handles.prisma);
+    const readNode = () =>
+      db.workflowNodeExecution.findFirstOrThrow({
+        where: { workflowExecutionId: executionId, nodeKey: "check" },
+        select: {
+          id: true,
+          status: true,
+          attempts: {
+            orderBy: { ordinal: "asc" },
+            select: { ordinal: true, status: true, finishedAt: true },
+          },
+        },
+      });
+    await vi.waitFor(async () => expect(await readNode()).toMatchObject({ status: "FAILED" }), {
+      timeout: 6_000,
+      interval: 50,
+    });
+    const failedNode = await readNode();
+    const firstKey = workflowExecuteNodeJobKey(failedNode.id, 1);
+    const retryKey = workflowExecuteNodeJobKey(failedNode.id, 2);
+    const queuedAttempts = async () =>
+      (
+        await pool.query<{ key: string }>(
+          "select key from graphile_worker.jobs where key = any($1) order by key",
+          [[firstKey, retryKey]],
+        )
+      ).rows.map(({ key }) => key);
+    await worker.stop();
+    try {
+      expect(
+        await rpc(owner, "workflows/retry", { executionId, nodeExecutionId: failedNode.id }),
+      ).toMatchObject({ ordinal: 2, status: "queued" });
+      expect(await queuedAttempts()).toEqual([retryKey]);
+      await handles.jobs.cancel(retryKey);
+      expect(await queuedAttempts()).toEqual([]);
+      const reconciler = createRunReconciler({
+        prisma: db,
+        sandbox: handles.sandbox,
+        jobs: handles.jobs,
+        events: createThreadEvents(handles.prisma),
+        notifications: handles.notifications,
+        runLifetimeTimeoutMs: 60_000,
+        secretStore: new EncryptedSecretStore(encryptionKey),
+        billingEnabled: false,
+        cloudAgent: null,
+        paymentWallet: null,
+      });
+      await reconciler.reconcileOnce();
+      await reconciler.stop();
+      expect(await queuedAttempts()).toEqual([retryKey]);
+
+      await handles.jobs.enqueue(
+        workflowExecuteNodeJob(failedNode.id, 2, new Date(Date.now() + 60_000)),
+      );
+      await handles.jobs.enqueue(workflowExecuteNodeJob(failedNode.id, 1));
+    } finally {
+      await worker.start(handlers);
+    }
+    await vi.waitFor(async () => expect(await queuedAttempts()).toEqual([retryKey]), {
+      timeout: 3_000,
+      interval: 50,
+    });
+    expect(await readNode()).toMatchObject({ status: "QUEUED", attempts: failedNode.attempts });
+
+    await handles.jobs.enqueue(workflowExecuteNodeJob(failedNode.id, 2));
+    await vi.waitFor(
+      async () => {
+        expect(await readNode()).toMatchObject({
+          status: "FAILED",
+          attempts: [...failedNode.attempts, { ordinal: 2, status: "FAILED" }],
+        });
+      },
+      { timeout: 6_000, interval: 50 },
+    );
+    await rpc(owner, "workflows/cancel", { executionId });
   }, 20_000);
 
   async function publishBot(cookie: string, name: string) {
