@@ -49,6 +49,7 @@ import {
   ChannelRoutingPolicyVersionSchema,
 } from "./messaging-routing.js";
 import {
+  ConversationRefInputSchema,
   ConversationReleaseInputSchema,
   ConversationReplyInputSchema,
   ConversationTakeoverInputSchema,
@@ -311,7 +312,7 @@ export const integrationsRpc = {
     conversations: {
       /** The Space's latest conversations, or one conversation by ID. */
       list: oc
-        .input(ConversationTakeoverInputSchema.partial().optional())
+        .input(ConversationRefInputSchema.partial().optional())
         .output(MessagingConversationListSchema),
       takeover: oc.input(ConversationTakeoverInputSchema).output(ConversationTakeoverSchema),
       reply: oc.input(ConversationReplyInputSchema).output(z.object({ messageId: Id })),

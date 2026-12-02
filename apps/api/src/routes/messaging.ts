@@ -177,7 +177,7 @@ export function messagingRoutes(ctx: RouterContext) {
           messagingConsole.list(context.actor, input?.conversationId),
         ),
         takeover: authed.messaging.conversations.takeover.handler(async ({ context, input }) =>
-          conversationTakeover.takeover(context.actor, input.conversationId),
+          conversationTakeover.takeover(context.actor, input.conversationId, input.reasonCode),
         ),
         reply: authed.messaging.conversations.reply.handler(async ({ context, input }) => {
           const { messageId, threadId, eventSeq } = await conversationTakeover.reply(

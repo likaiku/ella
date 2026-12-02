@@ -94,8 +94,8 @@ vi.mock("@ella/ui-web", async (importOriginal) => {
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     ...(await importOriginal<typeof import("@ella/ui-web")>()),
-    Button: ({ children, onClick, disabled, type = "button" }: ComponentProps<"button">) => (
-      <button type={type} disabled={disabled} onClick={onClick}>
+    Button: ({ children, type = "button", ...props }: ComponentProps<"button">) => (
+      <button type={type} {...props}>
         {children}
       </button>
     ),
@@ -247,11 +247,18 @@ it("opens the console with channels, routing, conversations and the week's stats
   expect(text).toContain("average reply 42s");
 });
 
-it("takes a conversation over from the workbench", async () => {
+it("takes a conversation over after the operator chooses a reason", async () => {
   await render();
   await act(async () => click("Take over").click());
+  expect(messaging.conversations.takeover).not.toHaveBeenCalled();
+  const reason = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent === "Person asked for help",
+  );
+  if (!reason) throw new Error("Missing person-requested takeover reason");
+  await act(async () => reason.click());
   expect(messaging.conversations.takeover).toHaveBeenCalledWith({
     conversationId: "conversation-1",
+    reasonCode: "person_requested",
   });
 });
 

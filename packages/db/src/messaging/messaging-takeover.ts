@@ -2,6 +2,7 @@ import type {
   Actor,
   ConversationReplyInput,
   ConversationTakeover,
+  ConversationTakeoverReason,
   MessageBlock,
 } from "@ella/contracts";
 import { WIDGET_CONNECTION_PROVIDER, WIDGET_OPERATOR_NONCE_PREFIX } from "@ella/contracts";
@@ -249,7 +250,11 @@ export interface TeamChatResumeRoutes {
 }
 
 export interface ConversationTakeoverService {
-  takeover(actor: Actor, conversationId: string): Promise<ConversationTakeover>;
+  takeover(
+    actor: Actor,
+    conversationId: string,
+    reasonCode?: ConversationTakeoverReason,
+  ): Promise<ConversationTakeover>;
   reply(
     actor: Actor,
     input: ConversationReplyInput,
@@ -297,7 +302,7 @@ export function createConversationTakeover(
   }
 
   return {
-    async takeover(actor, conversationId) {
+    async takeover(actor, conversationId, reasonCode = "operator_decision") {
       const commit = async (tx: Prisma.TransactionClient) => {
         const row = await lockConversation(tx, conversationId, actor.spaceId);
         await requirePermission(tx, actor, row, "conversation:takeover");
@@ -379,6 +384,7 @@ export function createConversationTakeover(
             fromStatus: current.takeoverStatus,
             toStatus: "human_active",
             toUserId: actor.userId,
+            takeoverReason: reasonCode,
           },
         });
         const afterCommit = await options.prepareTakeover?.(tx, actor, current);

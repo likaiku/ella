@@ -1,22 +1,28 @@
-import type { ConversationReplyInput } from "@ella/contracts";
-import { WIDGET_MESSAGE_MAX_CHARS } from "@ella/contracts";
+import type { ConversationReplyInput, ConversationTakeoverReason } from "@ella/contracts";
+import { ConversationTakeoverReasonSchema, WIDGET_MESSAGE_MAX_CHARS } from "@ella/contracts";
 import { newClientId } from "@ella/core";
+import { conversationTakeoverReasonLabel } from "@ella/i18n/conversation-handoff";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { Alert } from "react-native";
 import { errorText } from "../../lib/api/user-error";
+import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
+import { useResolvedAppearance } from "../../lib/native/native";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeActionButton } from "../native/native-action-button";
 import { LoadFailure } from "../ui/load-failure";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "./settings-group";
 
-type HandoffAction =
-  | { kind: "takeover" | "release" }
-  | { kind: "reply"; input: ConversationReplyInput };
+type HandoffDecision =
+  | { kind: "takeover"; reasonCode: ConversationTakeoverReason }
+  | { kind: "release" };
+
+type HandoffAction = HandoffDecision | { kind: "reply"; input: ConversationReplyInput };
 
 export function ConversationHandoff({ conversationId }: { conversationId: string }) {
   const { t } = useLingui();
+  const colorScheme = useResolvedAppearance();
   const read = rpcQuery("messaging/conversations/list", { conversationId });
   const query = useScreenQuery(read);
   const conversation = query.data?.conversations.find((entry) => entry.id === conversationId);
@@ -31,7 +37,11 @@ export function ConversationHandoff({ conversationId }: { conversationId: string
       if (command.kind === "reply") await send("messaging/conversations/reply", command.input);
       else if (command.kind === "release")
         await send("messaging/conversations/release", { conversationId });
-      else await send("messaging/conversations/takeover", { conversationId });
+      else
+        await send("messaging/conversations/takeover", {
+          conversationId,
+          reasonCode: command.reasonCode,
+        });
     },
     stale: [read.queryKey],
     onSaved: () => setDraft(undefined),
@@ -55,11 +65,24 @@ export function ConversationHandoff({ conversationId }: { conversationId: string
   const reply = t`Reply`;
   const activeDraft = conversation.canReply ? draft : undefined;
 
-  function confirm(kind: "takeover" | "release", label: string) {
-    Alert.alert(label, undefined, [
+  function confirm(command: HandoffDecision, label: string, detail?: string) {
+    Alert.alert(label, detail, [
       { text: t`Cancel`, style: "cancel" },
-      { text: label, onPress: () => action.run({ kind }) },
+      { text: label, onPress: () => action.run(command) },
     ]);
+  }
+
+  function chooseTakeoverReason() {
+    presentMessageActionSheet({
+      title: t`Takeover reason`,
+      actions: ConversationTakeoverReasonSchema.options.map((reasonCode) => {
+        const text = conversationTakeoverReasonLabel(reasonCode);
+        return { text, onPress: () => confirm({ kind: "takeover", reasonCode }, takeOver, text) };
+      }),
+      cancel: t`Cancel`,
+      more: t`More`,
+      colorScheme,
+    });
   }
 
   return (
@@ -75,7 +98,7 @@ export function ConversationHandoff({ conversationId }: { conversationId: string
               size="compact"
               fill={false}
               disabled={action.pending}
-              onPress={() => confirm("takeover", takeOver)}
+              onPress={chooseTakeoverReason}
             />
           ) : conversation.canRelease && !activeDraft ? (
             <NativeActionButton
@@ -85,7 +108,7 @@ export function ConversationHandoff({ conversationId }: { conversationId: string
               size="compact"
               fill={false}
               disabled={action.pending}
-              onPress={() => confirm("release", release)}
+              onPress={() => confirm({ kind: "release" }, release)}
             />
           ) : null
         }

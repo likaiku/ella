@@ -6,11 +6,12 @@ import {
   signup,
 } from "../helpers/helpers";
 
-test("a team-chat operator replies to the message shown in the workbench", async ({
+test("a team-chat operator takes over and replies to the message shown in the workbench", async ({
   page,
 }, testInfo) => {
   const original = "Can I return this item?";
   const content = "I can help you with the return.";
+  let takeover = false;
   await page.route("**/rpc/messaging/status", (route) =>
     route.fulfill({
       json: { json: { enabled: true, providers: ["slack"], openSignup: false, identities: [] } },
@@ -27,18 +28,24 @@ test("a team-chat operator replies to the message shown in the workbench", async
               name: "#support",
               botId: "test-bot",
               botName: "Chief",
-              takeoverStatus: "human_active",
+              takeoverStatus: takeover ? "human_active" : "waiting_human",
               takeoverExpiresAt: null,
               lastMessageAt: "2026-11-01T12:00:00.000Z",
-              canReply: true,
-              lastMessagePreview: original,
-              replyToMessageId: "test-inbound-message",
+              canTakeOver: !takeover,
+              canRelease: takeover,
+              canReply: takeover,
+              lastMessagePreview: takeover ? original : undefined,
+              replyToMessageId: takeover ? "test-inbound-message" : undefined,
             },
           ],
         },
       },
     }),
   );
+  await page.route("**/rpc/messaging/conversations/takeover", (route) => {
+    takeover = true;
+    return route.fulfill({ json: { json: { status: "human_active" } } });
+  });
   await page.route("**/rpc/messaging/conversations/reply", (route) =>
     route.fulfill({ json: { json: { messageId: "operator-reply" } } }),
   );
@@ -50,6 +57,15 @@ test("a team-chat operator replies to the message shown in the workbench", async
   const messaging = settings.getByTestId("messaging-settings");
   await messaging.getByRole("button", { name: "Open", exact: true }).click();
   const conversation = messaging.getByRole("listitem").filter({ hasText: "#support" });
+  await conversation.getByRole("button", { name: "Take over", exact: true }).click();
+  const reason = page.getByRole("menuitem", { name: "Person asked for help" });
+  await expect(reason).toBeVisible();
+  await captureScreenshot(page, testInfo, "messaging-takeover-reason");
+  const takeoverRequest = page.waitForRequest("**/rpc/messaging/conversations/takeover");
+  await reason.click();
+  expect((await takeoverRequest).postDataJSON()).toMatchObject({
+    json: { conversationId: "team-conversation", reasonCode: "person_requested" },
+  });
   await conversation.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(conversation.getByText(original)).toBeVisible();
   const reply = conversation.getByRole("textbox", { name: "Reply to message" });

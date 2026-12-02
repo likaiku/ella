@@ -14,6 +14,7 @@ import { queryClient, rpcQuery } from "../query/query";
 
 const back = vi.fn();
 const alert = vi.hoisted(() => vi.fn());
+const presentActionSheet = vi.hoisted(() => vi.fn());
 const navigation = vi.hoisted(() => ({ options: {} as Record<string, unknown> }));
 const route = vi.hoisted(() => ({ conversationId: "room-1" }));
 vi.mock("../api/api", () => ({
@@ -31,7 +32,11 @@ vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
   useMobileTokens: () => ({}),
+  useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
+}));
+vi.mock("../messages/message-action-sheet", () => ({
+  presentMessageActionSheet: presentActionSheet,
 }));
 vi.mock("../api/user-error", () => ({
   errorText: (_: unknown, fallback = "Something went wrong. Try again.") => fallback,
@@ -350,10 +355,24 @@ it("confirms takeover and release and replies to the message shown when the draf
     expect.anything(),
     pinned,
   );
+  expect(alert).not.toHaveBeenCalled();
+  const reasons = presentActionSheet.mock.lastCall?.[0].actions as {
+    text: string;
+    onPress: () => void;
+  }[];
+  const personRequested = reasons?.find(({ text }) => text === "Person asked for help");
+  if (!personRequested) throw new Error("Missing person-requested takeover reason");
+  await act(async () => personRequested.onPress());
+  expect(alert.mock.lastCall?.[1]).toBe("Person asked for help");
+  expect(rpc).not.toHaveBeenCalledWith(
+    "messaging/conversations/takeover",
+    expect.anything(),
+    pinned,
+  );
   await confirm("Take over");
   expect(rpc).toHaveBeenCalledWith(
     "messaging/conversations/takeover",
-    { conversationId: "room-1" },
+    { conversationId: "room-1", reasonCode: "person_requested" },
     pinned,
   );
   await click("Reply");

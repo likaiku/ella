@@ -121,7 +121,12 @@ describe("createConversationTakeover", () => {
       expect.objectContaining({
         action: "messaging.conversation.takeover",
         target: { type: "external_conversation", id: "conversation-1" },
-        metadata: { fromStatus: "bot_active", toStatus: "human_active", toUserId: "user-1" },
+        metadata: {
+          fromStatus: "bot_active",
+          toStatus: "human_active",
+          toUserId: "user-1",
+          takeoverReason: "operator_decision",
+        },
       }),
     );
   });
@@ -191,7 +196,12 @@ describe("createConversationTakeover", () => {
       expect.anything(),
       expect.objectContaining({
         action: "messaging.conversation.takeover",
-        metadata: { fromStatus: "waiting_human", toStatus: "human_active", toUserId: "user-1" },
+        metadata: {
+          fromStatus: "waiting_human",
+          toStatus: "human_active",
+          toUserId: "user-1",
+          takeoverReason: "operator_decision",
+        },
       }),
     );
   });

@@ -4,8 +4,27 @@ import type {
   MessagingConversationSummary,
   MessagingInstallationSummary,
 } from "@ella/contracts";
-import { WIDGET_CONNECTION_PROVIDER, WIDGET_MESSAGE_MAX_CHARS } from "@ella/contracts";
-import { Button, Field, FieldGroup, FieldLabel, Input, OptionSelect, Textarea } from "@ella/ui-web";
+import {
+  ConversationTakeoverReasonSchema,
+  WIDGET_CONNECTION_PROVIDER,
+  WIDGET_MESSAGE_MAX_CHARS,
+} from "@ella/contracts";
+import { conversationTakeoverReasonLabel } from "@ella/i18n/conversation-handoff";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+  Field,
+  FieldGroup,
+  FieldLabel,
+  Input,
+  OptionSelect,
+  Textarea,
+} from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { QueryKey } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
@@ -360,18 +379,37 @@ export function MessagingConsoleSettings() {
                       <Trans>Release</Trans>
                     </Button>
                   ) : (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={conversation.takeoverStatus === "closed" || action.pending}
-                      onClick={() =>
-                        action.run((rpc) =>
-                          rpc.messaging.conversations.takeover({ conversationId: conversation.id }),
-                        )
-                      }
-                    >
-                      <Trans>Take over</Trans>
-                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        disabled={conversation.takeoverStatus === "closed" || action.pending}
+                        render={<Button size="sm" variant="secondary" />}
+                      >
+                        <Trans>Take over</Trans>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-auto">
+                        <DropdownMenuGroup>
+                          <DropdownMenuLabel>
+                            <Trans>Takeover reason</Trans>
+                          </DropdownMenuLabel>
+                          {ConversationTakeoverReasonSchema.options.map((reasonCode) => (
+                            <DropdownMenuItem
+                              key={reasonCode}
+                              disabled={action.pending}
+                              onClick={() =>
+                                action.run((rpc) =>
+                                  rpc.messaging.conversations.takeover({
+                                    conversationId: conversation.id,
+                                    reasonCode,
+                                  }),
+                                )
+                              }
+                            >
+                              {conversationTakeoverReasonLabel(reasonCode)}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   )}
                 </span>
                 {conversation.canReply && replyTo?.id === conversation.id ? (

@@ -1,6 +1,8 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import type { AuditEvent } from "@ella/contracts";
+import { ConversationTakeoverReasonSchema } from "@ella/contracts";
+import { conversationTakeoverReasonLabel } from "@ella/i18n/conversation-handoff";
 import { Button } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { downloadArtifactBytes } from "../../lib/pages/artifact-open";
@@ -28,6 +30,10 @@ function detailLabels(event: AuditEvent): string[] {
   const labels = [target, ...IDENTIFYING_KEYS.map((key) => event.metadata[key])].filter(
     (value): value is string => typeof value === "string" && value.length > 0,
   );
+  if (event.action === "messaging.conversation.takeover") {
+    const reason = ConversationTakeoverReasonSchema.safeParse(event.metadata.takeoverReason);
+    if (reason.success) labels.push(conversationTakeoverReasonLabel(reason.data));
+  }
   return [...new Set(labels)];
 }
 

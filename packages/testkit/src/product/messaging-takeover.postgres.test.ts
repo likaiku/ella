@@ -232,9 +232,41 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
         });
         await grant();
 
+        const procedure = "messaging/conversations/takeover";
+        const event = { action: "messaging.conversation.takeover", spaceId };
+        const badRequest = await request(
+          operator,
+          procedure,
+          { conversationId, reasonCode: "unsupported_reason" },
+          spaceId,
+        );
+        expect(badRequest.status).toBe(400);
+        expect(await readTakeover()).toEqual({
+          takeoverStatus: "bot_active",
+          takeoverUserId: null,
+        });
         expect(
-          await rpc(operator, "messaging/conversations/takeover", { conversationId }, spaceId),
+          await rpc(
+            operator,
+            procedure,
+            { conversationId, reasonCode: "person_requested" },
+            spaceId,
+          ),
         ).toMatchObject({ status: "human_active", takeoverUserId: userId });
+        await rpc(operator, procedure, { conversationId, reasonCode: "bot_needs_help" }, spaceId);
+        const audit = await rpc<{ events: unknown[] }>(owner, "audit/events", event, spaceId);
+        expect(audit.events).toEqual([
+          expect.objectContaining({
+            actorId: userId,
+            targetType: "external_conversation",
+            targetId: conversationId,
+            metadata: expect.objectContaining({
+              takeoverReason: "person_requested",
+              fromStatus: "bot_active",
+              toStatus: "human_active",
+            }),
+          }),
+        ]);
         finish.resolve();
         await vi.waitFor(async () => {
           const existingRun = await db.run.findUniqueOrThrow({ where: { id: existingRunId } });

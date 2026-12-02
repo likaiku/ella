@@ -23,11 +23,22 @@ export const ConversationTakeoverSchema = z.object({
 });
 export type ConversationTakeover = z.infer<typeof ConversationTakeoverSchema>;
 
-export const ConversationTakeoverInputSchema = z.object({
+export const ConversationRefInputSchema = z.object({
   conversationId: Id,
 });
 
-export const ConversationReplyInputSchema = ConversationTakeoverInputSchema.extend({
+export const ConversationTakeoverReasonSchema = z.enum([
+  "person_requested",
+  "bot_needs_help",
+  "operator_decision",
+]);
+export type ConversationTakeoverReason = z.infer<typeof ConversationTakeoverReasonSchema>;
+
+export const ConversationTakeoverInputSchema = ConversationRefInputSchema.extend({
+  reasonCode: ConversationTakeoverReasonSchema.optional(),
+});
+
+export const ConversationReplyInputSchema = ConversationRefInputSchema.extend({
   clientNonce: z.uuid(),
   content: z.string().trim().min(1).max(WIDGET_MESSAGE_MAX_CHARS),
   /** Reuse the team-chat message shown when the operator opened the reply. */
@@ -35,8 +46,7 @@ export const ConversationReplyInputSchema = ConversationTakeoverInputSchema.exte
 });
 export type ConversationReplyInput = z.infer<typeof ConversationReplyInputSchema>;
 
-export const ConversationReleaseInputSchema = z.object({
-  conversationId: Id,
+export const ConversationReleaseInputSchema = ConversationRefInputSchema.extend({
   /** Handed to the agent as the opening context of its resumed turn. */
   summary: z.string().trim().min(1).max(4000).optional(),
 });
