@@ -358,14 +358,15 @@ function createDeps(
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
         ...txMock,
-        $queryRaw: vi.fn(async () =>
-          ["bot-1", "bot-9"].map((id) => ({
+        $queryRaw: vi.fn(async (sql: TemplateStringsArray, botIds?: readonly string[]) => {
+          const ids = sql[0]?.includes("SELECT id FROM bots") ? (botIds ?? []) : ["bot-1", "bot-9"];
+          return ids.map((id) => ({
             id,
             spaceId: id,
             crossSpaceCommunication: true,
             archivedAt: null,
-          })),
-        ),
+          }));
+        }),
         agentConnection: prisma.agentConnection,
         messagingChannel: prisma.messagingChannel,
         messagingChannelMember: prisma.messagingChannelMember,
