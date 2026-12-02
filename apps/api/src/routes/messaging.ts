@@ -174,7 +174,8 @@ export function messagingRoutes(ctx: RouterContext) {
           }),
         );
         return {
-          enabled: deps.messaging?.enabled ?? false,
+          // The web chat remains available when no external messaging platform is configured.
+          enabled: true,
           providers: deps.messaging?.providers ?? [],
           addresses:
             (await deps.messaging?.resolveAddresses?.(context.signal)) ??
