@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { messagingSendJobKey } from "@ella/adapter-kit";
 import { MessagingTeamChatEmulator } from "@ella/adapters";
-import { describe, expect, it } from "vitest";
+import { createPool } from "@ella/db";
+import { describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
 
@@ -28,7 +30,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
         defaultProvider: "scripted",
         defaultModel: "scripted",
         sandboxProvider: "fake",
-        wakeupDriver: "memory",
+        wakeupDriver: "graphile",
         ...(mode === "installed"
           ? {
               slackClientId: "fake-install-client",
@@ -38,6 +40,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
           : { messaging: emulator, teamChatBotId: botId }),
       });
       const db = asSystem(prisma);
+      const jobs = createPool(process.env.DATABASE_MIGRATION_URL!);
       try {
         async function signup(name: string) {
           const signUp = await app.request("/api/auth/sign-up/email", {
@@ -122,6 +125,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
           await emulator.emitInbound({
             workspaceId,
             threadId: channel,
+            replyThreadId: "1700000000.000100",
             kind: "ambient",
             content: "Can a person help?",
           });
@@ -139,6 +143,71 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
           spaceId,
         );
         expect(takeover.status).toBe(200);
+        const replyProcedure = "messaging/conversations/reply";
+        const reply = {
+          conversationId,
+          clientNonce: randomUUID(),
+          content: "I can take a look at this.",
+        };
+        if (mode === "deployment") {
+          expect((await request(owner, replyProcedure, reply, spaceId)).status).toBe(403);
+          expect(emulator.sent).toEqual([]);
+          const witnessedBackups: string[] = [];
+          const send = emulator.sendToThread.bind(emulator);
+          const transport = vi
+            .spyOn(emulator, "sendToThread")
+            .mockImplementation(async (input, context) => {
+              const outbound = await db.messagingOutbound.findUniqueOrThrow({
+                where: { idempotencyKey: input.idempotencyKey },
+                select: { id: true },
+              });
+              const key = messagingSendJobKey(outbound.id);
+              const pending = await jobs.query<{ key: string }>(
+                "select key from graphile_worker._private_jobs where key = $1",
+                [key],
+              );
+              witnessedBackups.push(...pending.rows.map((row) => row.key));
+              return send(input, context);
+            });
+          const responses = await Promise.all([
+            request(operator, replyProcedure, reply, spaceId),
+            request(operator, replyProcedure, reply, spaceId),
+          ]).finally(() => transport.mockRestore());
+          expect(responses.map((response) => response.status)).toEqual([200, 200]);
+          const [first, second] = (await Promise.all(
+            responses.map((response) => response.json()),
+          )) as Array<{ json: { messageId: string } }>;
+          expect(first).toEqual(second);
+          const messageId = first!.json.messageId;
+          expect(await db.message.findUniqueOrThrow({ where: { id: messageId } })).toMatchObject({
+            threadId,
+            authorUserId: operatorId,
+            runId: null,
+          });
+          expect(emulator.sent).toEqual([
+            expect.objectContaining({
+              threadId: `${channel}:1700000000.000100`,
+              body: reply.content,
+            }),
+          ]);
+          const outbound = await db.messagingOutbound.findMany({
+            where: { sourceMessageId: messageId },
+          });
+          expect(outbound).toEqual([
+            expect.objectContaining({ status: "sent", providerHandle: emulator.sent[0]!.handle }),
+          ]);
+          expect(witnessedBackups).toEqual([messagingSendJobKey(outbound[0]!.id)]);
+          expect(
+            await db.auditEvent.count({
+              where: {
+                targetType: "external_conversation",
+                targetId: conversationId,
+                action: "messaging.conversation.reply",
+              },
+            }),
+          ).toBe(1);
+          expect(await db.run.count({ where: { threadId } })).toBe(0);
+        }
         const procedure = "messaging/conversations/release";
         const summary = "Keep this conversation with the current agent.";
         async function refused(input: { conversationId: string; summary?: string }) {
@@ -163,6 +232,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
             expect(result.status).toBe(200);
           };
           await setStatus("disabled");
+          expect((await request(operator, replyProcedure, reply, spaceId)).status).toBe(409);
           await refused({ conversationId });
           await setStatus("active");
           await db.externalConversation.update({
@@ -201,6 +271,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
         expect(await db.run.count({ where: { threadId } })).toBe(1);
       } finally {
         await stop();
+        await jobs.end();
         await rm(dataDir, { recursive: true, force: true });
       }
     },

@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { MessagingInstallRefusedError } from "@ella/adapter-kit";
-import { createFailedDeliveries, createWidgetConnections, wakeRun } from "@ella/adapters";
+import {
+  createFailedDeliveries,
+  createWidgetConnections,
+  resolveMessagingThreadId,
+  splitOutboundBody,
+  wakeRun,
+} from "@ella/adapters";
 import type { Actor, ConversationTakeover } from "@ella/contracts";
 import { WIDGET_CONNECTION_PROVIDER } from "@ella/contracts";
 import { ClientError, displayName } from "@ella/core";
@@ -26,8 +32,27 @@ export function messagingRoutes(ctx: RouterContext) {
   // A widget is a channel of its own: it needs no configured chat platform and holds no credential.
   const widgetConnections = createWidgetConnections({ prisma: deps.prisma });
   const routingPolicies = createChannelRoutingPolicies(deps.prisma);
+  const delivery = deps.messagingDelivery;
   const conversationTakeover = createConversationTakeover(deps.prisma, {
     teamChatResume: deps.teamChatResume ?? { staticProviders: [] },
+    prepareTeamReply: delivery
+      ? async (tx, reply) => {
+          const threadId = resolveMessagingThreadId(reply.channel, reply.replyThreadId);
+          const lane = { identityId: null, threadId };
+          await delivery.recordIn(
+            tx,
+            lane,
+            splitOutboundBody(reply.provider, reply.content).map((body, index) => ({
+              idempotencyKey: `operator-reply:${reply.messageId}:${index}`,
+              kind: "team",
+              threadId,
+              body,
+              sourceMessageId: reply.messageId,
+            })),
+          );
+          return () => delivery.send([lane]);
+        }
+      : undefined,
     async prepareTakeover(tx, actor, conversation) {
       if (conversation.provider !== WIDGET_CONNECTION_PROVIDER) return;
       const thread = await tx.thread.findFirst({
@@ -52,7 +77,6 @@ export function messagingRoutes(ctx: RouterContext) {
   const messagingConsole = createMessagingConsole(deps.prisma);
   // A send again starts in this process after the retry and its backup are recorded.
   const failedDeliveries = () => {
-    const delivery = deps.messagingDelivery;
     if (!delivery) return undefined;
     return createFailedDeliveries({
       prisma: deps.prisma,
