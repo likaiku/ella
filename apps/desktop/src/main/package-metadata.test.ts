@@ -10,7 +10,7 @@ const packageJson = JSON.parse(
     productName?: string;
     mac?: {
       extendInfo?: Record<string, string>;
-      extraResources?: { from: string; to: string }[];
+      extraResources?: { from: string; to: string; filter?: string[] }[];
     };
   };
 };
@@ -23,8 +23,9 @@ describe("desktop package metadata", () => {
 
   it("ships the macOS server bundle's address only when a release build wrote one", () => {
     expect(packageJson.build?.mac?.extraResources).toContainEqual({
-      from: "build/server-bundle.json",
-      to: "server-bundle.json",
+      from: "build",
+      to: ".",
+      filter: ["server-bundle.json"],
     });
   });
 

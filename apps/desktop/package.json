@@ -104,8 +104,11 @@
           "to": "pl.lproj"
         },
         {
-          "from": "build/server-bundle.json",
-          "to": "server-bundle.json"
+          "from": "build",
+          "to": ".",
+          "filter": [
+            "server-bundle.json"
+          ]
         }
       ],
       "target": [
