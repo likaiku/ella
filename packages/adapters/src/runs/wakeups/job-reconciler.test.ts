@@ -479,18 +479,9 @@ describe("createJobReconciler", () => {
     }));
     const runPages = [runs.slice(0, 2), runs.slice(2, 4), runs.slice(4)];
     let runPage = 0;
-    const isRegularRunQuery = (args: { where?: Record<string, unknown> }) => {
-      if (args.where?.createdAt) return false;
-      const clauses = args.where?.AND as
-        | Array<{ OR?: Array<{ status?: { in?: unknown } | string }> }>
-        | undefined;
-      return (
-        clauses?.[0]?.OR?.some(
-          (clause) => typeof clause.status === "object" && clause.status?.in !== undefined,
-        ) === true
-      );
-    };
-    const runFindMany = vi.fn(async (args: { where?: Record<string, unknown> } = {}) => {
+    type RunQuery = Parameters<PrismaClient["run"]["findMany"]>[0];
+    const isRegularRunQuery = (args: RunQuery) => args?.select?.trigger === true;
+    const runFindMany = vi.fn(async (args: RunQuery) => {
       if (!isRegularRunQuery(args)) return [];
       return runPages[runPage++] ?? [];
     });
@@ -528,9 +519,7 @@ describe("createJobReconciler", () => {
       "run:run-5",
       "routine:routine-5",
     ]);
-    const regularRunCalls = runFindMany.mock.calls.filter(([args]) =>
-      isRegularRunQuery(args ?? {}),
-    );
+    const regularRunCalls = runFindMany.mock.calls.filter(([args]) => isRegularRunQuery(args));
     expect(regularRunCalls[1]?.[0]).toMatchObject({
       orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
       where: {
