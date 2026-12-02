@@ -48,7 +48,11 @@ describe("messaging webhook HTTP routes", () => {
 
     expect(res.status).toBe(404);
     await expect(res.json()).resolves.toEqual({ error: "Unknown provider" });
-    expect(handleWebhook).toHaveBeenCalledWith("carrier-pigeon", expect.any(Request));
+    expect(handleWebhook).toHaveBeenCalledWith(
+      "carrier-pigeon",
+      expect.any(Request),
+      expect.any(Function),
+    );
   });
 
   it("keeps the legacy phone webhook path routing to sendblue", async () => {
@@ -56,7 +60,11 @@ describe("messaging webhook HTTP routes", () => {
     const res = await app.request("/api/v1/phone/webhook", post(payload));
 
     expect(res.status).toBe(200);
-    expect(handleWebhook).toHaveBeenCalledWith("sendblue", expect.any(Request));
+    expect(handleWebhook).toHaveBeenCalledWith(
+      "sendblue",
+      expect.any(Request),
+      expect.any(Function),
+    );
     const [, request] = handleWebhook.mock.calls[0]! as [string, Request];
     await expect(request.text()).resolves.toBe(payload);
   });

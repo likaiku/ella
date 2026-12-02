@@ -486,7 +486,12 @@ describeMessaging("messaging surface journeys", () => {
     );
   });
 
-  it("replays the same handle without a duplicate message or send", async () => {
+  it("audits a signed replay without creating a duplicate message or send", async () => {
+    const action = "messaging.webhook.replay_blocked";
+    const earlierEvents = await prisma.auditEvent.findMany({
+      where: { action },
+      select: { id: true },
+    });
     const replay = await app.request(
       emulator.buildInboundRequest({
         fromNumber: sender,
@@ -495,6 +500,20 @@ describeMessaging("messaging surface journeys", () => {
       }),
     );
     expect(replay.status).toBe(200);
+    expect(
+      await prisma.auditEvent.findMany({
+        where: { action, id: { notIn: earlierEvents.map(({ id }) => id) } },
+        select: { scope: true, spaceId: true, actorType: true, outcome: true, metadata: true },
+      }),
+    ).toEqual([
+      {
+        scope: "platform",
+        spaceId: null,
+        actorType: "system",
+        outcome: "denied",
+        metadata: { provider: "sendblue" },
+      },
+    ]);
 
     // Give any erroneous duplicate work a chance to appear.
     await new Promise((resolve) => setTimeout(resolve, 500));

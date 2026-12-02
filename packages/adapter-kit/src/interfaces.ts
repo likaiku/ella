@@ -734,9 +734,15 @@ export interface MessagingSurface {
   /**
    * Verify and process one platform webhook request. Parsed events reach the
    * sink registered via onInbound before the returned response resolves.
+   * Calls onReplayBlocked when verification passed and an existing replay guard
+   * suppressed a delivery in this request.
    * Returns null for a provider this surface does not host.
    */
-  handleWebhook(provider: string, request: Request): Promise<Response> | null;
+  handleWebhook(
+    provider: string,
+    request: Request,
+    onReplayBlocked?: () => void,
+  ): Promise<Response> | null;
   /** Register the single downstream consumer of inbound events. */
   onInbound(sink: (event: MessagingInboundEvent) => Promise<void>): void;
   sendToThread(

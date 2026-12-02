@@ -5,7 +5,10 @@ import type { AdapterContext, MessagingInboundEvent } from "@ella/adapter-kit";
 import { MAX_RETRY_AFTER_MS } from "@ella/core";
 import type { Adapter, ChatInstance } from "chat";
 import { describe, expect, it, vi } from "vitest";
-import { enrichSlackTeamRoom } from "../providers/messaging/slack/slack-messaging.js";
+import {
+  enrichSlackTeamRoom,
+  slackMessaging,
+} from "../providers/messaging/slack/slack-messaging.js";
 import type { MessagingPlatform } from "./chat-sdk-surface.js";
 import {
   ChatSdkMessagingSurface,
@@ -134,14 +137,11 @@ function slackSurface(signingSecret: string) {
       }),
     },
   });
-  const surface = new ChatSdkMessagingSurface([
-    {
-      provider: "slack",
-      capabilities: { direct: true, groups: true, receipt: "reaction" },
-      adapter,
-      enrichTeamRoom: enrichSlackTeamRoom,
-    },
-  ]);
+  const platform = slackMessaging.mount(
+    { slackBotToken: "xoxb-fake", slackSigningSecret: signingSecret },
+    {},
+  );
+  const surface = new ChatSdkMessagingSurface([{ ...platform, adapter }]);
   const events: MessagingInboundEvent[] = [];
   surface.onInbound(async (event) => {
     events.push(event);
@@ -177,6 +177,34 @@ function slackRequest(body: string, timestamp: string, signature: string): Reque
 }
 
 describe("ChatSdkMessagingSurface inbound", () => {
+  it("reports a verified Slack retry that the provider adapter discards", async () => {
+    const signingSecret = "the-real-secret";
+    const { surface, events } = slackSurface(signingSecret);
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac("sha256", signingSecret)
+      .update(`v0:${timestamp}:${slackEventBody}`)
+      .digest("hex");
+    const onReplayBlocked = vi.fn();
+    try {
+      const original = slackRequest(slackEventBody, timestamp, `v0=${signature}`);
+      expect((await surface.handleWebhook("slack", original, onReplayBlocked))?.status).toBe(200);
+      expect(onReplayBlocked).not.toHaveBeenCalled();
+
+      const forged = slackRequest(slackEventBody, timestamp, "v0=forged");
+      forged.headers.set("x-slack-retry-num", "1");
+      expect((await surface.handleWebhook("slack", forged, onReplayBlocked))?.status).not.toBe(200);
+      expect(onReplayBlocked).not.toHaveBeenCalled();
+
+      const retry = slackRequest(slackEventBody, timestamp, `v0=${signature}`);
+      retry.headers.set("x-slack-retry-num", "1");
+      expect((await surface.handleWebhook("slack", retry, onReplayBlocked))?.status).toBe(200);
+      expect(onReplayBlocked).toHaveBeenCalledExactlyOnceWith();
+      expect(events).toHaveLength(1);
+    } finally {
+      await surface.shutdown();
+    }
+  });
+
   it.each([
     ["UBOT", "mention"],
     ["UOTHER", "ambient"],

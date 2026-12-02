@@ -73,13 +73,17 @@ export class InstalledMessagingSurface implements MessagingSurface {
     await this.fallback?.shutdown?.();
   }
 
-  handleWebhook(provider: string, request: Request): Promise<Response> | null {
+  handleWebhook(
+    provider: string,
+    request: Request,
+    onReplayBlocked?: () => void,
+  ): Promise<Response> | null {
     if (provider !== this.provider.provider)
-      return this.fallback?.handleWebhook(provider, request) ?? null;
-    return this.webhook(request);
+      return this.fallback?.handleWebhook(provider, request, onReplayBlocked) ?? null;
+    return this.webhook(request, onReplayBlocked);
   }
 
-  private async webhook(request: Request): Promise<Response> {
+  private async webhook(request: Request, onReplayBlocked?: () => void): Promise<Response> {
     let verified: Awaited<ReturnType<MessagingInstallProvider["parseWebhook"]>>;
     try {
       verified = await this.provider.parseWebhook(request);
@@ -102,7 +106,7 @@ export class InstalledMessagingSurface implements MessagingSurface {
     return this.withSurface(
       installation,
       async (surface) =>
-        (await surface.handleWebhook(this.provider.provider, verified.request)) ??
+        (await surface.handleWebhook(this.provider.provider, verified.request, onReplayBlocked)) ??
         new Response(null, { status: 404 }),
     );
   }

@@ -10,7 +10,10 @@ export const MESSAGING_WEBHOOK_BASE_PATH = "/api/v1/messaging/webhook";
  */
 export function mountMessagingWebhookRoutes(app: Hono, deps: { messaging: MessagingSurface }) {
   async function receive(provider: string, request: Request): Promise<Response | null> {
-    const response = await deps.messaging.handleWebhook(provider, request);
+    let replayBlocked = false;
+    const response = await deps.messaging.handleWebhook(provider, request, () => {
+      replayBlocked = true;
+    });
     if (response && response.status >= 400) {
       // A refused request has no trusted account. Keep the event in platform audit.
       await recordAuditEvent({
@@ -19,6 +22,14 @@ export function mountMessagingWebhookRoutes(app: Hono, deps: { messaging: Messag
         scope: "platform",
         outcome: response.status === 401 || response.status === 403 ? "denied" : "failure",
         metadata: { provider, status: response.status },
+      });
+    } else if (response?.ok && replayBlocked) {
+      await recordAuditEvent({
+        action: "messaging.webhook.replay_blocked",
+        actor: { type: "system" },
+        scope: "platform",
+        outcome: "denied",
+        metadata: { provider },
       });
     }
     return response;

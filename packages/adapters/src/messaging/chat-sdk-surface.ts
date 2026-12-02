@@ -42,6 +42,8 @@ export function messagingAddresses(
 const webhookDrain = new AsyncLocalStorage<{
   pending: Promise<unknown>[];
   failedKeys: string[];
+  redeliveryKeys: string[];
+  replayBlocked: boolean;
   markdownChars: number;
 }>();
 
@@ -207,7 +209,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       const chat = new Chat({
         userName: options.userName ?? "ella",
         adapters: { [adapterName]: platform.adapter },
-        state: createMemoryState(),
+        state: createMessagingChatState(platform.adapter),
         // The SDK default ("drop") takes a per-conversation lock and discards
         // any message that arrives while it is held — and the LockError is
         // swallowed into waitUntil, so the webhook still ACKs 200 and the
@@ -313,10 +315,14 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     this.sink = sink;
   }
 
-  handleWebhook(provider: string, request: Request): Promise<Response> | null {
+  handleWebhook(
+    provider: string,
+    request: Request,
+    onReplayBlocked?: () => void,
+  ): Promise<Response> | null {
     const mounted = this.byProvider.get(provider);
     if (!mounted) return null;
-    return this.dispatchWebhook(mounted, request);
+    return this.dispatchWebhook(mounted, request, onReplayBlocked);
   }
 
   /**
@@ -517,7 +523,11 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     return mounted;
   }
 
-  private async dispatchWebhook(mounted: MountedPlatform, request: Request): Promise<Response> {
+  private async dispatchWebhook(
+    mounted: MountedPlatform,
+    request: Request,
+    onReplayBlocked?: () => void,
+  ): Promise<Response> {
     const { platform, adapterName, chat } = mounted;
     const declared = Number(request.headers.get("content-length") ?? 0);
     if (declared > MESSAGING_WEBHOOK_MAX_BODY_BYTES) {
@@ -535,9 +545,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     // only register the work via waitUntil. Drain that work before ACKing so
     // a vendor 200 cannot race ahead of provision/enqueue, and surface sink
     // failures as 5xx so the vendor retries.
+    const payload = parseJson(body);
     const drain = {
       pending: [] as Promise<unknown>[],
       failedKeys: [] as string[],
+      redeliveryKeys: platform.redeliveryKeys?.(payload) ?? [],
+      replayBlocked: false,
       markdownChars: 0,
     };
     const response = await webhookDrain.run(drain, async () => {
@@ -549,14 +562,13 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       await Promise.all(drain.pending);
       return adapterResponse;
     });
-    const payload = parseJson(body);
     if (drain.failedKeys.length > 0) {
       // Chat marks a message seen before our handler runs (and Slack marks the
       // event delivered), so the vendor's retry would be acknowledged and
       // dropped. Forget the failed deliveries; the sink's per-message client
       // nonce still dedupes anything that partly succeeded.
       const state = chat.getState();
-      const keys = [...drain.failedKeys, ...(platform.redeliveryKeys?.(payload) ?? [])];
+      const keys = [...drain.failedKeys, ...drain.redeliveryKeys];
       await Promise.all(keys.map((key) => state.delete(key)));
       return new Response("Inbound processing failed", { status: 500 });
     }
@@ -567,6 +579,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         await this.sink?.(status);
       }
     }
+    if (response.ok && drain.replayBlocked) onReplayBlocked?.();
     return response;
   }
 
@@ -831,6 +844,32 @@ function chatDedupeKey(adapter: Adapter, messageId: string): string {
   const key = `dedupe:${adapter.name}:${messageId}`;
   const scope = adapter.getConcurrencyScope?.();
   return scope === undefined ? key : `concurrency:${JSON.stringify([adapter.name, scope, key])}`;
+}
+
+/** Observe the SDK's existing replay decisions while it processes a webhook. */
+function createMessagingChatState(adapter: Adapter) {
+  const state = createMemoryState();
+  const claim = state.setIfNotExists.bind(state);
+  const read = state.get.bind(state);
+  state.setIfNotExists = async (key, value, ttlMs) => {
+    const accepted = await claim(key, value, ttlMs);
+    const drain = webhookDrain.getStore();
+    if (drain && !accepted) {
+      const marker = chatDedupeKey(adapter, "");
+      // Scoped keys put the message ID inside a JSON string. Drop its closing quote and bracket.
+      const prefix = marker.startsWith("concurrency:") ? marker.slice(0, -2) : marker;
+      if (key.startsWith(prefix)) drain.replayBlocked = true;
+    }
+    return accepted;
+  };
+  state.get = async <T = unknown>(key: string) => {
+    const found = await read<T>(key);
+    const drain = webhookDrain.getStore();
+    // The provider consults the delivery marker only when its verified retry was already seen.
+    if (found === true && drain?.redeliveryKeys.includes(key)) drain.replayBlocked = true;
+    return found;
+  };
+  return state;
 }
 
 /**
