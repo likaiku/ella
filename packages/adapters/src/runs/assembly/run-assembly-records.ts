@@ -4,10 +4,10 @@ import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } 
 import {
   effectiveMemoryScope,
   expireRunToolQuestions,
+  externalMessagingRunFromOwner,
   loadRunHistoryMessages,
   loadRunTurnCheckpoint,
   readMessageBlocks,
-  teamChatRunFromOwner,
 } from "@ella/db";
 import { bestEffort } from "@ella/logging";
 import { cloudAgentForActor } from "../../cloud-agents/cloud-agent-service.js";
@@ -266,17 +266,19 @@ export async function loadRunRecords(
     loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
     loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
-  // Team chat reaches people besides the owner, so their runs get a group channel's limits.
+  // External turns use the account's tools only with proof of the original sender.
   const conversationThread = origin?.thread ?? thread;
-  const teamChatConversationId =
+  const externalConversationId =
     conversationRun.trigger === "messaging" ? conversationThread.externalConversationId : null;
   const nonOwnerChatRun =
     (isDelegatedRun(run.trigger) && !origin) ||
     messagingChannelRun ||
-    (teamChatConversationId
-      ? !(await teamChatRunFromOwner(deps.prisma, {
-          externalConversationId: teamChatConversationId,
+    (externalConversationId
+      ? !(await externalMessagingRunFromOwner(deps.prisma, {
+          externalConversationId,
           sourceClientNonce: messagingSource?.clientNonce,
+          sourceMessageId: messagingSource?.id,
+          userId: conversationRun.userId,
         }))
       : false);
   const replaysToolHistory = runReplaysToolHistory(run.trigger, {

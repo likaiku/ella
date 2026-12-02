@@ -5,11 +5,11 @@ import type { PrismaClient } from "@ella/db";
 import {
   asSystem,
   createDb,
+  externalMessagingRunFromOwner,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
   teamChatRunClientNonce,
-  teamChatRunFromOwner,
 } from "@ella/db";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -141,7 +141,7 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
       });
     const fromOwner = (eventId: string) =>
       runAsSystem("check team chat sender", () =>
-        teamChatRunFromOwner(prisma, {
+        externalMessagingRunFromOwner(prisma, {
           externalConversationId: conversation.id,
           sourceClientNonce: teamChatRunClientNonce("slack", eventId),
         }),

@@ -8,6 +8,7 @@ import {
   wakeRun,
 } from "@ella/adapters";
 import type { Actor, ConversationTakeover } from "@ella/contracts";
+import { TAKEOVER_RELEASE_NONCE_PREFIX } from "@ella/contracts";
 import { ClientError, displayName } from "@ella/core";
 import type { ConversationTakeoverService, PrismaClient } from "@ella/db";
 import {
@@ -33,26 +34,36 @@ export function messagingRoutes(ctx: RouterContext) {
   const routingPolicies = createChannelRoutingPolicies(deps.prisma);
   const delivery = deps.messagingDelivery;
   const conversationTakeover = createConversationTakeover(deps.prisma, {
-    teamChatResume: deps.teamChatResume ?? { staticProviders: [] },
+    teamChatResume: deps.teamChatResume ?? { staticProviders: [], directProviders: [] },
     prepareTeamReply: delivery
       ? async (tx, reply) => {
-          const threadId = resolveMessagingThreadId(reply.channel, reply.replyThreadId);
-          const lane = { identityId: null, threadId };
+          const destination = reply.identityId
+            ? {
+                kind: "dm",
+                identityId: reply.identityId,
+                directConversationId: reply.conversationId,
+              }
+            : {
+                kind: "team",
+                identityId: null,
+                threadId: resolveMessagingThreadId(reply.channel, reply.replyThreadId),
+              };
           await delivery.recordIn(
             tx,
-            lane,
+            destination,
             splitOutboundBody(reply.provider, reply.content).map((body, index) => ({
               idempotencyKey: `operator-reply:${reply.messageId}:${index}`,
-              kind: "team",
-              threadId,
+              ...destination,
               body,
               sourceMessageId: reply.messageId,
             })),
           );
-          return () => delivery.send([lane]);
+          return () => delivery.send([destination]);
         }
       : undefined,
     async prepareTakeover(tx, actor, conversation) {
+      if (conversation.directIdentityId)
+        await delivery?.cancelQueuedDirectReplies(tx, conversation);
       const thread = await tx.thread.findFirst({
         where: { externalConversationId: conversation.id, spaceId: actor.spaceId },
         select: { id: true },
@@ -561,7 +572,7 @@ async function releaseConversation(
     blocks: [{ kind: "text", text: summary }],
     prompt: summary,
     trigger: "messaging",
-    clientNonce: `takeover-release:${conversationId}:${randomUUID()}`,
+    clientNonce: `${TAKEOVER_RELEASE_NONCE_PREFIX}${conversationId}:${randomUUID()}`,
     createRun: async (tx) => {
       result = await takeover.release(actor, conversationId, summary, tx);
       return true;

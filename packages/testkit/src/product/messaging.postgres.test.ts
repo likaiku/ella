@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,10 +9,13 @@ import {
   ScriptedAgentRuntime,
   SendBlueEmulator,
 } from "@ella/adapters";
+import type { ChannelRoutingPolicy, ChannelRoutingRule } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import {
+  createRepos,
   createThreadEvents,
   createThreadMessage,
+  externalMessagingRunFromOwner,
   formatMessagingLinkCode,
   issueMessagingLinkCode,
 } from "@ella/db";
@@ -212,6 +215,274 @@ describeMessaging("messaging surface journeys", () => {
       }),
     );
     expect(emulator.sent.some((send) => send.kind === "dm" && send.to === address)).toBe(true);
+  });
+
+  it("routes a verified DM to a specialist and lets an operator answer on the original line", async () => {
+    const address = uniqueNumber();
+    const specialistAddress = uniqueNumber();
+    const origin = process.env.WEB_ORIGIN!;
+    const email = `routing-caller-${stamp}@example.test`;
+    const signedUp = await app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({
+        email,
+        password: "dm-routing-test-password",
+        name: "Support operator",
+      }),
+    });
+    expect(signedUp.status).toBe(200);
+    const cookie = sessionCookieHeader(signedUp);
+    async function rpc<T = unknown>(procedure: string, input = {}): Promise<T> {
+      const response = await app.request(`/rpc/${procedure}`, {
+        method: "POST",
+        headers: { origin, cookie, "content-type": "application/json" },
+        body: JSON.stringify({ json: input }),
+      });
+      expect(response.status, procedure).toBe(200);
+      return ((await response.json()) as { json: T }).json;
+    }
+    const { userId, spaceId } = await rpc<{ userId: string; spaceId: string }>("me");
+    const actor = { userId, spaceId, email, isDeploymentOwner: false };
+    const bot = (name: string) =>
+      createRepos(prisma).createBot(actor, {
+        name,
+        description: "",
+        instructions: "",
+        notifyOnFinish: false,
+      });
+    const [generalist, specialist, replacement] = await Promise.all([
+      bot("Support"),
+      bot("Billing specialist"),
+      bot("New support agent"),
+    ]);
+    const bind = (address: string, botId: string) =>
+      prisma.messagingIdentity.create({
+        data: {
+          provider: "sendblue",
+          address,
+          dmThreadId: dmThreadId(address),
+          userId,
+          spaceId,
+          botId,
+        },
+      });
+    const [original] = await Promise.all([
+      bind(address, generalist.id),
+      bind(specialistAddress, specialist.id),
+    ]);
+    const save = (rules: ChannelRoutingRule[], policyId?: string) =>
+      rpc<ChannelRoutingPolicy>("messaging/routing/save", {
+        policyId,
+        rules,
+        priority: 0,
+        enabled: true,
+      });
+    const policy = await save([
+      { kind: "keyword", keywords: ["invoice"], botId: specialist.id, enabled: true },
+    ]);
+    const handle = `route-dm-invoice-${stamp}`;
+    const text = "Can you help me with this invoice?";
+    async function inbound(content: string, handle: string) {
+      const received = await app.request(
+        emulator.buildInboundRequest({ fromNumber: address, content, handle }),
+      );
+      expect(received.status).toBe(200);
+    }
+    await inbound(text, handle);
+    const run = await waitForDatabase(() =>
+      prisma.run.findFirst({
+        where: { spaceId, sourceMessage: { clientNonce: `messaging:sendblue:${handle}` } },
+        include: { externalMessage: { include: { externalConversation: true } } },
+      }),
+    );
+    expect(run).toMatchObject({ botId: specialist.id, spaceId, userId });
+    expect(run.externalMessage).toMatchObject({
+      routingPolicyId: policy.id,
+      routingPolicyVersion: 1,
+      externalConversation: { botId: original.botId, directIdentityId: original.id },
+    });
+    const conversationId = run.externalMessage!.externalConversationId;
+    expect(
+      await externalMessagingRunFromOwner(prisma, {
+        externalConversationId: conversationId,
+        sourceMessageId: run.sourceMessageId,
+        sourceClientNonce: `messaging:sendblue:${handle}`,
+        userId,
+      }),
+    ).toBe(true);
+    const outbound = await waitForDatabase(async () => {
+      const replies = await prisma.message.findMany({
+        where: { runId: run.id, role: "bot" },
+        select: { id: true },
+      });
+      return prisma.messagingOutbound.findFirst({
+        where: {
+          sourceMessageId: { in: replies.map(({ id }) => id) },
+          status: "sent",
+          providerHandle: { not: null },
+        },
+      });
+    });
+    expect(outbound).toMatchObject({ kind: "dm", identityId: original.id });
+    const tracked = (providerEventId: string) =>
+      waitForDatabase(() =>
+        prisma.externalMessage.findUnique({
+          where: {
+            externalConversationId_providerEventId: {
+              externalConversationId: conversationId,
+              providerEventId,
+            },
+          },
+        }),
+      );
+    const unmatched = `route-dm-missing-${stamp}`;
+    await inbound("Where should I go for help?", unmatched);
+    const failure = await tracked(unmatched);
+    expect(failure).toMatchObject({
+      status: "routing_failed",
+      runId: null,
+      engagementReason: "routing_unmatched",
+    });
+    expect(await rpc("messaging/routing/failures")).toMatchObject({
+      items: [
+        expect.objectContaining({ id: failure.id, conversationId, reason: "routing_unmatched" }),
+      ],
+    });
+
+    const queuedText = "An automatic answer that has not been sent.";
+    const queued = async (body: string) => {
+      const key = { idempotencyKey: `dm-route-pending:${randomUUID()}` };
+      const lane = { identityId: original.id };
+      await prisma.$transaction((tx) =>
+        delivery.recordIn(tx, lane, [
+          {
+            ...key,
+            ...lane,
+            kind: "dm",
+            directConversationId: conversationId,
+            body,
+          },
+        ]),
+      );
+      return () => prisma.messagingOutbound.findUniqueOrThrow({ where: key });
+    };
+    const waiting = await queued(queuedText);
+    expect(await rpc("messaging/conversations/takeover", { conversationId })).toMatchObject({
+      status: "human_active",
+    });
+    expect(await waiting()).toMatchObject({ status: "cancelled", body: "" });
+    expect(await rpc("messaging/conversations/list", { conversationId })).toMatchObject({
+      conversations: [
+        expect.objectContaining({
+          canReply: true,
+          replyToMessageId: failure.id,
+          lastMessagePreview: "Where should I go for help?",
+        }),
+      ],
+    });
+    const held = `route-dm-held-${stamp}`;
+    await inbound(text, held);
+    expect(await tracked(held)).toMatchObject({
+      status: "ignored",
+      runId: null,
+      engagementReason: "human_takeover",
+    });
+    const reply = "I can review the invoice with you.";
+    await rpc("messaging/conversations/reply", {
+      conversationId,
+      replyToMessageId: failure.id,
+      content: reply,
+      clientNonce: randomUUID(),
+    });
+    expect(emulator.sent).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "dm", to: address, body: reply })]),
+    );
+    expect(
+      await rpc("messaging/conversations/release", {
+        conversationId,
+        summary: "Continue the invoice review.",
+      }),
+    ).toMatchObject({ status: "bot_active" });
+    const releaseRun = await waitForDatabase(() =>
+      prisma.run.findFirst({
+        where: {
+          threadId: run.threadId,
+          sourceMessage: { clientNonce: { startsWith: `takeover-release:${conversationId}:` } },
+          status: "completed",
+        },
+      }),
+    );
+    await vi.waitFor(
+      async () => {
+        const replies = await prisma.message.findMany({
+          where: { runId: releaseRun.id, role: "bot" },
+          select: { id: true },
+        });
+        expect(
+          await prisma.messagingOutbound.findFirst({
+            where: {
+              identityId: original.id,
+              sourceMessageId: { in: replies.map(({ id }) => id) },
+              providerHandle: { not: null },
+            },
+          }),
+        ).not.toBeNull();
+      },
+      { timeout: 5_000 },
+    );
+
+    const fixed = "Support has received your note.";
+    const second = await save(
+      [{ kind: "fallback", action: "message", message: fixed, enabled: true }],
+      policy.id,
+    );
+    expect(second.version).toBe(2);
+    await inbound(text, handle);
+    const fixedHandle = `route-dm-fixed-${stamp}`;
+    await inbound("Please check this", fixedHandle);
+    expect(await tracked(fixedHandle)).toMatchObject({
+      status: "delivered",
+      runId: null,
+      routingPolicyVersion: 2,
+    });
+    await vi.waitFor(
+      () =>
+        expect(emulator.sent).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ kind: "dm", to: address, body: fixed }),
+          ]),
+        ),
+      { timeout: 5_000 },
+    );
+    expect(await tracked(handle)).toMatchObject({ routingPolicyVersion: 1, runId: run.id });
+    await save([{ kind: "fallback", action: "handoff", enabled: true }], policy.id);
+    const handoff = `route-dm-handoff-${stamp}`;
+    await inbound("A person can help with this?", handoff);
+    expect(await tracked(handoff)).toMatchObject({
+      status: "ignored",
+      runId: null,
+      engagementReason: "routing_handoff",
+      routingPolicyVersion: 3,
+    });
+    expect(await rpc("messaging/conversations/list", { conversationId })).toMatchObject({
+      conversations: [expect.objectContaining({ takeoverStatus: "waiting_human" })],
+    });
+
+    const oldContact = "An answer held before the line was relinked.";
+    const relinked = await queued(oldContact);
+    await prisma.messagingIdentity.update({
+      where: { id: original.id },
+      data: { botId: replacement.id },
+    });
+    await delivery.send([{ identityId: original.id }]);
+    expect(await relinked()).toMatchObject({ status: "cancelled", body: "" });
+    const sentBodies = emulator.sent.map((item) => item.body);
+    expect(sentBodies).not.toContain(queuedText);
+    expect(sentBodies).not.toContain(oldContact);
+    expect(emulator.sent.some((item) => item.kind === "dm" && item.to === specialistAddress)).toBe(
+      false,
+    );
   });
 
   it("replays the same handle without a duplicate message or send", async () => {

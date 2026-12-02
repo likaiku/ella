@@ -14,6 +14,7 @@ import {
   RetryJobLaterError,
 } from "@ella/adapter-kit";
 import type { MessageBlock } from "@ella/contracts";
+import { TAKEOVER_RELEASE_NONCE_PREFIX } from "@ella/contracts";
 import {
   botMessageHopExhausted,
   botMessageMaxHops,
@@ -24,15 +25,24 @@ import {
   takeoverPausesAgent,
   teamChatResponseText,
 } from "@ella/core";
-import type { DatabaseOutage, Prisma, PrismaClient, ThreadEvents } from "@ella/db";
+import type {
+  DatabaseOutage,
+  DirectChatOrigin,
+  Prisma,
+  PrismaClient,
+  ThreadEvents,
+} from "@ella/db";
 import {
   accountDeactivated,
   appendEventInTransaction,
   CrossSpaceCommunicationBlockedError,
   createThreadMessageInTransaction,
   crossSpaceCommunicationAllowed,
+  currentDirectChatRoute,
+  DIRECT_CHAT_ORIGIN,
   databaseCapacityBackoffMs,
   databaseOutage,
+  findDirectChatIdentity,
   isDatabaseUnavailable,
   JsonColumnMismatchError,
   lockConversation,
@@ -41,6 +51,7 @@ import {
   readMessageBlocks,
   reportJsonColumnOnce,
   runAsSystem,
+  runAsSystemInTransaction,
   SpaceDeletionInProgressError,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -143,6 +154,7 @@ type LaneRow = {
   status: string;
   providerHandle: string | null;
   sourceMessageId: string | null;
+  directConversationId: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -157,6 +169,7 @@ const LANE_ROW = {
   status: true,
   providerHandle: true,
   sourceMessageId: true,
+  directConversationId: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -184,6 +197,7 @@ type IdentityRow = {
 type SettledSendOutcome =
   | { kind: "sent"; handle: string }
   | { kind: "failed" }
+  | { kind: "cancelled" }
   | { kind: "unknown" };
 
 /** What became of one claimed row's send. */
@@ -206,6 +220,26 @@ export class MessagingDelivery {
 
   constructor(private readonly deps: MessagingDeliveryDeps) {
     this.outage = deps.outage ?? databaseOutage;
+  }
+
+  async cancelQueuedDirectReplies(tx: Prisma.TransactionClient, conversation: DirectChatOrigin) {
+    await runAsSystemInTransaction(
+      tx,
+      "cancel automation for the locked direct conversation",
+      async () => {
+        const rows = await tx.messagingOutbound.updateManyAndReturn({
+          where: {
+            identityId: conversation.directIdentityId,
+            directConversationId: conversation.id,
+            status: { in: WAITING },
+            NOT: { idempotencyKey: { startsWith: "operator-reply:" } },
+          },
+          data: { status: "cancelled", body: "" },
+          select: { id: true },
+        });
+        for (const { id } of rows) await this.deps.jobs.cancelIn(tx, messagingSendJobKey(id));
+      },
+    );
   }
 
   /**
@@ -314,7 +348,7 @@ export class MessagingDelivery {
         include: {
           sourceMessage: true,
           bot: { select: { name: true } },
-          thread: { select: { externalConversation: { select: { botId: true } } } },
+          thread: { select: { externalConversation: { select: DIRECT_CHAT_ORIGIN } } },
           externalMessage: { include: { externalConversation: true } },
         },
       });
@@ -338,11 +372,13 @@ export class MessagingDelivery {
                 where: { runId: origin.id },
                 select: {
                   replyThreadId: true,
-                  externalConversation: { select: { conversationId: true } },
+                  externalConversation: { select: { conversationId: true, ...DIRECT_CHAT_ORIGIN } },
                 },
               });
               if (external) {
-                const lane = await this.recordDelegatedReply(run, external);
+                const lane = external.externalConversation.directIdentityId
+                  ? await this.recordDirectRun(run, false, false, external.externalConversation)
+                  : await this.recordDelegatedReply(run, external);
                 if (lane) lanes.push(lane);
               }
             }
@@ -378,12 +414,36 @@ export class MessagingDelivery {
           }
         }
       } else if (run.externalMessage) {
-        // Team chat answers once, when the run ends; nothing of it goes to a linked 1:1 chat.
-        if (!options.progress && terminal) {
+        const conversation = run.externalMessage.externalConversation;
+        if (conversation.directIdentityId) {
+          const lane = await this.recordDirectRun(
+            run,
+            options.progress ?? false,
+            false,
+            conversation,
+          );
+          if (lane) lanes.push(lane);
+          if (terminal) {
+            await this.deps.prisma.externalMessage.updateMany({
+              where: { id: run.externalMessage.id, status: "running" },
+              data: { status: run.status === "completed" ? "delivered" : "ignored" },
+            });
+          }
+        } else if (!options.progress && terminal) {
           const lane = await this.recordTeamChatReply({
             ...run,
             externalMessage: run.externalMessage,
           });
+          if (lane) lanes.push(lane);
+        }
+      } else if (run.trigger === "messaging" && run.thread.externalConversation?.directIdentityId) {
+        const origin = run.thread.externalConversation;
+        if (
+          run.sourceMessage?.clientNonce?.startsWith(
+            `${TAKEOVER_RELEASE_NONCE_PREFIX}${origin.id}:`,
+          )
+        ) {
+          const lane = await this.recordDirectRun(run, options.progress ?? false, false, origin);
           if (lane) lanes.push(lane);
         }
       } else if (run.trigger === "messaging") {
@@ -415,10 +475,13 @@ export class MessagingDelivery {
           run.status === "failed" ||
           (await loadBotMessageContext(this.deps.prisma, run.sourceMessageId))?.repliesToRequest ===
             true;
-        const direct = await this.recordDirectRun(run, false, !news);
+        const direct = run.thread.externalConversation?.directIdentityId
+          ? undefined
+          : await this.recordDirectRun(run, false, !news);
         if (direct) lanes.push(direct);
         if (
           (run.status === "completed" || run.status === "failed") &&
+          !run.thread.externalConversation?.directIdentityId &&
           run.thread.externalConversation?.botId === run.botId
         ) {
           const delegated = await this.recordDelegatedReply(run);
@@ -701,7 +764,11 @@ export class MessagingDelivery {
         data:
           outcome.kind === "sent"
             ? { status: "sent", providerHandle: outcome.handle ?? "", claimedAt: null }
-            : { status: outcome.kind, claimedAt: null },
+            : {
+                status: outcome.kind,
+                claimedAt: null,
+                ...(outcome.kind === "cancelled" ? { body: "" } : {}),
+              },
       });
       if (settled.count !== 1) return false;
       await this.deps.jobs.cancelIn(tx, messagingSendJobKey(row.id));
@@ -718,6 +785,7 @@ export class MessagingDelivery {
               threadId: row.threadId,
               body: `Could not send "${attachmentName}".`,
               sourceMessageId: row.sourceMessageId,
+              directConversationId: row.directConversationId,
               createdAt: row.createdAt,
             },
           ],
@@ -797,7 +865,24 @@ export class MessagingDelivery {
         !identity ||
         (identity.userId !== null && (await accountDeactivated(this.deps.prisma, identity.userId)))
       )
-        return { kind: "failed" };
+        return { kind: row.directConversationId ? "cancelled" : "failed" };
+      if (row.directConversationId) {
+        const conversation = await this.deps.prisma.externalConversation.findFirst({
+          where: {
+            id: row.directConversationId,
+            directIdentityId: identity.id,
+            spaceId: identity.spaceId,
+          },
+        });
+        if (
+          !conversation ||
+          conversation.takeoverStatus === "closed" ||
+          (takeoverPausesAgent(conversation) &&
+            !row.idempotencyKey.startsWith("operator-reply:")) ||
+          !(await currentDirectChatRoute(this.deps.prisma, conversation))
+        )
+          return { kind: "cancelled" };
+      }
       // Sendblue's consecutive-outbound vendor cap; other providers have no equivalent
       // limit, so do not hold Slack/WhatsApp/Telegram DMs.
       if (
@@ -974,13 +1059,21 @@ export class MessagingDelivery {
     run: { id: string; botId: string; userId: string; status: string },
     progress: boolean,
     onlyAsks = false,
+    origin?: DirectChatOrigin,
   ): Promise<OutboundLane | undefined> {
-    const identity = await this.deps.prisma.messagingIdentity.findUnique({
-      where: { botId: run.botId },
-    });
+    const identity = origin
+      ? await findDirectChatIdentity(this.deps.prisma, origin)
+      : await this.deps.prisma.messagingIdentity.findUnique({ where: { botId: run.botId } });
     // The linked DM is one person's chat. In a shared Space another member's run on this bot, such
     // as a reply to their message_bot, stays in the app instead of reaching that person's chat app.
-    if (!identity || identity.userId !== run.userId) return undefined;
+    if (
+      !identity ||
+      (origin
+        ? origin.userId !== run.userId ||
+          (identity.userId !== null && identity.userId !== run.userId)
+        : identity.userId !== run.userId)
+    )
+      return undefined;
     const messages = await this.deps.prisma.message.findMany({
       where: { runId: run.id, role: "bot" },
       orderBy: { seq: "asc" },
@@ -1002,6 +1095,7 @@ export class MessagingDelivery {
           idempotencyKey: index === 0 ? `msg:${message.id}` : `msg:${message.id}:${index + 1}`,
           kind: "dm",
           identityId: identity.id,
+          ...(origin ? { directConversationId: origin.id } : {}),
           body: part,
           sourceMessageId: message.id,
         })),
@@ -1010,6 +1104,7 @@ export class MessagingDelivery {
             idempotencyKey: `msg:${message.id}:file:${artifactId}`,
             kind: "dm",
             identityId: identity.id,
+            ...(origin ? { directConversationId: origin.id } : {}),
             body: "",
             sourceMessageId: message.id,
           }),
@@ -1026,8 +1121,7 @@ export class MessagingDelivery {
     const replies = held === -1 ? rowsByMessage : rowsByMessage.slice(0, held);
     if (!replies.some(sends)) return undefined;
     const lane = { identityId: identity.id };
-    await this.recordReplies(lane, replies);
-    return lane;
+    return (await this.recordReplies(lane, replies, origin)) ? lane : undefined;
   }
 
   /**
@@ -1035,8 +1129,16 @@ export class MessagingDelivery {
    * whose first part is recorded has them all and gets no more: a release that splits replies at
    * other points would otherwise queue parts that repeat text already sent.
    */
-  private async recordReplies(lane: OutboundLane, replies: ReplyRows[]): Promise<void> {
-    await this.deps.prisma.$transaction(async (tx) => {
+  private async recordReplies(
+    lane: OutboundLane,
+    replies: ReplyRows[],
+    origin?: DirectChatOrigin,
+  ): Promise<boolean> {
+    return this.deps.prisma.$transaction(async (tx) => {
+      if (origin) {
+        const current = await lockConversation(tx, origin.id, origin.spaceId);
+        if (takeoverPausesAgent(current) || current.takeoverStatus === "closed") return false;
+      }
       await lockLane(tx, lane);
       const recorded = await tx.messagingOutbound.findMany({
         where: {
@@ -1053,6 +1155,7 @@ export class MessagingDelivery {
           ...files,
         ]),
       );
+      return true;
     });
   }
 

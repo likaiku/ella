@@ -32,6 +32,7 @@ function conversation(overrides: Partial<TakeoverConversation> = {}): TakeoverCo
     provider: "team_chat",
     workspaceId: "site-1",
     externalKey: "widget-visitor:handle",
+    directIdentityId: null,
     conversationId: "channel-conversation-1",
     takeoverStatus: "bot_active",
     takeoverUserId: null,

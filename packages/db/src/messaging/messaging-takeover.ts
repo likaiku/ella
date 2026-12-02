@@ -28,6 +28,13 @@ import {
 import { loadSpaceContentKeys } from "../encryption/content-encryption.js";
 import { appendEventInTransaction } from "../threads/events.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "../threads/messages.js";
+import type { TeamChatResumeRoutes } from "./messaging-conversation-channel.js";
+import {
+  agentCanUseChannel,
+  conversationReplyConnection,
+  currentDirectChatRoute,
+  currentTeamChatRoute,
+} from "./messaging-conversation-channel.js";
 
 /** How long a takeover lasts before the conversation falls back to waiting for a person. */
 export const CONVERSATION_TAKEOVER_TTL_MS = 30 * 60 * 1000;
@@ -47,17 +54,13 @@ export interface TakeoverConversation {
   provider: string;
   workspaceId: string;
   externalKey: string;
+  directIdentityId: string | null;
   conversationId: string;
   takeoverStatus: string;
   takeoverUserId: string | null;
   takeoverStartedAt: Date | null;
   takeoverExpiresAt: Date | null;
 }
-
-type TeamChatConversation = Pick<
-  TakeoverConversation,
-  "spaceId" | "userId" | "botId" | "conversationId" | "workspaceId"
->;
 
 type Audit = (tx: Prisma.TransactionClient, input: AuditEventInput) => Promise<void>;
 
@@ -79,7 +82,7 @@ const TAKEOVER_FROM = new Set(["bot_active", "waiting_human", "bot_resuming"]);
 
 const LOCKED_COLUMNS = `
   "id", "spaceId", "botId", "userId", "provider", "workspaceId", "externalKey", "conversationId",
-  "takeoverStatus", "takeoverUserId", "takeoverStartedAt", "takeoverExpiresAt"
+  "takeoverStatus", "takeoverUserId", "takeoverStartedAt", "takeoverExpiresAt", "directIdentityId"
 `;
 
 /** The Space's own authorization policy, the default permission check. */
@@ -245,17 +248,13 @@ export interface ConversationTakeoverOptions {
       provider: string;
       channel: string;
       replyThreadId: string | null;
+      identityId?: string;
+      conversationId: string;
       messageId: string;
       content: string;
     },
   ) => Promise<() => Promise<void>>;
   now?: () => Date;
-}
-
-export interface TeamChatResumeRoutes {
-  installedProvider?: string;
-  staticBotId?: string;
-  staticProviders: readonly string[];
 }
 
 export interface ConversationTakeoverService {
@@ -446,7 +445,7 @@ export function createConversationTakeover(
       const channel =
         team && teamRoutes
           ? await runAsSystem("list people for the authorized team-chat channel", () =>
-              teamReplyConnection(prisma, current, teamRoutes),
+              conversationReplyConnection(prisma, current, teamRoutes),
             )
           : null;
       if (team && !channel) return { expectedTakeoverUserId, recipients: [] };
@@ -500,7 +499,7 @@ export function createConversationTakeover(
           const channel =
             team && teamRoutes
               ? await runAsSystemInTransaction(tx, "check the authorized transfer channel", () =>
-                  teamReplyConnection(tx, current, teamRoutes),
+                  conversationReplyConnection(tx, current, teamRoutes),
                 )
               : null;
           if (team && !channel) {
@@ -596,6 +595,8 @@ export function createConversationTakeover(
           team && reply.eventSeq !== null
             ? await options.prepareTeamReply?.(tx, {
                 provider: team.provider,
+                identityId: team.identityId,
+                conversationId: current.id,
                 ...(await teamReplyTarget(tx, current, input.replyToMessageId)),
                 messageId: reply.messageId,
                 content: input.content,
@@ -742,82 +743,12 @@ async function teamChatCanResume(
     tx,
     "recheck execution access for the authorized team chat",
     async () => {
-      const route = await currentTeamChatRoute(tx, conversation, routes);
+      const route = conversation.directIdentityId
+        ? await currentDirectChatRoute(tx, conversation, routes.directProviders)
+        : await currentTeamChatRoute(tx, conversation, routes);
       return route !== null && agentCanUseChannel(tx, conversation, route.organizationId, route);
     },
   );
-}
-
-/** Recheck a stored conversation's active binding. Operator actions also restrict it to their configured routes. */
-export async function currentTeamChatRoute(
-  tx: Prisma.TransactionClient,
-  conversation: TeamChatConversation,
-  routes?: TeamChatResumeRoutes,
-): Promise<{
-  provider: string;
-  organizationId: string;
-  botOwner: string;
-  connection: { id: string; ownerUserId?: string };
-} | null> {
-  const route = messagingThreadRoute(conversation.conversationId);
-  if (!route?.address) return null;
-  const scope = { spaceId: conversation.spaceId, userId: conversation.userId };
-  const bot = await tx.bot.findFirst({
-    where: { ...scope, id: conversation.botId, archivedAt: null },
-    select: { userId: true, space: { select: { organizationId: true } } },
-  });
-  if (!bot) return null;
-  const channel = {
-    provider: route.provider,
-    organizationId: bot.space.organizationId,
-    botOwner: bot.userId,
-  };
-  if (!route.installationId) {
-    return !routes ||
-      (routes.staticBotId === conversation.botId && routes.staticProviders.includes(route.provider))
-      ? { ...channel, connection: { id: route.provider } }
-      : null;
-  }
-  if (routes && route.provider !== routes.installedProvider) return null;
-  const installation = await tx.messagingInstallation.findFirst({
-    where: {
-      ...scope,
-      id: route.installationId,
-      provider: route.provider,
-      workspaceId: conversation.workspaceId,
-      botId: conversation.botId,
-      status: "active",
-      OR: [{ connectionRef: { not: null } }, { ciphertext: { not: null } }],
-    },
-    select: { id: true, userId: true },
-  });
-  return installation
-    ? { ...channel, connection: { id: installation.id, ownerUserId: installation.userId } }
-    : null;
-}
-
-/** Call only for conversations already scoped to the operator's Space. */
-export async function teamReplyConnection(
-  db: Prisma.TransactionClient,
-  conversation: TeamChatConversation,
-  routes: TeamChatResumeRoutes,
-) {
-  const route = await currentTeamChatRoute(db, conversation, routes);
-  if (!route) return null;
-  const member = await db.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: conversation.spaceId, userId: route.botOwner } },
-    select: { id: true },
-  });
-  if (!member) return null;
-  return {
-    provider: route.provider,
-    resource: {
-      type: "connection",
-      organizationId: route.organizationId,
-      spaceId: conversation.spaceId,
-      ...route.connection,
-    },
-  };
 }
 
 async function authorizeTeamReply(
@@ -829,7 +760,7 @@ async function authorizeTeamReply(
   const route = await runAsSystemInTransaction(
     tx,
     "check the authorized team-chat connection",
-    () => teamReplyConnection(tx, conversation, routes),
+    () => conversationReplyConnection(tx, conversation, routes),
   );
   if (!route) return null;
   const subject = await resolveAuthorizationContext(tx, {
@@ -894,32 +825,6 @@ function teamChannelAddress(conversation: TakeoverConversation): string {
   return route.address.startsWith(`${key}:`)
     ? `${conversationId.slice(0, -route.address.length)}${key}`
     : conversationId;
-}
-
-/** The operator may hand off, but the connection's execution identity must still be allowed to run. */
-export async function agentCanUseChannel(
-  tx: Prisma.TransactionClient,
-  conversation: Pick<TakeoverConversation, "userId" | "spaceId" | "botId">,
-  organizationId: string,
-  resource: { botOwner: string; connection: { id: string; ownerUserId?: string } },
-): Promise<boolean> {
-  const subject = await resolveAuthorizationContext(tx, {
-    userId: conversation.userId,
-    workspaceId: conversation.spaceId,
-    organizationId,
-  });
-  if (!subject) return false;
-  const scope = { organizationId, spaceId: conversation.spaceId };
-  return (
-    evaluateAuthorization(subject, {
-      action: "bot:run",
-      resource: { ...scope, type: "bot", id: conversation.botId, ownerUserId: resource.botOwner },
-    }).allowed &&
-    evaluateAuthorization(subject, {
-      action: "connection:use",
-      resource: { ...scope, type: "connection", ...resource.connection },
-    }).allowed
-  );
 }
 
 async function widgetOperatorCanReply(

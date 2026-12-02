@@ -10,8 +10,9 @@ import {
   messagingInboundSettleQueue,
   teamChatEngageJobKey,
 } from "@ella/adapter-kit";
-import type { MessagingDelivery, OutboundLane } from "@ella/adapters";
+import type { DirectMessageIdentity, MessagingDelivery, OutboundLane } from "@ella/adapters";
 import {
+  directConversationKey,
   filesNotReceivedReply,
   inboundArrivalTime,
   inboundTextWithUnavailableMedia,
@@ -21,6 +22,7 @@ import {
   messagingWakeIdempotencyKey,
   ownerStopKey,
   sealSettleText,
+  sendDirectMessage,
   stoppedSince,
   wakeRun,
 } from "@ella/adapters";
@@ -48,6 +50,7 @@ import {
   accountDeactivated,
   createThreadMessage,
   crossSpaceCommunicationAllowed,
+  lockConversation,
   messagingIdentityUsesOrganizationTools,
   normalizeMessagingLinkCode,
   redeemMessagingLinkCode,
@@ -85,7 +88,7 @@ import type { MessagingReceipts } from "./messaging-receipts.js";
 
 export interface MessagingInboundDeps {
   prisma: PrismaClient;
-  events: Pick<ThreadEvents, "sendUserMessage" | "notify">;
+  events: Pick<ThreadEvents, "sendUserMessage" | "notify" | "publishSpaceChange">;
   /**
    * The job queue, also asked whether a sender's backup jobs are still settling earlier messages,
    * and told when one settles so the jobs waiting for it are due.
@@ -456,6 +459,14 @@ async function prepareDirectEvent(
   }
 
   const deadline = arrival.receivedAt + DIRECT_MESSAGE_SETTLE_BUDGET_MS;
+  const directIdentity = existing
+    ? {
+        id: existing.id,
+        provider: existing.provider,
+        installationId: existing.installationId ?? null,
+        dmThreadId: event.threadId,
+      }
+    : null;
   // Earlier messages of theirs may still be with their backup jobs, after a failure here, a
   // restart, or on another instance: this one follows them there rather than overtaking them.
   const ownJob =
@@ -466,7 +477,11 @@ async function prepareDirectEvent(
     return {
       inline: true,
       run: async () => {
-        await deliverDirectMessage(deps, ids, event, text, NO_MEDIA, false);
+        await deliverDirectMessage(deps, ids, event, text, NO_MEDIA, {
+          identity: directIdentity,
+          receivedAt: new Date(arrival.receivedAt),
+          quiet: false,
+        });
         // A redelivery of a message that once went to its backup job: that job has nothing left
         // to do, and must not hold the sender's next messages back. The message is posted
         // already, so a failure here must not fail its webhook; the job then runs as recorded.
@@ -546,7 +561,7 @@ async function prepareDirectEvent(
           : intake.handedOff.has(arrival.sender)
             ? // A shutdown meanwhile hands it off itself.
               media.then(() => (intake.closing ? undefined : handOffToJob(deps, intake, arrival)))
-            : settleDirectMessage(deps, intake, ids, event, arrival, text, media)
+            : settleDirectMessage(deps, intake, ids, event, arrival, text, media, directIdentity)
         ).finally(() => intake.settling.delete(message)),
     };
   } catch (error) {
@@ -569,6 +584,7 @@ async function settleDirectMessage(
   arrival: Arrival,
   text: string,
   media: Promise<MediaOutcome>,
+  identity: DirectMessageIdentity | null,
 ): Promise<void> {
   try {
     const outcome = await media;
@@ -582,7 +598,11 @@ async function settleDirectMessage(
     // From here the message is this path's: a shutdown must not also make its job due, which
     // could post it a second time beside a message routine's run.
     arrival.delivering = true;
-    const unavailable = await deliverDirectMessage(deps, ids, event, text, outcome.stored, quiet);
+    const unavailable = await deliverDirectMessage(deps, ids, event, text, outcome.stored, {
+      identity,
+      receivedAt: new Date(arrival.receivedAt),
+      quiet,
+    });
     const lane = await writeJob(arrival, async (job) => {
       const lane = { identityId: job.payload.identityId };
       await deps.prisma.$transaction(async (tx) => {
@@ -817,14 +837,13 @@ async function deliverDirectMessage(
   event: MessagingInboundMessage,
   text: string,
   stored: StoredMedia,
-  /** An owner's "stop" came after it: it joins the chat but starts nothing. */
-  quiet: boolean,
+  routing: { identity: DirectMessageIdentity | null; receivedAt: Date; quiet: boolean },
 ): Promise<string[]> {
   // Message-trigger routines own the delivery when configured. Do not also
   // start a normal messaging continue for the same inbound handle. Only a
   // verified member's routines may ride on the identity.
   if (
-    !quiet &&
+    !routing.quiet &&
     messagingIdentityUsesOrganizationTools(ids) &&
     (await wakeMessageRoutines(deps, ids, event, {
       artifacts: stored.artifacts,
@@ -835,20 +854,24 @@ async function deliverDirectMessage(
   const actor = await messagingRunActor(deps, ids);
   if (!actor) return stored.unavailable;
   const body = [text, ...stored.unavailable].filter(Boolean).join("\n");
-  const sent = await deps.events.sendUserMessage({
-    spaceId: ids.spaceId,
-    threadId: ids.threadId,
-    botId: ids.botId,
-    userId: actor.userId,
-    ...(actor.authorUserId ? { authorUserId: actor.authorUserId } : {}),
-    blocks: [
-      ...(body ? [{ kind: "text" as const, text: body }] : []),
-      ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
-    ],
-    prompt: promptTextForAttachments(body, stored.artifacts),
-    trigger: "messaging",
-    clientNonce: messagingMessageClientNonce(event.provider, event.handle),
-    ...(quiet ? { createRun: false } : {}),
+  const sent = await sendDirectMessage(deps, {
+    ...routing,
+    handle: event.handle,
+    text,
+    message: {
+      spaceId: ids.spaceId,
+      threadId: ids.threadId,
+      botId: ids.botId,
+      userId: actor.userId,
+      ...(actor.authorUserId ? { authorUserId: actor.authorUserId } : {}),
+      blocks: [
+        ...(body ? [{ kind: "text" as const, text: body }] : []),
+        ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
+      ],
+      prompt: promptTextForAttachments(body, stored.artifacts),
+      trigger: "messaging",
+      clientNonce: messagingMessageClientNonce(event.provider, event.handle),
+    },
   });
   if (sent.runId) {
     const runId = sent.runId;
@@ -1181,7 +1204,7 @@ async function tryRedeemLinkCode(
  */
 async function stopOwnerWork(
   deps: MessagingInboundDeps,
-  identity: IdentityRow,
+  identity: IdentityRow & Pick<DirectMessageIdentity, "installationId">,
   event: MessagingInboundMessage,
 ): Promise<void> {
   // A guest or anonymous identity cannot own this line's stops.
@@ -1194,22 +1217,38 @@ async function stopOwnerWork(
   });
   const key = ownerStopKey(identity.id, event.handle);
   const target = { kind: "bot", botId: identity.botId, threadId: thread.id } as const;
-  const stop = await deps.prisma.$transaction(async (tx) => {
+  const direct = await deps.prisma.externalConversation.findUnique({
+    where: {
+      provider_workspaceId_externalKey: directConversationKey(identity, {
+        ...actor,
+        botId: identity.botId,
+      }),
+    },
+    select: { id: true, thread: { select: { id: true } } },
+  });
+  const stopped = await deps.prisma.$transaction(async (tx) => {
+    if (direct?.thread) await lockConversation(tx, direct.id, identity.spaceId);
     const receipt = await deps.delivery.recordIn(tx, { identityId: identity.id }, [
       { idempotencyKey: key, kind: "dm", identityId: identity.id, body: "Nothing is running." },
     ]);
-    if (receipt.length === 0) return null;
+    if (receipt.length === 0) return [];
     const stop = await cancelThreadRuns(actor, target, { botId: identity.botId })(tx);
-    if (stop.runIds.length) {
+    const routed = direct?.thread
+      ? await cancelThreadRuns(actor, { kind: "external", threadId: direct.thread.id })(tx)
+      : null;
+    const stopped = routed ? [stop, routed] : [stop];
+    if (stopped.some(({ runIds }) => runIds.length)) {
       await tx.messagingOutbound.update({
         where: { idempotencyKey: key },
         data: { body: STOPPED_BY_MESSAGE_NOTE },
       });
     }
-    return stop;
+    return stopped;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   await deps.delivery.send([{ identityId: identity.id }]);
-  if (stop?.runIds.length) await finishThreadStop(deps, actor, stop);
+  for (const stop of stopped) {
+    if (stop.runIds.length) await finishThreadStop(deps, actor, stop);
+  }
 }
 
 /** The newest message this line sent the person, as it stood when their reply arrived. */

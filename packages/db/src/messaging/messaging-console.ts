@@ -7,16 +7,36 @@ import {
   takeoverPausesAgent,
   truncatePlainText,
 } from "@ella/core";
+import { messageReplyPreview } from "@ella/core/message-quote";
 import { resolveAuthorizationContext } from "../authorization/context.js";
 import type { PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
-import type { TeamChatResumeRoutes } from "./messaging-takeover.js";
-import { teamReplyConnection } from "./messaging-takeover.js";
+import { storedMessageBlocks } from "../threads/message-blocks.js";
+import type { TeamChatResumeRoutes } from "./messaging-conversation-channel.js";
+import {
+  conversationReplyConnection,
+  DIRECT_CHAT_ORIGIN,
+} from "./messaging-conversation-channel.js";
 
 const WINDOW_DAYS = 7;
 const RESPONSE_SAMPLE_MESSAGES = 500;
 const CONVERSATION_PAGE_SIZE = 50;
 const REPLY_PREVIEW_CHARS = 240;
+
+async function directReplyPreview(
+  prisma: PrismaClient,
+  conversationId: string,
+  externalMessageId: string,
+) {
+  const message = await prisma.message.findFirst({
+    where: {
+      thread: { externalConversationId: conversationId },
+      externalTranscriptFor: { id: externalMessageId, externalConversationId: conversationId },
+    },
+    select: { id: true, blocks: true },
+  });
+  return message ? messageReplyPreview(storedMessageBlocks(message), "user").text : undefined;
+}
 
 /**
  * The console reads behind the hand-over workbench and the week's message stats. Both require
@@ -67,14 +87,9 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
         take: CONVERSATION_PAGE_SIZE,
         select: {
-          id: true,
-          provider: true,
+          ...DIRECT_CHAT_ORIGIN,
           conversationId: true,
-          workspaceId: true,
-          spaceId: true,
-          userId: true,
           displayName: true,
-          botId: true,
           takeoverStatus: true,
           takeoverUserId: true,
           takeoverExpiresAt: true,
@@ -114,7 +129,7 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
             const team =
               isOperator && !isWidget && teamRoutes
                 ? await runAsSystem("read the authorized team-chat reply connection", () =>
-                    teamReplyConnection(prisma, row, teamRoutes),
+                    conversationReplyConnection(prisma, row, teamRoutes),
                   )
                 : null;
             const canUseTeamConnection =
@@ -132,6 +147,12 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
                   })
                 : latest;
             const canReply = isOperator && (isWidget || Boolean(canUseTeamConnection && inbound));
+            const preview =
+              canReply && inbound
+                ? row.directIdentityId
+                  ? await directReplyPreview(prisma, row.id, inbound.id)
+                  : inbound.content
+                : undefined;
             return {
               id: row.id,
               provider: row.provider,
@@ -153,7 +174,9 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
               canReply,
               ...(canReply && inbound
                 ? {
-                    lastMessagePreview: truncatePlainText(inbound.content, REPLY_PREVIEW_CHARS),
+                    ...(preview !== undefined
+                      ? { lastMessagePreview: truncatePlainText(preview, REPLY_PREVIEW_CHARS) }
+                      : {}),
                     ...(!isWidget ? { replyToMessageId: inbound.id } : {}),
                   }
                 : {}),

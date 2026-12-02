@@ -34,6 +34,8 @@ export const ConversationTakeoverReasonSchema = z.enum([
 ]);
 export type ConversationTakeoverReason = z.infer<typeof ConversationTakeoverReasonSchema>;
 
+export const TAKEOVER_RELEASE_NONCE_PREFIX = "takeover-release:";
+
 export const ConversationTakeoverInputSchema = ConversationRefInputSchema.extend({
   reasonCode: ConversationTakeoverReasonSchema.optional(),
 });

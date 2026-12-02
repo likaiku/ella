@@ -170,6 +170,8 @@ function createDeps(
   const prisma = {
     // The database clock, read for a message's arrival time.
     $queryRaw: vi.fn(async () => [{ now: new Date() }]),
+    externalConversation: { findUnique: vi.fn(async () => null) },
+    channelRoutingPolicy: { findMany: vi.fn(async () => []) },
     messagingIdentity: {
       findUnique: vi.fn(
         async ({

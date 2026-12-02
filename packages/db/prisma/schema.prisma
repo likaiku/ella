@@ -3061,6 +3061,8 @@ model MessagingOutbound {
   /// release's, which may well have gone out, so it is never sent again.
   claimedAt       DateTime?
   sourceMessageId String?
+  /// Original managed DM conversation, kept even if its transcript is pruned.
+  directConversationId String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -3198,6 +3200,8 @@ model ExternalConversation {
   provider                 String
   workspaceId              String
   externalKey              String
+  /// Original private channel binding. Keep the id after unlink so replies can never fall through to another identity.
+  directIdentityId         String?
   conversationId           String
   displayName              String?
   participantNames         String[]          @default([])

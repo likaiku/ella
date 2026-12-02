@@ -287,6 +287,10 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
             installedProvider: messagingInstallations?.provider.provider,
             staticBotId: env.teamChatBotId,
             staticProviders: staticTeamChatProviders,
+            directProviders: messaging
+              .platforms()
+              .filter(({ capabilities }) => capabilities.direct)
+              .map(({ provider }) => provider),
           }
         : undefined,
     messaging: {
