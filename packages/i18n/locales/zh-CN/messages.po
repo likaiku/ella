@@ -13078,3 +13078,804 @@ msgstr "零数据保留"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "ZIP or postal code"
 msgstr "邮政编码"
+
+#. placeholder {0}: status.data.failures
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "{0} (next try {nextAttempt})"
+msgstr "{0}（下次重试：{nextAttempt}）"
+
+#. placeholder {0}: status.data.retentionDays
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "{0} days"
+msgstr "{0} 天"
+
+#. placeholder {0}: plugin.displayName
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "{0} enabled"
+msgstr "{0} 已启用"
+
+#. placeholder {0}: selected.botName
+#. placeholder {1}: selected.spaceName
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "{0} in {1} will stop. This cannot be undone."
+msgstr "「{1}」中的「{0}」将停止运行。此操作无法撤销。"
+
+#. placeholder {0}: number.format(data.metrics.newUsers)
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "{0} new in the last 30 days"
+msgstr "过去 30 天新增 {0} 位"
+
+#. placeholder {0}: number.format(data.metrics.totalDevices)
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "{0} registered"
+msgstr "已登记 {0} 台"
+
+#. placeholder {0}: number.format(data.metrics.runsStarted)
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "{0} started in this period"
+msgstr "此期间启动了 {0} 次"
+
+#. placeholder {0}: selected.name
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "{0} will lose access immediately. This cannot be undone."
+msgstr "「{0}」将立即失去访问权限。此操作无法撤销。"
+
+#. placeholder {0}: selected.email
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "{0} will lose platform access immediately."
+msgstr "「{0}」将立即失去平台访问权限。"
+
+#: apps/web/src/pages/admin/AdminLayout.tsx
+#: apps/web/src/pages/AdminAccessPage.tsx
+msgid "Access policy"
+msgstr "访问策略"
+
+#: apps/web/src/pages/admin/admin-access.tsx
+msgid "Access required"
+msgstr "需要访问权限"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Action"
+msgstr "操作"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Actions"
+msgstr "操作"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Active runs"
+msgstr "运行中"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Active sessions"
+msgstr "活跃会话"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Actor"
+msgstr "操作者"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Add plugin"
+msgstr "添加插件"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+#: apps/web/src/pages/admin/AdminLayout.tsx
+msgid "Administrator"
+msgstr "管理员"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Administrator role"
+msgstr "管理员角色"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+#: apps/web/src/pages/admin/AdminLayout.tsx
+msgid "Administrators"
+msgstr "管理员"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "All devices"
+msgstr "全部设备"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+msgid "All outcomes"
+msgstr "全部结果"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "All runs"
+msgstr "全部运行"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+msgid "All scopes"
+msgstr "全部范围"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "All users"
+msgstr "全部用户"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Allow plugins from GitHub"
+msgstr "允许使用 GitHub 插件"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Approved submissions"
+msgstr "已批准的提交"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Audit forwarding"
+msgstr "审计日志转发"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+#: apps/web/src/pages/admin/AdminLayout.tsx
+msgid "Audit log"
+msgstr "审计日志"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+msgid "Audit outcome"
+msgstr "审计结果"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+msgid "Audit scope"
+msgstr "审计范围"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Authorization"
+msgstr "授权"
+
+#: apps/web/src/pages/admin/admin-access.tsx
+#: apps/web/src/pages/admin/AdminLayout.tsx
+msgid "Back to app"
+msgstr "返回应用"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Cancel run"
+msgstr "取消运行"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Cancel runs"
+msgstr "取消运行"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Cancelling…"
+msgstr "正在取消…"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Choose an email, role, and permissions."
+msgstr "选择电子邮箱、角色和权限。"
+
+#: apps/web/src/pages/PluginSubmissionsPanel.tsx
+msgid "Community submissions appear here for review."
+msgstr "社区提交的插件会在此显示，供你审核。"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Confirm cancellation"
+msgstr "确认取消运行"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Confirm revoke"
+msgstr "确认撤销"
+
+#: apps/web/src/pages/admin/AdminModelsPage.tsx
+msgid "Connections"
+msgstr "连接数"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Could not add plugin"
+msgstr "无法添加插件"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Could not cancel this run."
+msgstr "无法取消此运行。"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Could not grant access."
+msgstr "无法授予访问权限。"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Could not load devices."
+msgstr "无法加载设备。"
+
+#: apps/web/src/pages/admin/AdminOrganizationsPage.tsx
+msgid "Could not load organization details."
+msgstr "无法加载组织详情。"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Could not load the platform dashboard."
+msgstr "无法加载平台总览。"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Could not load user details."
+msgstr "无法加载用户详情。"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Could not read forwarding status."
+msgstr "无法读取转发状态。"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Could not revoke access."
+msgstr "无法撤销访问权限。"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Could not revoke this device."
+msgstr "无法撤销此设备的访问权限。"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Could not save plugin settings"
+msgstr "无法保存插件设置"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Could not send a test event."
+msgstr "无法发送测试事件。"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Could not update plugin"
+msgstr "无法更新插件"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Couldn't load plugins"
+msgstr "无法加载插件"
+
+#: apps/web/src/pages/AdminAccessPage.tsx
+msgid "Credits and free months you grant appear here."
+msgstr "你授予的额度和免费月份会显示在这里。"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Dashboard unavailable"
+msgstr "无法显示总览"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Deactivated"
+msgstr "已停用"
+
+#: apps/web/src/pages/AdminPluginsPage.tsx
+msgid "Deployment plugins"
+msgstr "部署插件"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Device"
+msgstr "设备"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Device status"
+msgstr "设备状态"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+#: apps/web/src/pages/admin/AdminLayout.tsx
+msgid "Devices"
+msgstr "设备"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Duration"
+msgstr "时长"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Email verified"
+msgstr "邮箱已验证"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Environment"
+msgstr "环境"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Failed attempts"
+msgstr "失败次数"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Failed runs"
+msgstr "失败运行"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Failure"
+msgstr "失败"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+msgid "Filter"
+msgstr "筛选"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+msgid "For example, platform.settings.updated"
+msgstr "例如 platform.settings.updated"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "GitHub source"
+msgstr "GitHub 来源"
+
+#: apps/web/src/pages/admin/AdminLayout.tsx
+msgid "Governance"
+msgstr "治理"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Grant access"
+msgstr "授予访问权限"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Grant access to add an administrator."
+msgstr "授予访问权限以添加管理员。"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Homepage"
+msgstr "主页"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Include the public registries and reviewed submissions. Turning this off keeps your own plugins listed."
+msgstr "展示公共注册表和审核通过的提交。关闭后，你自己的插件仍会显示。"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Joined"
+msgstr "加入时间"
+
+#. placeholder {0}: dateTime.format(new Date(data.generatedAt))
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Last 30 days · {0}"
+msgstr "过去 30 天 · {0}"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Last forwarded"
+msgstr "上次转发"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Last seen"
+msgstr "最近在线"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Let people preview and install a plugin source. Installed plugins keep working when this is off."
+msgstr "允许用户预览和安装插件来源。关闭后，已安装的插件仍可使用。"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Loading dashboard…"
+msgstr "正在加载总览…"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Loading devices…"
+msgstr "正在加载设备…"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Loading forwarding status…"
+msgstr "正在加载转发状态…"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Loading plugins"
+msgstr "正在加载插件"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Logo URL"
+msgstr "徽标网址"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Manage plugins"
+msgstr "管理插件"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Manage settings"
+msgstr "管理设置"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Manage users"
+msgstr "管理用户"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Model cost"
+msgstr "模型费用"
+
+#: apps/web/src/pages/admin/AdminLayout.tsx
+#: apps/web/src/pages/admin/AdminModelsPage.tsx
+msgid "Model usage"
+msgstr "模型用量"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+#: apps/web/src/pages/admin/AdminModelsPage.tsx
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Never"
+msgstr "从未"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "New users"
+msgstr "新增用户"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "New users over time"
+msgstr "新增用户趋势"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "No"
+msgstr "否"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "No administrators"
+msgstr "暂无管理员"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+msgid "No audit events"
+msgstr "暂无审计事件"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "No audit events in this period."
+msgstr "此期间没有审计事件。"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "No devices found"
+msgstr "找不到设备"
+
+#: apps/web/src/pages/AdminAccessPage.tsx
+msgid "No grants yet"
+msgstr "暂无授权"
+
+#: apps/web/src/pages/admin/AdminModelsPage.tsx
+msgid "No model usage"
+msgstr "暂无模型用量"
+
+#: apps/web/src/pages/admin/AdminOrganizationsPage.tsx
+msgid "No organizations found"
+msgstr "找不到组织"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "No plugins yet"
+msgstr "暂无插件"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "No runs found"
+msgstr "找不到运行记录"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "No user activity"
+msgstr "暂无用户活动"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "No users found"
+msgstr "找不到用户"
+
+#: apps/web/src/pages/admin/AdminOrganizationsPage.tsx
+msgid "Not configured"
+msgstr "未配置"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Not started"
+msgstr "尚未开始"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Nothing yet"
+msgstr "暂无记录"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Nothing yet."
+msgstr "暂无记录。"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Off. Set AUDIT_LOG_WEBHOOK_URL on the server to forward the audit log."
+msgstr "转发已停用。在服务器上设置 AUDIT_LOG_WEBHOOK_URL 即可转发审计日志。"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Online"
+msgstr "在线"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Online devices"
+msgstr "在线设备"
+
+#: apps/web/src/pages/admin/AdminLayout.tsx
+msgid "Operations"
+msgstr "运营"
+
+#: apps/web/src/pages/admin/AdminOrganizationsPage.tsx
+msgid "Organization details"
+msgstr "组织详情"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+#: apps/web/src/pages/admin/AdminLayout.tsx
+#: apps/web/src/pages/admin/AdminOrganizationsPage.tsx
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Organizations"
+msgstr "组织"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Outcome"
+msgstr "结果"
+
+#: apps/web/src/pages/admin/AdminLayout.tsx
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Overview"
+msgstr "总览"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Pending submissions"
+msgstr "待审核的提交"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+#: apps/web/src/pages/admin/AdminLayout.tsx
+msgid "Platform"
+msgstr "平台"
+
+#: apps/web/src/pages/admin/AdminLayout.tsx
+msgid "Platform administration"
+msgstr "平台管理"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Platform overview"
+msgstr "平台总览"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Plugin marketplace"
+msgstr "插件市场"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Plugins your deployment maintains are listed beside the public catalog."
+msgstr "此部署维护的插件会与公共目录一起显示。"
+
+#: apps/web/src/pages/admin/AdminModelsPage.tsx
+msgid "Provider usage appears after runs complete."
+msgstr "运行完成后会显示模型提供商的用量。"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Receiver"
+msgstr "接收端"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Recent admin activity"
+msgstr "最近的管理活动"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Recently forwarded"
+msgstr "最近转发"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Registered devices and their current connection status."
+msgstr "已登记的设备及其当前连接状态。"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Retention"
+msgstr "保留期限"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Revoke access"
+msgstr "撤销访问权限"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Revoke administrator access"
+msgstr "撤销管理员权限"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Revoke device"
+msgstr "撤销设备访问权限"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Revoke devices"
+msgstr "撤销设备访问权限"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Revoking…"
+msgstr "正在撤销…"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Role"
+msgstr "角色"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Run"
+msgstr "运行"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Run status"
+msgstr "运行状态"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Run success rate"
+msgstr "运行成功率"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+msgid "Scope"
+msgstr "范围"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Search by agent or space"
+msgstr "按智能体或空间搜索"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Search by device, user, or email"
+msgstr "按设备、用户或邮箱搜索"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Search by name or email"
+msgstr "按名称或邮箱搜索"
+
+#: apps/web/src/pages/admin/AdminOrganizationsPage.tsx
+msgid "Search by name or slug"
+msgstr "按名称或短标识搜索"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Search devices"
+msgstr "搜索设备"
+
+#: apps/web/src/pages/admin/AdminOrganizationsPage.tsx
+msgid "Search organizations"
+msgstr "搜索组织"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Search users"
+msgstr "搜索用户"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Send test event"
+msgstr "发送测试事件"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Show public plugin catalog"
+msgstr "显示公共插件目录"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "Source"
+msgstr "来源"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Started"
+msgstr "开始时间"
+
+#: apps/web/src/pages/AdminPluginsPage.tsx
+msgid "Submissions"
+msgstr "提交记录"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Success"
+msgstr "成功"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+#: apps/web/src/pages/admin/AdminLayout.tsx
+msgid "Super administrator"
+msgstr "超级管理员"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "The receiver accepted the test event."
+msgstr "接收端已接受测试事件。"
+
+#. placeholder {0}: delivery.error ?? "unknown error"
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "The receiver refused the test event: {0}."
+msgstr "接收端拒绝了测试事件：{0}。"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "This administrator will lose platform access."
+msgstr "此管理员将失去平台访问权限。"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "This device will lose access immediately."
+msgstr "此设备将立即失去访问权限。"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "This run will stop."
+msgstr "此运行将停止。"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Time"
+msgstr "时间"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "Total users"
+msgstr "用户总数"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Try a different search or status."
+msgstr "请尝试其他搜索词或状态。"
+
+#: apps/web/src/pages/admin/AdminOrganizationsPage.tsx
+msgid "Try a different search."
+msgstr "请尝试其他搜索词。"
+
+#: apps/web/src/pages/admin/AdminAuditPage.tsx
+msgid "Try different filters."
+msgstr "请尝试其他筛选条件。"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "unknown"
+msgstr "未知"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Unknown user"
+msgstr "未知用户"
+
+#: apps/web/src/pages/admin/AdminModelsPage.tsx
+msgid "Used"
+msgstr "已使用"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "User"
+msgstr "用户"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "User details"
+msgstr "用户详情"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "User status"
+msgstr "用户状态"
+
+#: apps/web/src/pages/admin/AdminLayout.tsx
+#: apps/web/src/pages/admin/AdminModelsPage.tsx
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Users"
+msgstr "用户"
+
+#: apps/web/src/pages/admin/AdminOrganizationsPage.tsx
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "View"
+msgstr "查看"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "View audit events"
+msgstr "查看审计事件"
+
+#: apps/web/src/pages/admin/AdminDashboardPage.tsx
+msgid "View audit log"
+msgstr "查看审计日志"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "View dashboard"
+msgstr "查看总览"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "View details"
+msgstr "查看详情"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "View devices"
+msgstr "查看设备"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "View model usage"
+msgstr "查看模型用量"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "View organizations"
+msgstr "查看组织"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "View runs"
+msgstr "查看运行记录"
+
+#: apps/web/src/pages/admin/AdminAdminsPage.tsx
+msgid "View users"
+msgstr "查看用户"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Waiting for input"
+msgstr "等待输入"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Waiting for takeover"
+msgstr "等待接管"
+
+#: apps/web/src/pages/admin/AdminAuditForwarding.tsx
+msgid "Waiting to send"
+msgstr "等待发送"
+
+#: apps/web/src/pages/admin/AdminDevicesPage.tsx
+msgid "Why is this device being revoked?"
+msgstr "为什么要撤销此设备的访问权限？"
+
+#: apps/web/src/pages/admin/AdminRunsPage.tsx
+msgid "Why is this run being cancelled?"
+msgstr "为什么要取消此运行？"
+
+#: apps/web/src/pages/admin/AdminUsersPage.tsx
+msgid "Yes"
+msgstr "是"
+
+#: apps/web/src/pages/admin/admin-access.tsx
+msgid "You do not have permission to view this page."
+msgstr "你没有查看此页面的权限。"
+
+#: apps/web/src/pages/admin/AdminOverviewPage.tsx
+msgid "Your plugins"
+msgstr "你的插件"
