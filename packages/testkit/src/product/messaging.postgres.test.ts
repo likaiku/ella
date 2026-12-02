@@ -12,6 +12,7 @@ import {
 import type { ChannelRoutingPolicy, ChannelRoutingRule } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import {
+  createChannelRoutingPolicies,
   createRepos,
   createThreadEvents,
   createThreadMessage,
@@ -584,7 +585,41 @@ describeMessaging("messaging surface journeys", () => {
         }),
       ]);
       expect(clean.prompt).toContain(caption);
+    } finally {
+      media.mockRestore();
+      runtime.mockRestore();
+    }
+  });
 
+  it("scans media-only messages before routing them from the original group", async () => {
+    const owner = uniqueNumber();
+    const identity = await dmAndWaitForReply(owner, "Hello", `group-files-owner-${stamp}`);
+    if (!identity.userId) throw new Error("Expected the group's linked user");
+    const { spaceId, userId, botId } = identity;
+    await createChannelRoutingPolicies(prisma).save(
+      { userId, spaceId, email: "group-files@example.test", isDeploymentOwner: false },
+      { priority: 0, enabled: true, rules: [{ kind: "default_agent", botId, enabled: true }] },
+    );
+    const rejectedUrl = "https://cdn.example.test/group-rejected-attachment.txt";
+    const cleanUrl = "https://cdn.example.test/group-clean-attachment.txt";
+    const fetch = globalThis.fetch;
+    const media = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === rejectedUrl) return Promise.resolve(new Response("Rejected test file"));
+      if (url === cleanUrl) return Promise.resolve(new Response("Clean test file"));
+      return fetch(input, init);
+    });
+    const prompts = new Map<string, string>();
+    const scripted = ScriptedAgentRuntime.prototype.run;
+    const runtime = vi.spyOn(ScriptedAgentRuntime.prototype, "run").mockImplementation(function (
+      this: ScriptedAgentRuntime,
+      request,
+      context,
+    ) {
+      prompts.set(request.runId, request.prompt);
+      return scripted.call(this, request, context);
+    });
+    try {
       const groupId = `group-files-${stamp}`;
       const participants = [owner, emulator.phoneNumber];
       const postGroup = (content: string, handle: string, mediaUrl?: string) =>
@@ -616,7 +651,8 @@ describeMessaging("messaging surface journeys", () => {
         const run = await waitForDatabase(() =>
           prisma.run.findFirst({
             where: {
-              spaceId: identity.spaceId,
+              spaceId,
+              externalMessage: { routingPolicyVersion: 1 },
               sourceMessage: { clientNonce: `messaging:sendblue:${handle}` },
             },
             include: { sourceMessage: { select: { blocks: true } } },
@@ -631,13 +667,13 @@ describeMessaging("messaging surface journeys", () => {
       expect(rejectedGroup).toEqual([
         expect.objectContaining({
           kind: "channel_message",
-          text: "[file: rejected-attachment.txt (unavailable: failed scan)]",
+          text: "[file: group-rejected-attachment.txt (unavailable: failed scan)]",
         }),
       ]);
       const cleanGroup = await groupFile(`group-file-clean-${stamp}`, cleanUrl);
       expect(cleanGroup).toEqual([
         expect.objectContaining({ kind: "channel_message", text: "" }),
-        expect.objectContaining({ kind: "file", name: "clean-attachment.txt" }),
+        expect.objectContaining({ kind: "file", name: "group-clean-attachment.txt" }),
       ]);
     } finally {
       media.mockRestore();
@@ -922,9 +958,11 @@ describeMessaging("messaging surface journeys", () => {
       content: reply,
       clientNonce: randomUUID(),
     });
-    expect(emulator.sent).toContainEqual(
-      expect.objectContaining({ kind: "group", groupId, body: reply }),
-    );
+    await vi.waitFor(() => {
+      expect(emulator.sent).toContainEqual(
+        expect.objectContaining({ kind: "group", groupId, body: reply }),
+      );
+    });
     expect(await rpc("messaging/conversations/release", { conversationId })).toMatchObject({
       status: "bot_active",
     });
@@ -933,8 +971,10 @@ describeMessaging("messaging surface journeys", () => {
       where: { id: membership.id },
       data: { status: "left" },
     });
-    await delivery.send([lane]);
-    expect(await revoked()).toMatchObject({ status: "cancelled", body: "" });
+    await vi.waitFor(async () => {
+      await delivery.send([lane]);
+      expect(await revoked()).toMatchObject({ status: "cancelled", body: "" });
+    });
   });
 
   it("runs the channel loop: discovery, invite, intro, YES, fan-out, attributed post", async () => {
