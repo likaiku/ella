@@ -223,6 +223,16 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     return botId;
   }
 
+  function keepNodeRunning(nodeKey: string) {
+    const run = handles.runtime.run.bind(handles.runtime);
+    return vi.spyOn(handles.runtime, "run").mockImplementation((input, context) => {
+      const prompt = input.prompt.includes(`Workflow node ${nodeKey}`)
+        ? "hang until stopped"
+        : input.prompt;
+      return run({ ...input, prompt }, context);
+    });
+  }
+
   it("runs Agent and Tool nodes through the published Bot and ignores a delivered node replay", async () => {
     const owner = await signup();
     const botId = await publishBot(owner, "Workflow runner");
@@ -619,6 +629,46 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     );
   }, 20_000);
 
+  function holdRunCleanup(botId: string, action: "timeout" | "cancel") {
+    const releaseCleanup = deferred<void>();
+    const db = asSystem(handles.prisma);
+    const publish = realtime.publish.bind(realtime);
+    let heldRequestId: string | undefined;
+    const notifications = vi
+      .spyOn(realtime, "publish")
+      .mockImplementation(async (topic, payload) => {
+        if (topic.startsWith("thread:") && !heldRequestId) {
+          const request = await db.runControlRequest.findFirst({
+            where: {
+              action,
+              cleanupCompletedAt: null,
+              run: { botId, trigger: "workflow" },
+            },
+            select: { id: true, run: { select: { threadId: true } } },
+          });
+          // Run controls commit before the notification that precedes cleanup.
+          if (request && topic === threadTopic(request.run.threadId)) {
+            heldRequestId = request.id;
+            await releaseCleanup.promise;
+          }
+        }
+        return publish(topic, payload);
+      });
+    return {
+      async wait() {
+        await vi.waitFor(() => expect(heldRequestId).toEqual(expect.any(String)), {
+          timeout: 8_000,
+        });
+        return db.runControlRequest.findUniqueOrThrow({ where: { id: heldRequestId! } });
+      },
+      release: releaseCleanup.resolve,
+      restore() {
+        releaseCleanup.resolve();
+        notifications.mockRestore();
+      },
+    };
+  }
+
   it("waits for Run cleanup before settling an Agent node deadline", async () => {
     const owner = await signup();
     const botId = await publishBot(owner, "Deadline runner");
@@ -636,45 +686,14 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     const { versionId } = await rpc<{ versionId: string }>(owner, "workflows/publish", {
       definitionId: draft.id,
     });
-    const run = handles.runtime.run.bind(handles.runtime);
-    const scripted = vi.spyOn(handles.runtime, "run").mockImplementation((input, context) => {
-      const prompt = input.prompt.includes("Workflow node deadline")
-        ? "hang until stopped"
-        : input.prompt;
-      return run({ ...input, prompt }, context);
-    });
-    const releaseCleanup = deferred<void>();
+    const scripted = keepNodeRunning("deadline");
+    const cleanup = holdRunCleanup(botId, "timeout");
     const db = asSystem(handles.prisma);
-    const publish = realtime.publish.bind(realtime);
-    let heldRequestId: string | undefined;
-    const notifications = vi
-      .spyOn(realtime, "publish")
-      .mockImplementation(async (topic, payload) => {
-        if (topic.startsWith("thread:") && !heldRequestId) {
-          const request = await db.runControlRequest.findFirst({
-            where: {
-              action: "timeout",
-              cleanupCompletedAt: null,
-              run: { botId, trigger: "workflow" },
-            },
-            select: { id: true, run: { select: { threadId: true } } },
-          });
-          // The Run and its pending hook have committed, and finalizeRun awaits its notification.
-          if (request && topic === threadTopic(request.run.threadId)) {
-            heldRequestId = request.id;
-            await releaseCleanup.promise;
-          }
-        }
-        return publish(topic, payload);
-      });
     try {
       const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", {
         versionId,
       });
-      await vi.waitFor(() => expect(heldRequestId).toEqual(expect.any(String)), { timeout: 8_000 });
-      const control = await db.runControlRequest.findUniqueOrThrow({
-        where: { id: heldRequestId! },
-      });
+      const control = await cleanup.wait();
       expect(control.cleanupCompletedAt).toBeNull();
       await vi.waitFor(async () => {
         expect(
@@ -699,7 +718,7 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
           expect.objectContaining({ nodeKey: "end", status: "pending" }),
         ]),
       );
-      releaseCleanup.resolve();
+      cleanup.release();
       await vi.waitFor(
         async () => {
           expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
@@ -720,9 +739,139 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
         ]),
       );
     } finally {
-      releaseCleanup.resolve();
-      notifications.mockRestore();
+      cleanup.restore();
       scripted.mockRestore();
     }
   }, 20_000);
+
+  it.each([
+    {
+      name: "waits for every linked Run cleanup when cancelling a running Workflow",
+      legacy: false,
+    },
+    { name: "recovers linked Runs when retrying a legacy Workflow cancellation", legacy: true },
+  ])(
+    "$name",
+    async ({ legacy }) => {
+      const owner = await signup();
+      const outsider = await signup();
+      const botId = await publishBot(owner, "Cancellable runner");
+      const siblingBotId = await publishBot(owner, "Parallel runner");
+      const draft = await rpc<{ id: string }>(owner, "workflows/create", {
+        name: "Run until stopped",
+        definition: {
+          schemaVersion: 1,
+          nodes: [
+            { nodeKey: "job", type: "agent", config: { botId } },
+            { nodeKey: "job-sibling", type: "agent", config: { botId: siblingBotId } },
+            { nodeKey: "end", type: "end", config: {} },
+          ],
+          edges: [
+            { source: "job", target: "end" },
+            { source: "job-sibling", target: "end" },
+          ],
+        },
+      });
+      const { versionId } = await rpc<{ versionId: string }>(owner, "workflows/publish", {
+        definitionId: draft.id,
+      });
+      const scripted = keepNodeRunning("job");
+      const cleanup = holdRunCleanup(botId, "cancel");
+      const db = asSystem(handles.prisma);
+      const runFilter = { botId: { in: [botId, siblingBotId] }, trigger: "workflow" };
+      try {
+        const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", {
+          versionId,
+        });
+        const runs = await vi.waitFor(
+          async () => {
+            const runs = await db.run.findMany({ where: runFilter });
+            expect(runs.map((run) => run.status)).toEqual(["running", "running"]);
+            return runs;
+          },
+          { timeout: 6_000, interval: 50 },
+        );
+        const runId = runs.find((run) => run.botId === botId)!.id;
+        const siblingRunId = runs.find((run) => run.botId === siblingBotId)!.id;
+        if (legacy) {
+          const finishedAt = new Date();
+          await db.$transaction(async (tx) => {
+            await tx.workflowExecution.update({
+              where: { id: executionId },
+              data: { status: "CANCELLED", finishedAt },
+            });
+            await tx.workflowNodeExecution.updateMany({
+              where: { workflowExecutionId: executionId },
+              data: { status: "CANCELLED", finishedAt },
+            });
+          });
+        }
+        expect((await request(outsider, "workflows/cancel", { executionId })).status).toBe(404);
+        const pendingStatus = legacy ? "cancelled" : "cancelling";
+        const requested = await rpc<{ status: string }>(owner, "workflows/cancel", { executionId });
+        const linked = await db.run.findUniqueOrThrow({ where: { id: runId } });
+        expect(
+          requested.status,
+          `Linked Run status after Workflow cancellation: ${linked.status}`,
+        ).toBe(pendingStatus);
+        const control = await cleanup.wait();
+        expect(control).toMatchObject({ runId, cleanupCompletedAt: null });
+        await vi.waitFor(async () => {
+          expect(
+            await db.runControlRequest.findFirst({
+              where: { runId: siblingRunId, action: "cancel" },
+            }),
+          ).toMatchObject({ cleanupCompletedAt: expect.any(Date) });
+        });
+        expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
+          status: pendingStatus,
+        });
+        expect(await rpc(owner, "workflows/nodes", { executionId })).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ nodeKey: "job", status: legacy ? "cancelled" : "running" }),
+            expect.objectContaining({ nodeKey: "end", status: "cancelled" }),
+          ]),
+        );
+        expect(await rpc(owner, "workflows/cancel", { executionId })).toMatchObject({
+          status: pendingStatus,
+        });
+        expect(
+          await db.runControlRequest.count({
+            where: { runId: { in: [runId, siblingRunId] }, action: "cancel" },
+          }),
+        ).toBe(2);
+        cleanup.release();
+        await vi.waitFor(
+          async () => {
+            expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
+              status: "cancelled",
+            });
+            expect(
+              await db.runControlRequest.findUniqueOrThrow({ where: { id: control.id } }),
+            ).toMatchObject({ cleanupCompletedAt: expect.any(Date) });
+          },
+          { timeout: 6_000, interval: 50 },
+        );
+        expect(await db.run.findUniqueOrThrow({ where: { id: runId } })).toMatchObject({
+          status: "cancelled",
+        });
+        expect(await rpc(owner, "workflows/nodes", { executionId })).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ nodeKey: "job", status: "cancelled" }),
+            expect.objectContaining({ nodeKey: "job-sibling", status: "cancelled" }),
+            expect.objectContaining({ nodeKey: "end", status: "cancelled" }),
+          ]),
+        );
+      } finally {
+        cleanup.restore();
+        scripted.mockRestore();
+        for (const { id: runId } of await db.run.findMany({
+          where: { ...runFilter, status: "running" },
+        })) {
+          await rpc(owner, "runs/cancel", { runId, idempotencyKey: randomUUID() });
+        }
+      }
+    },
+    20_000,
+  );
 });

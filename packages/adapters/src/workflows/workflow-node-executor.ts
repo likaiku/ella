@@ -19,6 +19,7 @@ import {
 import type { PrismaClient } from "@ella/db";
 import {
   ensureNodeAttempt,
+  lockWorkflowExecution,
   nextWorkflowScheduleTransitionKey,
   nodeStatusWrite,
   readExecutionStatus,
@@ -103,6 +104,7 @@ export async function executeWorkflowNode(
     const executionStatus = readExecutionStatus(row.workflowExecution.status);
     if (
       nodeStatus === "cancelled" ||
+      executionStatus === "cancelling" ||
       executionStatus === "cancelled" ||
       executionStatus === "succeeded" ||
       executionStatus === "failed"
@@ -145,6 +147,10 @@ export async function executeWorkflowNode(
     }
 
     await deps.prisma.$transaction(async (tx) => {
+      await lockWorkflowExecution(tx, {
+        spaceId: input.spaceId,
+        executionId: row.workflowExecutionId,
+      });
       const current = await tx.workflowNodeExecution.findFirst({
         where: { id: row.id, spaceId: input.spaceId },
         select: {
@@ -154,12 +160,13 @@ export async function executeWorkflowNode(
           workflowExecution: { select: { status: true } },
         },
       });
+      if (!current) return;
+      const currentExecutionStatus = readExecutionStatus(current.workflowExecution.status);
       if (
-        !current ||
-        readNodeStatus(current.status) === "cancelled" ||
-        readExecutionStatus(current.workflowExecution.status) === "cancelled" ||
-        readExecutionStatus(current.workflowExecution.status) === "succeeded" ||
-        readExecutionStatus(current.workflowExecution.status) === "failed"
+        currentExecutionStatus === "cancelling" ||
+        currentExecutionStatus === "cancelled" ||
+        currentExecutionStatus === "succeeded" ||
+        currentExecutionStatus === "failed"
       ) {
         return;
       }

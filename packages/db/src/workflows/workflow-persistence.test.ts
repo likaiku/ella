@@ -913,6 +913,7 @@ function scheduleHarness(
   const approvalWheres: Record<string, unknown>[] = [];
   const events: { eventType?: string }[] = [];
   const tx = {
+    $queryRaw: vi.fn(async () => []),
     workflowExecutionEvent: {
       findMany: vi.fn(async () => []),
       aggregate: vi.fn(async () => ({ _max: { seq: 1 } })),

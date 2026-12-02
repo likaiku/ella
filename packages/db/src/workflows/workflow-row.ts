@@ -4,6 +4,19 @@ import { WorkflowExecutionError } from "@ella/core";
 import { stableJsonValue } from "@ella/core/node/approval-effect-key";
 import { z } from "zod";
 import { JsonColumnMismatchError, readJsonColumn } from "../database/json-column.js";
+import type { Prisma } from "../generated/prisma/client.js";
+
+/** Serialize cancellation with scheduling and the transactions that start node attempts. */
+export async function lockWorkflowExecution(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  input: { spaceId: string; executionId: string },
+): Promise<void> {
+  await tx.$queryRaw`
+    SELECT id FROM workflow_executions
+    WHERE id = ${input.executionId} AND "spaceId" = ${input.spaceId}
+    FOR NO KEY UPDATE
+  `;
+}
 
 const EXECUTION_TO_STORED: Record<WorkflowExecutionStatus, string> = {
   queued: "PENDING",

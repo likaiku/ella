@@ -37,6 +37,7 @@ import {
   attemptStatusWrite,
   executionStatusWrite,
   isPublishedWorkflowVersion,
+  lockWorkflowExecution,
   nodeStatusWrite,
   readApprovalRequestDigest,
   readApprovalStatus,
@@ -307,6 +308,7 @@ export async function applyWorkflowSchedule(
     transitionKey: input.transitionKey,
   });
   await deps.prisma.$transaction(async (tx) => {
+    await lockWorkflowExecution(tx, input);
     if (await scheduleTransitionSeen(tx, input.executionId, input.spaceId, input.transitionKey)) {
       return;
     }
@@ -354,6 +356,20 @@ export async function applyWorkflowSchedule(
       executionStatus === "failed" ||
       executionStatus === "cancelled"
     ) {
+      return;
+    }
+    if (executionStatus === "cancelling") {
+      if (
+        execution.nodeExecutions.some(
+          (node) => readNodeStatus(node.status, node.nextRunAt) === "running",
+        )
+      )
+        return;
+      const cancelled = assertWorkflowExecutionTransition(executionStatus, "cancelled");
+      await tx.workflowExecution.update({
+        where: { id_spaceId: { id: execution.id, spaceId: input.spaceId } },
+        data: executionStatusWrite(cancelled),
+      });
       return;
     }
     const definition = parseDefinition(

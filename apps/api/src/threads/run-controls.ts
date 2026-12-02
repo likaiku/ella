@@ -522,10 +522,198 @@ export async function retrySpaceRun(
   }
 }
 
+type CancelRunInput = { runId: string; idempotencyKey: string; reasonCode?: string };
+
+/** Commit the existing Run cancellation inside the caller's transaction. Cleanup runs after commit. */
+export async function cancelSpaceRunInTransaction(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  input: CancelRunInput,
+) {
+  const action = "cancel";
+  const reasonCode = input.reasonCode ?? "user_stop";
+  const hash = requestHash(input.runId, reasonCode);
+  const root = await tx.run.findFirst({
+    where: {
+      id: input.runId,
+      spaceId: actor.spaceId,
+      bot: { spaceId: actor.spaceId },
+      thread: { spaceId: actor.spaceId },
+    },
+    select: { threadId: true, botId: true },
+  });
+  if (!root) throw new IsolationError();
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${root.threadId} FOR UPDATE`;
+  const childThreads = await tx.run.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      delegatedFromRunId: input.runId,
+      status: { in: [...ACTIVE_RUN_STATUSES] },
+    },
+    select: { threadId: true },
+    distinct: ["threadId"],
+  });
+  const threadIds = [...new Set([root.threadId, ...childThreads.map((child) => child.threadId)])];
+  for (const threadId of threadIds.sort()) {
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+  }
+  const delegatedBots = await tx.run.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      delegatedFromRunId: input.runId,
+      status: { in: [...ACTIVE_RUN_STATUSES] },
+    },
+    select: { botId: true },
+    distinct: ["botId"],
+  });
+  await lockRunBots(tx, {
+    spaceId: actor.spaceId,
+    botIds: [root.botId, ...delegatedBots.map((child) => child.botId)],
+  });
+  await tx.$queryRaw`SELECT id FROM runs WHERE id = ${input.runId} FOR UPDATE`;
+  const run = await tx.run.findFirst({
+    where: {
+      id: input.runId,
+      spaceId: actor.spaceId,
+      bot: { spaceId: actor.spaceId },
+      thread: { spaceId: actor.spaceId },
+    },
+    select: { id: true, botId: true, threadId: true, status: true },
+  });
+  if (!run) throw new IsolationError();
+  const prior = await tx.runControlRequest.findUnique({
+    where: {
+      spaceId_actorId_action_idempotencyKey: {
+        spaceId: actor.spaceId,
+        actorId: actor.userId,
+        action,
+        idempotencyKey: input.idempotencyKey,
+      },
+    },
+    select: { requestHash: true, result: true, id: true },
+  });
+  if (prior) {
+    if (prior.requestHash !== hash) throw new RunControlConflictError();
+    return {
+      result: readJsonColumn(
+        RunCancellationResultSchema,
+        prior.result,
+        {
+          table: "run_control_requests",
+          column: "result",
+          id: prior.id,
+        },
+        "reject",
+      ),
+      cancelled: false,
+    };
+  }
+  if (!ACTIVE_RUN_STATUSES.includes(run.status as (typeof ACTIVE_RUN_STATUSES)[number])) {
+    const result = { runId: run.id, status: "not_active" as const };
+    await tx.runControlRequest.create({
+      data: {
+        spaceId: actor.spaceId,
+        runId: run.id,
+        actorId: actor.userId,
+        action,
+        idempotencyKey: input.idempotencyKey,
+        requestHash: hash,
+        result,
+      },
+    });
+    return { result, cancelled: false };
+  }
+  const candidates = await tx.run.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      status: { in: [...ACTIVE_RUN_STATUSES] },
+      OR: [{ id: run.id }, { delegatedFromRunId: run.id }],
+    },
+    select: {
+      id: true,
+      taskId: true,
+      userId: true,
+      spaceId: true,
+      botId: true,
+      threadId: true,
+      trigger: true,
+      sourceMessageId: true,
+      routineId: true,
+      routine: { select: { name: true } },
+    },
+  });
+  const childRunIds = candidates
+    .map((candidate) => candidate.id)
+    .filter((id) => id !== run.id)
+    .sort();
+  for (const childRunId of childRunIds) {
+    await tx.$queryRaw`SELECT id FROM runs WHERE id = ${childRunId} FOR UPDATE`;
+  }
+  const cancelled = await cancelRunsInTransaction(tx, candidates, new Date());
+  const runIds = cancelled.map((cancelledRun) => cancelledRun.id);
+  const leases = runIds.length
+    ? await tx.computerExecutionLease.findMany({
+        where: { runId: { in: runIds } },
+        select: { computerId: true, botId: true, runId: true, fence: true },
+      })
+    : [];
+  const computers = leases.length
+    ? await tx.computer.findMany({
+        where: { id: { in: [...new Set(leases.map((lease) => lease.computerId))] } },
+        select: { id: true, homeKey: true, kind: true, providerRef: true },
+      })
+    : [];
+  const eventSeqByThread = new Map<string, number>();
+  for (const cancelledRun of cancelled) {
+    const event = await appendEventInTransaction(tx, {
+      spaceId: actor.spaceId,
+      threadId: cancelledRun.threadId,
+      botId: cancelledRun.botId,
+      type: "run.cancelled",
+      runId: cancelledRun.id,
+      payloadVersion: 1,
+      payload: { reasonCode, requestedBy: "user" },
+      actorType: "user",
+      actorId: actor.userId,
+      traceId: cancelledRun.id,
+    });
+    eventSeqByThread.set(cancelledRun.threadId, event.seq);
+  }
+  await tx.event.deleteMany({
+    where: {
+      runId: { in: runIds },
+      ...transientRunEventsWhere(),
+    },
+  });
+  const result = { runId: run.id, status: "cancelled" as const };
+  const cleanup: RunCancellationCleanup = {
+    runIds,
+    computers,
+    leases,
+    eventSeqByThread,
+    stoppedHelpers: cancelled.filter(
+      (cancelledRun) => cancelledRun.trigger === BACKGROUND_HELPER_TRIGGER,
+    ),
+  };
+  const request = await tx.runControlRequest.create({
+    data: {
+      spaceId: actor.spaceId,
+      runId: run.id,
+      actorId: actor.userId,
+      action,
+      idempotencyKey: input.idempotencyKey,
+      requestHash: hash,
+      result,
+      cleanup: storedRunCancellationCleanup(actor, cleanup),
+    },
+  });
+  return { result, cleanup, controlRequestId: request.id };
+}
+
 export async function cancelSpaceRun(
   prisma: PrismaClient,
   actor: Actor,
-  input: { runId: string; idempotencyKey: string; reasonCode?: string },
+  input: CancelRunInput,
   onCommitted?: (cleanup: RunCancellationCleanup, controlRequestId: string) => Promise<unknown>,
 ): Promise<RunCancellationResult> {
   const action = "cancel";
@@ -541,186 +729,10 @@ export async function cancelSpaceRun(
   );
   if (repeated) return repeated;
 
-  const apply = async (tx: Prisma.TransactionClient) => {
-    const root = await tx.run.findFirst({
-      where: {
-        id: input.runId,
-        spaceId: actor.spaceId,
-        bot: { spaceId: actor.spaceId },
-        thread: { spaceId: actor.spaceId },
-      },
-      select: { threadId: true, botId: true },
-    });
-    if (!root) throw new IsolationError();
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${root.threadId} FOR UPDATE`;
-    const childThreads = await tx.run.findMany({
-      where: {
-        spaceId: actor.spaceId,
-        delegatedFromRunId: input.runId,
-        status: { in: [...ACTIVE_RUN_STATUSES] },
-      },
-      select: { threadId: true },
-      distinct: ["threadId"],
-    });
-    const threadIds = [...new Set([root.threadId, ...childThreads.map((child) => child.threadId)])];
-    for (const threadId of threadIds.sort()) {
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-    }
-    const delegatedBots = await tx.run.findMany({
-      where: {
-        spaceId: actor.spaceId,
-        delegatedFromRunId: input.runId,
-        status: { in: [...ACTIVE_RUN_STATUSES] },
-      },
-      select: { botId: true },
-      distinct: ["botId"],
-    });
-    await lockRunBots(tx, {
-      spaceId: actor.spaceId,
-      botIds: [root.botId, ...delegatedBots.map((child) => child.botId)],
-    });
-    await tx.$queryRaw`SELECT id FROM runs WHERE id = ${input.runId} FOR UPDATE`;
-    const run = await tx.run.findFirst({
-      where: {
-        id: input.runId,
-        spaceId: actor.spaceId,
-        bot: { spaceId: actor.spaceId },
-        thread: { spaceId: actor.spaceId },
-      },
-      select: { id: true, botId: true, threadId: true, status: true },
-    });
-    if (!run) throw new IsolationError();
-    const prior = await tx.runControlRequest.findUnique({
-      where: {
-        spaceId_actorId_action_idempotencyKey: {
-          spaceId: actor.spaceId,
-          actorId: actor.userId,
-          action,
-          idempotencyKey: input.idempotencyKey,
-        },
-      },
-      select: { requestHash: true, result: true, id: true },
-    });
-    if (prior) {
-      if (prior.requestHash !== hash) throw new RunControlConflictError();
-      return {
-        result: readJsonColumn(
-          RunCancellationResultSchema,
-          prior.result,
-          {
-            table: "run_control_requests",
-            column: "result",
-            id: prior.id,
-          },
-          "reject",
-        ),
-        cancelled: false,
-      };
-    }
-    if (!ACTIVE_RUN_STATUSES.includes(run.status as (typeof ACTIVE_RUN_STATUSES)[number])) {
-      const result = { runId: run.id, status: "not_active" as const };
-      await tx.runControlRequest.create({
-        data: {
-          spaceId: actor.spaceId,
-          runId: run.id,
-          actorId: actor.userId,
-          action,
-          idempotencyKey: input.idempotencyKey,
-          requestHash: hash,
-          result,
-        },
-      });
-      return { result, cancelled: false };
-    }
-    const candidates = await tx.run.findMany({
-      where: {
-        spaceId: actor.spaceId,
-        status: { in: [...ACTIVE_RUN_STATUSES] },
-        OR: [{ id: run.id }, { delegatedFromRunId: run.id }],
-      },
-      select: {
-        id: true,
-        taskId: true,
-        userId: true,
-        spaceId: true,
-        botId: true,
-        threadId: true,
-        trigger: true,
-        sourceMessageId: true,
-        routineId: true,
-        routine: { select: { name: true } },
-      },
-    });
-    const childRunIds = candidates
-      .map((candidate) => candidate.id)
-      .filter((id) => id !== run.id)
-      .sort();
-    for (const childRunId of childRunIds) {
-      await tx.$queryRaw`SELECT id FROM runs WHERE id = ${childRunId} FOR UPDATE`;
-    }
-    const cancelled = await cancelRunsInTransaction(tx, candidates, new Date());
-    const runIds = cancelled.map((cancelledRun) => cancelledRun.id);
-    const leases = runIds.length
-      ? await tx.computerExecutionLease.findMany({
-          where: { runId: { in: runIds } },
-          select: { computerId: true, botId: true, runId: true, fence: true },
-        })
-      : [];
-    const computers = leases.length
-      ? await tx.computer.findMany({
-          where: { id: { in: [...new Set(leases.map((lease) => lease.computerId))] } },
-          select: { id: true, homeKey: true, kind: true, providerRef: true },
-        })
-      : [];
-    const eventSeqByThread = new Map<string, number>();
-    for (const cancelledRun of cancelled) {
-      const event = await appendEventInTransaction(tx, {
-        spaceId: actor.spaceId,
-        threadId: cancelledRun.threadId,
-        botId: cancelledRun.botId,
-        type: "run.cancelled",
-        runId: cancelledRun.id,
-        payloadVersion: 1,
-        payload: { reasonCode, requestedBy: "user" },
-        actorType: "user",
-        actorId: actor.userId,
-        traceId: cancelledRun.id,
-      });
-      eventSeqByThread.set(cancelledRun.threadId, event.seq);
-    }
-    await tx.event.deleteMany({
-      where: {
-        runId: { in: runIds },
-        ...transientRunEventsWhere(),
-      },
-    });
-    const result = { runId: run.id, status: "cancelled" as const };
-    const cleanup: RunCancellationCleanup = {
-      runIds,
-      computers,
-      leases,
-      eventSeqByThread,
-      stoppedHelpers: cancelled.filter(
-        (cancelledRun) => cancelledRun.trigger === BACKGROUND_HELPER_TRIGGER,
-      ),
-    };
-    const request = await tx.runControlRequest.create({
-      data: {
-        spaceId: actor.spaceId,
-        runId: run.id,
-        actorId: actor.userId,
-        action,
-        idempotencyKey: input.idempotencyKey,
-        requestHash: hash,
-        result,
-        cleanup: storedRunCancellationCleanup(actor, cleanup),
-      },
-    });
-    return { result, cleanup, controlRequestId: request.id };
-  };
-
   try {
-    const committed = await prisma.$transaction(apply);
+    const committed = await prisma.$transaction((tx) =>
+      cancelSpaceRunInTransaction(tx, actor, input),
+    );
     if (committed.cleanup) await onCommitted?.(committed.cleanup, committed.controlRequestId);
     return committed.result;
   } catch (error) {
