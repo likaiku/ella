@@ -46,11 +46,11 @@ import { MessagingWidgetSettings } from "./MessagingWidgetSettings";
 const LINK_POLL_MS = 3_000;
 const NO_INSTALLATIONS: MessagingInstallationsStatus = { available: false, installations: [] };
 
-function Row({ children, actions }: { children: ReactNode; actions: ReactNode }) {
+function Row({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
     <li className="flex items-center justify-between gap-3 text-body text-foreground/75">
       <span className="min-w-0 truncate">{children}</span>
-      <span className="flex shrink-0 gap-2">{actions}</span>
+      {actions ? <span className="flex shrink-0 gap-2">{actions}</span> : null}
     </li>
   );
 }
@@ -315,6 +315,7 @@ export function MessagingSettingsPanel() {
   );
   const hasRequests = invites.length > 0 || connectionRequests.length > 0;
   const failedDeliveries = deliveriesQuery.data?.failed ?? [];
+  const unconfirmedDeliveries = deliveriesQuery.data?.unconfirmed ?? [];
   const hasConversations =
     joinedChannels.length > 0 || otherConnections.length > 0 || externalConversations.length > 0;
   const hasChatApps = showSlack || linkProviders.length > 0 || otherIdentities.length > 0;
@@ -774,6 +775,22 @@ export function MessagingSettingsPanel() {
               >
                 {deliveryKindLabel(delivery.kind)}
                 <Meta>{new Date(delivery.failedAt).toLocaleString()}</Meta>
+              </Row>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {unconfirmedDeliveries.length ? (
+        <section>
+          <SectionHeading variant="label">
+            <Trans>Delivery unconfirmed</Trans>
+          </SectionHeading>
+          <ul className="mt-3 space-y-3">
+            {unconfirmedDeliveries.map((delivery) => (
+              <Row key={delivery.id}>
+                {deliveryKindLabel(delivery.kind)}
+                <Meta>{new Date(delivery.updatedAt).toLocaleString()}</Meta>
               </Row>
             ))}
           </ul>

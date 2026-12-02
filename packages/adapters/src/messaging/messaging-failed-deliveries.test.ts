@@ -7,6 +7,7 @@ type Row = {
   kind: string;
   identityId: string | null;
   threadId: string | null;
+  sourceMessageId: string | null;
   status: string;
   deliveredAt: Date | null;
   updatedAt: Date;
@@ -19,7 +20,7 @@ type Row = {
 function fakePrisma(input: {
   rows: Row[];
   identities?: Array<{ id: string; spaceId: string }>;
-  channels?: Array<{ threadId: string; spaceId: string }>;
+  sources?: Array<{ id: string; thread: { spaceId: string } }>;
   threads?: Array<{ id: string; spaceId: string }>;
 }) {
   const updateMany = vi.fn(
@@ -40,9 +41,9 @@ function fakePrisma(input: {
   const prisma = {
     $transaction: (operation: (tx: PrismaClient) => unknown) => operation(prisma),
     messagingOutbound: {
-      findMany: vi.fn(async ({ take }: { take: number }) =>
+      findMany: vi.fn(async ({ take, where }: { take: number; where: { status: string } }) =>
         input.rows
-          .filter((row) => row.status === "failed" && row.deliveredAt === null)
+          .filter((row) => row.status === where.status && row.deliveredAt === null)
           .slice(0, take),
       ),
       findUnique: vi.fn(
@@ -56,9 +57,9 @@ function fakePrisma(input: {
         (input.identities ?? []).filter((row) => where.id.in.includes(row.id)),
       ),
     },
-    messagingChannel: {
-      findMany: vi.fn(async ({ where }: { where: { threadId: { in: string[] } } }) =>
-        (input.channels ?? []).filter((row) => where.threadId.in.includes(row.threadId)),
+    message: {
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        (input.sources ?? []).filter((row) => where.id.in.includes(row.id)),
       ),
     },
     thread: {
@@ -78,6 +79,7 @@ function row(overrides: Partial<Row> & Pick<Row, "id">): Row {
     kind: "dm",
     identityId: null,
     threadId: null,
+    sourceMessageId: null,
     status: "failed",
     deliveredAt: null,
     updatedAt: at(0),
@@ -86,6 +88,37 @@ function row(overrides: Partial<Row> & Pick<Row, "id">): Row {
 }
 
 describe("failed chat deliveries", () => {
+  it("lists unconfirmed group replies only in the source message's Space", async () => {
+    const { prisma, jobs } = fakePrisma({
+      rows: [
+        row({
+          id: "mine",
+          kind: "group",
+          threadId: "shared-room",
+          sourceMessageId: "a",
+          status: "unknown",
+        }),
+        row({
+          id: "other",
+          kind: "group",
+          threadId: "shared-room",
+          sourceMessageId: "b",
+          status: "unknown",
+        }),
+        row({ id: "intro", kind: "intro", threadId: "shared-room", status: "unknown" }),
+      ],
+      sources: [
+        { id: "a", thread: { spaceId: "space-1" } },
+        { id: "b", thread: { spaceId: "space-2" } },
+      ],
+    });
+    const deliveries = createFailedDeliveries({ prisma, jobs, send: vi.fn() });
+
+    expect(await deliveries.listUnconfirmed({ spaceId: "space-1" })).toEqual([
+      { id: "mine", kind: "group", updatedAt: at(0).toISOString() },
+    ]);
+    expect(await deliveries.list({ spaceId: "space-1" })).toEqual([]);
+  });
   it("does not expose or resend a confirmed delivery with a legacy failure status", async () => {
     const { prisma, jobs } = fakePrisma({
       rows: [row({ id: "confirmed", identityId: "linked", deliveredAt: at(1) })],

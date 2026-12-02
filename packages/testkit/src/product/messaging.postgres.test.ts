@@ -17,6 +17,7 @@ import {
   issueMessagingLinkCode,
 } from "@ella/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
 
 process.env.WAKEUP_DRIVER = "memory";
@@ -845,6 +846,103 @@ describeMessaging("messaging surface journeys", () => {
       deliveredAt: delivered.deliveredAt,
     });
     expect(await statusOf(otherProvider.id)).toBe("sent");
+  });
+
+  it("lists unconfirmed sends in the signed-in user's Space", async () => {
+    const origin = process.env.WEB_ORIGIN!;
+    const request = (cookie: string, procedure: string, input = {}, spaceId?: string) =>
+      app.request(`/rpc/${procedure}`, {
+        method: "POST",
+        headers: {
+          origin,
+          cookie,
+          "content-type": "application/json",
+          ...(spaceId ? { "x-ella-space-id": spaceId } : {}),
+        },
+        body: JSON.stringify({ json: input }),
+      });
+    const groupThread = groupThreadId(`unconfirmed-${stamp}`);
+    async function seed(label: string) {
+      const signedUp = await app.request("/api/auth/sign-up/email", {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({
+          name: label,
+          email: `unconfirmed-${label}-${stamp}@example.test`,
+          password: "unconfirmed-test-password",
+        }),
+      });
+      expect(signedUp.status).toBe(200);
+      const cookie = sessionCookieHeader(signedUp);
+      const account = await request(cookie, "me");
+      expect(account.status).toBe(200);
+      const { json } = (await account.json()) as { json: { spaceId: string; userId: string } };
+      const created = await request(cookie, "bots/create", {
+        name: "Support bot",
+        title: "",
+        description: "",
+        instructions: "",
+        notifyOnFinish: false,
+      });
+      expect(created.status).toBe(200);
+      const { json: bot } = (await created.json()) as { json: { id: string } };
+      const thread = await prisma.thread.findUniqueOrThrow({ where: { botId: bot.id } });
+      const source = await createThreadMessage(prisma, {
+        threadId: thread.id,
+        botId: bot.id,
+        role: "bot",
+        blocks: [{ kind: "text", text: "Example reply" }],
+      });
+      const outbound = await prisma.messagingOutbound.create({
+        data: {
+          idempotencyKey: `workbench:${source.id}`,
+          threadId: groupThread,
+          sourceMessageId: source.id,
+          kind: "group",
+          status: "unknown",
+          body: "Example reply",
+        },
+      });
+      return { cookie, ...json, outbound };
+    }
+
+    const first = await seed("first");
+    const second = await seed("second");
+    const response = await request(first.cookie, "messaging/deliveries/list");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      json: {
+        failed: [],
+        unconfirmed: [
+          {
+            id: first.outbound.id,
+            kind: "group",
+            updatedAt: first.outbound.updatedAt.toISOString(),
+          },
+        ],
+      },
+    });
+    const outside = await request(first.cookie, "messaging/deliveries/list", {}, second.spaceId);
+    expect(outside.status).toBe(401);
+
+    const { organizationId } = await prisma.space.findUniqueOrThrow({
+      where: { id: first.spaceId },
+    });
+    await prisma.member.create({
+      data: {
+        id: `workbench-guest-${stamp}`,
+        organizationId,
+        userId: second.userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    await prisma.spaceMember.update({
+      where: { spaceId_userId: { spaceId: first.spaceId, userId: second.userId } },
+      data: { role: "guest" },
+    });
+    const guest = await request(second.cookie, "messaging/deliveries/list", {}, first.spaceId);
+    expect(guest.status).toBe(403);
   });
 
   it("still accepts sendblue inbound on the legacy phone webhook path", async () => {

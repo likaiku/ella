@@ -39,6 +39,7 @@ import {
   MessagingInstallationsStatusSchema,
   MessagingLinkedIdentitySchema,
   MessagingStatusSchema,
+  MessagingUnconfirmedDeliverySchema,
   WIDGET_MAX_ORIGINS,
   WidgetConnectionSchema,
 } from "./messaging.js";
@@ -326,9 +327,14 @@ export const integrationsRpc = {
         .input(z.object({ policyId: Id }))
         .output(z.array(ChannelRoutingPolicyVersionSchema)),
     },
-    /** Chat replies that never reached their chat app, and sending one again. */
+    /** Failed and unconfirmed outbound messages. */
     deliveries: {
-      list: oc.output(z.object({ failed: z.array(MessagingFailedDeliverySchema) })),
+      list: oc.output(
+        z.object({
+          failed: z.array(MessagingFailedDeliverySchema),
+          unconfirmed: z.array(MessagingUnconfirmedDeliverySchema).optional(),
+        }),
+      ),
       /** Same row, same idempotency key: a retried delivery never posts twice. */
       resend: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
     },

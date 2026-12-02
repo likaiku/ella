@@ -105,6 +105,19 @@ test("messaging settings show linked chat apps, channels, connections, and team 
       }),
     }),
   );
+  await page.route("**/rpc/messaging/deliveries/list", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        json: {
+          failed: [],
+          unconfirmed: [
+            { id: "out-unconfirmed", kind: "group", updatedAt: "2026-11-01T12:00:00.000Z" },
+          ],
+        },
+      }),
+    }),
+  );
 
   await page.route("**/rpc/externalConversations/updatePolicy", (route) =>
     route.fulfill({
@@ -203,6 +216,11 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await expect(messagingSettings.getByRole("button", { name: "Connect Feishu" })).toBeEnabled();
   await expect(messagingSettings.getByRole("button", { name: "Connect WhatsApp" })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "messaging-slack-workspace");
+  const deliveries = messagingSettings.getByRole("heading", { name: "Delivery unconfirmed" });
+  await deliveries.scrollIntoViewIfNeeded();
+  await expect(deliveries).toBeVisible();
+  await expect(messagingSettings.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "messaging-unconfirmed-delivery");
   // A connected row keeps its actions in one menu.
   await messagingSettings.getByRole("button", { name: "Options for WhatsApp" }).click();
   await expect(page.getByRole("menuitem", { name: "Unlink", exact: true })).toBeVisible();

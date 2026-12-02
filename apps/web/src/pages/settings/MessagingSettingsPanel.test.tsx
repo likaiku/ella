@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { RpcOutput } from "@ella/contracts";
 import { deferred } from "@ella/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -40,7 +41,7 @@ const messaging = vi.hoisted(() => ({
   connections: { list: vi.fn(async () => []), respond: vi.fn(), revoke: vi.fn() },
   deliveries: {
     list: vi.fn(
-      async (): Promise<{ failed: Array<{ id: string; kind: string; failedAt: string }> }> => ({
+      async (): Promise<RpcOutput<"messaging/deliveries/list">> => ({
         failed: [],
       }),
     ),
@@ -857,6 +858,20 @@ it("shows a reply that was not delivered and sends it again", async () => {
 
   expect(messaging.deliveries.resend).toHaveBeenCalledWith({ id: "out-1" });
   expect(container.textContent).not.toContain("Not delivered");
+});
+
+it("shows unconfirmed delivery without offering a retry", async () => {
+  messaging.status.mockResolvedValue(statusWith([identity]));
+  messaging.deliveries.list.mockResolvedValue({
+    failed: [],
+    unconfirmed: [{ id: "out-2", kind: "group", updatedAt: "2026-11-01T12:00:00.000Z" }],
+  });
+  await renderOverlay();
+
+  expect(container.textContent).toContain("Delivery unconfirmed");
+  expect(container.textContent).toContain("Group");
+  expect(container.textContent).not.toContain("Retry");
+  expect(container.textContent).not.toContain("out-2");
 });
 
 it("opens the conversation console with channel health, routing and conversations", async () => {

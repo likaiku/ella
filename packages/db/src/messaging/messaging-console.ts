@@ -47,6 +47,7 @@ export function createMessagingConsole(prisma: PrismaClient) {
   }
 
   return {
+    requireRead,
     async list(actor: Actor): Promise<MessagingConversationList> {
       await requireRead(actor);
       const rows = await prisma.externalConversation.findMany({

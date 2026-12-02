@@ -28,6 +28,10 @@ export const MessagingFailedDeliverySchema = z.object({
 });
 export type MessagingFailedDelivery = z.infer<typeof MessagingFailedDeliverySchema>;
 
+export const MessagingUnconfirmedDeliverySchema = MessagingFailedDeliverySchema.omit({
+  failedAt: true,
+}).extend({ updatedAt: z.string() });
+
 export const MessagingLinkedIdentitySchema = z.object({
   id: Id,
   provider: z.string(),
