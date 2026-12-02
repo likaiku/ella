@@ -1130,7 +1130,7 @@ describeMessaging("messaging surface journeys", () => {
     ).toBe(0);
   });
 
-  it("rejects a bad signing secret", async () => {
+  it("rejects a bad signing secret and records the response in the platform audit", async () => {
     const intruder = uniqueNumber();
     const request = emulator.buildInboundRequest({
       fromNumber: intruder,
@@ -1143,6 +1143,20 @@ describeMessaging("messaging surface journeys", () => {
     });
     expect(res.status).toBe(401);
     expect(await findIdentity(intruder)).toBeNull();
+    expect(
+      await prisma.auditEvent.findMany({
+        where: { action: "messaging.webhook.rejected" },
+        select: { scope: true, spaceId: true, actorType: true, outcome: true, metadata: true },
+      }),
+    ).toEqual([
+      {
+        scope: "platform",
+        spaceId: null,
+        actorType: "system",
+        outcome: "denied",
+        metadata: { provider: "sendblue", status: 401 },
+      },
+    ]);
   });
 
   it("declines a channel invite on NO without waking the bot", async () => {
