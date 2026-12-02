@@ -8,13 +8,16 @@ import {
   EncryptedSecretStore,
   GraphileJobPublisher,
   GraphileJobWorkerHost,
+  InMemoryRealtimeFanout,
   LocalAgentHomeStore,
   LocalArtifactStore,
   SpaceMemoryProviderResolver,
 } from "@ella/adapters";
 import type { createApp } from "@ella/api/app";
 import type { BotDraft } from "@ella/contracts";
-import { createPool, createThreadEvents } from "@ella/db";
+import { WORKFLOW_SCHEDULE_EVENT_KIND, workflowRunTerminalSourceKey } from "@ella/contracts";
+import { deferred } from "@ella/core/test-async";
+import { createPool, createThreadEvents, threadTopic } from "@ella/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
@@ -28,6 +31,7 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
   let worker: GraphileJobWorkerHost;
   let handlers: ReturnType<typeof createBackgroundJobHandlers>;
   let dataDir: string;
+  const realtime = new InMemoryRealtimeFanout();
   const encryptionKey = "workflow-journey-test-encryption-key";
 
   beforeAll(async () => {
@@ -46,6 +50,7 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
       defaultModel: "scripted",
       sandboxProvider: "fake",
       wakeupDriver: "graphile",
+      realtime,
     });
     const { prisma, executor, runtime, sandbox } = handles;
     pool = createPool(databaseUrl);
@@ -197,18 +202,16 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     );
   }, 20_000);
 
-  it("runs Agent and Tool nodes through the published Bot and ignores a delivered node replay", async () => {
-    const owner = await signup();
-    const bot = await rpc<{ id: string }>(owner, "bots/create", {
-      name: "Workflow runner",
+  async function publishBot(cookie: string, name: string) {
+    const { id: botId } = await rpc<{ id: string }>(cookie, "bots/create", {
+      name,
       title: "",
       description: "",
       instructions: "",
       notifyOnFinish: false,
     });
-    const botId = bot.id;
-    const botDraft = await rpc<BotDraft>(owner, "bots/draft/initialize", { botId });
-    await rpc(owner, "bots/publish", {
+    const botDraft = await rpc<BotDraft>(cookie, "bots/draft/initialize", { botId });
+    await rpc(cookie, "bots/publish", {
       botId,
       expectedRevisionCounter: botDraft.revisionCounter,
       expectedPublishedRevisionId: botDraft.publishedRevisionId,
@@ -217,6 +220,12 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
         .filter((issue) => issue.severity === "review")
         .map((issue) => issue.code),
     });
+    return botId;
+  }
+
+  it("runs Agent and Tool nodes through the published Bot and ignores a delivered node replay", async () => {
+    const owner = await signup();
+    const botId = await publishBot(owner, "Workflow runner");
 
     const draft = await rpc<{ id: string }>(owner, "workflows/create", {
       name: "Review files",
@@ -608,5 +617,112 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     expect(join.attempts[0]!.startedAt.getTime()).toBeGreaterThanOrEqual(
       Math.max(...nodes.filter((node) => node !== join).map((node) => node.finishedAt!.getTime())),
     );
+  }, 20_000);
+
+  it("waits for Run cleanup before settling an Agent node deadline", async () => {
+    const owner = await signup();
+    const botId = await publishBot(owner, "Deadline runner");
+    const draft = await rpc<{ id: string }>(owner, "workflows/create", {
+      name: "Run a bounded task",
+      definition: {
+        schemaVersion: 1,
+        nodes: [
+          { nodeKey: "deadline", type: "agent", timeoutMs: 2_500, config: { botId } },
+          { nodeKey: "end", type: "end", config: {} },
+        ],
+        edges: [{ source: "deadline", target: "end" }],
+      },
+    });
+    const { versionId } = await rpc<{ versionId: string }>(owner, "workflows/publish", {
+      definitionId: draft.id,
+    });
+    const run = handles.runtime.run.bind(handles.runtime);
+    const scripted = vi.spyOn(handles.runtime, "run").mockImplementation((input, context) => {
+      const prompt = input.prompt.includes("Workflow node deadline")
+        ? "hang until stopped"
+        : input.prompt;
+      return run({ ...input, prompt }, context);
+    });
+    const releaseCleanup = deferred<void>();
+    const db = asSystem(handles.prisma);
+    const publish = realtime.publish.bind(realtime);
+    let heldRequestId: string | undefined;
+    const notifications = vi
+      .spyOn(realtime, "publish")
+      .mockImplementation(async (topic, payload) => {
+        if (topic.startsWith("thread:") && !heldRequestId) {
+          const request = await db.runControlRequest.findFirst({
+            where: {
+              action: "timeout",
+              cleanupCompletedAt: null,
+              run: { botId, trigger: "workflow" },
+            },
+            select: { id: true, run: { select: { threadId: true } } },
+          });
+          // The Run and its pending hook have committed, and finalizeRun awaits its notification.
+          if (request && topic === threadTopic(request.run.threadId)) {
+            heldRequestId = request.id;
+            await releaseCleanup.promise;
+          }
+        }
+        return publish(topic, payload);
+      });
+    try {
+      const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", {
+        versionId,
+      });
+      await vi.waitFor(() => expect(heldRequestId).toEqual(expect.any(String)), { timeout: 8_000 });
+      const control = await db.runControlRequest.findUniqueOrThrow({
+        where: { id: heldRequestId! },
+      });
+      expect(control.cleanupCompletedAt).toBeNull();
+      await vi.waitFor(async () => {
+        expect(
+          await db.workflowExecutionEvent.count({
+            where: {
+              workflowExecutionId: executionId,
+              eventType: WORKFLOW_SCHEDULE_EVENT_KIND,
+              payload: {
+                path: ["transitionKey"],
+                equals: workflowRunTerminalSourceKey(control.runId, "pending"),
+              },
+            },
+          }),
+        ).toBe(1);
+      });
+      expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
+        status: "running",
+      });
+      expect(await rpc(owner, "workflows/nodes", { executionId })).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ nodeKey: "deadline", status: "running" }),
+          expect.objectContaining({ nodeKey: "end", status: "pending" }),
+        ]),
+      );
+      releaseCleanup.resolve();
+      await vi.waitFor(
+        async () => {
+          expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
+            status: "failed",
+          });
+        },
+        { timeout: 6_000, interval: 50 },
+      );
+      expect(
+        await db.runControlRequest.findUniqueOrThrow({ where: { id: control.id } }),
+      ).toMatchObject({
+        cleanupCompletedAt: expect.any(Date),
+      });
+      expect(await rpc(owner, "workflows/nodes", { executionId })).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ nodeKey: "deadline", status: "timed_out" }),
+          expect.objectContaining({ nodeKey: "end", status: "cancelled" }),
+        ]),
+      );
+    } finally {
+      releaseCleanup.resolve();
+      notifications.mockRestore();
+      scripted.mockRestore();
+    }
   }, 20_000);
 });
