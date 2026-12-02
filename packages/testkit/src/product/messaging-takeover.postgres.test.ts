@@ -1,0 +1,250 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createPool } from "@ella/db";
+import { describe, expect, it, vi } from "vitest";
+import { sessionCookieHeader } from "../index.js";
+import { asSystem } from "../system-db.js";
+
+const origin = "http://127.0.0.1:5173";
+const widgetOrigin = "https://help.example.test";
+
+describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
+  "widget conversation takeover (PostgreSQL)",
+  () => {
+    it("honors role revocation while takeover or release is waiting for the conversation lock", async () => {
+      const dataDir = await mkdtemp(path.join(tmpdir(), "ella-takeover-fixture-"));
+      const { createApp } = await import("@ella/api/app");
+      const { app, prisma, stop } = await createApp({
+        databaseUrl: process.env.DATABASE_URL!,
+        encryptionKey: "takeover-test-encryption-key",
+        dataDir,
+        webOrigin: origin,
+        authUrl: origin,
+        signupsEnabled: "true",
+        agentRuntime: "scripted",
+        defaultProvider: "scripted",
+        defaultModel: "scripted",
+        sandboxProvider: "fake",
+        wakeupDriver: "memory",
+      });
+      const db = asSystem(prisma);
+      const pool = createPool(process.env.DATABASE_MIGRATION_URL!);
+      try {
+        async function signup(label: string) {
+          const response = await app.request("/api/auth/sign-up/email", {
+            method: "POST",
+            headers: { "content-type": "application/json", origin },
+            body: JSON.stringify({
+              email: `takeover-${randomUUID()}@example.test`,
+              password: "takeover-test-password",
+              name: label,
+            }),
+          });
+          expect(response.status).toBe(200);
+          return sessionCookieHeader(response);
+        }
+
+        function request(cookie: string, procedure: string, input: unknown, spaceId?: string) {
+          return app.request(`/rpc/${procedure}`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              origin,
+              cookie,
+              ...(spaceId ? { "x-ella-space-id": spaceId } : {}),
+            },
+            body: JSON.stringify({ json: input }),
+          });
+        }
+
+        async function rpc<T>(cookie: string, procedure: string, input: unknown, spaceId?: string) {
+          const response = await request(cookie, procedure, input, spaceId);
+          const body = (await response.json()) as { json: T };
+          expect(response.status, procedure).toBe(200);
+          return body.json;
+        }
+
+        const owner = await signup("Workspace owner");
+        const operator = await signup("Support operator");
+        const { spaceId } = await rpc<{ spaceId: string }>(owner, "me", {});
+        const { userId } = await rpc<{ userId: string }>(operator, "me", {});
+        const { organizationId } = await db.space.findUniqueOrThrow({ where: { id: spaceId } });
+        const memberId = randomUUID();
+        await db.member.create({
+          data: { id: memberId, organizationId, userId, role: "member", createdAt: new Date() },
+        });
+        await db.spaceMember.update({
+          where: { spaceId_userId: { spaceId, userId } },
+          data: { role: "guest" },
+        });
+        const { id: roleId } = await rpc<{ id: string }>(
+          owner,
+          "organizations/authorization/roles/create",
+          {
+            organizationId,
+            key: "support-operator",
+            name: "Support operator",
+            permissions: [
+              { key: "conversation:takeover", scope: "space" },
+              { key: "conversation:release", scope: "space" },
+            ],
+          },
+        );
+        const assignment = { organizationId, memberId, roleId };
+        const grant = () =>
+          rpc(owner, "organizations/authorization/members/assignRole", assignment);
+        const revoke = () =>
+          rpc(owner, "organizations/authorization/members/unassignRole", assignment);
+        await grant();
+
+        const { id: botId } = await rpc<{ id: string }>(owner, "bots/create", {
+          name: "Support bot",
+          title: "",
+          description: "",
+          instructions: "",
+          notifyOnFinish: false,
+        });
+        const { connectionId } = await rpc<{ connectionId: string }>(
+          owner,
+          "messaging/installations/widget/set",
+          { botId, origins: [widgetOrigin] },
+        );
+        const widgetPath = `/api/v1/messaging/widget/${connectionId}`;
+        const session = await app.request(`${widgetPath}/session`, {
+          method: "POST",
+          headers: { origin: widgetOrigin },
+        });
+        expect(session.status).toBe(200);
+        const { token } = (await session.json()) as { token: string };
+        async function sendVisitorMessage(content: string) {
+          const response = await app.request(`${widgetPath}/messages`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              origin: widgetOrigin,
+              authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ clientNonce: randomUUID(), content }),
+          });
+          expect(response.status).toBe(200);
+        }
+
+        await sendVisitorMessage("Can I return this item?");
+        const conversation = await db.externalConversation.findFirstOrThrow({
+          where: { spaceId, botId },
+          select: { id: true, thread: { select: { id: true } } },
+        });
+        const conversationId = conversation.id;
+        const threadId = conversation.thread!.id;
+        expect(
+          (await request(operator, "messaging/conversations/takeover", { conversationId })).status,
+        ).toBe(404);
+        const readTakeover = () =>
+          db.externalConversation.findUniqueOrThrow({
+            where: { id: conversationId },
+            select: { takeoverStatus: true, takeoverUserId: true },
+          });
+
+        async function revokeDuring(
+          procedure: string,
+          input: { conversationId: string; summary?: string },
+        ): Promise<Response> {
+          const holder = await pool.connect();
+          let pending: Promise<Response> | undefined;
+          let committed = false;
+          try {
+            await holder.query("BEGIN");
+            const { rows } = await holder.query<{ pid: number }>("select pg_backend_pid() as pid");
+            await holder.query("select id from external_conversations where id = $1 for update", [
+              conversationId,
+            ]);
+            const response = Promise.resolve(request(operator, procedure, input, spaceId));
+            pending = response;
+            await vi.waitFor(
+              async () => {
+                const { rows: waiting } = await pool.query<{ blocked: boolean }>(
+                  "select exists (select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid))) as blocked",
+                  [rows[0]!.pid],
+                );
+                expect(waiting[0]?.blocked).toBe(true);
+              },
+              { timeout: 4_000 },
+            );
+            await revoke();
+            await holder.query("COMMIT");
+            committed = true;
+            return await response;
+          } finally {
+            if (!committed) await holder.query("ROLLBACK");
+            holder.release();
+            await pending;
+          }
+        }
+
+        expect(
+          (await revokeDuring("messaging/conversations/takeover", { conversationId })).status,
+        ).toBe(403);
+        expect(await readTakeover()).toEqual({
+          takeoverStatus: "bot_active",
+          takeoverUserId: null,
+        });
+        await grant();
+
+        expect(
+          await rpc(operator, "messaging/conversations/takeover", { conversationId }, spaceId),
+        ).toMatchObject({ status: "human_active", takeoverUserId: userId });
+        await sendVisitorMessage("I am waiting for support.");
+        expect(
+          await db.externalMessage.findFirstOrThrow({
+            where: { externalConversationId: conversationId, content: "I am waiting for support." },
+          }),
+        ).toMatchObject({ status: "ignored", engagementReason: "human_takeover", runId: null });
+
+        const summary = "The visitor is asking about a return.";
+        expect(
+          (await revokeDuring("messaging/conversations/release", { conversationId, summary }))
+            .status,
+        ).toBe(403);
+        expect(await readTakeover()).toEqual({
+          takeoverStatus: "human_active",
+          takeoverUserId: userId,
+        });
+        expect(
+          await db.message.count({
+            where: { threadId, clientNonce: { startsWith: `takeover-release:${conversationId}:` } },
+          }),
+        ).toBe(0);
+        await grant();
+        expect(
+          await rpc(
+            operator,
+            "messaging/conversations/release",
+            { conversationId, summary },
+            spaceId,
+          ),
+        ).toMatchObject({ status: "bot_active", takeoverUserId: null });
+        const resumed = await db.message.findFirstOrThrow({
+          where: { threadId, clientNonce: { startsWith: `takeover-release:${conversationId}:` } },
+          select: { id: true },
+        });
+        expect(await db.run.count({ where: { sourceMessageId: resumed.id } })).toBe(1);
+        expect(
+          await db.auditEvent.findMany({
+            where: { spaceId, targetType: "external_conversation", targetId: conversationId },
+            select: { action: true, actorId: true },
+            orderBy: { action: "asc" },
+          }),
+        ).toEqual([
+          { action: "messaging.conversation.release", actorId: userId },
+          { action: "messaging.conversation.takeover", actorId: userId },
+        ]);
+      } finally {
+        await stop();
+        await pool.end();
+        await rm(dataDir, { recursive: true, force: true });
+      }
+    }, 25_000);
+  },
+);

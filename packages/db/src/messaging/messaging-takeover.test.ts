@@ -73,14 +73,11 @@ function fakeDb(initial: TakeoverConversation) {
     return { count: 1 };
   };
   const tx = {
-    $queryRawUnsafe: async () => [{ ...state.row }],
+    $queryRawUnsafe: async (_sql: string, id: string, spaceId: string) =>
+      state.row.id === id && state.row.spaceId === spaceId ? [{ ...state.row }] : [],
     externalConversation: { updateMany },
   };
   const prisma = {
-    externalConversation: {
-      findFirst: async ({ where }: { where: { id: string; spaceId: string } }) =>
-        state.row.id === where.id && state.row.spaceId === where.spaceId ? { ...state.row } : null,
-    },
     $transaction: async <T>(fn: (client: typeof tx) => Promise<T>) => fn(tx),
   } as unknown as PrismaClient;
   return { prisma, state, audit };

@@ -43,52 +43,38 @@ export class ConversationTakeoverError extends ClientError {
 /** States a person may take over from; a closed conversation accepts no hand-over. */
 const TAKEOVER_FROM = new Set(["bot_active", "waiting_human", "bot_resuming"]);
 
-const CONVERSATION_SELECT = {
-  id: true,
-  spaceId: true,
-  botId: true,
-  provider: true,
-  workspaceId: true,
-  externalKey: true,
-  takeoverStatus: true,
-  takeoverUserId: true,
-  takeoverStartedAt: true,
-  takeoverExpiresAt: true,
-} as const;
-
 const LOCKED_COLUMNS = `
   "id", "spaceId", "botId", "provider", "workspaceId", "externalKey",
   "takeoverStatus", "takeoverUserId", "takeoverStartedAt", "takeoverExpiresAt"
 `;
 
 /** The Space's own authorization policy, the default permission check. */
-function authorizationPermits(prisma: PrismaClient) {
-  return async (
-    actor: Actor,
-    conversation: TakeoverConversation,
-    permission: ConversationPermission,
-  ): Promise<boolean> => {
-    const space = await prisma.space.findUnique({
-      where: { id: conversation.spaceId },
-      select: { organizationId: true },
-    });
-    if (!space) return false;
-    const subject = await resolveAuthorizationContext(prisma, {
-      userId: actor.userId,
-      workspaceId: conversation.spaceId,
+async function authorizationPermits(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  conversation: TakeoverConversation,
+  permission: ConversationPermission,
+): Promise<boolean> {
+  const space = await tx.space.findUnique({
+    where: { id: conversation.spaceId },
+    select: { organizationId: true },
+  });
+  if (!space) return false;
+  const subject = await resolveAuthorizationContext(tx, {
+    userId: actor.userId,
+    workspaceId: conversation.spaceId,
+    organizationId: space.organizationId,
+  });
+  if (!subject) return false;
+  return evaluateAuthorization(subject, {
+    action: permission,
+    resource: {
+      type: "conversation",
+      id: conversation.id,
       organizationId: space.organizationId,
-    });
-    if (!subject) return false;
-    return evaluateAuthorization(subject, {
-      action: permission,
-      resource: {
-        type: "conversation",
-        id: conversation.id,
-        organizationId: space.organizationId,
-        spaceId: conversation.spaceId,
-      },
-    }).allowed;
-  };
+      spaceId: conversation.spaceId,
+    },
+  }).allowed;
 }
 
 export function conversationTakeoverDto(row: TakeoverConversation): ConversationTakeover {
@@ -229,30 +215,18 @@ export function createConversationTakeover(
   options: ConversationTakeoverOptions = {},
 ): ConversationTakeoverService {
   const now = options.now ?? (() => new Date());
-  const permits = options.permits ?? authorizationPermits(prisma);
   const audit = options.audit ?? recordAuditEventInTransaction;
 
-  async function load(actor: Actor, conversationId: string): Promise<TakeoverConversation> {
-    const row = await prisma.externalConversation.findFirst({
-      where: { id: conversationId, spaceId: actor.spaceId },
-      select: CONVERSATION_SELECT,
-    });
-    if (!row) {
-      throw new ConversationTakeoverError(
-        "NOT_FOUND",
-        "Conversation not found.",
-        "CONVERSATION_NOT_FOUND",
-      );
-    }
-    return row;
-  }
-
   async function requirePermission(
+    tx: Prisma.TransactionClient,
     actor: Actor,
     conversation: TakeoverConversation,
     permission: ConversationPermission,
   ): Promise<void> {
-    if (await permits(actor, conversation, permission)) return;
+    const allowed = options.permits
+      ? await options.permits(actor, conversation, permission)
+      : await authorizationPermits(tx, actor, conversation, permission);
+    if (allowed) return;
     throw new ConversationTakeoverError(
       "FORBIDDEN",
       "You cannot manage this conversation.",
@@ -262,16 +236,11 @@ export function createConversationTakeover(
 
   return {
     async takeover(actor, conversationId) {
-      const row = await load(actor, conversationId);
-      await requirePermission(actor, row, "conversation:takeover");
-      const at = now();
       return prisma.$transaction(async (tx) => {
-        const current = await expireInTransaction(
-          tx,
-          await lockConversation(tx, row.id, row.spaceId),
-          at,
-          audit,
-        );
+        const row = await lockConversation(tx, conversationId, actor.spaceId);
+        await requirePermission(tx, actor, row, "conversation:takeover");
+        const at = now();
+        const current = await expireInTransaction(tx, row, at, audit);
         if (current.takeoverStatus === "closed") {
           throw new ConversationTakeoverError(
             "CONFLICT",
@@ -359,16 +328,10 @@ export function createConversationTakeover(
     },
 
     async release(actor, conversationId, summary = null) {
-      const row = await load(actor, conversationId);
-      await requirePermission(actor, row, "conversation:release");
-      const at = now();
       return prisma.$transaction(async (tx) => {
-        const current = await expireInTransaction(
-          tx,
-          await lockConversation(tx, row.id, row.spaceId),
-          at,
-          audit,
-        );
+        const row = await lockConversation(tx, conversationId, actor.spaceId);
+        await requirePermission(tx, actor, row, "conversation:release");
+        const current = await expireInTransaction(tx, row, now(), audit);
         if (current.takeoverStatus !== "human_active") {
           throw new ConversationTakeoverError(
             "CONFLICT",
@@ -377,7 +340,7 @@ export function createConversationTakeover(
           );
         }
         if (current.takeoverUserId !== null && current.takeoverUserId !== actor.userId) {
-          await requirePermission(actor, current, "conversation:manage");
+          await requirePermission(tx, actor, current, "conversation:manage");
         }
         const { count } = await tx.externalConversation.updateMany({
           where: { id: current.id, takeoverStatus: "human_active" },
