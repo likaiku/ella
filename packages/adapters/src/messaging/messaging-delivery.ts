@@ -5,6 +5,7 @@ import type {
   BackgroundJobAttempt,
   JobPublisher,
   MessagingOutboundAttachment,
+  MessagingSendRequest,
   MessagingSurface,
 } from "@ella/adapter-kit";
 import {
@@ -580,7 +581,7 @@ export class MessagingDelivery {
       // Give the original sender time to record its provider response.
       const deadline = claimedAt.getTime() + MESSAGING_SEND_STALE_MS - STALE_MARGIN_MS;
       const own = job?.rowId === row.id;
-      const outcome = await this.sendRow(row, deadline, (late) =>
+      const outcome = await this.sendRow(row, claimedAt, deadline, (late) =>
         // A call that lands after the deadline is still recorded against its own claim.
         this.settleLate(row, claimedAt, late, lane),
       );
@@ -743,6 +744,9 @@ export class MessagingDelivery {
     attachmentName: string | null = null,
   ): Promise<boolean> {
     return this.deps.prisma.$transaction(async (tx) => {
+      const acceptedIdentityId =
+        outcome.kind === "sent" && row.kind === "dm" ? row.identityId : null;
+      if (acceptedIdentityId) await lockLane(tx, { identityId: acceptedIdentityId });
       const settled = await tx.messagingOutbound.updateMany({
         where: {
           id: row.id,
@@ -758,11 +762,17 @@ export class MessagingDelivery {
             ? { status: "sent", providerHandle: outcome.handle ?? "", claimedAt: null }
             : {
                 status: outcome.kind,
-                claimedAt: null,
+                claimedAt: outcome.kind === "unknown" ? claimedAt : null,
                 ...(outcome.kind === "cancelled" ? { body: "" } : {}),
               },
       });
       if (settled.count !== 1) return false;
+      if (acceptedIdentityId) {
+        await tx.messagingIdentity.updateMany({
+          where: { id: acceptedIdentityId },
+          data: { outboundSinceInbound: { increment: 1 } },
+        });
+      }
       await this.deps.jobs.cancelIn(tx, messagingSendJobKey(row.id));
       if (outcome.kind === "failed" && attachmentName) {
         // The reply's text went out on its own rows; say the file did not follow instead of
@@ -837,6 +847,7 @@ export class MessagingDelivery {
    */
   private async sendRow(
     row: LaneRow,
+    claimedAt: Date,
     deadline: number,
     late: (outcome: SendOutcome) => Promise<void>,
   ): Promise<SendOutcome> {
@@ -902,12 +913,19 @@ export class MessagingDelivery {
       )
         return { kind: "held" };
       const threadId = await this.resolveDirectThread(identity, context);
+      const tracksAttempt = this.deps.messaging
+        .platforms()
+        .some(
+          (platform) =>
+            platform.provider === identity.provider && platform.capabilities.correlatedStatus,
+        );
+      const request = {
+        threadId,
+        body: row.body,
+        ...(tracksAttempt ? { attempt: { id: row.id, claimedAt, address: identity.address } } : {}),
+      };
       const invitePair = connectInvitePair(row.idempotencyKey);
-      if (invitePair) {
-        const result = await this.sendConnectInvite(row, threadId, invitePair, context);
-        if (result.kind === "sent") await this.countOutbound(identity);
-        return result;
-      }
+      if (invitePair) return this.sendConnectInvite(row, request, invitePair, context);
       let attachment: MessagingOutboundAttachment | undefined;
       const artifactId = fileArtifactId(row.idempotencyKey);
       if (artifactId) {
@@ -928,14 +946,12 @@ export class MessagingDelivery {
       }
       const sent = await this.deps.messaging.sendToThread(
         {
-          threadId,
-          body: row.body,
+          ...request,
           idempotencyKey: row.idempotencyKey,
           ...(attachment ? { attachment } : {}),
         },
         context,
       );
-      await this.countOutbound(identity);
       return { kind: "sent", handle: sent.handle };
     })().catch((error): SendOutcome => {
       // The message is fine; the database is not. Its backup job sends it once that is back,
@@ -967,16 +983,6 @@ export class MessagingDelivery {
     return { kind: "sent", handle: sent.handle };
   }
 
-  /** Never fails the send: the message is already out, so a lost count must not resend it. */
-  private async countOutbound(identity: { id: string }): Promise<void> {
-    await this.deps.prisma.messagingIdentity
-      .update({
-        where: { id: identity.id },
-        data: { outboundSinceInbound: { increment: 1 } },
-      })
-      .catch((error) => this.reportFailure("messaging outbound counter error", error));
-  }
-
   /**
    * Delivers a connect invite while holding the connection row lock. Revoke's status update
    * blocks behind this lock, so it cannot commit (and delete the row) between the pending check
@@ -988,7 +994,7 @@ export class MessagingDelivery {
    */
   private async sendConnectInvite(
     row: LaneRow,
-    threadId: string,
+    request: MessagingSendRequest,
     pair: { requesterBotId: string; targetBotId: string },
     context: AdapterContext,
   ): Promise<SendOutcome> {
@@ -1023,10 +1029,7 @@ export class MessagingDelivery {
           // Revoked between the claim and this lock.
           if (!outbound) return { kind: "failed" as const };
           attempted = true;
-          const sent = await this.deps.messaging.sendToThread(
-            { threadId, body: row.body },
-            context,
-          );
+          const sent = await this.deps.messaging.sendToThread(request, context);
           return { kind: "sent" as const, handle: sent.handle };
         },
         { maxWait: 5_000, timeout: 20_000 },
@@ -1602,7 +1605,7 @@ export class MessagingDelivery {
  * identity or the group's channel row, which the previous release locks too, and on an advisory
  * lock for threads with no such row (team chat). Always in that order.
  */
-async function lockLane(tx: Prisma.TransactionClient, lane: OutboundLane): Promise<void> {
+export async function lockLane(tx: Prisma.TransactionClient, lane: OutboundLane): Promise<void> {
   if (lane.identityId === null)
     await tx.$queryRaw`SELECT id FROM messaging_channels WHERE "threadId" = ${lane.threadId} FOR UPDATE`;
   else

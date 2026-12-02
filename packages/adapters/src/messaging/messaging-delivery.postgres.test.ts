@@ -17,6 +17,7 @@ import {
   MessagingDelivery,
 } from "./messaging-delivery.js";
 import { createFailedDeliveries } from "./messaging-failed-deliveries.js";
+import { applyMessagingOutboundStatus } from "./messaging-outbound-status.js";
 import { messagingPlatformsFromEnv } from "./messaging-platforms.js";
 
 // Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
@@ -303,6 +304,146 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     } finally {
       await jobs.cancel(messagingSendJobKey(id!));
       await system.messagingOutbound.deleteMany({ where: { id: id! } });
+      await messaging.stopReceiving();
+    }
+  });
+
+  it.each([
+    {
+      scenario: "sent before the response",
+      beforeResponse: true,
+      declined: false,
+      recipient: "+15550100002",
+    },
+    {
+      scenario: "delivered after a timeout",
+      beforeResponse: false,
+      declined: false,
+      recipient: "+15550100003",
+    },
+    {
+      scenario: "declined after a timeout",
+      beforeResponse: false,
+      declined: true,
+      recipient: "+15550100004",
+    },
+  ])("reconciles a direct send $scenario", async ({ beforeResponse, declined, recipient }) => {
+    const line = "+15550100001";
+    const signingSecret = "test-signing-secret";
+    const response = deferred<Response>();
+    const received = deferred<{ status_callback: string }>();
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_input, init) => {
+      received.resolve(JSON.parse(String(init?.body)));
+      return response.promise;
+    });
+    const [platform] = messagingPlatformsFromEnv(
+      {
+        sendblueApiKeyId: "test-key",
+        sendblueApiSecret: "test-secret",
+        sendblueSigningSecret: signingSecret,
+        sendbluePhoneNumber: line,
+        apiUrl: "https://example.test",
+      },
+      { sendblueTransport: { baseURL: "https://api.example.test", fetch } },
+    );
+    const messaging = new ChatSdkMessagingSurface([platform!]);
+    messaging.onInbound(async (event) => {
+      if (event.type === "status") await applyMessagingOutboundStatus(system, event, jobs);
+    });
+    const linked = await provisionMessagingIdentity(system, {
+      provider: "sendblue",
+      address: recipient,
+      dmThreadId: platform!.directThreadId!(recipient),
+    });
+    const identity = await system.messagingIdentity.findUniqueOrThrow({
+      where: { botId: linked.botId },
+    });
+    const target = { identityId: identity.id };
+    const sender = delivery(messaging);
+    const [id] = await system.$transaction((tx) =>
+      sender.recordIn(tx, target, [
+        {
+          idempotencyKey: `receipt-test:${recipient}`,
+          kind: "dm",
+          identityId: identity.id,
+          body: "Needs a receipt",
+        },
+      ]),
+    );
+    const read = () => system.messagingOutbound.findUniqueOrThrow({ where: { id: id! } });
+    const timeout = () =>
+      response.resolve(Response.json({ message: "Timed out" }, { status: 408 }));
+    const send = sender.send([target]);
+    try {
+      const callback = new URL((await received.promise).status_callback);
+      expect(callback.search).not.toBe("");
+      if (!beforeResponse) {
+        timeout();
+        await send;
+        expect(await read()).toMatchObject({ status: "unknown", providerHandle: null });
+      }
+      const handle = `upstream-${id}`;
+      const receipt = ({
+        address = recipient,
+        secret = signingSecret,
+        status = declined ? "DECLINED" : "DELIVERED",
+        url = callback,
+      } = {}) =>
+        new Request(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", "sb-signing-secret": secret },
+          body: JSON.stringify({
+            is_outbound: true,
+            message_handle: handle,
+            status,
+            service: "iMessage",
+            from_number: line,
+            to_number: address,
+          }),
+        });
+      expect(
+        (await messaging.handleWebhook("sendblue", receipt({ secret: "wrong" })))?.status,
+      ).toBe(401);
+      const altered = new URL(callback);
+      altered.searchParams.set("attempt", altered.searchParams.get("attempt")?.slice(1) ?? "");
+      for (const invalid of [receipt({ address: "+15550100009" }), receipt({ url: altered })]) {
+        expect((await messaging.handleWebhook("sendblue", invalid))?.status).toBe(200);
+      }
+      expect(await read()).toMatchObject({ providerHandle: null, deliveredAt: null });
+      if (beforeResponse) {
+        expect(
+          (await messaging.handleWebhook("sendblue", receipt({ status: "SENT" })))?.status,
+        ).toBe(200);
+        expect(await read()).toMatchObject({
+          status: "sent",
+          providerHandle: handle,
+          deliveredAt: null,
+        });
+      }
+      for (const _ of [1, 2]) {
+        expect((await messaging.handleWebhook("sendblue", receipt()))?.status).toBe(200);
+      }
+      timeout();
+      await send;
+      await sender.sendJob(id!);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(await read()).toMatchObject({
+        status: declined ? "failed" : "sent",
+        providerHandle: handle,
+        deliveredAt: declined ? null : expect.any(Date),
+      });
+      expect(await job(messagingSendJobKey(id!))).toBeUndefined();
+      expect(
+        await system.messagingIdentity.findUniqueOrThrow({ where: { id: identity.id } }),
+      ).toMatchObject({ outboundSinceInbound: declined ? 0 : 1 });
+    } finally {
+      timeout();
+      await send;
+      await jobs.cancel(messagingSendJobKey(id!));
+      await system.messagingOutbound.deleteMany({ where: { id: id! } });
+      await system.messagingIdentity.deleteMany({ where: { id: identity.id } });
+      await system.organization.deleteMany({ where: { id: linked.spaceId } });
+      await system.user.deleteMany({ where: { id: linked.userId! } });
       await messaging.stopReceiving();
     }
   });

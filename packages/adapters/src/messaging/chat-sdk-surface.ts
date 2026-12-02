@@ -5,6 +5,7 @@ import type {
   AdapterDescriptor,
   ConnectionHealth,
   MessagingCapabilities,
+  MessagingDeliveryAttempt,
   MessagingInboundAttachment,
   MessagingInboundEvent,
   MessagingInboundMessage,
@@ -103,7 +104,9 @@ export interface MessagingPlatform {
   /** Deterministic 1:1 thread id for platforms without openDM (sendblue). */
   directThreadId?: (address: string) => string;
   /** Delivery-status events the Chat SDK drops (sendblue is_outbound posts, WhatsApp statuses). */
-  peekStatuses?: (payload: unknown) => MessagingOutboundStatus[];
+  peekStatuses?: (payload: unknown, url: URL) => MessagingOutboundStatus[];
+  /** Carries a receipt reference through the adapter's own send. */
+  withStatusCallback?: <T>(attempt: MessagingDeliveryAttempt, send: () => Promise<T>) => Promise<T>;
   /**
    * The size of an inbound file the adapter left unreported, asked of the platform before the
    * webhook is answered, so a file over the limit is refused without downloading it (WhatsApp's
@@ -355,14 +358,19 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
       const postOnce = mounted.platform.postOnce;
-      const sent =
+      const post = () =>
         postOnce && request.idempotencyKey && !attachment
-          ? await postOnce(
+          ? postOnce(
               threadId,
               markdown ? { markdown: request.body } : request.body,
               request.idempotencyKey,
             )
-          : await mounted.chat.thread(threadId).post(message);
+          : mounted.chat.thread(threadId).post(message);
+      const withStatusCallback = mounted.platform.withStatusCallback;
+      const sent =
+        request.attempt && withStatusCallback
+          ? await withStatusCallback(request.attempt, post)
+          : await post();
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
       return { handle };
     } catch (error) {
@@ -555,7 +563,9 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     // Status peeking runs only after the adapter verified and accepted the
     // request — a forged webhook must not be able to flip outbox rows.
     if (platform.peekStatuses && response.status < 300) {
-      for (const status of platform.peekStatuses(payload)) await this.sink?.(status);
+      for (const status of platform.peekStatuses(payload, new URL(request.url))) {
+        await this.sink?.(status);
+      }
     }
     return response;
   }

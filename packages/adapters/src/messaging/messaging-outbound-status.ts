@@ -1,16 +1,23 @@
-import type { MessagingOutboundStatus } from "@ella/adapter-kit";
+import type { JobPublisher, MessagingOutboundStatus } from "@ella/adapter-kit";
+import { messagingSendJobKey } from "@ella/adapter-kit";
 import type { PrismaClient } from "@ella/db";
 import { providerOfThreadId } from "./chat-sdk-surface.js";
+import { lockLane } from "./messaging-delivery.js";
 
 /** Apply a verified receipt to the provider's own attempt. Delivery takes precedence over failure. */
 export async function applyMessagingOutboundStatus(
   prisma: PrismaClient,
   event: MessagingOutboundStatus,
+  jobs?: Pick<JobPublisher, "cancelIn">,
 ): Promise<void> {
+  if (!event.handle) return;
   const delivered = event.status === "DELIVERED" || event.status === "READ";
+  if (event.attempt && (delivered || event.status === "SENT" || event.status === "DECLINED")) {
+    if (await reconcileAttempt(prisma, event, event.attempt, delivered, jobs)) return;
+  }
   const failed = ["ERROR", "DECLINED", "FAILED"].includes(event.status);
   // The send already records provider acceptance. A later SENT receipt can't undo a failure.
-  if ((!delivered && !failed) || !event.handle) return;
+  if (!delivered && !failed) return;
 
   const eligible = {
     providerHandle: event.handle,
@@ -38,5 +45,54 @@ export async function applyMessagingOutboundStatus(
   await prisma.messagingOutbound.updateMany({
     where: { ...eligible, id: { in: matching.map((row) => row.id) } },
     data: delivered ? { status: "sent", deliveredAt: new Date() } : { status: "failed" },
+  });
+}
+
+/** Correlation is needed only until the attempt has an upstream ID. */
+async function reconcileAttempt(
+  prisma: PrismaClient,
+  event: MessagingOutboundStatus,
+  attempt: NonNullable<MessagingOutboundStatus["attempt"]>,
+  delivered: boolean,
+  jobs: Pick<JobPublisher, "cancelIn"> | undefined,
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const where = {
+      id: attempt.id,
+      kind: "dm",
+      claimedAt: attempt.claimedAt,
+      providerHandle: null,
+      status: { in: ["sent", "unknown"] },
+    };
+    const row = await tx.messagingOutbound.findUnique({
+      where,
+      select: { identityId: true },
+    });
+    if (!row?.identityId) return false;
+    await lockLane(tx, { identityId: row.identityId });
+    const identity = await tx.messagingIdentity.findUnique({
+      where: { id: row.identityId, provider: event.provider, address: attempt.address },
+      select: { id: true },
+    });
+    if (!identity) return false;
+    const declined = event.status === "DECLINED";
+    const reconciled = await tx.messagingOutbound.updateMany({
+      where: { ...where, identityId: identity.id },
+      data: {
+        providerHandle: event.handle,
+        claimedAt: null,
+        status: declined ? "failed" : "sent",
+        ...(delivered ? { deliveredAt: new Date() } : {}),
+      },
+    });
+    if (!reconciled.count) return false;
+    if (!declined) {
+      await tx.messagingIdentity.updateMany({
+        where: { id: identity.id },
+        data: { outboundSinceInbound: { increment: 1 } },
+      });
+    }
+    await jobs?.cancelIn(tx, messagingSendJobKey(attempt.id));
+    return true;
   });
 }

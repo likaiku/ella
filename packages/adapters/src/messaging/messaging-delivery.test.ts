@@ -381,6 +381,9 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
       findUnique: vi.fn(async ({ where }: { where: Where }) =>
         copy(world.identities.find((identity) => matches(identity, where))),
       ),
+      updateMany: vi.fn(async ({ where, data }: { where: Where; data: Where }) =>
+        updateAll(world.identities, where, data),
+      ),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Where }) => {
         const identity = world.identities.find((candidate) => candidate.id === where.id)!;
         applyData(identity, data);
