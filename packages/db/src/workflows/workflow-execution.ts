@@ -321,6 +321,7 @@ export async function applyWorkflowSchedule(
         startedByUserId: true,
         input: true,
         workflowVersionId: true,
+        workflowDefinition: { select: { userId: true } },
         workflowVersion: { select: { definition: true, id: true, definitionDigest: true } },
         nodeExecutions: {
           select: {
@@ -434,16 +435,21 @@ export async function applyWorkflowSchedule(
           where: { id: execution.spaceId },
           select: { organizationId: true },
         });
-        const reviewer =
+        const [reviewer, starter] =
           space && approval.decidedByUserId
-            ? await resolveAuthorizationContext(tx, {
-                userId: approval.decidedByUserId,
-                workspaceId: execution.spaceId,
-                organizationId: space.organizationId,
-              })
-            : null;
+            ? await Promise.all(
+                [approval.decidedByUserId, execution.startedByUserId].map((userId) =>
+                  resolveAuthorizationContext(tx, {
+                    userId,
+                    workspaceId: execution.spaceId,
+                    organizationId: space.organizationId,
+                  }),
+                ),
+              )
+            : [null, null];
         const allowed =
           reviewer &&
+          starter &&
           reviewer.userId !== execution.startedByUserId &&
           workflowApprovalActorHasGroup(approval.approverGroupId, reviewer.roleIds) &&
           evaluateAuthorization(reviewer, {
@@ -454,6 +460,16 @@ export async function applyWorkflowSchedule(
               organizationId: reviewer.organizationId,
               spaceId: execution.spaceId,
               ownerUserId: execution.startedByUserId,
+            },
+          }).allowed &&
+          evaluateAuthorization(starter, {
+            action: "workflow:run",
+            resource: {
+              type: "workflow",
+              id: execution.workflowVersionId,
+              organizationId: starter.organizationId,
+              spaceId: execution.spaceId,
+              ownerUserId: execution.workflowDefinition.userId,
             },
           }).allowed;
         const currentDigest = workflowApprovalRequestDigest(approval, execution, node);

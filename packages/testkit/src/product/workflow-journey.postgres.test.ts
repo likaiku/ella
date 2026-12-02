@@ -479,11 +479,13 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     );
   }, 12_000);
 
-  it("checks the current approval role before applying decisions and advancing the workflow", async () => {
+  it("checks current approval and workflow permissions before advancing the workflow", async () => {
     const owner = await signup();
     const reviewer = await signup();
+    const starter = await signup();
     const { spaceId } = await rpc<{ spaceId: string }>(owner, "me", {});
     const { userId } = await rpc<{ userId: string }>(reviewer, "me", {});
+    const { userId: starterUserId } = await rpc<{ userId: string }>(starter, "me", {});
     const db = asSystem(handles.prisma);
     const { organizationId } = await db.space.findUniqueOrThrow({ where: { id: spaceId } });
     const memberId = randomUUID();
@@ -502,6 +504,32 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     );
     const assignment = { organizationId, memberId, roleId };
     await rpc(owner, "organizations/authorization/members/assignRole", assignment);
+    const starterMemberId = randomUUID();
+    await db.member.create({
+      data: {
+        id: starterMemberId,
+        organizationId,
+        userId: starterUserId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    await db.spaceMember.update({
+      where: { spaceId_userId: { spaceId, userId: starterUserId } },
+      data: { role: "guest" },
+    });
+    const { id: starterRoleId } = await rpc<{ id: string }>(
+      owner,
+      "organizations/authorization/roles/create",
+      {
+        organizationId,
+        key: "workflow-starter",
+        name: "Workflow starter",
+        permissions: [{ key: "workflow:run", scope: "space" }],
+      },
+    );
+    const starterAssignment = { organizationId, memberId: starterMemberId, roleId: starterRoleId };
+    await rpc(owner, "organizations/authorization/members/assignRole", starterAssignment);
     const draft = await rpc<{ id: string }>(owner, "workflows/create", {
       name: "Review order",
       definition: {
@@ -522,12 +550,15 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
       { decision: "reject", beforeResume: null, finalStatus: "failed" },
       { decision: "approve", beforeResume: "revoke", finalStatus: "failed" },
       { decision: "approve", beforeResume: "change-input", finalStatus: "failed" },
+      { decision: "approve", beforeResume: "revoke-starter", finalStatus: "failed" },
     ] as const) {
       const workflowInput = { orderNumber: 35, amount: 20 };
-      const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", {
-        versionId,
-        input: workflowInput,
-      });
+      const { id: executionId } = await rpc<{ id: string }>(
+        beforeResume === "revoke-starter" ? starter : owner,
+        "workflows/start",
+        { versionId, input: workflowInput },
+        spaceId,
+      );
       const approval = await vi.waitFor(
         async () => {
           const rows = await rpc<{ id: string; executionId: string; requestDigest: string }[]>(
@@ -586,6 +617,11 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
         });
         if (beforeResume === "revoke") {
           await rpc(owner, "organizations/authorization/members/unassignRole", assignment);
+        } else if (beforeResume === "revoke-starter") {
+          await rpc(owner, "organizations/authorization/members/unassignRole", starterAssignment);
+          expect((await request(starter, "workflows/start", { versionId }, spaceId)).status).toBe(
+            403,
+          );
         } else if (beforeResume === "change-input") {
           await db.workflowExecution.update({
             where: { id: executionId },
@@ -610,9 +646,9 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
               nodeKey: "review",
               status: "failed",
               errorCode:
-                beforeResume === "revoke"
-                  ? "workflow.approval.forbidden"
-                  : "workflow.approval.stale",
+                beforeResume === "change-input"
+                  ? "workflow.approval.stale"
+                  : "workflow.approval.forbidden",
             }),
             expect.objectContaining({ nodeKey: "end", status: "cancelled" }),
           ]),
