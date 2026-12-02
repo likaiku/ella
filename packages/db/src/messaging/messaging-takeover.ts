@@ -32,8 +32,7 @@ import type { TeamChatResumeRoutes } from "./messaging-conversation-channel.js";
 import {
   agentCanUseChannel,
   conversationReplyConnection,
-  currentDirectChatRoute,
-  currentTeamChatRoute,
+  operatorConversationChannel,
 } from "./messaging-conversation-channel.js";
 
 /** How long a takeover lasts before the conversation falls back to waiting for a person. */
@@ -55,6 +54,7 @@ export interface TakeoverConversation {
   workspaceId: string;
   externalKey: string;
   directIdentityId: string | null;
+  groupMembershipId: string | null;
   conversationId: string;
   takeoverStatus: string;
   takeoverUserId: string | null;
@@ -82,7 +82,8 @@ const TAKEOVER_FROM = new Set(["bot_active", "waiting_human", "bot_resuming"]);
 
 const LOCKED_COLUMNS = `
   "id", "spaceId", "botId", "userId", "provider", "workspaceId", "externalKey", "conversationId",
-  "takeoverStatus", "takeoverUserId", "takeoverStartedAt", "takeoverExpiresAt", "directIdentityId"
+  "takeoverStatus", "takeoverUserId", "takeoverStartedAt", "takeoverExpiresAt",
+  "directIdentityId", "groupMembershipId"
 `;
 
 /** The Space's own authorization policy, the default permission check. */
@@ -249,6 +250,7 @@ export interface ConversationTakeoverOptions {
       channel: string;
       replyThreadId: string | null;
       identityId?: string;
+      groupChannelId?: string;
       conversationId: string;
       messageId: string;
       content: string;
@@ -596,6 +598,7 @@ export function createConversationTakeover(
             ? await options.prepareTeamReply?.(tx, {
                 provider: team.provider,
                 identityId: team.identityId,
+                groupChannelId: team.groupChannelId,
                 conversationId: current.id,
                 ...(await teamReplyTarget(tx, current, input.replyToMessageId)),
                 messageId: reply.messageId,
@@ -743,9 +746,7 @@ async function teamChatCanResume(
     tx,
     "recheck execution access for the authorized team chat",
     async () => {
-      const route = conversation.directIdentityId
-        ? await currentDirectChatRoute(tx, conversation, routes.directProviders)
-        : await currentTeamChatRoute(tx, conversation, routes);
+      const route = await operatorConversationChannel(tx, conversation, routes);
       return route !== null && agentCanUseChannel(tx, conversation, route.organizationId, route);
     },
   );

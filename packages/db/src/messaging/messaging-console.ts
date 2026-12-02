@@ -14,8 +14,8 @@ import { runAsSystem } from "../database/row-security.js";
 import { storedMessageBlocks } from "../threads/message-blocks.js";
 import type { TeamChatResumeRoutes } from "./messaging-conversation-channel.js";
 import {
+  CHAT_ROUTE_ORIGIN,
   conversationReplyConnection,
-  DIRECT_CHAT_ORIGIN,
 } from "./messaging-conversation-channel.js";
 
 const WINDOW_DAYS = 7;
@@ -23,7 +23,7 @@ const RESPONSE_SAMPLE_MESSAGES = 500;
 const CONVERSATION_PAGE_SIZE = 50;
 const REPLY_PREVIEW_CHARS = 240;
 
-async function directReplyPreview(
+async function routedReplyPreview(
   prisma: PrismaClient,
   conversationId: string,
   externalMessageId: string,
@@ -87,8 +87,7 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
         take: CONVERSATION_PAGE_SIZE,
         select: {
-          ...DIRECT_CHAT_ORIGIN,
-          conversationId: true,
+          ...CHAT_ROUTE_ORIGIN,
           displayName: true,
           takeoverStatus: true,
           takeoverUserId: true,
@@ -149,8 +148,8 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
             const canReply = isOperator && (isWidget || Boolean(canUseTeamConnection && inbound));
             const preview =
               canReply && inbound
-                ? row.directIdentityId
-                  ? await directReplyPreview(prisma, row.id, inbound.id)
+                ? row.directIdentityId || row.groupMembershipId
+                  ? await routedReplyPreview(prisma, row.id, inbound.id)
                   : inbound.content
                 : undefined;
             return {

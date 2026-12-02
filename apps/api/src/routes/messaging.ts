@@ -37,17 +37,24 @@ export function messagingRoutes(ctx: RouterContext) {
     teamChatResume: deps.teamChatResume ?? { staticProviders: [], directProviders: [] },
     prepareTeamReply: delivery
       ? async (tx, reply) => {
-          const destination = reply.identityId
+          const destination = reply.groupChannelId
             ? {
-                kind: "dm",
-                identityId: reply.identityId,
-                directConversationId: reply.conversationId,
-              }
-            : {
-                kind: "team",
+                kind: "group",
                 identityId: null,
-                threadId: resolveMessagingThreadId(reply.channel, reply.replyThreadId),
-              };
+                threadId: reply.channel,
+                groupConversationId: reply.conversationId,
+              }
+            : reply.identityId
+              ? {
+                  kind: "dm",
+                  identityId: reply.identityId,
+                  directConversationId: reply.conversationId,
+                }
+              : {
+                  kind: "team",
+                  identityId: null,
+                  threadId: resolveMessagingThreadId(reply.channel, reply.replyThreadId),
+                };
           await delivery.recordIn(
             tx,
             destination,
@@ -62,8 +69,8 @@ export function messagingRoutes(ctx: RouterContext) {
         }
       : undefined,
     async prepareTakeover(tx, actor, conversation) {
-      if (conversation.directIdentityId)
-        await delivery?.cancelQueuedDirectReplies(tx, conversation);
+      if (conversation.directIdentityId || conversation.groupMembershipId)
+        await delivery?.cancelQueuedManagedReplies(tx, conversation);
       const thread = await tx.thread.findFirst({
         where: { externalConversationId: conversation.id, spaceId: actor.spaceId },
         select: { id: true },

@@ -3063,6 +3063,8 @@ model MessagingOutbound {
   sourceMessageId String?
   /// Original managed DM conversation, kept even if its transcript is pruned.
   directConversationId String?
+  /// Original approved group conversation for a policy-managed reply.
+  groupConversationId String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -3202,6 +3204,8 @@ model ExternalConversation {
   externalKey              String
   /// Original private channel binding. Keep the id after unlink so replies can never fall through to another identity.
   directIdentityId         String?
+  /// The approved member whose place in the group this managed conversation represents.
+  groupMembershipId        String?
   conversationId           String
   displayName              String?
   participantNames         String[]          @default([])

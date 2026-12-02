@@ -3684,7 +3684,7 @@ describe("createMessagingInboundHandler channel routing", () => {
     expect(runJobs).toHaveLength(0);
   });
 
-  it("wakes no bot for a group event without text, like a pin or a bare photo", async () => {
+  it("ignores group service events and delivers notices for media-only events", async () => {
     const alice = {
       id: "cm-1",
       channelId: "ch-1",
@@ -3750,19 +3750,25 @@ describe("createMessagingInboundHandler channel routing", () => {
     };
     await handle(event);
     expect(deps.prisma.routine.findMany).not.toHaveBeenCalled();
-    // A bare photo still reaches each bot's routines, but starts no plain run.
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
     await handle({
       ...event,
       handle: "-1001234:51",
       mediaUrl: "https://cdn.example.com/pic.jpg",
     });
     expect(deps.prisma.routine.findMany).toHaveBeenCalledTimes(2);
-    expect(deps.sendUserMessage).not.toHaveBeenCalled();
-    expect(deps.enqueue.mock.calls.filter(([job]) => job.name === "run.continue")).toHaveLength(0);
-
-    // The same sender's next real message still reaches both bots.
-    await handle({ ...event, handle: "-1001234:52", content: "dinner at 7" });
     expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
+    for (const [message] of deps.sendUserMessage.mock.calls) {
+      expect(message.blocks).toEqual([
+        expect.objectContaining({
+          kind: "channel_message",
+          text: "[file: attachment (unavailable: not received)]",
+        }),
+      ]);
+    }
+
+    await handle({ ...event, handle: "-1001234:52", content: "dinner at 7" });
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(4);
   });
 
   it("marks a Telegram member who left as left, without starting a run", async () => {

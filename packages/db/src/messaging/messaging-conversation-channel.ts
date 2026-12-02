@@ -20,6 +20,14 @@ export const DIRECT_CHAT_ORIGIN = {
   userId: true,
 } as const;
 
+export const CHAT_ROUTE_ORIGIN = {
+  ...DIRECT_CHAT_ORIGIN,
+  groupMembershipId: true,
+  conversationId: true,
+} as const;
+
+export type GroupChatOrigin = Pick<TakeoverConversation, keyof typeof CHAT_ROUTE_ORIGIN>;
+
 /** The binding must still point to the same bot, Space and installation after a relink. */
 export function findDirectChatIdentity(
   db: Pick<Prisma.TransactionClient, "messagingIdentity">,
@@ -52,26 +60,83 @@ export async function currentDirectChatRoute(
   if (!bot) return null;
   const userId = messagingIdentityUsesOrganizationTools(identity) ? identity.userId : bot.userId;
   if (userId !== conversation.userId || (await accountDeactivated(tx, userId))) return null;
-  const connection = identity.installationId
-    ? await tx.messagingInstallation.findFirst({
-        where: {
-          id: identity.installationId,
-          provider: identity.provider,
-          spaceId: conversation.spaceId,
-          status: "active",
-          user: { deactivatedAt: null },
-          OR: [{ connectionRef: { not: null } }, { ciphertext: { not: null } }],
-        },
-        select: { id: true, userId: true },
-      })
-    : { id: identity.provider, userId: undefined };
+  const connection = await activeMessagingConnection(tx, identity, identity.provider);
   if (!connection) return null;
   return {
     provider: identity.provider,
     identityId: identity.id,
     organizationId: bot.space.organizationId,
     botOwner: bot.userId,
-    connection: { id: connection.id, ownerUserId: connection.userId },
+    connection,
+  };
+}
+
+async function activeMessagingConnection(
+  tx: Prisma.TransactionClient,
+  identity: { installationId: string | null; provider: string; spaceId: string },
+  staticConnectionId: string,
+) {
+  if (!identity.installationId) return { id: staticConnectionId };
+  const installation = await tx.messagingInstallation.findFirst({
+    where: {
+      id: identity.installationId,
+      provider: identity.provider,
+      spaceId: identity.spaceId,
+      status: "active",
+      user: { deactivatedAt: null },
+      OR: [{ connectionRef: { not: null } }, { ciphertext: { not: null } }],
+    },
+    select: { id: true, userId: true },
+  });
+  return installation ? { id: installation.id, ownerUserId: installation.userId } : null;
+}
+
+/** Resolve the original approved membership, even when a different bot answered. */
+export async function currentGroupChatRoute(
+  tx: Prisma.TransactionClient,
+  conversation: GroupChatOrigin,
+) {
+  if (!conversation.groupMembershipId) return null;
+  const member = await tx.messagingChannelMember.findFirst({
+    where: {
+      id: conversation.groupMembershipId,
+      status: "approved",
+      channel: { provider: conversation.provider, threadId: conversation.conversationId },
+    },
+    include: { channel: { select: { id: true, name: true, threadId: true } } },
+  });
+  if (!member?.identityId) return null;
+  const identity = await tx.messagingIdentity.findFirst({
+    where: {
+      id: member.identityId,
+      address: member.address,
+      provider: conversation.provider,
+      botId: conversation.botId,
+      spaceId: conversation.spaceId,
+      userId: conversation.userId,
+      installationId:
+        conversation.workspaceId === conversation.spaceId ? null : conversation.workspaceId,
+      trustLevel: "VERIFIED_MEMBER",
+    },
+  });
+  if (!identity || (await accountDeactivated(tx, conversation.userId))) return null;
+  const bot = await tx.bot.findFirst({
+    where: { id: conversation.botId, spaceId: conversation.spaceId, archivedAt: null },
+    select: { userId: true, space: { select: { organizationId: true } } },
+  });
+  if (!bot) return null;
+  const connection = await activeMessagingConnection(tx, identity, member.channel.id);
+  if (!connection) return null;
+  return {
+    provider: identity.provider,
+    organizationId: bot.space.organizationId,
+    botOwner: bot.userId,
+    connection: identity.installationId
+      ? connection
+      : { ...connection, ownerUserId: identity.userId ?? undefined },
+    identity,
+    channel: member.channel,
+    groupChannelId: member.channel.id,
   };
 }
 
@@ -90,6 +155,7 @@ type ChannelExecutionRoute = {
   botOwner: string;
   connection: { id: string; ownerUserId?: string };
   identityId?: string;
+  groupChannelId?: string;
 };
 
 /** Recheck a stored conversation's active binding. Operator actions also restrict it to their configured routes. */
@@ -136,14 +202,31 @@ export async function currentTeamChatRoute(
 }
 
 /** Call only for conversations already scoped to the operator's Space. */
+export async function operatorConversationChannel(
+  db: Prisma.TransactionClient,
+  conversation: GroupChatOrigin,
+  routes: TeamChatResumeRoutes,
+): Promise<ChannelExecutionRoute | null> {
+  if (conversation.directIdentityId)
+    return currentDirectChatRoute(db, conversation, routes.directProviders);
+  if (!conversation.groupMembershipId) return currentTeamChatRoute(db, conversation, routes);
+  const group = await currentGroupChatRoute(db, conversation);
+  if (!group) return null;
+  return (
+    group.identity.installationId
+      ? group.provider === routes.installedProvider
+      : routes.staticProviders.includes(group.provider)
+  )
+    ? group
+    : null;
+}
+
 export async function conversationReplyConnection(
   db: Prisma.TransactionClient,
-  conversation: TeamChatConversation,
+  conversation: GroupChatOrigin,
   routes: TeamChatResumeRoutes,
 ) {
-  const route = conversation.directIdentityId
-    ? await currentDirectChatRoute(db, conversation, routes.directProviders)
-    : await currentTeamChatRoute(db, conversation, routes);
+  const route = await operatorConversationChannel(db, conversation, routes);
   if (!route) return null;
   const member = await db.spaceMember.findUnique({
     where: { spaceId_userId: { spaceId: conversation.spaceId, userId: route.botOwner } },
@@ -153,6 +236,7 @@ export async function conversationReplyConnection(
   return {
     provider: route.provider,
     identityId: route.identityId,
+    groupChannelId: route.groupChannelId,
     resource: {
       type: "connection",
       organizationId: route.organizationId,
@@ -214,9 +298,10 @@ export async function externalMessagingRunFromOwner(
 ): Promise<boolean> {
   const conversation = await prisma.externalConversation.findUnique({
     where: { id: input.externalConversationId },
-    select: DIRECT_CHAT_ORIGIN,
+    select: CHAT_ROUTE_ORIGIN,
   });
   if (!conversation) return false;
+  if (conversation.groupMembershipId) return false;
   if (conversation.directIdentityId) {
     if (!input.sourceMessageId || conversation.userId !== input.userId) return false;
     const [identity, message] = await Promise.all([

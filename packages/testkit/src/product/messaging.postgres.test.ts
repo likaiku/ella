@@ -584,6 +584,61 @@ describeMessaging("messaging surface journeys", () => {
         }),
       ]);
       expect(clean.prompt).toContain(caption);
+
+      const groupId = `group-files-${stamp}`;
+      const participants = [owner, emulator.phoneNumber];
+      const postGroup = (content: string, handle: string, mediaUrl?: string) =>
+        app.request(
+          emulator.buildInboundRequest({
+            fromNumber: owner,
+            groupId,
+            participants,
+            content,
+            handle,
+            mediaUrl,
+          }),
+        );
+      expect((await postGroup("Hello", `files-invite-${stamp}`)).status).toBe(200);
+      await waitForInviteSent(owner);
+      expect(
+        (await app.request(emulator.buildInboundRequest({ fromNumber: owner, content: "YES" })))
+          .status,
+      ).toBe(200);
+      await waitForDatabase(async () => {
+        const channel = await prisma.messagingChannel.findUnique({
+          where: { threadId: groupThreadId(groupId) },
+          include: { members: true },
+        });
+        return channel?.members.some((member) => member.status === "approved") ? channel : null;
+      });
+      const groupFile = async (handle: string, mediaUrl: string) => {
+        expect((await postGroup("", handle, mediaUrl)).status).toBe(200);
+        const run = await waitForDatabase(() =>
+          prisma.run.findFirst({
+            where: {
+              spaceId: identity.spaceId,
+              sourceMessage: { clientNonce: `messaging:sendblue:${handle}` },
+            },
+            include: { sourceMessage: { select: { blocks: true } } },
+          }),
+        );
+        await vi.waitFor(() => expect(prompts.get(run.id)).toBeDefined());
+        expect(JSON.stringify(run.sourceMessage?.blocks)).not.toContain(mediaUrl);
+        expect(prompts.get(run.id)).not.toContain(mediaUrl);
+        return run.sourceMessage?.blocks;
+      };
+      const rejectedGroup = await groupFile(`group-file-rejected-${stamp}`, rejectedUrl);
+      expect(rejectedGroup).toEqual([
+        expect.objectContaining({
+          kind: "channel_message",
+          text: "[file: rejected-attachment.txt (unavailable: failed scan)]",
+        }),
+      ]);
+      const cleanGroup = await groupFile(`group-file-clean-${stamp}`, cleanUrl);
+      expect(cleanGroup).toEqual([
+        expect.objectContaining({ kind: "channel_message", text: "" }),
+        expect.objectContaining({ kind: "file", name: "clean-attachment.txt" }),
+      ]);
     } finally {
       media.mockRestore();
       runtime.mockRestore();
@@ -668,6 +723,218 @@ describeMessaging("messaging surface journeys", () => {
     });
     expect(histories.get(appRun.id)).not.toContain("How is it going?");
     expect(histories.get(continuation.id)).toContain("How is it going?");
+  });
+
+  it("routes an approved member's group message within its Space and replies in the original group", async () => {
+    const ownerAddress = uniqueNumber();
+    const peerAddress = uniqueNumber();
+    const origin = process.env.WEB_ORIGIN!;
+    const email = `group-operator-${stamp}@example.test`;
+    const signup = await app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ email, password: "group-test-password", name: "Group operator" }),
+    });
+    expect(signup.status).toBe(200);
+    const cookie = sessionCookieHeader(signup);
+    async function rpc<T = unknown>(procedure: string, input = {}): Promise<T> {
+      const response = await app.request(`/rpc/${procedure}`, {
+        method: "POST",
+        headers: { origin, cookie, "content-type": "application/json" },
+        body: JSON.stringify({ json: input }),
+      });
+      expect(response.status, procedure).toBe(200);
+      return ((await response.json()) as { json: T }).json;
+    }
+    const { userId, spaceId } = await rpc<{ userId: string; spaceId: string }>("me");
+    const actor = { userId, spaceId, email, isDeploymentOwner: false };
+    const bot = (name: string) =>
+      createRepos(prisma).createBot(actor, {
+        name,
+        description: "",
+        instructions: "",
+        notifyOnFinish: false,
+      });
+    const [generalist, specialist, peer] = await Promise.all([
+      bot("Group assistant"),
+      bot("Billing specialist"),
+      dmAndWaitForReply(peerAddress, "Hello", `group-route-peer-${stamp}`),
+    ]);
+    const owner = await prisma.messagingIdentity.create({
+      data: {
+        provider: "sendblue",
+        address: ownerAddress,
+        dmThreadId: dmThreadId(ownerAddress),
+        userId,
+        spaceId,
+        botId: generalist.id,
+      },
+    });
+    expect(peer.spaceId).not.toBe(spaceId);
+    const groupId = `group-route-${stamp}`;
+    const threadId = groupThreadId(groupId);
+    const participants = [ownerAddress, peerAddress, emulator.phoneNumber];
+    const post = (content: string, handle: string) =>
+      app.request(
+        emulator.buildInboundRequest({
+          fromNumber: ownerAddress,
+          groupId,
+          participants,
+          content,
+          handle,
+        }),
+      );
+    expect((await post("Hello everyone", `group-route-discover-${stamp}`)).status).toBe(200);
+    const channel = await waitForDatabase(() =>
+      prisma.messagingChannel.findUnique({ where: { threadId } }),
+    );
+    for (const address of [ownerAddress, peerAddress]) {
+      await waitForInviteSent(address);
+      const approved = await app.request(
+        emulator.buildInboundRequest({ fromNumber: address, content: "YES" }),
+      );
+      expect(approved.status).toBe(200);
+      await waitForDatabase(async () => {
+        const member = await prisma.messagingChannelMember.findUnique({
+          where: { channelId_address: { channelId: channel.id, address } },
+        });
+        return member?.status === "approved";
+      });
+    }
+    const policy = await rpc<ChannelRoutingPolicy>("messaging/routing/save", {
+      priority: 0,
+      enabled: true,
+      rules: [{ kind: "keyword", keywords: ["invoice"], botId: specialist.id, enabled: true }],
+    });
+    const handle = `group-route-invoice-${stamp}`;
+    const invoice = "Could you review the invoice for this group?";
+    expect((await post(invoice, handle)).status).toBe(200);
+    const runs = await waitForDatabase(async () => {
+      const rows = await prisma.run.findMany({
+        where: { sourceMessage: { clientNonce: `messaging:sendblue:${handle}` } },
+        include: { externalMessage: { include: { externalConversation: true } } },
+      });
+      return rows.length >= 2 ? rows : null;
+    });
+    expect(runs.map(({ spaceId, botId }) => ({ spaceId, botId }))).toEqual(
+      expect.arrayContaining([
+        { spaceId, botId: specialist.id },
+        { spaceId: peer.spaceId, botId: peer.botId },
+      ]),
+    );
+    expect(runs).toHaveLength(2);
+    const run = runs.find(({ botId }) => botId === specialist.id)!;
+    const membership = await prisma.messagingChannelMember.findUniqueOrThrow({
+      where: { channelId_address: { channelId: channel.id, address: ownerAddress } },
+    });
+    expect(run.externalMessage).toMatchObject({
+      content: "",
+      routingPolicyId: policy.id,
+      routingPolicyVersion: 1,
+      externalConversation: { groupMembershipId: membership.id, botId: owner.botId, spaceId },
+    });
+    const conversationId = run.externalMessage!.externalConversationId;
+    const outbound = await waitForDatabase(async () => {
+      const replies = await prisma.message.findMany({
+        where: { runId: run.id, role: "bot" },
+        select: { id: true },
+      });
+      return prisma.messagingOutbound.findFirst({
+        where: {
+          sourceMessageId: { in: replies.map(({ id }) => id) },
+          status: "sent",
+          providerHandle: { not: null },
+        },
+      });
+    });
+    expect(outbound).toMatchObject({
+      kind: "group",
+      identityId: null,
+      threadId,
+      groupConversationId: conversationId,
+    });
+
+    const messageFor = (providerEventId: string) =>
+      waitForDatabase(() =>
+        prisma.externalMessage.findUnique({
+          where: {
+            externalConversationId_providerEventId: {
+              externalConversationId: conversationId,
+              providerEventId,
+            },
+          },
+        }),
+      );
+    const unmatched = `group-route-unmatched-${stamp}`;
+    const unmatchedText = "Where should we start?";
+    expect((await post(unmatchedText, unmatched)).status).toBe(200);
+    const failed = await messageFor(unmatched);
+    expect(failed).toMatchObject({
+      status: "routing_failed",
+      engagementReason: "routing_unmatched",
+      runId: null,
+    });
+    expect(await rpc("messaging/routing/failures")).toMatchObject({
+      items: [expect.objectContaining({ id: failed.id, conversationId })],
+    });
+
+    const lane = { identityId: null, threadId } as const;
+    const queueReply = async () => {
+      const where = { idempotencyKey: `pending-group-reply:${randomUUID()}` };
+      await prisma.$transaction((tx) =>
+        delivery.recordIn(tx, lane, [
+          {
+            ...where,
+            kind: "group",
+            threadId,
+            groupConversationId: conversationId,
+            body: "An automatic response is pending.",
+          },
+        ]),
+      );
+      return () => prisma.messagingOutbound.findUniqueOrThrow({ where });
+    };
+    const pending = await queueReply();
+    expect(await rpc("messaging/conversations/takeover", { conversationId })).toMatchObject({
+      status: "human_active",
+    });
+    expect(await pending()).toMatchObject({ status: "cancelled", body: "" });
+    expect(await rpc("messaging/conversations/list", { conversationId })).toMatchObject({
+      conversations: [
+        expect.objectContaining({
+          canReply: true,
+          replyToMessageId: failed.id,
+          lastMessagePreview: unmatchedText,
+        }),
+      ],
+    });
+    const held = `group-route-held-${stamp}`;
+    expect((await post(invoice, held)).status).toBe(200);
+    expect(await messageFor(held)).toMatchObject({
+      status: "ignored",
+      engagementReason: "human_takeover",
+      runId: null,
+    });
+    const reply = "I'll review the group's invoice.";
+    await rpc("messaging/conversations/reply", {
+      conversationId,
+      replyToMessageId: failed.id,
+      content: reply,
+      clientNonce: randomUUID(),
+    });
+    expect(emulator.sent).toContainEqual(
+      expect.objectContaining({ kind: "group", groupId, body: reply }),
+    );
+    expect(await rpc("messaging/conversations/release", { conversationId })).toMatchObject({
+      status: "bot_active",
+    });
+    const revoked = await queueReply();
+    await prisma.messagingChannelMember.update({
+      where: { id: membership.id },
+      data: { status: "left" },
+    });
+    await delivery.send([lane]);
+    expect(await revoked()).toMatchObject({ status: "cancelled", body: "" });
   });
 
   it("runs the channel loop: discovery, invite, intro, YES, fan-out, attributed post", async () => {

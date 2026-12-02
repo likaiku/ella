@@ -23,6 +23,7 @@ import {
   ownerStopKey,
   sealSettleText,
   sendDirectMessage,
+  sendMemberGroupMessage,
   stoppedSince,
   wakeRun,
 } from "@ella/adapters";
@@ -143,7 +144,7 @@ type IdentityRow = {
  * provisioning on first contact and the YES/NO/LEAVE/STOP owner commands).
  * Group messages drive channel discovery — upsert channel + members, DM
  * invites to linked owners, one intro when strangers are present — and
- * fan out to every approved member bot's own thread.
+ * deliver through the route for each approved member's Space.
  */
 export function createMessagingInboundHandler(deps: MessagingInboundDeps) {
   const intake: DirectIntake = {
@@ -1635,25 +1636,23 @@ async function handleChannelEvent(
   const senderIdentity = senderMember.identityId
     ? await deps.prisma.messagingIdentity.findUnique({ where: { id: senderMember.identityId } })
     : null;
-  const fromLabel =
-    senderIdentity && senderIdentity.userId !== null
-      ? await ownerFirstName(deps.prisma, senderIdentity.userId, event.from)
-      : event.from;
+  if (!senderIdentity || !messagingIdentityUsesOrganizationTools(senderIdentity)) return;
+  const fromLabel = await ownerFirstName(deps.prisma, senderIdentity.userId, event.from);
 
   const approved = await deps.prisma.messagingChannelMember.findMany({
     where: { channelId: channel.id, status: "approved", identityId: { not: null } },
   });
-  const block: MessageBlock = {
+  const groupMessage: MessageBlock = {
     kind: "channel_message",
     provider: event.provider,
     ...(event.transport ? { transport: event.transport } : {}),
     channelId: channel.id,
     fromAddress: event.from,
     fromLabel,
-    text: event.content,
+    text: inboundTextWithUnavailableMedia(event),
     hop: 0,
   };
-  const prompt = `[Group "${channel.name ?? "group"}", ${fromLabel}]: ${event.content}`;
+  const receivedAt = new Date();
   for (const member of approved) {
     const identity = await deps.prisma.messagingIdentity.findUnique({
       where: { id: member.identityId! },
@@ -1670,19 +1669,36 @@ async function handleChannelEvent(
     };
     // One member's Space being deleted must not keep the message from the others.
     try {
-      if (await wakeMessageRoutines(deps, target, event)) continue;
-      // Group runs carry only text; a bare photo would start an empty prompt.
-      if (!event.content.trim()) continue;
-
-      const sent = await deps.events.sendUserMessage({
-        spaceId: identity.spaceId,
-        threadId: thread.id,
-        botId: identity.botId,
-        userId: identity.userId,
-        blocks: [block],
-        prompt,
-        trigger: "messaging",
-        clientNonce: `messaging:${event.provider}:${event.handle}`,
+      const { stored, unavailable } = await storeInboundAttachments(
+        deps.storeAttachment,
+        target,
+        event.attachments ?? [],
+        {
+          clientNonce: (index) =>
+            messagingAttachmentClientNonce(event.provider, event.handle, index),
+          limit: ATTACHMENT_MAX_COUNT,
+          reasons: true,
+        },
+      );
+      const artifacts = stored.map(({ artifact }) => artifact);
+      if (await wakeMessageRoutines(deps, target, event, { artifacts, unavailable })) continue;
+      const body = [groupMessage.text, ...unavailable].filter(Boolean).join("\n");
+      const caption = `[Group "${channel.name ?? "group"}", ${fromLabel}]: ${body}`;
+      const sent = await sendMemberGroupMessage(deps, {
+        identity: { provider: identity.provider, installationId: identity.installationId ?? null },
+        membershipId: member.id,
+        senderId: senderIdentity.id,
+        channel,
+        handle: event.handle,
+        receivedAt,
+        text: event.content,
+        message: {
+          ...target,
+          blocks: [{ ...groupMessage, text: body }, ...artifacts.map(messageBlockForArtifact)],
+          prompt: promptTextForAttachments(caption, artifacts),
+          trigger: "messaging",
+          clientNonce: messagingMessageClientNonce(event.provider, event.handle),
+        },
       });
       if (sent.runId) {
         await wakeRun(deps.jobs, sent.runId);

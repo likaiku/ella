@@ -15,6 +15,7 @@ import type {
 import {
   agentCanUseChannel,
   currentDirectChatRoute,
+  currentGroupChatRoute,
   isUniqueViolation,
   lockConversation,
   readInboundRoutingPolicies,
@@ -28,14 +29,13 @@ export type DirectMessageIdentity = Pick<
   "id" | "provider" | "installationId" | "dmThreadId"
 >;
 
-export type DirectMessageDeps = {
+type RoutedMessageDeps = {
   prisma: PrismaClient;
   events: Pick<ThreadEvents, "sendUserMessage" | "publishSpaceChange">;
   delivery: Pick<MessagingDelivery, "recordIn" | "send">;
 };
 
-type DirectInbound = {
-  identity: DirectMessageIdentity | null;
+type InboundMessage = {
   handle: string;
   text: string;
   receivedAt: Date;
@@ -43,8 +43,18 @@ type DirectInbound = {
   message: SendUserMessageInput;
 };
 
+type RoutingSource = {
+  key: { provider: string; workspaceId: string; externalKey: string };
+  installationId: string | null;
+  conversationId: string;
+  senderId: string;
+} & (
+  | { kind: "direct"; identityId: string }
+  | { kind: "group"; membershipId: string; name: string | null }
+);
+
 type PolicyRef = Pick<ChannelRoutingDecision, "policyId" | "version">;
-type DirectRoute = (
+type MessageRoute = (
   | { kind: "agent"; botId: string }
   | { kind: "message"; message: string }
   | { kind: "handoff" }
@@ -63,16 +73,17 @@ export function directConversationKey(
   };
 }
 
-async function routeDirectMessage(
+async function routeMessage(
   tx: Prisma.TransactionClient,
   conversation: TakeoverConversation,
-  inbound: DirectInbound,
-): Promise<DirectRoute> {
+  inbound: InboundMessage,
+  source: RoutingSource,
+): Promise<MessageRoute> {
   if (inbound.quiet) return { kind: "ignored", reason: "owner_stop" };
   if (conversation.takeoverStatus === "closed")
     return { kind: "ignored", reason: "conversation_closed" };
   if (takeoverPausesAgent(conversation)) return { kind: "ignored", reason: "human_takeover" };
-  const connectionId = inbound.identity?.installationId ?? null;
+  const connectionId = source.installationId;
   const policies = await readInboundRoutingPolicies(tx, {
     spaceId: conversation.spaceId,
     connectionId,
@@ -85,7 +96,10 @@ async function routeDirectMessage(
   });
   if (!decision && policies.length) return { kind: "failed", reason: "routing_unmatched" };
   const policy = decision ? { policyId: decision.policyId, version: decision.version } : undefined;
-  const binding = await currentDirectChatRoute(tx, conversation);
+  const binding =
+    source.kind === "group"
+      ? await currentGroupChatRoute(tx, conversation)
+      : await currentDirectChatRoute(tx, conversation);
   if (!binding) return { kind: "failed", reason: "routing_unavailable", policy };
   const botId = decision?.kind === "agent" ? decision.botId : conversation.botId;
   const target =
@@ -113,19 +127,73 @@ async function routeDirectMessage(
 }
 
 /** The provider's private chat has its own transcript once a published policy reaches it. */
-export async function sendDirectMessage(
-  { prisma, events, delivery }: DirectMessageDeps,
-  inbound: DirectInbound,
+export function sendDirectMessage(
+  deps: RoutedMessageDeps,
+  inbound: InboundMessage & { identity: DirectMessageIdentity | null },
 ) {
-  const { identity, message } = inbound;
+  const { identity } = inbound;
+  return sendRoutedMessage(
+    deps,
+    inbound,
+    identity?.dmThreadId
+      ? {
+          kind: "direct",
+          key: directConversationKey(identity, inbound.message),
+          installationId: identity.installationId,
+          conversationId: identity.dmThreadId,
+          senderId: identity.id,
+          identityId: identity.id,
+        }
+      : null,
+  );
+}
+
+export function sendMemberGroupMessage(
+  deps: RoutedMessageDeps,
+  inbound: Omit<InboundMessage, "quiet"> & {
+    identity: Pick<DirectMessageIdentity, "provider" | "installationId">;
+    membershipId: string;
+    senderId: string;
+    channel: { threadId: string; name: string | null };
+  },
+) {
+  return sendRoutedMessage(
+    deps,
+    { ...inbound, quiet: false },
+    {
+      kind: "group",
+      key: {
+        provider: inbound.identity.provider,
+        workspaceId: inbound.identity.installationId ?? inbound.message.spaceId,
+        externalKey: JSON.stringify([
+          "group",
+          inbound.membershipId,
+          inbound.message.botId,
+          inbound.message.userId,
+        ]),
+      },
+      installationId: inbound.identity.installationId,
+      conversationId: inbound.channel.threadId,
+      senderId: inbound.senderId,
+      membershipId: inbound.membershipId,
+      name: inbound.channel.name,
+    },
+  );
+}
+
+async function sendRoutedMessage(
+  { prisma, events, delivery }: RoutedMessageDeps,
+  inbound: InboundMessage,
+  source: RoutingSource | null,
+) {
+  const { message } = inbound;
   const sendLegacy = () =>
     events.sendUserMessage({
       ...message,
       ...(inbound.quiet ? { createRun: false } : {}),
     });
-  if (!identity?.dmThreadId) return sendLegacy();
-  const key = directConversationKey(identity, message);
-  const where = { provider_workspaceId_externalKey: key };
+  if (!source) return sendLegacy();
+  const where = { provider_workspaceId_externalKey: source.key };
   const select = { id: true, thread: { select: { id: true } } } as const;
   let conversation = await prisma.externalConversation.findUnique({ where, select });
   if (
@@ -133,7 +201,7 @@ export async function sendDirectMessage(
     !(
       await readInboundRoutingPolicies(prisma, {
         spaceId: message.spaceId,
-        connectionId: identity.installationId,
+        connectionId: source.installationId,
       })
     ).length
   )
@@ -155,9 +223,11 @@ export async function sendDirectMessage(
     try {
       conversation = await prisma.externalConversation.create({
         data: {
-          ...key,
-          conversationId: identity.dmThreadId,
-          directIdentityId: identity.id,
+          ...source.key,
+          conversationId: source.conversationId,
+          ...(source.kind === "direct"
+            ? { directIdentityId: source.identityId }
+            : { groupMembershipId: source.membershipId, displayName: source.name }),
           spaceId: message.spaceId,
           botId: message.botId,
           userId: message.userId,
@@ -171,9 +241,13 @@ export async function sendDirectMessage(
     }
   }
   const { id: conversationId, thread } = conversation;
-  if (!thread) throw new Error("Direct conversation has no Ella thread");
-  let route: DirectRoute;
-  let settled: DirectRoute | undefined;
+  if (!thread) throw new Error("Managed conversation has no Ella thread");
+  const lane =
+    source.kind === "direct"
+      ? { identityId: source.identityId }
+      : { identityId: null, threadId: source.conversationId };
+  let route: MessageRoute;
+  let settled: MessageRoute | undefined;
   const result = await events.sendUserMessage({
     ...message,
     threadId: thread.id,
@@ -181,7 +255,7 @@ export async function sendDirectMessage(
     linkMessageToRun: true,
     createRun: async (tx) => {
       const row = await lockConversation(tx, conversationId, message.spaceId);
-      route = await routeDirectMessage(tx, row, inbound);
+      route = await routeMessage(tx, row, inbound, source);
       return route.kind === "agent" ? { botId: route.botId } : false;
     },
     claim: async (tx, { messageId, runId }) => {
@@ -200,9 +274,9 @@ export async function sendDirectMessage(
         data: {
           externalConversationId: conversationId,
           providerEventId: inbound.handle,
-          senderId: identity.id,
+          senderId: source.senderId,
           senderName: "",
-          // A DM's body belongs in its encrypted thread message.
+          // The encrypted transcript owns the message body.
           content: "",
           status: state,
           engagementReason: reason,
@@ -239,11 +313,15 @@ export async function sendDirectMessage(
       } else if (route.kind === "message") {
         await delivery.recordIn(
           tx,
-          { identityId: identity.id },
-          splitOutboundBody(identity.provider, route.message).map((body, index) => ({
-            kind: "dm",
-            identityId: identity.id,
-            directConversationId: conversationId,
+          lane,
+          splitOutboundBody(source.key.provider, route.message).map((body, index) => ({
+            ...(source.kind === "direct"
+              ? { kind: "dm", identityId: source.identityId, directConversationId: conversationId }
+              : {
+                  kind: "group",
+                  threadId: source.conversationId,
+                  groupConversationId: conversationId,
+                }),
             idempotencyKey: `external-message:${saved.id}:${index}`,
             sourceMessageId: messageId,
             body,
@@ -254,7 +332,7 @@ export async function sendDirectMessage(
       return true;
     },
   });
-  if (settled?.kind === "message") await delivery.send([{ identityId: identity.id }]);
+  if (settled?.kind === "message") await delivery.send([lane]);
   if (settled) await events.publishSpaceChange?.(message.spaceId, "messagingConversations");
   return result;
 }

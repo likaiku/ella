@@ -122,7 +122,7 @@ export * from "./messaging/attachment-scan.js";
 export * from "./messaging/bot-messages.js";
 export * from "./messaging/chat-sdk-surface.js";
 export * from "./messaging/installed-messaging-surface.js";
-export * from "./messaging/intake/direct-routing.js";
+export * from "./messaging/intake/managed-routing.js";
 export * from "./messaging/intake/settle-inbound.js";
 export * from "./messaging/messaging-composition.js";
 export * from "./messaging/messaging-context.js";
