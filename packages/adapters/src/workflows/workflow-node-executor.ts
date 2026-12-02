@@ -28,6 +28,7 @@ import {
   storedApprovalStatus,
   WorkflowNodeInputSchema,
   withLease,
+  workflowApprovalRequestDigest,
   workflowApproverGroupIdForSpace,
   workflowNodeErrorJson,
   workflowNodeTypeIs,
@@ -447,16 +448,20 @@ export async function executeWorkflowNode(
           where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
           data: nodeStatusWrite("waiting_approval"),
         });
+        const approval = { id: randomUUID(), approverGroupId, riskLevel };
+        const requestDigest = workflowApprovalRequestDigest(approval, row.workflowExecution, {
+          id: row.id,
+          currentOrdinal: input.ordinal,
+          input: row.input,
+        });
         await tx.workflowApproval.create({
           data: {
-            id: randomUUID(),
+            ...approval,
             spaceId: input.spaceId,
             workflowExecutionId: row.workflowExecutionId,
             nodeExecutionId: row.id,
             status: storedApprovalStatus("pending"),
-            approvalObject: { requestDigest: `sha256:${row.id}` },
-            riskLevel,
-            ...(approverGroupId ? { approverGroupId } : {}),
+            approvalObject: { requestDigest },
             ...(typeof nodeDef.config.prompt === "string"
               ? { summary: nodeDef.config.prompt }
               : {}),

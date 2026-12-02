@@ -38,6 +38,7 @@ import {
   executionStatusWrite,
   isPublishedWorkflowVersion,
   nodeStatusWrite,
+  readApprovalRequestDigest,
   readApprovalStatus,
   readExecutionStatus,
   readNodeStatus,
@@ -45,6 +46,7 @@ import {
   storedApprovalStatusFilter,
   storedExecutionStatus,
   storedNodeStatus,
+  workflowApprovalRequestDigest,
   workflowNodeErrorJson,
   workflowNodeTypeIs,
 } from "./workflow-row.js";
@@ -315,6 +317,7 @@ export async function applyWorkflowSchedule(
         spaceId: true,
         status: true,
         startedByUserId: true,
+        input: true,
         workflowVersionId: true,
         workflowVersion: { select: { definition: true, id: true, definitionDigest: true } },
         nodeExecutions: {
@@ -322,6 +325,7 @@ export async function applyWorkflowSchedule(
             id: true,
             nodeKey: true,
             status: true,
+            input: true,
             nextRunAt: true,
             currentOrdinal: true,
           },
@@ -334,6 +338,8 @@ export async function applyWorkflowSchedule(
             expiresAt: true,
             nodeExecutionId: true,
             approverGroupId: true,
+            approvalObject: true,
+            riskLevel: true,
             decidedByUserId: true,
           },
         },
@@ -434,13 +440,20 @@ export async function applyWorkflowSchedule(
               ownerUserId: execution.startedByUserId,
             },
           }).allowed;
-        const outcome = allowed ? "succeeded" : "failed";
+        const currentDigest = workflowApprovalRequestDigest(approval, execution, node);
+        const storedDigest = readApprovalRequestDigest(approval.id, approval.approvalObject);
+        const errorCode = !allowed
+          ? "workflow.approval.forbidden"
+          : currentDigest !== storedDigest
+            ? "workflow.approval.stale"
+            : null;
+        const outcome = errorCode ? "failed" : "succeeded";
         const finished = assertWorkflowNodeExecutionTransition(nodeStatus, outcome);
         await tx.workflowNodeExecution.update({
           where: { id_spaceId: { id: node.id, spaceId: input.spaceId } },
           data: {
             ...nodeStatusWrite(finished),
-            ...(allowed ? {} : { error: workflowNodeErrorJson("workflow.approval.forbidden") }),
+            ...(errorCode ? { error: workflowNodeErrorJson(errorCode) } : {}),
           },
         });
         await tx.workflowNodeAttempt.updateMany({

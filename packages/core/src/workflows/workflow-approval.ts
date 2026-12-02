@@ -23,7 +23,7 @@ export function planWorkflowApprovalResume(input: {
   actorUserId: string;
   claimedUserId?: string;
   actorIsMember: boolean;
-  storedDigest: string;
+  storedDigest: string | null;
   presentedDigest: string;
   approvalStatus: string;
   nodeStatus: string;

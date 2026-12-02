@@ -20,6 +20,7 @@ import {
   readNodeStatus,
   storedApprovalStatus,
   storedApprovalStatusFilter,
+  workflowApprovalRequestDigest,
 } from "./workflow-row.js";
 
 type ApprovalActorDb = Pick<
@@ -108,9 +109,24 @@ export async function resumeWorkflowApproval(
         approverGroupId: true,
         approvalObject: true,
         workflowExecutionId: true,
-        workflowExecution: { select: { status: true, startedByUserId: true } },
+        workflowExecution: {
+          select: {
+            id: true,
+            status: true,
+            startedByUserId: true,
+            input: true,
+            workflowVersion: { select: { definitionDigest: true } },
+          },
+        },
         nodeExecution: {
-          select: { id: true, nodeKey: true, status: true, nextRunAt: true, currentOrdinal: true },
+          select: {
+            id: true,
+            nodeKey: true,
+            status: true,
+            nextRunAt: true,
+            currentOrdinal: true,
+            input: true,
+          },
         },
       },
     });
@@ -137,14 +153,18 @@ export async function resumeWorkflowApproval(
             userId: input.actorUserId,
           });
     const storedDigest = readApprovalRequestDigest(approval.id, approval.approvalObject);
+    const currentDigest = workflowApprovalRequestDigest(
+      approval,
+      approval.workflowExecution,
+      approval.nodeExecution,
+    );
     const plan = planWorkflowApprovalResume({
       actorUserId: input.actorUserId,
       claimedUserId: input.claimedUserId,
       actorIsMember: member !== null,
       approverGroupId,
       actorRoleIds,
-      // A missing digest must not match. Actor checks in the plan still run first.
-      storedDigest: storedDigest ?? `${input.presentedDigest}\u0000`,
+      storedDigest: storedDigest === currentDigest ? storedDigest : null,
       presentedDigest: input.presentedDigest,
       approvalStatus: readApprovalStatus(approval.status),
       nodeStatus: readNodeStatus(approval.nodeExecution.status, approval.nodeExecution.nextRunAt),

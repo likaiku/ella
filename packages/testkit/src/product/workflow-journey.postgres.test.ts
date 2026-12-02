@@ -391,13 +391,16 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
       definitionId: draft.id,
     });
 
-    for (const { decision, revokeBeforeResume, finalStatus } of [
-      { decision: "approve", revokeBeforeResume: false, finalStatus: "succeeded" },
-      { decision: "reject", revokeBeforeResume: false, finalStatus: "failed" },
-      { decision: "approve", revokeBeforeResume: true, finalStatus: "failed" },
+    for (const { decision, beforeResume, finalStatus } of [
+      { decision: "approve", beforeResume: null, finalStatus: "succeeded" },
+      { decision: "reject", beforeResume: null, finalStatus: "failed" },
+      { decision: "approve", beforeResume: "revoke", finalStatus: "failed" },
+      { decision: "approve", beforeResume: "change-input", finalStatus: "failed" },
     ] as const) {
+      const workflowInput = { orderNumber: 35, amount: 20 };
       const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", {
         versionId,
+        input: workflowInput,
       });
       const approval = await vi.waitFor(
         async () => {
@@ -440,17 +443,31 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
         await rpc(owner, "organizations/authorization/members/unassignRole", assignment);
         expect((await request(reviewer, "workflows/decide", input, spaceId)).status).toBe(403);
         await rpc(owner, "organizations/authorization/members/assignRole", assignment);
+        await db.workflowExecution.update({
+          where: { id: executionId },
+          data: { input: { ...workflowInput, amount: 50 } },
+        });
+        expect((await request(reviewer, "workflows/decide", input, spaceId)).status).toBe(409);
+        await db.workflowExecution.update({
+          where: { id: executionId },
+          data: { input: workflowInput },
+        });
       }
-      if (revokeBeforeResume) await worker.stop();
+      if (beforeResume) await worker.stop();
       try {
         expect(await rpc(reviewer, "workflows/decide", input, spaceId)).toMatchObject({
           status: decision === "approve" ? "approved" : "rejected",
         });
-        if (revokeBeforeResume) {
+        if (beforeResume === "revoke") {
           await rpc(owner, "organizations/authorization/members/unassignRole", assignment);
+        } else if (beforeResume === "change-input") {
+          await db.workflowExecution.update({
+            where: { id: executionId },
+            data: { input: { ...workflowInput, orderNumber: 36 } },
+          });
         }
       } finally {
-        if (revokeBeforeResume) await worker.start(handlers);
+        if (beforeResume) await worker.start(handlers);
       }
       await vi.waitFor(
         async () => {
@@ -460,17 +477,23 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
         },
         { timeout: 6_000, interval: 50 },
       );
-      if (revokeBeforeResume) {
+      if (beforeResume) {
         expect(await rpc(owner, "workflows/nodes", { executionId })).toEqual(
           expect.arrayContaining([
             expect.objectContaining({
               nodeKey: "review",
               status: "failed",
-              errorCode: "workflow.approval.forbidden",
+              errorCode:
+                beforeResume === "revoke"
+                  ? "workflow.approval.forbidden"
+                  : "workflow.approval.stale",
             }),
             expect.objectContaining({ nodeKey: "end", status: "cancelled" }),
           ]),
         );
+      }
+      if (beforeResume === "revoke") {
+        await rpc(owner, "organizations/authorization/members/assignRole", assignment);
       }
     }
   }, 30_000);

@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import type { WorkflowExecutionStatus, WorkflowNodeExecutionStatus } from "@ella/contracts";
 import { WorkflowExecutionError } from "@ella/core";
+import { stableJsonValue } from "@ella/core/node/approval-effect-key";
 import { z } from "zod";
 import { JsonColumnMismatchError, readJsonColumn } from "../database/json-column.js";
 
@@ -288,4 +290,29 @@ export function readApprovalRequestDigest(approvalId: string, value: unknown): s
     if (error instanceof JsonColumnMismatchError) return null;
     throw error;
   }
+}
+
+export function workflowApprovalRequestDigest(
+  approval: { id: string; approverGroupId: string | null; riskLevel: string },
+  execution: {
+    id: string;
+    startedByUserId: string;
+    input: unknown;
+    workflowVersion: { definitionDigest: string };
+  },
+  node: { id: string; currentOrdinal: number | null; input: unknown },
+): string {
+  const snapshot = {
+    approvalId: approval.id,
+    approverGroupId: approval.approverGroupId,
+    riskLevel: approval.riskLevel,
+    executionId: execution.id,
+    startedByUserId: execution.startedByUserId,
+    definitionDigest: execution.workflowVersion.definitionDigest,
+    workflowInput: execution.input,
+    nodeExecutionId: node.id,
+    ordinal: node.currentOrdinal ?? 1,
+    nodeInput: node.input,
+  };
+  return `sha256:${createHash("sha256").update(stableJsonValue(snapshot)).digest("hex")}`;
 }
