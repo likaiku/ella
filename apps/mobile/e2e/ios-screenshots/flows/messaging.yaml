@@ -6,6 +6,9 @@ name: Messaging
     env:
       ELLA_ACTIVE_EMAIL: ${ELLA_SCREENSHOT_EMAIL}
 - openLink: "ella:///messaging"
+- tapOn:
+    text: "^Open$"
+    optional: true
 - extendedWaitUntil:
     visible: ".*#launch.*"
     timeout: 15000
@@ -19,3 +22,12 @@ name: Messaging
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 02-team-conversation
+- tapOn: "Take over"
+- tapOn:
+    text: "^Take over$"
+    childOf:
+      containsChild: "^Cancel$"
+- extendedWaitUntil:
+    visible: "Answered by a person"
+    timeout: 15000
+- takeScreenshot: 03-team-conversation-takeover

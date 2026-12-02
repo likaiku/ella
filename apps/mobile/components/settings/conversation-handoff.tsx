@@ -70,14 +70,20 @@ export function ConversationHandoff({ conversationId }: { conversationId: string
           conversation.canTakeOver ? (
             <NativeActionButton
               label={takeOver}
+              prominence="quiet"
               variant="text"
+              size="compact"
+              fill={false}
               disabled={action.pending}
               onPress={() => confirm("takeover", takeOver)}
             />
           ) : conversation.canRelease && !activeDraft ? (
             <NativeActionButton
               label={release}
+              prominence="quiet"
               variant="text"
+              size="compact"
+              fill={false}
               disabled={action.pending}
               onPress={() => confirm("release", release)}
             />
@@ -107,7 +113,10 @@ export function ConversationHandoff({ conversationId }: { conversationId: string
           trailing={
             <NativeActionButton
               label={t`Cancel`}
+              prominence="quiet"
               variant="text"
+              size="compact"
+              fill={false}
               disabled={action.pending}
               onPress={() => setDraft(undefined)}
             />
