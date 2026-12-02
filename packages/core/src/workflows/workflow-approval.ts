@@ -4,7 +4,6 @@ export type WorkflowApprovalPlan =
       ok: true;
       approvalStatus: "approved" | "rejected";
       nodeStatus: "running" | "failed";
-      schedule: boolean;
     };
 
 /**
@@ -63,7 +62,7 @@ export function planWorkflowApprovalResume(input: {
     return { ok: false, code: "workflow.approval.state" };
   }
   if (input.decision === "approve") {
-    return { ok: true, approvalStatus: "approved", nodeStatus: "running", schedule: true };
+    return { ok: true, approvalStatus: "approved", nodeStatus: "running" };
   }
-  return { ok: true, approvalStatus: "rejected", nodeStatus: "failed", schedule: false };
+  return { ok: true, approvalStatus: "rejected", nodeStatus: "failed" };
 }

@@ -170,6 +170,10 @@ describe("applyWorkflowSchedule committed rows", () => {
         }),
       }),
     );
+    expect(harness.attemptWrites).toContainEqual({
+      where: { nodeExecutionId: "gate", spaceId: "space-1", ordinal: 1 },
+      data: { status: "FAILED", finishedAt: expect.any(Date) },
+    });
   });
 
   it("does not expire an approval that is no longer pending", async () => {
@@ -443,7 +447,7 @@ describe("resumeWorkflowApproval committed rows", () => {
         decisionNote: "hold the payment",
       }),
     );
-    expect(noted.jobs.enqueueIn).not.toHaveBeenCalled();
+    expect(noted.jobs.enqueueIn).toHaveBeenCalledOnce();
 
     const plain = approvalHarness({
       status: "PENDING",
@@ -1105,6 +1109,7 @@ function approvalHarness(input: {
         nodeUpdates.push(data);
       }),
     },
+    workflowNodeAttempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
     workflowExecutionEvent: {
       aggregate: vi.fn(async () => ({ _max: { seq: maxSeq } })),
       create: vi.fn(async ({ data }) => {

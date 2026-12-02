@@ -101,8 +101,13 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     });
   }
 
-  async function rpc<T>(cookie: string, procedure: string, input: unknown): Promise<T> {
-    const response = await request(cookie, procedure, input);
+  async function rpc<T>(
+    cookie: string,
+    procedure: string,
+    input: unknown,
+    spaceId?: string,
+  ): Promise<T> {
+    const response = await request(cookie, procedure, input, spaceId);
     const body = (await response.json()) as { json: T };
     expect(response.status, procedure).toBe(200);
     return body.json;
@@ -346,5 +351,164 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
         }),
       ]),
     );
+  }, 12_000);
+
+  it("checks the current approval role before applying decisions and advancing the workflow", async () => {
+    const owner = await signup();
+    const reviewer = await signup();
+    const { spaceId } = await rpc<{ spaceId: string }>(owner, "me", {});
+    const { userId } = await rpc<{ userId: string }>(reviewer, "me", {});
+    const db = asSystem(handles.prisma);
+    const { organizationId } = await db.space.findUniqueOrThrow({ where: { id: spaceId } });
+    const memberId = randomUUID();
+    await db.member.create({
+      data: { id: memberId, organizationId, userId, role: "admin", createdAt: new Date() },
+    });
+    const { id: roleId } = await rpc<{ id: string }>(
+      owner,
+      "organizations/authorization/roles/create",
+      {
+        organizationId,
+        key: "order-reviewer",
+        name: "Order reviewer",
+        permissions: [{ key: "approval:decide", scope: "space" }],
+      },
+    );
+    const assignment = { organizationId, memberId, roleId };
+    await rpc(owner, "organizations/authorization/members/assignRole", assignment);
+    const draft = await rpc<{ id: string }>(owner, "workflows/create", {
+      name: "Review order",
+      definition: {
+        schemaVersion: 1,
+        nodes: [
+          { nodeKey: "review", type: "approval", config: { approverGroupId: roleId } },
+          { nodeKey: "end", type: "end", config: {} },
+        ],
+        edges: [{ source: "review", target: "end" }],
+      },
+    });
+    const { versionId } = await rpc<{ versionId: string }>(owner, "workflows/publish", {
+      definitionId: draft.id,
+    });
+
+    for (const { decision, revokeBeforeResume, finalStatus } of [
+      { decision: "approve", revokeBeforeResume: false, finalStatus: "succeeded" },
+      { decision: "reject", revokeBeforeResume: false, finalStatus: "failed" },
+      { decision: "approve", revokeBeforeResume: true, finalStatus: "failed" },
+    ] as const) {
+      const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", {
+        versionId,
+      });
+      const approval = await vi.waitFor(
+        async () => {
+          const rows = await rpc<{ id: string; executionId: string; requestDigest: string }[]>(
+            reviewer,
+            "workflows/pendingApprovals",
+            {},
+            spaceId,
+          );
+          const pending = rows.find((row) => row.executionId === executionId);
+          if (!pending) throw new Error("Expected a pending approval for the workflow");
+          return pending;
+        },
+        { timeout: 6_000, interval: 50 },
+      );
+      expect(await rpc(owner, "workflows/nodes", { executionId })).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ nodeKey: "review", status: "waiting_approval" }),
+          expect.objectContaining({ nodeKey: "end", status: "pending" }),
+        ]),
+      );
+      const input = {
+        approvalId: approval.id,
+        presentedDigest: approval.requestDigest,
+        decision,
+      };
+      if (finalStatus === "succeeded") {
+        expect((await request(reviewer, "workflows/decide", input)).status).toBe(404);
+        expect((await request(owner, "workflows/decide", input)).status).toBe(409);
+        expect(
+          (
+            await request(
+              reviewer,
+              "workflows/decide",
+              { ...input, presentedDigest: "wrong" },
+              spaceId,
+            )
+          ).status,
+        ).toBe(409);
+        await rpc(owner, "organizations/authorization/members/unassignRole", assignment);
+        expect((await request(reviewer, "workflows/decide", input, spaceId)).status).toBe(403);
+        await rpc(owner, "organizations/authorization/members/assignRole", assignment);
+      }
+      if (revokeBeforeResume) await worker.stop();
+      try {
+        expect(await rpc(reviewer, "workflows/decide", input, spaceId)).toMatchObject({
+          status: decision === "approve" ? "approved" : "rejected",
+        });
+        if (revokeBeforeResume) {
+          await rpc(owner, "organizations/authorization/members/unassignRole", assignment);
+        }
+      } finally {
+        if (revokeBeforeResume) await worker.start(handlers);
+      }
+      await vi.waitFor(
+        async () => {
+          expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
+            status: finalStatus,
+          });
+        },
+        { timeout: 6_000, interval: 50 },
+      );
+      if (revokeBeforeResume) {
+        expect(await rpc(owner, "workflows/nodes", { executionId })).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              nodeKey: "review",
+              status: "failed",
+              errorCode: "workflow.approval.forbidden",
+            }),
+            expect.objectContaining({ nodeKey: "end", status: "cancelled" }),
+          ]),
+        );
+      }
+    }
+  }, 30_000);
+
+  it("finishes the approval attempt when its deadline expires", async () => {
+    const owner = await signup();
+    const draft = await rpc<{ id: string }>(owner, "workflows/create", {
+      name: "Review before deadline",
+      definition: {
+        schemaVersion: 1,
+        nodes: [
+          { nodeKey: "review", type: "approval", config: { expiresInMs: 200 } },
+          { nodeKey: "end", type: "end", config: {} },
+        ],
+        edges: [{ source: "review", target: "end" }],
+      },
+    });
+    const { versionId } = await rpc<{ versionId: string }>(owner, "workflows/publish", {
+      definitionId: draft.id,
+    });
+    const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", { versionId });
+    await vi.waitFor(
+      async () => {
+        expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
+          status: "failed",
+        });
+      },
+      { timeout: 6_000, interval: 50 },
+    );
+    const db = asSystem(handles.prisma);
+    const approval = await db.workflowApproval.findFirstOrThrow({
+      where: { workflowExecutionId: executionId },
+    });
+    expect(approval.status).toBe("EXPIRED");
+    const attempt = await db.workflowNodeAttempt.findFirstOrThrow({
+      where: { nodeExecutionId: approval.nodeExecutionId ?? "" },
+      select: { status: true, finishedAt: true },
+    });
+    expect(attempt).toEqual({ status: "FAILED", finishedAt: expect.any(Date) });
   }, 12_000);
 });

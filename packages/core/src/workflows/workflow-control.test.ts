@@ -30,12 +30,12 @@ describe("planWorkflowToolNode", () => {
       outcome: "invalid",
       code: "workflow.tool.invalid",
     });
-    expect(planWorkflowToolNode({ ...ready, mapping: { ticketId: { nested: true } } }).outcome).toBe(
+    expect(
+      planWorkflowToolNode({ ...ready, mapping: { ticketId: { nested: true } } }).outcome,
+    ).toBe("invalid");
+    expect(planWorkflowToolNode({ ...ready, mapping: { ticketId: "{{ missing }}" } }).outcome).toBe(
       "invalid",
     );
-    expect(
-      planWorkflowToolNode({ ...ready, mapping: { ticketId: "{{ missing }}" } }).outcome,
-    ).toBe("invalid");
     expect(planWorkflowToolNode({ ...ready, mapping: { token: "stored" } }).outcome).toBe(
       "invalid",
     );
@@ -103,12 +103,11 @@ describe("planWorkflowApprovalResume", () => {
     );
   });
 
-  it("approves only the pending node and asks for a schedule", () => {
+  it("approves only the pending node", () => {
     expect(planWorkflowApprovalResume(pending)).toMatchObject({
       ok: true,
       approvalStatus: "approved",
       nodeStatus: "running",
-      schedule: true,
     });
   });
 
