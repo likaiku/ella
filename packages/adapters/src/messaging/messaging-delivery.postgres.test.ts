@@ -213,7 +213,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     expect(await job(messagingSendJobKey(second!))).toBeUndefined();
   });
 
-  it("resends a claim whose sender died once the claim is stale, but not a fresh one", async () => {
+  it("records an unconfirmed send after it has given the original sender time to settle", async () => {
     const target = lane();
     const [id] = await record(target, ["claimed"]);
     await system.messagingOutbound.update({ where: { id: id! }, data: { status: "sent" } });
@@ -233,8 +233,38 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       [id],
     );
     await backup.sendJob(id!, { number: 1, max: 5 });
-    expect(sent).toEqual(["claimed"]);
-    expect(await statuses(target.threadId)).toEqual(["claimed:sent"]);
+    expect(sent).toEqual([]);
+    expect(await statuses(target.threadId)).toEqual(["claimed:unknown"]);
+  });
+
+  it("does not repeat an accepted send whose provider response is still missing", async () => {
+    const target = lane();
+    const [id] = await record(target, ["delivery awaiting confirmation"]);
+    const receipts: string[] = [];
+    const confirmation = deferred<{ handle: string }>();
+    const { messaging } = surface(async (body) => {
+      receipts.push(body);
+      if (receipts.length === 1) return confirmation.promise;
+      return { handle: "duplicate-delivery" };
+    });
+    const original = delivery(messaging).send([target]);
+    try {
+      await vi.waitFor(() => expect(receipts).toEqual(["delivery awaiting confirmation"]));
+      await owner.query(
+        `update messaging_outbound set "updatedAt" = now() - interval '3 minutes' where id = $1`,
+        [id],
+      );
+      await delivery(messaging).sendJob(id!, { number: 1, max: 5 });
+      expect(receipts).toEqual(["delivery awaiting confirmation"]);
+      expect(await statuses(target.threadId)).toEqual(["delivery awaiting confirmation:unknown"]);
+    } finally {
+      confirmation.resolve({ handle: "accepted-delivery" });
+      await original;
+    }
+    expect(await system.messagingOutbound.findUniqueOrThrow({ where: { id: id! } })).toMatchObject({
+      status: "sent",
+      providerHandle: "accepted-delivery",
+    });
   });
 
   it("moves the backup job to now on a clean failure, or to the provider's retry-after", async () => {
@@ -397,7 +427,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     ]);
   });
 
-  it("holds a conversation behind its own dead send until that send's job resends it, then sends the rest", async () => {
+  it("holds a conversation until the backup job records the head's unknown outcome", async () => {
     const target = lane();
     const [first] = await record(target, ["died mid-send", "behind it"]);
     // This release claimed the first message, then its process died: stale, but still its own.
@@ -416,13 +446,13 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     await current.send([target]);
     expect(sent).toEqual([]);
 
-    // Its job gave up, so the safety sweep gives it a new one, which sends both in order.
+    // Its job gave up, so recovery records its outcome before sending the message behind it.
     for (let page = 0; page < 50 && !(await job(messagingSendJobKey(first!))); page += 1)
       await current.sweepStalled();
     expect((await job(messagingSendJobKey(first!)))?.identifier).toBe("messaging.send");
     await current.sendJob(first!);
-    expect(sent).toEqual(["died mid-send", "behind it"]);
-    expect(await statuses(target.threadId)).toEqual(["died mid-send:sent", "behind it:sent"]);
+    expect(sent).toEqual(["behind it"]);
+    expect(await statuses(target.threadId)).toEqual(["died mid-send:unknown", "behind it:sent"]);
   });
 
   it("works beside the previous release, which takes over and settles a marked send without the mark", async () => {

@@ -2132,7 +2132,7 @@ describe("a claimed send and its backup job", () => {
     expect(signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("leaves a call still running at its deadline to the backup job, which only resends once the claim is stale", async () => {
+  it("leaves a running call to its backup job to mark it unknown when the claim expires", async () => {
     vi.useFakeTimers();
     const t = setup();
     const [id] = await t.record(threadLane("t-a"), [post("t-a", "hung")]);
@@ -2150,12 +2150,12 @@ describe("a claimed send and its backup job", () => {
     t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_SEND_STALE_MS - 1);
     await t.delivery.sendJob(id!, attempt(1));
     expect({ sends: t.sendToThread.mock.calls.length, status: statuses(t) }).toEqual({
-      sends: 2,
-      status: ["sent"],
+      sends: 1,
+      status: ["unknown"],
     });
   });
 
-  it("holds the conversation behind its own stale claim until the backup job resends it", async () => {
+  it("holds the conversation until its backup job records the unknown outcome", async () => {
     const t = setup();
     const stale = new Date(Date.now() - MESSAGING_SEND_STALE_MS - 1_000);
     // This release claimed the first message, then its sender died.
@@ -2175,10 +2175,10 @@ describe("a claimed send and its backup job", () => {
 
     await t.delivery.sendJob("a-1", attempt(1));
     expect({ sends: bodies(t), status: statuses(t) }).toEqual({
-      sends: ["a-1", "a-2"],
-      status: ["sent", "sent"],
+      sends: ["a-2"],
+      status: ["unknown", "sent"],
     });
-    expect(t.world.outbound.map((row) => row.claimedAt)).toEqual([null, null]);
+    expect(t.world.outbound.map((row) => row.claimedAt)).toEqual([stale, null]);
   });
 
   it("gives its own stale claim whose job gave up a new job, never the previous release's", async () => {
@@ -2203,7 +2203,8 @@ describe("a claimed send and its backup job", () => {
     expect(sendJobs(t).map((job) => job.payload)).toEqual([{ outboundId: "ours" }]);
 
     await t.delivery.sendJob("ours", attempt(1));
-    expect(bodies(t)).toEqual(["ours"]);
+    expect(bodies(t)).toEqual([]);
+    expect(statuses(t)).toEqual(["unknown", "in-flight"]);
   });
 
   it("retries the bookkeeping of a message that went out instead of leaving it to be sent again", async () => {
@@ -2257,7 +2258,7 @@ describe("a claimed send and its backup job", () => {
     }).toEqual({ bodies: ["very slow", "after it"], handle: "late", jobs: [undefined, undefined] });
   });
 
-  it("leaves a late send's result alone once its backup job has taken the claim over", async () => {
+  it("settles an unknown delivery with the late receipt from the original call", async () => {
     vi.useFakeTimers();
     const t = setup();
     const [id] = await t.record(threadLane("t-a"), [post("t-a", "raced")]);
@@ -2266,16 +2267,15 @@ describe("a claimed send and its backup job", () => {
     const sending = t.delivery.send([threadLane("t-a")]);
     await vi.advanceTimersByTimeAsync(MESSAGING_SEND_STALE_MS);
     await sending;
-    // The claim went stale; the backup job takes it over and sends.
+    // The backup job records the unknown outcome after the claim expires.
     t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_SEND_STALE_MS - 1);
     await t.delivery.sendJob(id!, attempt(1));
     land.resolve({ handle: "first" });
     await vi.advanceTimersByTimeAsync(1_000);
 
-    // The backup job's handle stands; the late "first" result changes nothing.
     expect({ handle: t.world.outbound[0]!.providerHandle, sends: bodies(t) }).toEqual({
-      handle: "handle-1",
-      sends: ["raced", "raced"],
+      handle: "first",
+      sends: ["raced"],
     });
   });
 
@@ -2433,11 +2433,11 @@ describe("when a send fails", () => {
     expect(statuses(t)).toEqual(["in-flight"]);
     expect(backupJob(t, id!)!.availableAt!.getTime()).toBeGreaterThan(Date.now());
 
-    // When it fires, the claim is stale and the job takes over the abandoned send.
+    // When it fires, the provider outcome was never committed.
     t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_SEND_STALE_MS - 1);
     await t.delivery.sendJob(id!, attempt(1));
-    expect(bodies(t)).toEqual(["a-1", "a-1"]);
-    expect(statuses(t)).toEqual(["sent"]);
+    expect(bodies(t)).toEqual(["a-1"]);
+    expect(statuses(t)).toEqual(["unknown"]);
     expect(sendJobs(t)).toEqual([]);
   });
 

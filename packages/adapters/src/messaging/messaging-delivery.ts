@@ -184,7 +184,7 @@ type SendOutcome =
   | { kind: "failed" }
   /** Not sent and not failed: the conversation waits (the sendblue cap). */
   | { kind: "held" }
-  /** The provider call is still running past its time; the backup job takes the row over. */
+  /** The provider call is still running; its backup job can record an unknown outcome. */
   | { kind: "unsettled" }
   | { kind: "error"; error: unknown; attachmentName: string | null };
 
@@ -508,22 +508,22 @@ export class MessagingDelivery {
     for (;;) {
       const claim = await this.claimHead(lane, job?.rowId);
       if (claim.kind === "empty") return;
+      if (claim.kind === "unknown") continue;
       if (claim.kind === "blocked") {
         // Someone else owns the head; check back once they had their time.
         if (job) await this.deps.jobs.enqueue(messagingSendJob(job.rowId, claim.retryAt));
         return;
       }
       const { row, claimedAt } = claim;
-      // The claim's last moment: past it, the backup job may send the row again.
+      // Give the original sender time to record its provider response.
       const deadline = claimedAt.getTime() + MESSAGING_SEND_STALE_MS - STALE_MARGIN_MS;
       const own = job?.rowId === row.id;
       const outcome = await this.sendRow(row, deadline, (late) =>
-        // A call that lands after the deadline is still recorded against its own claim, and the
-        // conversation carries on, so the backup job sends nothing more.
+        // A call that lands after the deadline is still recorded against its own claim.
         this.settleLate(row, claimedAt, late, lane),
       );
       if (outcome.kind === "unsettled") {
-        getLogger().warn("messaging send still running past its time; its backup job takes over");
+        getLogger().warn("messaging send still awaiting a provider response");
         if (own)
           await this.deps.jobs.enqueue(
             messagingSendJob(row.id, new Date(deadline + STALE_MARGIN_MS + 5_000)),
@@ -562,8 +562,7 @@ export class MessagingDelivery {
 
   /**
    * Records how a claimed send ended, retrying the write while the claim is still this sender's:
-   * a message that went out must not be left claimed for its backup job to send again. Returns
-   * false when the claim was lost, to a backup job that took over a stale one.
+   * the original sender can confirm a message even after recovery recorded it as unknown.
    */
   private async settle(
     row: LaneRow,
@@ -597,14 +596,14 @@ export class MessagingDelivery {
    * Claims the conversation's first waiting row for this process, under the conversation's lock.
    * Any send in flight holds the conversation, this release's or the previous one's. Anyone may
    * take a pending head; a head waiting on a retry belongs to its backup job, and so does a send
-   * whose claim went stale. Such a send of this release holds the conversation until its backup
-   * job settles it, so nothing behind it goes first; the previous release's is done once stale.
+   * whose claim went stale. Its backup job records an unknown result before sending what follows.
    */
   private async claimHead(
     lane: OutboundLane,
     ownRowId: string | undefined,
   ): Promise<
     | { kind: "empty" }
+    | { kind: "unknown" }
     | { kind: "blocked"; retryAt: Date }
     | { kind: "claimed"; row: LaneRow; claimedAt: Date }
   > {
@@ -642,6 +641,14 @@ export class MessagingDelivery {
       const mine = head.id === ownRowId;
       if (head.status !== "pending" && !mine)
         return { kind: "blocked" as const, retryAt: new Date(now + MESSAGING_SEND_BACKUP_MS) };
+      if (head.status === "sent") {
+        const marked = await tx.messagingOutbound.updateMany({
+          where: { id: head.id, ...IN_FLIGHT, updatedAt: head.updatedAt },
+          data: { status: "unknown" },
+        });
+        if (marked.count === 1) await this.deps.jobs.cancelIn(tx, messagingSendJobKey(head.id));
+        return { kind: "unknown" as const };
+      }
       // Compare-and-set on what was read here, under the lock the previous release takes too, so
       // its drain and this one can never both claim the row. The claim's time identifies it.
       const claimedAt = new Date(now);
@@ -671,10 +678,18 @@ export class MessagingDelivery {
   ): Promise<boolean> {
     return this.deps.prisma.$transaction(async (tx) => {
       const settled = await tx.messagingOutbound.updateMany({
-        where: { id: row.id, ...IN_FLIGHT, updatedAt: claimedAt },
+        where: {
+          id: row.id,
+          OR: [
+            { ...IN_FLIGHT, updatedAt: claimedAt },
+            ...(outcome.kind === "sent"
+              ? [{ status: "unknown", providerHandle: null, claimedAt }]
+              : []),
+          ],
+        },
         data:
           outcome.kind === "sent"
-            ? { providerHandle: outcome.handle ?? "", claimedAt: null }
+            ? { status: "sent", providerHandle: outcome.handle ?? "", claimedAt: null }
             : { status: "failed", claimedAt: null },
       });
       if (settled.count !== 1) return false;
@@ -1430,7 +1445,7 @@ async function settleBy(
       Math.max(0, deadline - Date.now()),
     );
   });
-  // A late failure is the backup job's to retry once the claim is stale.
+  // A confirmed late send still belongs to the original claim.
   work.then((outcome) => (timedOut ? late(outcome) : undefined)).catch(() => undefined);
   try {
     return await Promise.race([work, expired]);
