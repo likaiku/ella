@@ -185,7 +185,10 @@ export function messagingRoutes(ctx: RouterContext) {
         resend: authed.messaging.deliveries.resend.handler(async ({ context, input }) => {
           const deliveries = failedDeliveries();
           if (!deliveries) throw new ClientError("NOT_FOUND", "Message not found.");
-          await deliveries.resend({ spaceId: context.actor.spaceId, id: input.id });
+          await deliveries.resend({ spaceId: context.actor.spaceId, id: input.id }, async (tx) => {
+            await messagingConsole.requireManage(tx, context.actor);
+            return context.actor.userId;
+          });
           return { ok: true as const };
         }),
       },

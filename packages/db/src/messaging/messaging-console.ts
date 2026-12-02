@@ -9,7 +9,7 @@ import {
 } from "@ella/core";
 import { messageReplyPreview } from "@ella/core/message-quote";
 import { resolveAuthorizationContext } from "../authorization/context.js";
-import type { PrismaClient } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
 import { storedMessageBlocks } from "../threads/message-blocks.js";
 import type { TeamChatResumeRoutes } from "./messaging-conversation-channel.js";
@@ -44,13 +44,17 @@ async function routedReplyPreview(
  * row is scoped by the caller's Space and lists names, not platform addresses.
  */
 export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamChatResumeRoutes) {
-  async function requireRead(actor: Actor) {
-    const space = await prisma.space.findUnique({
+  async function requireAccess(
+    db: Prisma.TransactionClient,
+    actor: Actor,
+    action: "conversation:read" | "conversation:manage",
+  ) {
+    const space = await db.space.findUnique({
       where: { id: actor.spaceId },
       select: { organizationId: true },
     });
     const subject = space
-      ? await resolveAuthorizationContext(prisma, {
+      ? await resolveAuthorizationContext(db, {
           userId: actor.userId,
           workspaceId: actor.spaceId,
           organizationId: space.organizationId,
@@ -60,7 +64,7 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
       space !== null &&
       subject !== null &&
       evaluateAuthorization(subject, {
-        action: "conversation:read",
+        action,
         resource: {
           type: "space",
           id: actor.spaceId,
@@ -71,15 +75,20 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
     if (!allowed) {
       throw new ClientError(
         "FORBIDDEN",
-        "You cannot read conversations.",
+        action === "conversation:read"
+          ? "You cannot read conversations."
+          : "You cannot manage conversations.",
         "CONVERSATION_FORBIDDEN",
       );
     }
     return { subject, organizationId: space.organizationId };
   }
+  const requireRead = (actor: Actor) => requireAccess(prisma, actor, "conversation:read");
 
   return {
     requireRead,
+    requireManage: (db: Prisma.TransactionClient, actor: Actor) =>
+      requireAccess(db, actor, "conversation:manage"),
     async list(actor: Actor, conversationId?: string): Promise<MessagingConversationList> {
       const { subject, organizationId } = await requireRead(actor);
       const rows = await prisma.externalConversation.findMany({

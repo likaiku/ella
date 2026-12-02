@@ -3,7 +3,7 @@ import { messagingSendJob } from "@ella/adapter-kit";
 import type { MessagingFailedDelivery } from "@ella/contracts";
 import { ClientError } from "@ella/core";
 import type { Prisma, PrismaClient } from "@ella/db";
-import { runAsSystem } from "@ella/db";
+import { recordAuditEventInTransaction, runAsSystem } from "@ella/db";
 import type { OutboundLane } from "./messaging-delivery.js";
 import { MESSAGING_SEND_BACKUP_MS } from "./messaging-delivery.js";
 
@@ -27,6 +27,8 @@ export type FailedDeliveriesDeps = {
   /** Sends a conversation's queued rows now, in this process; its backup job is recorded as usual. */
   send: (lanes: OutboundLane[]) => Promise<void>;
 };
+
+type AuthorizeResend = (tx: Prisma.TransactionClient) => Promise<string>;
 
 type DeliveryRow = {
   id: string;
@@ -63,8 +65,8 @@ export function createFailedDeliveries(deps: FailedDeliveriesDeps) {
       }),
     listUnconfirmed: (input: { spaceId: string }) =>
       runAsSystem("list unconfirmed chat replies", () => list(deps, input.spaceId, "unknown")),
-    resend: (input: { spaceId: string; id: string }): Promise<void> =>
-      runAsSystem("send a chat reply again", () => resend(deps, input)),
+    resend: (input: { spaceId: string; id: string }, authorize?: AuthorizeResend): Promise<void> =>
+      runAsSystem("send a chat reply again", () => resend(deps, input, authorize)),
   };
 }
 
@@ -96,8 +98,10 @@ async function list(deps: FailedDeliveriesDeps, spaceId: string, status: "failed
 async function resend(
   deps: FailedDeliveriesDeps,
   input: { spaceId: string; id: string },
+  authorize: AuthorizeResend | undefined,
 ): Promise<void> {
   const lane = await deps.prisma.$transaction(async (tx) => {
+    const operator = await authorize?.(tx);
     const row = await tx.messagingOutbound.findUnique({
       where: { id: input.id },
       select: DELIVERY_ROW,
@@ -117,6 +121,14 @@ async function resend(
       tx,
       messagingSendJob(row.id, new Date(Date.now() + MESSAGING_SEND_BACKUP_MS)),
     );
+    if (operator) {
+      await recordAuditEventInTransaction(tx, {
+        action: "messaging.delivery.resend",
+        actor: { type: "user", id: operator },
+        spaceId: input.spaceId,
+        target: { type: "messaging_outbound", id: row.id },
+      });
+    }
     return target;
   });
   if (lane) await deps.send([lane]);

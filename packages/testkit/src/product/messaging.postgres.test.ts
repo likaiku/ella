@@ -1426,7 +1426,7 @@ describeMessaging("messaging surface journeys", () => {
     expect(await statusOf(otherProvider.id)).toBe("sent");
   });
 
-  it("lists unconfirmed sends in the signed-in user's Space", async () => {
+  it("restricts delivery status and retries to the owning Space and role", async () => {
     const origin = process.env.WEB_ORIGIN!;
     const request = (cookie: string, procedure: string, input = {}, spaceId?: string) =>
       app.request(`/rpc/${procedure}`, {
@@ -1574,6 +1574,48 @@ describeMessaging("messaging surface journeys", () => {
     });
     const guest = await request(second.cookie, "messaging/deliveries/list", {}, first.spaceId);
     expect(guest.status).toBe(403);
+    const anotherSpace = await request(first.cookie, "messaging/deliveries/resend", {
+      id: second.pruned.id,
+    });
+    expect(anotherSpace.status).toBe(404);
+    const retryInFirstSpace = (cookie: string, id = first.pruned.id) =>
+      request(cookie, "messaging/deliveries/resend", { id }, first.spaceId);
+    expect((await retryInFirstSpace(second.cookie)).status).toBe(403);
+    await prisma.spaceMember.update({
+      where: { spaceId_userId: { spaceId: first.spaceId, userId: second.userId } },
+      data: { role: "member" },
+    });
+    expect(
+      (await request(second.cookie, "messaging/deliveries/list", {}, first.spaceId)).status,
+    ).toBe(200);
+    expect((await retryInFirstSpace(second.cookie)).status).toBe(403);
+    expect((await retryInFirstSpace(first.cookie)).status).toBe(200);
+    expect(
+      await prisma.messagingOutbound.findUniqueOrThrow({ where: { id: first.pruned.id } }),
+    ).toMatchObject({ status: "unknown", providerHandle: null });
+
+    await prisma.messagingOutbound.update({
+      where: { id: first.outbound.id },
+      data: { status: "failed" },
+    });
+    expect((await retryInFirstSpace(second.cookie, first.outbound.id)).status).toBe(403);
+    const retries = await Promise.all([
+      retryInFirstSpace(first.cookie, first.outbound.id),
+      retryInFirstSpace(first.cookie, first.outbound.id),
+    ]);
+    expect(retries.map(({ status }) => status)).toEqual([200, 200]);
+    const retried = await waitForDatabase(() =>
+      prisma.messagingOutbound.findFirst({
+        where: { id: first.outbound.id, status: "sent", providerHandle: { not: null } },
+      }),
+    );
+    expect(retried.idempotencyKey).toBe(first.outbound.idempotencyKey);
+    expect(
+      await prisma.auditEvent.findMany({
+        where: { action: "messaging.delivery.resend", targetId: first.outbound.id },
+        select: { actorId: true, spaceId: true },
+      }),
+    ).toEqual([{ actorId: first.userId, spaceId: first.spaceId }]);
   });
 
   it("still accepts sendblue inbound on the legacy phone webhook path", async () => {
