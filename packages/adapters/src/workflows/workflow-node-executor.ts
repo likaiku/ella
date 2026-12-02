@@ -165,6 +165,8 @@ export async function executeWorkflowNode(
       }
       const fromStatus = readNodeStatus(current.status, current.nextRunAt);
       const isDelay = workflowNodeTypeIs(nodeDef.type, "delay");
+      // Each attempt has its own deadline. Sharing a schedule key lets Graphile replace another wake.
+      const wakeTransitionKey = `node-wake:${row.id}:${input.ordinal}`;
       if (
         (fromStatus !== "queued" && fromStatus !== "running") ||
         (isDelay && (current.currentOrdinal ?? 0) > input.ordinal)
@@ -373,14 +375,9 @@ export async function executeWorkflowNode(
           where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
           data: { nextRunAt: schedule.readyAt, status: "RUNNING" },
         });
-        const transitionKey = await nextWorkflowScheduleTransitionKey(
-          tx,
-          row.workflowExecutionId,
-          input.spaceId,
-        );
         await deps.jobs.enqueueIn(
           tx as JobTransaction,
-          workflowScheduleJob(row.workflowExecutionId, transitionKey, schedule.wakeAt),
+          workflowScheduleJob(row.workflowExecutionId, wakeTransitionKey, schedule.wakeAt),
         );
         return;
       }
@@ -469,14 +466,9 @@ export async function executeWorkflowNode(
           },
         });
         if (expiresAt) {
-          const transitionKey = await nextWorkflowScheduleTransitionKey(
-            tx,
-            row.workflowExecutionId,
-            input.spaceId,
-          );
           await deps.jobs.enqueueIn(
             tx as JobTransaction,
-            workflowScheduleJob(row.workflowExecutionId, transitionKey, expiresAt),
+            workflowScheduleJob(row.workflowExecutionId, wakeTransitionKey, expiresAt),
           );
         }
         return;

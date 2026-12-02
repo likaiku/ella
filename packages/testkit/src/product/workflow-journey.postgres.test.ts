@@ -505,10 +505,14 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
       definition: {
         schemaVersion: 1,
         nodes: [
-          { nodeKey: "review", type: "approval", config: { expiresInMs: 200 } },
+          { nodeKey: "review", type: "approval", config: { expiresInMs: 1_000 } },
+          { nodeKey: "wait", type: "delay", config: { delayMs: 60_000 } },
           { nodeKey: "end", type: "end", config: {} },
         ],
-        edges: [{ source: "review", target: "end" }],
+        edges: [
+          { source: "review", target: "end" },
+          { source: "wait", target: "end" },
+        ],
       },
     });
     const { versionId } = await rpc<{ versionId: string }>(owner, "workflows/publish", {
@@ -534,4 +538,75 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     });
     expect(attempt).toEqual({ status: "FAILED", finishedAt: expect.any(Date) });
   }, 12_000);
+
+  it("keeps every parallel delay wake and releases the next branch before joining", async () => {
+    const owner = await signup();
+    const branches = Array.from({ length: 9 }, (_, index) => ({
+      nodeKey: `branch-${index}`,
+      type: "delay",
+      config: { delayMs: index < 7 ? 5_500 : index === 7 ? 3_000 : 0 },
+    }));
+    const draft = await rpc<{ id: string }>(owner, "workflows/create", {
+      name: "Review parallel results",
+      definition: {
+        schemaVersion: 1,
+        nodes: [...branches, { nodeKey: "join", type: "end", config: {} }],
+        edges: branches.map(({ nodeKey }) => ({ source: nodeKey, target: "join" })),
+      },
+    });
+    const { versionId } = await rpc<{ versionId: string }>(owner, "workflows/publish", {
+      definitionId: draft.id,
+    });
+    const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", { versionId });
+    const db = asSystem(handles.prisma);
+    await vi.waitFor(
+      async () => {
+        const waiting = await db.workflowNodeExecution.findMany({
+          where: { workflowExecutionId: executionId, nextRunAt: { not: null } },
+          select: { nextRunAt: true },
+        });
+        expect(waiting).toHaveLength(8);
+        const { rows } = await pool.query<{ run_at: Date }>(
+          "select run_at from graphile_worker.jobs where key like $1",
+          [`workflow:schedule:${executionId}:%`],
+        );
+        expect(rows.map((row) => row.run_at.getTime()).sort()).toEqual(
+          waiting.map((row) => row.nextRunAt!.getTime()).sort(),
+        );
+      },
+      { timeout: 2_000, interval: 50 },
+    );
+    await vi.waitFor(
+      async () => {
+        expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
+          status: "succeeded",
+        });
+      },
+      { timeout: 12_000, interval: 50 },
+    );
+    const nodes = await db.workflowNodeExecution.findMany({
+      where: { workflowExecutionId: executionId },
+      select: {
+        nodeKey: true,
+        status: true,
+        finishedAt: true,
+        attempts: { select: { startedAt: true } },
+      },
+    });
+    expect(nodes).toHaveLength(10);
+    expect(nodes.every((node) => node.status === "SUCCEEDED" && node.attempts.length === 1)).toBe(
+      true,
+    );
+    const longBranch = nodes.find((node) => node.nodeKey === "branch-0")!;
+    const shortBranch = nodes.find((node) => node.nodeKey === "branch-7")!;
+    const overflow = nodes.find((node) => node.nodeKey === "branch-8")!;
+    const join = nodes.find((node) => node.nodeKey === "join")!;
+    expect(overflow.attempts[0]!.startedAt.getTime()).toBeGreaterThanOrEqual(
+      shortBranch.finishedAt!.getTime(),
+    );
+    expect(overflow.finishedAt!.getTime()).toBeLessThan(longBranch.finishedAt!.getTime());
+    expect(join.attempts[0]!.startedAt.getTime()).toBeGreaterThanOrEqual(
+      Math.max(...nodes.filter((node) => node !== join).map((node) => node.finishedAt!.getTime())),
+    );
+  }, 20_000);
 });
