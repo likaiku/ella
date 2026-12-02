@@ -24,12 +24,13 @@ export function messagingRoutes(ctx: RouterContext) {
   const routingPolicies = createChannelRoutingPolicies(deps.prisma);
   const conversationTakeover = createConversationTakeover(deps.prisma);
   const messagingConsole = createMessagingConsole(deps.prisma);
-  // A send again starts now, in this process; the row keeps the backup job it was recorded with.
+  // A send again starts in this process after the retry and its backup are recorded.
   const failedDeliveries = () => {
     const delivery = deps.messagingDelivery;
     if (!delivery) return undefined;
     return createFailedDeliveries({
       prisma: deps.prisma,
+      jobs: deps.jobs,
       send: (lanes) => delivery.send(lanes),
     });
   };

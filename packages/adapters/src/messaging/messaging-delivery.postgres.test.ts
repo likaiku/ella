@@ -16,6 +16,7 @@ import {
   MESSAGING_SEND_STALE_MS,
   MessagingDelivery,
 } from "./messaging-delivery.js";
+import { createFailedDeliveries } from "./messaging-failed-deliveries.js";
 import { messagingPlatformsFromEnv } from "./messaging-platforms.js";
 
 // Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
@@ -303,6 +304,46 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       await jobs.cancel(messagingSendJobKey(id!));
       await system.messagingOutbound.deleteMany({ where: { id: id! } });
       await messaging.stopReceiving();
+    }
+  });
+
+  it("backs up a manual retry even if the direct send never runs", async () => {
+    const message = await system.messagingOutbound.create({
+      data: {
+        idempotencyKey: `manual-retry:${randomUUID()}`,
+        kind: "dm",
+        identityId,
+        body: "Retry this failed message",
+        status: "failed",
+        providerHandle: "previous-attempt",
+      },
+    });
+    const send = vi.fn(async () => undefined);
+    const failures = createFailedDeliveries({ prisma: system, jobs, send });
+    const key = messagingSendJobKey(message.id);
+
+    try {
+      const request = { id: message.id, spaceId: identity.spaceId };
+      await Promise.all([failures.resend(request), failures.resend(request)]);
+      expect(send).toHaveBeenCalledOnce();
+      expect((await job(key))?.identifier).toBe("messaging.send");
+
+      const fake = surface();
+      const sender = delivery(fake.messaging);
+      await sender.sendJob(message.id, { number: 1, max: 5 });
+      await sender.sendJob(message.id, { number: 1, max: 5 });
+      expect(fake.sent).toEqual([message.body]);
+      expect(
+        await system.messagingOutbound.findUniqueOrThrow({ where: { id: message.id } }),
+      ).toMatchObject({
+        status: "sent",
+        providerHandle: "handle-1",
+        idempotencyKey: message.idempotencyKey,
+      });
+      expect(await job(key)).toBeUndefined();
+    } finally {
+      await jobs.cancel(key);
+      await system.messagingOutbound.delete({ where: { id: message.id } });
     }
   });
 

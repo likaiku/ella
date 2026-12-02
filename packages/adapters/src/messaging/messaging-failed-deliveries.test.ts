@@ -38,6 +38,7 @@ function fakePrisma(input: {
     },
   );
   const prisma = {
+    $transaction: (operation: (tx: PrismaClient) => unknown) => operation(prisma),
     messagingOutbound: {
       findMany: vi.fn(async ({ take }: { take: number }) =>
         input.rows
@@ -66,7 +67,8 @@ function fakePrisma(input: {
       ),
     },
   } as unknown as PrismaClient;
-  return { prisma, updateMany };
+  const jobs = { enqueueIn: vi.fn(async () => undefined) };
+  return { prisma, jobs, updateMany };
 }
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 12, minute));
@@ -85,12 +87,12 @@ function row(overrides: Partial<Row> & Pick<Row, "id">): Row {
 
 describe("failed chat deliveries", () => {
   it("does not expose or resend a confirmed delivery with a legacy failure status", async () => {
-    const { prisma } = fakePrisma({
+    const { prisma, jobs } = fakePrisma({
       rows: [row({ id: "confirmed", identityId: "linked", deliveredAt: at(1) })],
       identities: [{ id: "linked", spaceId: "space-1" }],
     });
     const send = vi.fn();
-    const deliveries = createFailedDeliveries({ prisma, send });
+    const deliveries = createFailedDeliveries({ prisma, jobs, send });
 
     expect(await deliveries.list({ spaceId: "space-1" })).toEqual([]);
     await deliveries.resend({ spaceId: "space-1", id: "confirmed" });
@@ -98,7 +100,7 @@ describe("failed chat deliveries", () => {
   });
 
   it("lists a Space's failed replies as kinds and times, never text or handles", async () => {
-    const { prisma } = fakePrisma({
+    const { prisma, jobs } = fakePrisma({
       rows: [
         row({ id: "a", identityId: "id-1", updatedAt: at(2) }),
         row({ id: "b", threadId: "th-1", kind: "team", updatedAt: at(1) }),
@@ -106,7 +108,7 @@ describe("failed chat deliveries", () => {
       identities: [{ id: "id-1", spaceId: "space-1" }],
       threads: [{ id: "th-1", spaceId: "space-1" }],
     });
-    const deliveries = createFailedDeliveries({ prisma, send: vi.fn() });
+    const deliveries = createFailedDeliveries({ prisma, jobs, send: vi.fn() });
 
     const failed = await deliveries.list({ spaceId: "space-1" });
 
@@ -117,7 +119,7 @@ describe("failed chat deliveries", () => {
   });
 
   it("leaves out another Space's failure and rows it does not know", async () => {
-    const { prisma } = fakePrisma({
+    const { prisma, jobs } = fakePrisma({
       rows: [
         row({ id: "elsewhere", identityId: "id-2" }),
         row({ id: "unknown-kind", identityId: "id-1", kind: "digest" }),
@@ -128,48 +130,49 @@ describe("failed chat deliveries", () => {
         { id: "id-2", spaceId: "space-2" },
       ],
     });
-    const deliveries = createFailedDeliveries({ prisma, send: vi.fn() });
+    const deliveries = createFailedDeliveries({ prisma, jobs, send: vi.fn() });
 
     expect((await deliveries.list({ spaceId: "space-1" })).map(({ id }) => id)).toEqual(["mine"]);
   });
 
   it("sends a failed reply again by putting the same row back in line", async () => {
-    const { prisma, updateMany } = fakePrisma({
+    const { prisma, jobs, updateMany } = fakePrisma({
       rows: [row({ id: "a", identityId: "id-1" })],
       identities: [{ id: "id-1", spaceId: "space-1" }],
     });
     const send = vi.fn(async () => undefined);
-    const deliveries = createFailedDeliveries({ prisma, send });
+    const deliveries = createFailedDeliveries({ prisma, jobs, send });
 
     await deliveries.resend({ spaceId: "space-1", id: "a" });
 
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: "a", status: "failed", deliveredAt: null },
-      data: { status: "pending", claimedAt: null },
+      data: { status: "pending", claimedAt: null, providerHandle: null },
     });
     expect(send).toHaveBeenCalledWith([{ identityId: "id-1" }]);
   });
 
-  it("sends nothing when the row already went back in line", async () => {
-    const { prisma } = fakePrisma({
-      rows: [row({ id: "a", threadId: "th-1", status: "retry" })],
+  it.each(["retry", "unknown"])("does not reopen a delivery in %s", async (status) => {
+    const { prisma, jobs } = fakePrisma({
+      rows: [row({ id: "a", threadId: "th-1", status })],
       threads: [{ id: "th-1", spaceId: "space-1" }],
     });
     const send = vi.fn(async () => undefined);
-    const deliveries = createFailedDeliveries({ prisma, send });
+    const deliveries = createFailedDeliveries({ prisma, jobs, send });
 
     await deliveries.resend({ spaceId: "space-1", id: "a" });
 
     expect(send).not.toHaveBeenCalled();
+    expect(jobs.enqueueIn).not.toHaveBeenCalled();
   });
 
   it("answers another Space's failure as not found, and sends nothing", async () => {
-    const { prisma } = fakePrisma({
+    const { prisma, jobs } = fakePrisma({
       rows: [row({ id: "a", identityId: "id-2" })],
       identities: [{ id: "id-2", spaceId: "space-2" }],
     });
     const send = vi.fn(async () => undefined);
-    const deliveries = createFailedDeliveries({ prisma, send });
+    const deliveries = createFailedDeliveries({ prisma, jobs, send });
 
     await expect(deliveries.resend({ spaceId: "space-1", id: "a" })).rejects.toMatchObject({
       kind: "NOT_FOUND",
@@ -178,8 +181,8 @@ describe("failed chat deliveries", () => {
   });
 
   it("answers a row with no conversation as not found", async () => {
-    const { prisma } = fakePrisma({ rows: [row({ id: "a" })] });
-    const deliveries = createFailedDeliveries({ prisma, send: vi.fn() });
+    const { prisma, jobs } = fakePrisma({ rows: [row({ id: "a" })] });
+    const deliveries = createFailedDeliveries({ prisma, jobs, send: vi.fn() });
 
     await expect(deliveries.resend({ spaceId: "space-1", id: "a" })).rejects.toMatchObject({
       kind: "NOT_FOUND",
@@ -190,8 +193,8 @@ describe("failed chat deliveries", () => {
     const rows = Array.from({ length: FAILED_DELIVERY_LIMIT + 5 }, (_, index) =>
       row({ id: `row-${index}`, identityId: "id-1" }),
     );
-    const { prisma } = fakePrisma({ rows, identities: [{ id: "id-1", spaceId: "space-1" }] });
-    const deliveries = createFailedDeliveries({ prisma, send: vi.fn() });
+    const { prisma, jobs } = fakePrisma({ rows, identities: [{ id: "id-1", spaceId: "space-1" }] });
+    const deliveries = createFailedDeliveries({ prisma, jobs, send: vi.fn() });
 
     expect(await deliveries.list({ spaceId: "space-1" })).toHaveLength(FAILED_DELIVERY_LIMIT);
   });

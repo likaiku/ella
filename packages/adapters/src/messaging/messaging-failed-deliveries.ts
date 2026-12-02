@@ -1,8 +1,11 @@
+import type { JobPublisher } from "@ella/adapter-kit";
+import { messagingSendJob } from "@ella/adapter-kit";
 import type { MessagingFailedDelivery } from "@ella/contracts";
 import { ClientError } from "@ella/core";
-import type { PrismaClient } from "@ella/db";
+import type { Prisma, PrismaClient } from "@ella/db";
 import { runAsSystem } from "@ella/db";
 import type { OutboundLane } from "./messaging-delivery.js";
+import { MESSAGING_SEND_BACKUP_MS } from "./messaging-delivery.js";
 
 /** How many failed deliveries one read returns. */
 export const FAILED_DELIVERY_LIMIT = 20;
@@ -20,6 +23,7 @@ const KIND: Record<string, MessagingFailedDelivery["kind"]> = {
 
 export type FailedDeliveriesDeps = {
   prisma: PrismaClient;
+  jobs: Pick<JobPublisher, "enqueueIn">;
   /** Sends a conversation's queued rows now, in this process; its backup job is recorded as usual. */
   send: (lanes: OutboundLane[]) => Promise<void>;
 };
@@ -87,27 +91,34 @@ async function resend(
   deps: FailedDeliveriesDeps,
   input: { spaceId: string; id: string },
 ): Promise<void> {
-  const row = await deps.prisma.messagingOutbound.findUnique({
-    where: { id: input.id },
-    select: FAILED_ROW,
+  const lane = await deps.prisma.$transaction(async (tx) => {
+    const row = await tx.messagingOutbound.findUnique({
+      where: { id: input.id },
+      select: FAILED_ROW,
+    });
+    if (!row) throw refusal();
+    const spaces = await spacesOf(tx, [row]);
+    if (spaces.get(row.id) !== input.spaceId) throw refusal();
+    const target = laneOf(row);
+    if (!target) throw refusal();
+    // Only a known failure goes back in line. Its previous handle belongs to the old attempt.
+    const reopened = await tx.messagingOutbound.updateMany({
+      where: { id: row.id, status: "failed", deliveredAt: null },
+      data: { status: "pending", claimedAt: null, providerHandle: null },
+    });
+    if (reopened.count !== 1) return null;
+    await deps.jobs.enqueueIn(
+      tx,
+      messagingSendJob(row.id, new Date(Date.now() + MESSAGING_SEND_BACKUP_MS)),
+    );
+    return target;
   });
-  if (!row) throw refusal();
-  const spaces = await spacesOf(deps.prisma, [row]);
-  if (spaces.get(row.id) !== input.spaceId) throw refusal();
-  const lane = laneOf(row);
-  if (!lane) throw refusal();
-  // Already sent, queued or retrying: nothing to send again. Only a failed row goes back in line.
-  const reopened = await deps.prisma.messagingOutbound.updateMany({
-    where: { id: row.id, status: "failed", deliveredAt: null },
-    data: { status: "pending", claimedAt: null },
-  });
-  if (reopened.count !== 1) return;
-  await deps.send([lane]);
+  if (lane) await deps.send([lane]);
 }
 
 /** Each row's conversation Space: the linked account's, the group channel's, or the thread's. */
 async function spacesOf(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   rows: readonly FailedRow[],
 ): Promise<Map<string, string>> {
   const identityIds = [...new Set(rows.flatMap((row) => (row.identityId ? [row.identityId] : [])))];
