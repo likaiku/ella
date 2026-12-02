@@ -9,9 +9,11 @@ import type {
 } from "@ella/adapter-kit";
 import { teamChatEngageJobKey } from "@ella/adapter-kit";
 import { GraphileJobPublisher, MessagingDelivery, TeamChat } from "@ella/adapters";
+import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import {
   asSystem,
+  createConversationTakeover,
   createDb,
   createPool,
   provisionMessagingIdentity,
@@ -172,6 +174,58 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       transcript: Boolean(recorded.threadMessageId),
       backup: await job(teamChatEngageJobKey(recorded.id)),
     }).toEqual({ status: "running", continued: true, transcript: true, backup: undefined });
+  });
+
+  it("keeps the transcript when an operator takes over before a deferred message starts a run", async () => {
+    const beforeSend = deferred();
+    const canSend = deferred();
+    const chat = new TeamChat({
+      prisma: system,
+      jobs,
+      events: {
+        sendUserMessage: async (input) => {
+          if (input.createRun !== false) {
+            beforeSend.resolve();
+            await canSend.promise;
+          }
+          return events.sendUserMessage(input);
+        },
+      },
+    });
+    const opened = await bridge(chat).receive(
+      message({ conversationKey: `channel:handoff-${randomUUID()}` }),
+      { defer: true },
+    );
+    const initial = await row(opened.externalMessageId);
+    expect(initial.threadMessageId).toBeTruthy();
+    const pending = chat.engageJob(initial.id);
+    try {
+      await beforeSend.promise;
+      const takeover = createConversationTakeover(system);
+      expect(
+        await takeover.takeover(
+          {
+            spaceId: identity.spaceId,
+            userId: identity.userId,
+            email: address,
+            isDeploymentOwner: false,
+          },
+          initial.externalConversationId,
+        ),
+      ).toMatchObject({ status: "human_active" });
+    } finally {
+      canSend.resolve();
+      await pending;
+    }
+    expect(await row(initial.id)).toMatchObject({
+      status: "ignored",
+      engagementReason: "human_takeover",
+      threadMessageId: initial.threadMessageId,
+      runId: null,
+    });
+    expect(await system.message.count({ where: { threadId: opened.threadId } })).toBe(1);
+    expect(await system.run.count({ where: { threadId: opened.threadId } })).toBe(0);
+    expect(await job(teamChatEngageJobKey(initial.id))).toBeUndefined();
   });
 
   it("schedules the end of routine routing as a job that hands the message to the agent", async () => {

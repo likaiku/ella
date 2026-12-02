@@ -16,6 +16,7 @@ import {
 } from "@ella/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
 import {
+  lockConversation,
   runAsSystem,
   SendClaimLostError,
   SpaceDeletionInProgressError,
@@ -47,6 +48,8 @@ const AMBIENT_CONTEXT_MESSAGES = 20;
 /** Messages stuck this long in a waiting state have lost the job that moves them on. */
 const STALLED_MESSAGE_MS = 5 * 60_000;
 const SWEEP_BATCH = 100;
+
+class TeamChatTakenOverError extends Error {}
 
 export interface TeamChatDeps {
   prisma: PrismaClient;
@@ -233,10 +236,7 @@ export class TeamChat {
     // A person answering this conversation owns the reply: the message is kept as the record
     // of what was said, but starts no run until the hand-over ends (or lapses).
     if (takeoverPausesAgent(conversation)) {
-      await this.settle(message.id, from, {
-        status: "ignored",
-        engagementReason: "human_takeover",
-      });
+      await this.settleTakenOver(message.id, from);
       return;
     }
     // A routine the previous release woke without claiming the message already answers it. Rows
@@ -281,6 +281,11 @@ export class TeamChat {
         prompt,
         trigger: "messaging",
         clientNonce: teamChatRunClientNonce(conversation.provider, message.providerEventId),
+        createRun: async (tx) => {
+          const current = await lockConversation(tx, conversation.id, conversation.spaceId);
+          if (takeoverPausesAgent(current)) throw new TeamChatTakenOverError();
+          return true;
+        },
         linkMessageToRun: true,
         allowParallelRun: true,
         claim: async (tx, { runId }) => {
@@ -296,6 +301,10 @@ export class TeamChat {
       });
     } catch (error) {
       if (error instanceof SendClaimLostError) return;
+      if (error instanceof TeamChatTakenOverError) {
+        await this.settleTakenOver(message.id, from);
+        return;
+      }
       if (error instanceof SpaceDeletionInProgressError) {
         await this.settle(message.id, from, { status: "ignored" });
         getLogger().info("messaging inbound dropped", { reason: "space being deleted" });
@@ -674,6 +683,10 @@ export class TeamChat {
       });
       if (settled.count === 1) await this.deps.jobs.cancelIn(tx, teamChatEngageJobKey(id));
     });
+  }
+
+  private settleTakenOver(id: string, from: string[]): Promise<void> {
+    return this.settle(id, from, { status: "ignored", engagementReason: "human_takeover" });
   }
 
   private async markIgnored(messages: Array<{ id: string }>, judgedAt: Date): Promise<void> {

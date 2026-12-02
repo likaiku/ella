@@ -470,13 +470,10 @@ describe("TeamChat.startAgentRun", () => {
     await chat.teamChat.startAgentRun(message.id, ["received"]);
 
     expect(
-      chat.sendUserMessage.mock.calls.map(([input]) => [
-        input.createRun ?? true,
-        input.clientNonce,
-      ]),
+      chat.sendUserMessage.mock.calls.map(([input]) => [input.createRun, input.clientNonce]),
     ).toEqual([
       [false, "teamchat-transcript:slack:Ev-1"],
-      [true, "teamchat:slack:Ev-1"],
+      [expect.any(Function), "teamchat:slack:Ev-1"],
     ]);
     expect(chat.row(message.id)?.threadMessageId).toBe("message-1");
   });
