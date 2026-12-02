@@ -31,7 +31,10 @@ export const MARK_SIZE = 28;
 export const ROW_HEIGHT = 40;
 export const ROW_MS = 260;
 /** The row opens quickly and slows into place. */
-const ROW_EASING = (value: number) => 1 - (1 - value) ** 3;
+const ROW_EASING = (value: number) => {
+  "worklet";
+  return 1 - (1 - value) ** 3;
+};
 /** The spring the mark grows in with, once the row is open: a small, friendly overshoot. */
 export const MARK_SPRING = { duration: 480, dampingRatio: 0.6 } as const;
 /** The plain typing dots that stand in for a photo: dot size and gap. */

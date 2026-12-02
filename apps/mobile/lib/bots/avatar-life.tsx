@@ -163,7 +163,10 @@ export function useLife(
   useEffect(() => {
     awake.value = animateMotion(awake, clock === "running" ? 1 : 0, "timing", {
       duration: AWAKE_MS,
-      easing: (value) => value * value * (3 - 2 * value),
+      easing: (value) => {
+        "worklet";
+        return value * value * (3 - 2 * value);
+      },
     }) as never;
   }, [clock, awake]);
   useEffect(() => {
@@ -225,7 +228,10 @@ export function usePoke(
     pokeProgress.value = 0;
     pokeProgress.value = animateMotion(pokeProgress, 1, "timing", {
       duration: AVATAR_POKE_SECONDS[kind] * 1000,
-      easing: (value) => value,
+      easing: (value) => {
+        "worklet";
+        return value;
+      },
     }) as never;
   };
 }

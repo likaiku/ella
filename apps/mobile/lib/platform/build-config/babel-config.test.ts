@@ -46,6 +46,13 @@ describe.each(["ios", "android"])("UI runtime worklets on %s", (platform) => {
     expect(code).toMatch(/useAnimatedStyle\(\s*sampled\s*\?\?\s*emptyMotionStyle\s*\)/);
     expect(code).toContain("__workletHash");
   });
+
+  it("compiles the avatar and activity mark easing callbacks", () => {
+    const avatar = compileNative("lib/bots/avatar-life.tsx", platform);
+    const mark = compileNative("components/bots/activity-mark.tsx", platform);
+    expect(avatar?.match(/\beasing:\s*function\b/g)).toHaveLength(2);
+    expect(mark).toMatch(/\bROW_EASING\s*=\s*function\b/);
+  });
 });
 
 function transform(source: string) {
