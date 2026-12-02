@@ -9,13 +9,14 @@ import { asSystem, createDb, createPool, provisionMessagingIdentity, runAsSystem
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
-import { MessagingSendError } from "./chat-sdk-surface.js";
+import { ChatSdkMessagingSurface, MessagingSendError } from "./chat-sdk-surface.js";
 import type { OutboundLane } from "./messaging-delivery.js";
 import {
   MESSAGING_SEND_BACKUP_MS,
   MESSAGING_SEND_STALE_MS,
   MessagingDelivery,
 } from "./messaging-delivery.js";
+import { messagingPlatformsFromEnv } from "./messaging-platforms.js";
 
 // Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
 // `pnpm test:integration` provides; Graphile's schema is installed by the migration.
@@ -265,6 +266,44 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       status: "sent",
       providerHandle: "accepted-delivery",
     });
+  });
+
+  it.each([
+    ["transport timeout", () => Promise.reject(new DOMException("Timed out", "TimeoutError"))],
+    ["HTTP 408", async () => Response.json({ message: "Timed out" }, { status: 408 })],
+  ] as const)("records a %s without repeating the provider request", async (_label, fail) => {
+    const lineNumber = "+15550100001";
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementationOnce(fail)
+      .mockResolvedValue(Response.json({ message_handle: "duplicate", status: "QUEUED" }));
+    const [platform] = messagingPlatformsFromEnv(
+      {
+        sendblueApiKeyId: "test-key",
+        sendblueApiSecret: "test-secret",
+        sendblueSigningSecret: "test-signing-secret",
+        sendbluePhoneNumber: lineNumber,
+      },
+      { sendblueTransport: { baseURL: "https://api.example.test", fetch } },
+    );
+    const messaging = new ChatSdkMessagingSurface([platform!]);
+    const target = {
+      identityId: null,
+      threadId: platform!.adapter.encodeThreadId({ fromNumber: lineNumber, groupId: randomUUID() }),
+    };
+    const [id] = await record(target, ["Needs confirmation"]);
+    try {
+      const sender = delivery(messaging);
+      await sender.send([target]);
+      await sender.sendJob(id!, { number: 1, max: 5 });
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(await statuses(target.threadId)).toEqual(["Needs confirmation:unknown"]);
+      expect(await job(messagingSendJobKey(id!))).toBeUndefined();
+    } finally {
+      await jobs.cancel(messagingSendJobKey(id!));
+      await system.messagingOutbound.deleteMany({ where: { id: id! } });
+      await messaging.stopReceiving();
+    }
   });
 
   it("moves the backup job to now on a clean failure, or to the provider's retry-after", async () => {

@@ -178,10 +178,15 @@ type IdentityRow = {
   spaceId: string;
 };
 
-/** What became of one claimed row's send. */
-type SendOutcome =
+/** What gets persisted when processing ends. */
+type SettledSendOutcome =
   | { kind: "sent"; handle: string }
   | { kind: "failed" }
+  | { kind: "unknown" };
+
+/** What became of one claimed row's send. */
+type SendOutcome =
+  | SettledSendOutcome
   /** Not sent and not failed: the conversation waits (the sendblue cap). */
   | { kind: "held" }
   /** The provider call is still running; its backup job can record an unknown outcome. */
@@ -544,6 +549,10 @@ export class MessagingDelivery {
       }
       if (outcome.kind === "error") {
         const failure = outcome.error instanceof MessagingSendError ? outcome.error : null;
+        if (failure?.outcomeUnknown) {
+          await this.settle(row, claimedAt, { kind: "unknown" });
+          continue;
+        }
         const attempt = own ? job?.attempt : undefined;
         const last = attempt !== undefined && attempt.number >= attempt.max;
         if (!failure?.permanent && !last) {
@@ -567,7 +576,7 @@ export class MessagingDelivery {
   private async settle(
     row: LaneRow,
     claimedAt: Date,
-    outcome: { kind: "sent"; handle: string } | { kind: "failed" },
+    outcome: SettledSendOutcome,
     attachmentName: string | null = null,
   ): Promise<boolean> {
     const giveUpAt = claimedAt.getTime() + MESSAGING_SEND_STALE_MS + 60_000;
@@ -673,7 +682,7 @@ export class MessagingDelivery {
   private async finish(
     row: LaneRow,
     claimedAt: Date,
-    outcome: { kind: "sent"; handle: string } | { kind: "failed" },
+    outcome: SettledSendOutcome,
     attachmentName: string | null = null,
   ): Promise<boolean> {
     return this.deps.prisma.$transaction(async (tx) => {
@@ -690,7 +699,7 @@ export class MessagingDelivery {
         data:
           outcome.kind === "sent"
             ? { status: "sent", providerHandle: outcome.handle ?? "", claimedAt: null }
-            : { status: "failed", claimedAt: null },
+            : { status: outcome.kind, claimedAt: null },
       });
       if (settled.count !== 1) return false;
       await this.deps.jobs.cancelIn(tx, messagingSendJobKey(row.id));
@@ -875,10 +884,9 @@ export class MessagingDelivery {
    * blocks behind this lock, so it cannot commit (and delete the row) between the pending check
    * and the send. Only used for rare approval DMs.
    *
-   * At most once: a provider error, or a failure once the provider call has started, settles the
-   * row as failed, so it is never sent again and a YES or NO never answers a request that may not
-   * have arrived. A lost invite is fine; reconnecting starts a fresh cycle. A database outage
-   * before the provider call leaves the row to its backup job.
+   * The backup will not repeat a failed provider call. Only a confirmed invite can accept a YES
+   * or NO, and reconnecting starts a fresh cycle. A database outage before the provider call
+   * leaves the row to its backup job.
    */
   private async sendConnectInvite(
     row: LaneRow,
@@ -927,6 +935,7 @@ export class MessagingDelivery {
       );
     } catch (error) {
       if (!attempted && isDatabaseUnavailable(error)) throw error;
+      if (error instanceof MessagingSendError && error.outcomeUnknown) return { kind: "unknown" };
       return { kind: "failed" };
     }
   }

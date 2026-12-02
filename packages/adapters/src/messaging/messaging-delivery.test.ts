@@ -1485,6 +1485,22 @@ describe("connect invites", () => {
     expect(sendJobs(t)).toEqual([]);
   });
 
+  it("keeps an invite with an unconfirmed provider post out of the retry queue", async () => {
+    const t = pendingInvite();
+    t.sendToThread.mockRejectedValueOnce(
+      new MessagingSendError(new Error("Timed out"), {
+        permanent: false,
+        retryAfterMs: null,
+        outcomeUnknown: true,
+      }),
+    );
+    await t.delivery.record(dm, [invite]);
+
+    expect(t.sendToThread).toHaveBeenCalledOnce();
+    expect(statuses(t)).toEqual(["unknown"]);
+    expect(sendJobs(t)).toEqual([]);
+  });
+
   it("leaves an invite to its backup job when the database is down before the provider call", async () => {
     const t = pendingInvite();
     const query = t.prisma.$queryRaw.getMockImplementation()!;

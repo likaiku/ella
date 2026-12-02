@@ -17,6 +17,7 @@ export const sendblueMessaging = defineMessagingPlatform({
   },
   mount(env, options) {
     const lineNumber = env.sendbluePhoneNumber;
+    let ConnectionTimeoutError: (new (...args: never[]) => Error) | undefined;
     const config: Partial<SendblueAdapterConfig> = {
       apiKey: env.sendblueApiKeyId,
       apiSecret: env.sendblueApiSecret,
@@ -37,11 +38,15 @@ export const sendblueMessaging = defineMessagingPlatform({
       async () => {
         const { createSendblueAdapter } = await import("chat-adapter-sendblue");
         const sendblue = createSendblueAdapter(config);
+        const sdk = sendblue.getSdk();
+        ConnectionTimeoutError = (
+          sdk.constructor as { APIConnectionTimeoutError?: typeof ConnectionTimeoutError }
+        ).APIConnectionTimeoutError;
         // The SDK's own retries (twice, no idempotency key) would duplicate
         // texts and stall the outbox drain; the outbox owns retries instead.
         Object.assign(sendblue, {
           isDM,
-          sdk: sendblue.getSdk().withOptions({
+          sdk: sdk.withOptions({
             maxRetries: 0,
             timeout: MESSAGING_SEND_TIMEOUT_MS,
             ...options.sendblueTransport,
@@ -59,6 +64,8 @@ export const sendblueMessaging = defineMessagingPlatform({
       directThreadId: (address) =>
         encodeSendblueThreadId({ fromNumber: lineNumber, contactNumber: address }),
       peekStatuses: parseSendblueStatuses,
+      isUnconfirmedSendError: (error) =>
+        ConnectionTimeoutError !== undefined && error instanceof ConnectionTimeoutError,
       participants: (raw) => sendblueParticipants(raw, lineNumber),
       rosterAt: (raw) => sendblueRosterAt(raw),
       channelName: (raw) => sendblueGroupName(raw),

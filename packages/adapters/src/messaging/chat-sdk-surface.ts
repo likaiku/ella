@@ -18,7 +18,7 @@ import type {
 } from "@ella/adapter-kit";
 import { channelMessageTypeFor, unknownConnectionHealth } from "@ella/adapter-kit";
 import { trimEndChars } from "@ella/contracts";
-import { deadlineSignal, MAX_RETRY_AFTER_MS, withAbort } from "@ella/core";
+import { deadlineSignal, isAbandonedRequest, MAX_RETRY_AFTER_MS, withAbort } from "@ella/core";
 import { bestEffort, getLogger } from "@ella/logging";
 import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
@@ -118,6 +118,8 @@ export interface MessagingPlatform {
   redeliveryKeys?: (payload: unknown) => string[];
   /** Send errors that retrying cannot fix (unknown channel, blocked bot, revoked token). */
   isPermanentSendError?: (error: unknown) => boolean;
+  /** The platform's own error for a post that returned no confirmation. */
+  isUnconfirmedSendError?: (error: unknown) => boolean;
   /**
    * Posts with a key the vendor deduplicates on, for platforms whose API takes one, so a send
    * repeated after a lost answer arrives once. `threadId` is the adapter's own.
@@ -364,7 +366,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
       return { handle };
     } catch (error) {
-      throw sendError(mounted.platform, error);
+      throw sendError(mounted.platform, error, true);
     }
   }
 
@@ -822,28 +824,42 @@ function chatDedupeKey(adapter: Adapter, messageId: string): string {
 }
 
 /**
- * A failed platform send, classified for the outbox: give up when
- * `permanent`, otherwise retry no sooner than `retryAfterMs` when set.
+ * A platform operation error, classified for the outbox. An unconfirmed post
+ * may already have reached its destination.
  */
 export class MessagingSendError extends Error {
   override readonly name = "MessagingSendError";
   readonly permanent: boolean;
   readonly retryAfterMs: number | null;
+  readonly outcomeUnknown: boolean;
 
-  constructor(cause: unknown, options: { permanent: boolean; retryAfterMs: number | null }) {
+  constructor(
+    cause: unknown,
+    options: { permanent: boolean; retryAfterMs: number | null; outcomeUnknown?: boolean },
+  ) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
     this.permanent = options.permanent;
     this.retryAfterMs = options.retryAfterMs;
+    this.outcomeUnknown = options.outcomeUnknown ?? false;
   }
 }
 
-function sendError(platform: MessagingPlatform, error: unknown): MessagingSendError {
+function sendError(
+  platform: MessagingPlatform,
+  error: unknown,
+  postStarted = false,
+): MessagingSendError {
   // Chat SDK AdapterRateLimitError and Slack's rate-limited error both carry seconds. A value
   // that is not a finite positive number is ignored (the normal retry delay applies), and a
   // large one is capped like any other Retry-After, so the backup job is never scheduled years out.
   const seconds = (error as { retryAfter?: unknown } | null)?.retryAfter;
   return new MessagingSendError(error, {
     permanent: platform.isPermanentSendError?.(error) ?? false,
+    outcomeUnknown:
+      postStarted &&
+      (isAbandonedRequest(error) ||
+        (error as { status?: unknown } | null)?.status === 408 ||
+        platform.isUnconfirmedSendError?.(error) === true),
     retryAfterMs:
       typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0
         ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS)

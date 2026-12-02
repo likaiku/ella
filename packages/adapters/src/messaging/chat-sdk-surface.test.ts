@@ -1054,6 +1054,24 @@ describe("ChatSdkMessagingSurface outbound", () => {
     });
   });
 
+  it("marks only a post that timed out as having an unknown outcome", async () => {
+    const timeout = new DOMException("Timed out", "TimeoutError");
+    const { surface } = createSurface(
+      {},
+      {
+        postMessage: vi.fn(async () => Promise.reject(timeout)),
+        openDM: vi.fn(async () => Promise.reject(timeout)),
+      },
+    );
+
+    await expect(
+      surface.sendToThread({ threadId: "mock:C1:9", body: "hi" }, context),
+    ).rejects.toMatchObject({ outcomeUnknown: true });
+    await expect(surface.openDirectThread("mock", "U1", context)).rejects.toMatchObject({
+      outcomeUnknown: false,
+    });
+  });
+
   it("prefers the platform's deterministic direct thread id", async () => {
     const { surface, adapter } = createSurface({
       directThreadId: (address) => `mock:D${address}:pinned`,
