@@ -165,6 +165,7 @@ function createWorld() {
         id: string;
         spaceId: string;
         conversationId: string;
+        directIdentityId?: string;
         takeoverStatus: string;
         takeoverExpiresAt: Date | null;
       };
@@ -2109,6 +2110,18 @@ describe("delegated team-chat replies", () => {
         "sent",
       ],
     ]);
+  });
+
+  it("keeps the team-chat relay out of a direct origin's outbox", async () => {
+    const t = setup();
+    delegationChain(t.world);
+    t.world.externalMessages[0]!.externalConversation = {
+      ...teamConversation,
+      conversationId: "sendblue:original-line",
+      directIdentityId: "mi-original",
+    };
+    await t.delivery.deliverRun("run-c");
+    expect(summary(t)).toEqual([["msg:c-msg", "mi-1", "Helper found three flights.", "sent"]]);
   });
 
   it.each<[string, (world: World) => void]>([

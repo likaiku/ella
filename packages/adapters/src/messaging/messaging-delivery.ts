@@ -1487,9 +1487,12 @@ export class MessagingDelivery {
       visited.add(parentRunId);
       const external = await prisma.externalMessage.findUnique({
         where: { runId: parentRunId },
-        select: { replyThreadId: true, externalConversation: { select: { conversationId: true } } },
+        select: {
+          replyThreadId: true,
+          externalConversation: { select: { conversationId: true, directIdentityId: true } },
+        },
       });
-      if (external) return external;
+      if (external) return external.externalConversation.directIdentityId ? null : external;
       const parent = await prisma.run.findUnique({
         where: { id: parentRunId },
         select: { sourceMessageId: true },
