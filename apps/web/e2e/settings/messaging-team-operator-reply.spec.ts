@@ -53,11 +53,13 @@ test("a team-chat operator replies to the message shown in the workbench", async
   await conversation.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(conversation.getByText(original)).toBeVisible();
   const reply = conversation.getByRole("textbox", { name: "Reply to message" });
+  const send = conversation.getByRole("button", { name: "Send reply" });
   await reply.fill(content);
+  await send.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "messaging-team-operator-reply");
 
   const submitted = page.waitForRequest("**/rpc/messaging/conversations/reply");
-  await conversation.getByRole("button", { name: "Send reply" }).click();
+  await send.click();
   expect((await submitted).postDataJSON()).toMatchObject({
     json: {
       conversationId: "team-conversation",
