@@ -779,7 +779,7 @@ describeMessaging("messaging surface journeys", () => {
     expect(await memberStatus()).toBe("invited");
   });
 
-  it("marks a mirrored reply failed when the outbound status webhook reports ERROR", async () => {
+  it("keeps delivery receipts in order and scoped to their provider", async () => {
     const texter = uniqueNumber();
     const handle = `fail-status-dm-${stamp}`;
     const res = await app.request(
@@ -802,16 +802,49 @@ describeMessaging("messaging surface journeys", () => {
         },
       }),
     );
-    expect(outbound.providerHandle).toBeTruthy();
-
-    const status = await app.request(
-      emulator.buildStatusRequest({ handle: outbound.providerHandle!, status: "ERROR" }),
-    );
-    expect(status.status).toBe(200);
-    await waitForDatabase(async () => {
-      const row = await prisma.messagingOutbound.findUnique({ where: { id: outbound.id } });
-      return row?.status === "failed";
+    const receiptHandle = outbound.providerHandle!;
+    const otherProvider = await prisma.messagingOutbound.create({
+      data: {
+        idempotencyKey: `telegram:status-fixture:${stamp}`,
+        kind: "group",
+        threadId: `telegram:status-fixture-${stamp}`,
+        body: "From another provider",
+        status: "sent",
+        providerHandle: receiptHandle,
+      },
     });
+    const statusOf = async (id: string) =>
+      (await prisma.messagingOutbound.findUniqueOrThrow({ where: { id } })).status;
+    async function receipt(status: string) {
+      const response = await app.request(
+        emulator.buildStatusRequest({ handle: receiptHandle, status }),
+      );
+      expect(response.status).toBe(200);
+    }
+
+    await receipt("ERROR");
+    expect(await statusOf(outbound.id)).toBe("failed");
+    expect(await statusOf(otherProvider.id)).toBe("sent");
+
+    await receipt("SENT");
+    expect(await statusOf(outbound.id)).toBe("failed");
+
+    await receipt("READ");
+    const delivered = await prisma.messagingOutbound.findUniqueOrThrow({
+      where: { id: outbound.id },
+    });
+    expect(delivered.status).toBe("sent");
+    expect(delivered.deliveredAt).toBeInstanceOf(Date);
+    await receipt("DELIVERED");
+    await receipt("ERROR");
+    await receipt("SENT");
+    expect(
+      await prisma.messagingOutbound.findUniqueOrThrow({ where: { id: outbound.id } }),
+    ).toMatchObject({
+      status: "sent",
+      deliveredAt: delivered.deliveredAt,
+    });
+    expect(await statusOf(otherProvider.id)).toBe("sent");
   });
 
   it("still accepts sendblue inbound on the legacy phone webhook path", async () => {

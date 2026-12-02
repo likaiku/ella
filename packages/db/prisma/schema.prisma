@@ -3055,6 +3055,8 @@ model MessagingOutbound {
   /// pending, retry (its backup job retries it), sent or failed. Sent with no providerHandle: in flight.
   status          String   @default("pending")
   providerHandle  String?
+  /// When an authenticated receipt first confirmed delivery.
+  deliveredAt     DateTime?
   /// Set while this release's claim is in flight. A stale claim without it is the previous
   /// release's, which may well have gone out, so it is never sent again.
   claimedAt       DateTime?

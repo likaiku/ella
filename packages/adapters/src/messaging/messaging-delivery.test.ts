@@ -30,13 +30,13 @@ import { ChatSdkMessagingSurface, MessagingSendError } from "./chat-sdk-surface.
 import { InstalledMessagingSurface } from "./installed-messaging-surface.js";
 import type { MessagingDeliveryDeps, OutboundLane, OutboundRow } from "./messaging-delivery.js";
 import {
-  applyMessagingOutboundStatus,
   MESSAGING_DM_OUTBOUND_CAP,
   MESSAGING_SEND_BACKUP_MS,
   MESSAGING_SEND_STALE_MS,
   MESSAGING_SEND_TIMEOUT_MS,
   MessagingDelivery,
 } from "./messaging-delivery.js";
+import { applyMessagingOutboundStatus } from "./messaging-outbound-status.js";
 import { messagingPlatformsFromEnv } from "./messaging-platforms.js";
 
 type Where = Record<string, unknown>;
@@ -50,6 +50,7 @@ type OutboundRecord = {
   body: string;
   status: string;
   providerHandle: string | null;
+  deliveredAt?: Date | null;
   claimedAt?: Date | null;
   sourceMessageId: string | null;
   createdAt: Date;
@@ -1537,9 +1538,10 @@ describe("connect invites", () => {
 describe("applyMessagingOutboundStatus", () => {
   it("maps terminal provider statuses onto rows by handle", async () => {
     const t = setup();
-    seedRow(t.world, { id: "a", status: "sent", providerHandle: "h-1" });
-    seedRow(t.world, { id: "b", status: "sending", providerHandle: "h-2" });
-    seedRow(t.world, { id: "c", status: "sending", providerHandle: "h-3" });
+    const sent = { status: "sent", threadId: "sendblue:t-a", deliveredAt: null };
+    seedRow(t.world, { ...sent, id: "a", providerHandle: "h-1" });
+    seedRow(t.world, { ...sent, id: "b", providerHandle: "h-2" });
+    seedRow(t.world, { ...sent, id: "c", providerHandle: "h-3" });
     for (const [handle, status] of [
       ["h-1", "ERROR"],
       ["h-2", "DELIVERED"],
@@ -1553,7 +1555,11 @@ describe("applyMessagingOutboundStatus", () => {
       });
     }
 
-    expect(t.world.outbound.map((row) => row.status)).toEqual(["failed", "sent", "sending"]);
+    expect(t.world.outbound.map((row) => [row.status, row.deliveredAt])).toEqual([
+      ["failed", null],
+      ["sent", expect.any(Date)],
+      ["sent", null],
+    ]);
   });
 });
 

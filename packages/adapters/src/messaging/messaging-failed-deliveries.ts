@@ -66,7 +66,7 @@ async function list(
   spaceId: string,
 ): Promise<MessagingFailedDelivery[]> {
   const rows = await deps.prisma.messagingOutbound.findMany({
-    where: { status: "failed" },
+    where: { status: "failed", deliveredAt: null },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     take: FAILED_DELIVERY_SCAN,
     select: FAILED_ROW,
@@ -98,7 +98,7 @@ async function resend(
   if (!lane) throw refusal();
   // Already sent, queued or retrying: nothing to send again. Only a failed row goes back in line.
   const reopened = await deps.prisma.messagingOutbound.updateMany({
-    where: { id: row.id, status: "failed" },
+    where: { id: row.id, status: "failed", deliveredAt: null },
     data: { status: "pending", claimedAt: null },
   });
   if (reopened.count !== 1) return;

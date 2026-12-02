@@ -5,7 +5,6 @@ import type {
   BackgroundJobAttempt,
   JobPublisher,
   MessagingOutboundAttachment,
-  MessagingOutboundStatus,
   MessagingSurface,
 } from "@ella/adapter-kit";
 import {
@@ -1474,23 +1473,6 @@ function connectInvitePair(
   const match = /^connect:([^:]+):([^:]+)$/.exec(idempotencyKey);
   if (!match) return null;
   return { requesterBotId: match[1]!, targetBotId: match[2]! };
-}
-
-/** Outbound status webhooks update rows by provider handle. */
-export async function applyMessagingOutboundStatus(
-  prisma: PrismaClient,
-  event: MessagingOutboundStatus,
-): Promise<void> {
-  const status = ["ERROR", "DECLINED", "FAILED"].includes(event.status)
-    ? "failed"
-    : ["SENT", "DELIVERED", "READ"].includes(event.status)
-      ? "sent"
-      : null;
-  if (!status) return;
-  await prisma.messagingOutbound.updateMany({
-    where: { providerHandle: event.handle },
-    data: { status },
-  });
 }
 
 /** The artifact a reply's file row sends, from its `msg:<message>:file:<artifact>` key. */

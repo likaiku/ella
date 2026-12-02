@@ -8,6 +8,7 @@ type Row = {
   identityId: string | null;
   threadId: string | null;
   status: string;
+  deliveredAt: Date | null;
   updatedAt: Date;
 };
 
@@ -22,9 +23,16 @@ function fakePrisma(input: {
   threads?: Array<{ id: string; spaceId: string }>;
 }) {
   const updateMany = vi.fn(
-    async ({ where, data }: { where: { id: string; status: string }; data: object }) => {
+    async ({
+      where,
+      data,
+    }: {
+      where: { id: string; status: string; deliveredAt: null };
+      data: object;
+    }) => {
       const row = input.rows.find((candidate) => candidate.id === where.id);
-      if (!row || row.status !== where.status) return { count: 0 };
+      if (!row || row.status !== where.status || row.deliveredAt !== where.deliveredAt)
+        return { count: 0 };
       Object.assign(row, data);
       return { count: 1 };
     },
@@ -32,7 +40,9 @@ function fakePrisma(input: {
   const prisma = {
     messagingOutbound: {
       findMany: vi.fn(async ({ take }: { take: number }) =>
-        input.rows.filter((row) => row.status === "failed").slice(0, take),
+        input.rows
+          .filter((row) => row.status === "failed" && row.deliveredAt === null)
+          .slice(0, take),
       ),
       findUnique: vi.fn(
         async ({ where }: { where: { id: string } }) =>
@@ -67,12 +77,26 @@ function row(overrides: Partial<Row> & Pick<Row, "id">): Row {
     identityId: null,
     threadId: null,
     status: "failed",
+    deliveredAt: null,
     updatedAt: at(0),
     ...overrides,
   };
 }
 
 describe("failed chat deliveries", () => {
+  it("does not expose or resend a confirmed delivery with a legacy failure status", async () => {
+    const { prisma } = fakePrisma({
+      rows: [row({ id: "confirmed", identityId: "linked", deliveredAt: at(1) })],
+      identities: [{ id: "linked", spaceId: "space-1" }],
+    });
+    const send = vi.fn();
+    const deliveries = createFailedDeliveries({ prisma, send });
+
+    expect(await deliveries.list({ spaceId: "space-1" })).toEqual([]);
+    await deliveries.resend({ spaceId: "space-1", id: "confirmed" });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("lists a Space's failed replies as kinds and times, never text or handles", async () => {
     const { prisma } = fakePrisma({
       rows: [
@@ -120,7 +144,7 @@ describe("failed chat deliveries", () => {
     await deliveries.resend({ spaceId: "space-1", id: "a" });
 
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "a", status: "failed" },
+      where: { id: "a", status: "failed", deliveredAt: null },
       data: { status: "pending", claimedAt: null },
     });
     expect(send).toHaveBeenCalledWith([{ identityId: "id-1" }]);
