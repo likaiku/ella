@@ -54,6 +54,9 @@ test("an operator sees an unmatched Widget message and opens its conversation", 
   await expect(queue.getByText(question, { exact: true })).toHaveCount(0);
   const open = queue.getByRole("button", { name: "Open conversation" });
   await open.scrollIntoViewIfNeeded();
+  await expect(
+    messaging.getByText("Last 7 days: 1 received, 0 replies", { exact: true }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "messaging-routing-failures");
   await open.click();
   const conversation = messaging.getByTestId("messaging-conversations");
