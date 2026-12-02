@@ -37,9 +37,11 @@ export interface TakeoverConversation {
   id: string;
   spaceId: string;
   botId: string;
+  userId: string;
   provider: string;
   workspaceId: string;
   externalKey: string;
+  conversationId: string;
   takeoverStatus: string;
   takeoverUserId: string | null;
   takeoverStartedAt: Date | null;
@@ -63,7 +65,7 @@ export class ConversationTakeoverError extends ClientError {
 const TAKEOVER_FROM = new Set(["bot_active", "waiting_human", "bot_resuming"]);
 
 const LOCKED_COLUMNS = `
-  "id", "spaceId", "botId", "provider", "workspaceId", "externalKey",
+  "id", "spaceId", "botId", "userId", "provider", "workspaceId", "externalKey", "conversationId",
   "takeoverStatus", "takeoverUserId", "takeoverStartedAt", "takeoverExpiresAt"
 `;
 
@@ -235,6 +237,7 @@ export interface ConversationTakeoverService {
     actor: Actor,
     conversationId: string,
     summary?: string | null,
+    transaction?: Prisma.TransactionClient,
   ): Promise<ConversationTakeover>;
 }
 
@@ -395,8 +398,8 @@ export function createConversationTakeover(
       }, THREAD_LOCK_TRANSACTION_OPTIONS);
     },
 
-    async release(actor, conversationId, summary = null) {
-      return prisma.$transaction(async (tx) => {
+    async release(actor, conversationId, summary = null, transaction) {
+      const commit = async (tx: Prisma.TransactionClient) => {
         const row = await lockConversation(tx, conversationId, actor.spaceId);
         await requirePermission(tx, actor, row, "conversation:release");
         const current = await expireInTransaction(tx, row, now(), audit);
@@ -409,6 +412,16 @@ export function createConversationTakeover(
         }
         if (current.takeoverUserId !== null && current.takeoverUserId !== actor.userId) {
           await requirePermission(tx, actor, current, "conversation:manage");
+        }
+        if (
+          current.provider === WIDGET_CONNECTION_PROVIDER &&
+          !(await widgetCanResume(tx, current))
+        ) {
+          throw new ConversationTakeoverError(
+            "CONFLICT",
+            "The agent or web chat is unavailable. You still have this conversation.",
+            "CONVERSATION_RESUME_UNAVAILABLE",
+          );
         }
         const { count } = await tx.externalConversation.updateMany({
           where: { id: current.id, takeoverStatus: "human_active" },
@@ -444,9 +457,90 @@ export function createConversationTakeover(
           takeoverStartedAt: null,
           takeoverExpiresAt: null,
         });
-      });
+      };
+      return transaction
+        ? commit(transaction)
+        : withTransactionRetry(() => prisma.$transaction(commit, THREAD_LOCK_TRANSACTION_OPTIONS));
     },
   };
+}
+
+function activeWidgetInstallation(
+  tx: Prisma.TransactionClient,
+  conversation: TakeoverConversation,
+) {
+  return tx.messagingInstallation.findFirst({
+    where: {
+      provider: WIDGET_CONNECTION_PROVIDER,
+      workspaceId: conversation.workspaceId,
+      spaceId: conversation.spaceId,
+      botId: conversation.botId,
+      status: "active",
+      bot: { spaceId: conversation.spaceId, archivedAt: null },
+    },
+    select: {
+      id: true,
+      userId: true,
+      widgetOrigins: true,
+      bot: { select: { userId: true } },
+      space: { select: { organizationId: true } },
+    },
+  });
+}
+
+/** The operator may hand off, but the connection's execution identity must still be allowed to run. */
+async function widgetCanResume(
+  tx: Prisma.TransactionClient,
+  conversation: TakeoverConversation,
+): Promise<boolean> {
+  return runAsSystemInTransaction(
+    tx,
+    "recheck execution access for the authorized widget",
+    async () => {
+      const installation = await activeWidgetInstallation(tx, conversation);
+      if (!installation || installation.userId !== conversation.userId) return false;
+      const session = await tx.channelVisitorSession.findUnique({
+        where: {
+          id: conversation.conversationId,
+          spaceId: conversation.spaceId,
+          connectionId: installation.id,
+          externalConversationId: conversation.id,
+          origin: { in: installation.widgetOrigins },
+        },
+        select: { id: true },
+      });
+      if (!session) return false;
+
+      const organizationId = installation.space.organizationId;
+      const subject = await resolveAuthorizationContext(tx, {
+        userId: conversation.userId,
+        workspaceId: conversation.spaceId,
+        organizationId,
+      });
+      if (!subject) return false;
+      const scope = { organizationId, spaceId: conversation.spaceId };
+      return (
+        evaluateAuthorization(subject, {
+          action: "bot:run",
+          resource: {
+            ...scope,
+            type: "bot",
+            id: conversation.botId,
+            ownerUserId: installation.bot.userId,
+          },
+        }).allowed &&
+        evaluateAuthorization(subject, {
+          action: "connection:use",
+          resource: {
+            ...scope,
+            type: "connection",
+            id: installation.id,
+            ownerUserId: installation.userId,
+          },
+        }).allowed
+      );
+    },
+  );
 }
 
 async function recordWidgetOperatorReply(
@@ -467,17 +561,7 @@ async function recordWidgetOperatorReply(
     tx,
     "check the authorized conversation's widget connection",
     async () => {
-      const installation = await tx.messagingInstallation.findFirst({
-        where: {
-          provider: conversation.provider,
-          workspaceId: conversation.workspaceId,
-          spaceId: conversation.spaceId,
-          botId: conversation.botId,
-          status: "active",
-          bot: { archivedAt: null },
-        },
-        select: { userId: true },
-      });
+      const installation = await activeWidgetInstallation(tx, conversation);
       return (
         installation &&
         (await tx.spaceMember.findUnique({

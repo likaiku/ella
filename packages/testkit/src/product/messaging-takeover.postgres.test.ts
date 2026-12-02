@@ -87,7 +87,11 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
 
         const owner = await signup("Workspace owner");
         const operator = await signup("Support operator");
-        const { spaceId } = await rpc<{ spaceId: string }>(owner, "me", {});
+        const { spaceId, userId: ownerUserId } = await rpc<{ spaceId: string; userId: string }>(
+          owner,
+          "me",
+          {},
+        );
         const { userId } = await rpc<{ userId: string }>(operator, "me", {});
         const { organizationId } = await db.space.findUniqueOrThrow({ where: { id: spaceId } });
         const memberId = randomUUID();
@@ -328,6 +332,69 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
           }),
         ).toBe(0);
         await grant();
+
+        async function expectResumeRefused(input: { conversationId: string; summary?: string }) {
+          const response = await request(
+            operator,
+            "messaging/conversations/release",
+            input,
+            spaceId,
+          );
+          expect(response.status).toBe(409);
+          expect(await response.json()).toMatchObject({
+            json: { code: "CONVERSATION_RESUME_UNAVAILABLE" },
+          });
+          expect(await readTakeover()).toEqual({
+            takeoverStatus: "human_active",
+            takeoverUserId: userId,
+          });
+          expect(
+            await db.message.count({
+              where: {
+                threadId,
+                clientNonce: { startsWith: `takeover-release:${conversationId}:` },
+              },
+            }),
+          ).toBe(0);
+          expect(await db.run.count({ where: { threadId } })).toBe(1);
+        }
+
+        await db.messagingInstallation.update({
+          where: { id: connectionId },
+          data: { status: "disconnected" },
+        });
+        await expectResumeRefused({ conversationId });
+        await expectResumeRefused({ conversationId, summary });
+        await db.messagingInstallation.update({
+          where: { id: connectionId },
+          data: { status: "active" },
+        });
+
+        await rpc(owner, "messaging/installations/widget/set", {
+          botId,
+          origins: ["https://other.example.test"],
+        });
+        await expectResumeRefused({ conversationId, summary });
+        await rpc(owner, "messaging/installations/widget/set", { botId, origins: [widgetOrigin] });
+
+        await rpc(owner, "bots/archive", { botId });
+        await expectResumeRefused({ conversationId, summary });
+        await rpc(owner, "bots/restore", { botId });
+
+        const ownerMembership = { spaceId_userId: { spaceId, userId: ownerUserId } };
+        const ownerOrganization = {
+          organizationId_userId: { organizationId, userId: ownerUserId },
+        };
+        const { role: ownerRole } = await db.member.findUniqueOrThrow({ where: ownerOrganization });
+        const { role: ownerSpaceRole } = await db.spaceMember.findUniqueOrThrow({
+          where: ownerMembership,
+        });
+        await db.member.update({ where: ownerOrganization, data: { role: "member" } });
+        await db.spaceMember.update({ where: ownerMembership, data: { role: "guest" } });
+        await expectResumeRefused({ conversationId, summary });
+        await db.spaceMember.update({ where: ownerMembership, data: { role: ownerSpaceRole } });
+        await db.member.update({ where: ownerOrganization, data: { role: ownerRole } });
+
         expect(
           await rpc(
             operator,
