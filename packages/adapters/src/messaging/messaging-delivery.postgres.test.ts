@@ -448,6 +448,44 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     }
   });
 
+  it("keeps a confirmed permanent refusal out of manual retries", async () => {
+    const target = { identityId };
+    const { messaging, sendToThread } = surface(async () => {
+      throw new MessagingSendError(new Error("The platform refused the destination"), {
+        permanent: true,
+        retryAfterMs: null,
+      });
+    });
+    const sender = delivery(messaging);
+    const [id] = await system.$transaction((tx) =>
+      sender.recordIn(tx, target, [
+        {
+          idempotencyKey: `permanent-refusal:${randomUUID()}`,
+          kind: "dm",
+          identityId,
+          body: "A destination refused this test message",
+        },
+      ]),
+    );
+    const send = vi.fn(async () => undefined);
+    const failed = createFailedDeliveries({ prisma: system, jobs, send });
+    try {
+      await sender.send([target]);
+      expect(
+        await system.messagingOutbound.findUniqueOrThrow({ where: { id: id! } }),
+      ).toMatchObject({ status: "failed", failureCode: "permanent_refusal" });
+      await expect(failed.resend({ spaceId: identity.spaceId, id: id! })).rejects.toMatchObject({
+        code: "messaging_delivery_not_retryable",
+      });
+      expect(sendToThread).toHaveBeenCalledOnce();
+      expect(send).not.toHaveBeenCalled();
+      expect(await job(messagingSendJobKey(id!))).toBeUndefined();
+    } finally {
+      await jobs.cancel(messagingSendJobKey(id!));
+      await system.messagingOutbound.deleteMany({ where: { id: id! } });
+    }
+  });
+
   it("backs up a manual retry even if the direct send never runs", async () => {
     const message = await system.messagingOutbound.create({
       data: {
@@ -457,6 +495,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
         body: "Retry this failed message",
         status: "failed",
         providerHandle: "previous-attempt",
+        failureCode: "retry_exhausted",
       },
     });
     const send = vi.fn(async () => undefined);

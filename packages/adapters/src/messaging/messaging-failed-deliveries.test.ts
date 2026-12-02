@@ -10,6 +10,7 @@ type Row = {
   sourceMessageId: string | null;
   status: string;
   deliveredAt: Date | null;
+  failureCode: string | null;
   updatedAt: Date;
 };
 
@@ -28,11 +29,16 @@ function fakePrisma(input: {
       where,
       data,
     }: {
-      where: { id: string; status: string; deliveredAt: null };
+      where: { id: string; status: string; deliveredAt: null; failureCode: string };
       data: object;
     }) => {
       const row = input.rows.find((candidate) => candidate.id === where.id);
-      if (!row || row.status !== where.status || row.deliveredAt !== where.deliveredAt)
+      if (
+        !row ||
+        row.status !== where.status ||
+        row.deliveredAt !== where.deliveredAt ||
+        row.failureCode !== where.failureCode
+      )
         return { count: 0 };
       Object.assign(row, data);
       return { count: 1 };
@@ -82,6 +88,7 @@ function row(overrides: Partial<Row> & Pick<Row, "id">): Row {
     sourceMessageId: null,
     status: "failed",
     deliveredAt: null,
+    failureCode: "retry_exhausted",
     updatedAt: at(0),
     ...overrides,
   };
@@ -136,7 +143,13 @@ describe("failed chat deliveries", () => {
     const { prisma, jobs } = fakePrisma({
       rows: [
         row({ id: "a", identityId: "id-1", updatedAt: at(2) }),
-        row({ id: "b", threadId: "th-1", kind: "team", updatedAt: at(1) }),
+        row({
+          id: "b",
+          threadId: "th-1",
+          kind: "team",
+          updatedAt: at(1),
+          failureCode: "permanent_refusal",
+        }),
       ],
       identities: [{ id: "id-1", spaceId: "space-1" }],
       threads: [{ id: "th-1", spaceId: "space-1" }],
@@ -146,8 +159,20 @@ describe("failed chat deliveries", () => {
     const failed = await deliveries.list({ spaceId: "space-1" });
 
     expect(failed).toEqual([
-      { id: "a", kind: "direct", failedAt: at(2).toISOString() },
-      { id: "b", kind: "team", failedAt: at(1).toISOString() },
+      {
+        id: "a",
+        kind: "direct",
+        failedAt: at(2).toISOString(),
+        failureCode: "retry_exhausted",
+        canRetry: true,
+      },
+      {
+        id: "b",
+        kind: "team",
+        failedAt: at(1).toISOString(),
+        failureCode: "permanent_refusal",
+        canRetry: false,
+      },
     ]);
   });
 
@@ -179,10 +204,27 @@ describe("failed chat deliveries", () => {
     await deliveries.resend({ spaceId: "space-1", id: "a" });
 
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "a", status: "failed", deliveredAt: null },
-      data: { status: "pending", claimedAt: null, providerHandle: null },
+      where: { id: "a", status: "failed", deliveredAt: null, failureCode: "retry_exhausted" },
+      data: { status: "pending", claimedAt: null, providerHandle: null, failureCode: null },
     });
     expect(send).toHaveBeenCalledWith([{ identityId: "id-1" }]);
+  });
+
+  it("lists an older failure without offering a retry when its cause is unknown", async () => {
+    const { prisma, jobs } = fakePrisma({
+      rows: [row({ id: "legacy", identityId: "id-1", failureCode: null })],
+      identities: [{ id: "id-1", spaceId: "space-1" }],
+    });
+    const send = vi.fn(async () => undefined);
+    const deliveries = createFailedDeliveries({ prisma, jobs, send });
+
+    expect(await deliveries.list({ spaceId: "space-1" })).toMatchObject([
+      { id: "legacy", canRetry: false },
+    ]);
+    await expect(deliveries.resend({ spaceId: "space-1", id: "legacy" })).rejects.toMatchObject({
+      code: "messaging_delivery_not_retryable",
+    });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it.each(["retry", "unknown"])("does not reopen a delivery in %s", async (status) => {

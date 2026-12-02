@@ -14,7 +14,7 @@ import {
   messagingSendJobKey,
   RetryJobLaterError,
 } from "@ella/adapter-kit";
-import type { MessageBlock } from "@ella/contracts";
+import type { MessageBlock, MessagingDeliveryFailureCode } from "@ella/contracts";
 import { TAKEOVER_RELEASE_NONCE_PREFIX } from "@ella/contracts";
 import {
   botMessageHopExhausted,
@@ -202,7 +202,7 @@ type IdentityRow = {
 /** What gets persisted when processing ends. */
 type SettledSendOutcome =
   | { kind: "sent"; handle: string }
-  | { kind: "failed" }
+  | { kind: "failed"; failureCode?: MessagingDeliveryFailureCode }
   | { kind: "cancelled" }
   | { kind: "unknown" };
 
@@ -336,7 +336,7 @@ export class MessagingDelivery {
       if (!lane) {
         await this.deps.prisma.messagingOutbound.updateMany({
           where: { id: row.id, status: { in: WAITING } },
-          data: { status: "failed" },
+          data: { status: "failed", failureCode: "destination_unavailable" },
         });
         return;
       }
@@ -620,7 +620,15 @@ export class MessagingDelivery {
         getLogger().warn("messaging outbound failed", {
           reason: outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
         });
-        await this.settle(row, claimedAt, { kind: "failed" }, outcome.attachmentName);
+        await this.settle(
+          row,
+          claimedAt,
+          {
+            kind: "failed",
+            failureCode: failure?.permanent ? "permanent_refusal" : "retry_exhausted",
+          },
+          outcome.attachmentName,
+        );
         continue;
       }
       await this.settle(row, claimedAt, outcome);
@@ -759,10 +767,18 @@ export class MessagingDelivery {
         },
         data:
           outcome.kind === "sent"
-            ? { status: "sent", providerHandle: outcome.handle ?? "", claimedAt: null }
+            ? {
+                status: "sent",
+                providerHandle: outcome.handle ?? "",
+                claimedAt: null,
+                failureCode: null,
+              }
             : {
                 status: outcome.kind,
                 claimedAt: outcome.kind === "unknown" ? claimedAt : null,
+                ...(outcome.kind === "failed"
+                  ? { failureCode: outcome.failureCode ?? "destination_unavailable" }
+                  : {}),
                 ...(outcome.kind === "cancelled" ? { body: "" } : {}),
               },
       });

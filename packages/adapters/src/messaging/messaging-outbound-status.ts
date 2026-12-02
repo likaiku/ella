@@ -44,7 +44,9 @@ export async function applyMessagingOutboundStatus(
   if (matching.length === 0) return;
   await prisma.messagingOutbound.updateMany({
     where: { ...eligible, id: { in: matching.map((row) => row.id) } },
-    data: delivered ? { status: "sent", deliveredAt: new Date() } : { status: "failed" },
+    data: delivered
+      ? { status: "sent", deliveredAt: new Date(), failureCode: null }
+      : { status: "failed", failureCode: "provider_refused" },
   });
 }
 
@@ -82,6 +84,7 @@ async function reconcileAttempt(
         providerHandle: event.handle,
         claimedAt: null,
         status: declined ? "failed" : "sent",
+        failureCode: declined ? "provider_refused" : null,
         ...(delivered ? { deliveredAt: new Date() } : {}),
       },
     });

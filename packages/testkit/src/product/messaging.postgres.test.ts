@@ -1596,8 +1596,18 @@ describeMessaging("messaging surface journeys", () => {
 
     await prisma.messagingOutbound.update({
       where: { id: first.outbound.id },
-      data: { status: "failed" },
+      data: { status: "failed", failureCode: "retry_exhausted" },
     });
+    for (const [cookie, canRetry] of [
+      [first.cookie, true],
+      [second.cookie, false],
+    ] as const) {
+      const result = await request(cookie, "messaging/deliveries/list", {}, first.spaceId);
+      expect(result.status).toBe(200);
+      expect(await result.json()).toMatchObject({
+        json: { failed: [{ id: first.outbound.id, failureCode: "retry_exhausted", canRetry }] },
+      });
+    }
     expect((await retryInFirstSpace(second.cookie, first.outbound.id)).status).toBe(403);
     const retries = await Promise.all([
       retryInFirstSpace(first.cookie, first.outbound.id),

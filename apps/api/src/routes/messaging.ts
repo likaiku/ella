@@ -174,13 +174,16 @@ export function messagingRoutes(ctx: RouterContext) {
         list: authed.messaging.deliveries.list.handler(async ({ context }) => {
           const deliveries = failedDeliveries();
           if (!deliveries) return { failed: [], unconfirmed: [] };
-          await messagingConsole.requireRead(context.actor);
+          const { canManage } = await messagingConsole.requireRead(context.actor);
           const scope = { spaceId: context.actor.spaceId };
           const [failed, unconfirmed] = await Promise.all([
             deliveries.list(scope),
             deliveries.listUnconfirmed(scope),
           ]);
-          return { failed, unconfirmed };
+          return {
+            failed: failed.map((row) => ({ ...row, canRetry: canManage && row.canRetry === true })),
+            unconfirmed,
+          };
         }),
         resend: authed.messaging.deliveries.resend.handler(async ({ context, input }) => {
           const deliveries = failedDeliveries();

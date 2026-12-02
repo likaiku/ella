@@ -354,6 +354,12 @@ export function MessagingSettingsPanel() {
   // What a retried reply was for, said the way the reader knows it: a conversation, not an id.
   const deliveryKindLabel = (kind: MessagingFailedDelivery["kind"]) =>
     kind === "direct" ? t`Direct message` : kind === "group" ? t`Group` : t`Team chat`;
+  const deliveryFailureLabels = {
+    destination_unavailable: t`Destination unavailable`,
+    permanent_refusal: t`Rejected by channel`,
+    provider_refused: t`Rejected by channel`,
+    retry_exhausted: t`Automatic retries exhausted`,
+  };
 
   const connectLabel = (provider: string) => {
     const app = providerLabel(provider);
@@ -762,18 +768,23 @@ export function MessagingSettingsPanel() {
               <Row
                 key={delivery.id}
                 actions={
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      void act(() => rpc.messaging.deliveries.resend({ id: delivery.id }))
-                    }
-                  >
-                    <Trans>Retry</Trans>
-                  </Button>
+                  delivery.canRetry ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        void act(() => rpc.messaging.deliveries.resend({ id: delivery.id }))
+                      }
+                    >
+                      <Trans>Retry</Trans>
+                    </Button>
+                  ) : undefined
                 }
               >
                 {deliveryKindLabel(delivery.kind)}
+                {delivery.failureCode ? (
+                  <Meta>{deliveryFailureLabels[delivery.failureCode]}</Meta>
+                ) : null}
                 <Meta>{new Date(delivery.failedAt).toLocaleString()}</Meta>
               </Row>
             ))}

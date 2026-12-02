@@ -3054,6 +3054,7 @@ model MessagingOutbound {
   body            String
   /// pending, retry (its backup job retries it), sent or failed. Sent with no providerHandle: in flight.
   status          String   @default("pending")
+  failureCode     String?
   providerHandle  String?
   /// When an authenticated receipt first confirmed delivery.
   deliveredAt     DateTime?

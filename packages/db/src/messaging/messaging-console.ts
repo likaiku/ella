@@ -60,28 +60,30 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
           organizationId: space.organizationId,
         })
       : null;
-    const allowed =
-      space !== null &&
-      subject !== null &&
-      evaluateAuthorization(subject, {
-        action,
-        resource: {
-          type: "space",
-          id: actor.spaceId,
+    if (space && subject) {
+      const resource = {
+        type: "space" as const,
+        id: actor.spaceId,
+        organizationId: space.organizationId,
+        spaceId: actor.spaceId,
+      };
+      if (evaluateAuthorization(subject, { action, resource }).allowed) {
+        return {
+          subject,
           organizationId: space.organizationId,
-          spaceId: actor.spaceId,
-        },
-      }).allowed;
-    if (!allowed) {
-      throw new ClientError(
-        "FORBIDDEN",
-        action === "conversation:read"
-          ? "You cannot read conversations."
-          : "You cannot manage conversations.",
-        "CONVERSATION_FORBIDDEN",
-      );
+          canManage:
+            action === "conversation:manage" ||
+            evaluateAuthorization(subject, { action: "conversation:manage", resource }).allowed,
+        };
+      }
     }
-    return { subject, organizationId: space.organizationId };
+    throw new ClientError(
+      "FORBIDDEN",
+      action === "conversation:read"
+        ? "You cannot read conversations."
+        : "You cannot manage conversations.",
+      "CONVERSATION_FORBIDDEN",
+    );
   }
   const requireRead = (actor: Actor) => requireAccess(prisma, actor, "conversation:read");
 

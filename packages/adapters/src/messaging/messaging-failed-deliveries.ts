@@ -1,6 +1,7 @@
 import type { JobPublisher } from "@ella/adapter-kit";
 import { messagingSendJob } from "@ella/adapter-kit";
 import type { MessagingFailedDelivery } from "@ella/contracts";
+import { MessagingDeliveryFailureCodeSchema } from "@ella/contracts";
 import { ClientError } from "@ella/core";
 import type { Prisma, PrismaClient } from "@ella/db";
 import { recordAuditEventInTransaction, runAsSystem } from "@ella/db";
@@ -37,6 +38,9 @@ type DeliveryRow = {
   threadId: string | null;
   sourceMessageId: string | null;
   groupConversationId: string | null;
+  status: string;
+  deliveredAt: Date | null;
+  failureCode: string | null;
   updatedAt: Date;
 };
 
@@ -47,6 +51,9 @@ const DELIVERY_ROW = {
   threadId: true,
   sourceMessageId: true,
   groupConversationId: true,
+  status: true,
+  deliveredAt: true,
+  failureCode: true,
   updatedAt: true,
 } as const;
 
@@ -61,10 +68,19 @@ export function createFailedDeliveries(deps: FailedDeliveriesDeps) {
     list: (input: { spaceId: string }): Promise<MessagingFailedDelivery[]> =>
       runAsSystem("list chat replies that could not be delivered", async () => {
         const rows = await list(deps, input.spaceId, "failed");
-        return rows.map(({ id, kind, updatedAt }) => ({ id, kind, failedAt: updatedAt }));
+        return rows.map(({ id, kind, updatedAt, failureCode }) => ({
+          id,
+          kind,
+          failedAt: updatedAt,
+          failureCode,
+          canRetry: failureCode === "retry_exhausted",
+        }));
       }),
     listUnconfirmed: (input: { spaceId: string }) =>
-      runAsSystem("list unconfirmed chat replies", () => list(deps, input.spaceId, "unknown")),
+      runAsSystem("list unconfirmed chat replies", async () => {
+        const rows = await list(deps, input.spaceId, "unknown");
+        return rows.map(({ id, kind, updatedAt }) => ({ id, kind, updatedAt }));
+      }),
     resend: (input: { spaceId: string; id: string }, authorize?: AuthorizeResend): Promise<void> =>
       runAsSystem("send a chat reply again", () => resend(deps, input, authorize)),
   };
@@ -84,12 +100,22 @@ async function list(deps: FailedDeliveriesDeps, spaceId: string, status: "failed
     select: DELIVERY_ROW,
   });
   const spaces = await spacesOf(deps.prisma, rows);
-  const deliveries: { id: string; kind: MessagingFailedDelivery["kind"]; updatedAt: string }[] = [];
+  const deliveries: Array<{
+    id: string;
+    kind: MessagingFailedDelivery["kind"];
+    updatedAt: string;
+    failureCode?: MessagingFailedDelivery["failureCode"];
+  }> = [];
   for (const row of rows) {
     const kind = KIND[row.kind];
     // A row this release does not know is left for the release that recorded it.
     if (!kind || spaces.get(row.id) !== spaceId) continue;
-    deliveries.push({ id: row.id, kind, updatedAt: row.updatedAt.toISOString() });
+    deliveries.push({
+      id: row.id,
+      kind,
+      updatedAt: row.updatedAt.toISOString(),
+      failureCode: MessagingDeliveryFailureCodeSchema.safeParse(row.failureCode).data,
+    });
     if (deliveries.length === FAILED_DELIVERY_LIMIT) break;
   }
   return deliveries;
@@ -111,10 +137,23 @@ async function resend(
     if (spaces.get(row.id) !== input.spaceId) throw refusal();
     const target = laneOf(row);
     if (!target) throw refusal();
+    if (row.status !== "failed" || row.deliveredAt !== null) return null;
+    if (row.failureCode !== "retry_exhausted") {
+      throw new ClientError(
+        "CONFLICT",
+        "This delivery cannot be retried.",
+        "messaging_delivery_not_retryable",
+      );
+    }
     // Only a known failure goes back in line. Its previous handle belongs to the old attempt.
     const reopened = await tx.messagingOutbound.updateMany({
-      where: { id: row.id, status: "failed", deliveredAt: null },
-      data: { status: "pending", claimedAt: null, providerHandle: null },
+      where: {
+        id: row.id,
+        status: "failed",
+        deliveredAt: null,
+        failureCode: "retry_exhausted",
+      },
+      data: { status: "pending", claimedAt: null, providerHandle: null, failureCode: null },
     });
     if (reopened.count !== 1) return null;
     await deps.jobs.enqueueIn(

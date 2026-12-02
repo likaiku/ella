@@ -23,6 +23,7 @@ const messaging = vi.hoisted(() => ({
   },
   routing: {
     list: vi.fn(async () => []),
+    failures: vi.fn(async () => ({ items: [], nextCursor: null })),
     save: vi.fn(async () => ({})),
     history: vi.fn(async () => []),
   },
@@ -840,7 +841,13 @@ it("shows a reply that was not delivered and sends it again", async () => {
   messaging.status.mockResolvedValue(statusWith([identity]));
   messaging.deliveries.list.mockResolvedValue({
     failed: [
-      { id: "out-1", kind: "direct", failedAt: new Date(Date.UTC(2026, 11, 1, 4)).toISOString() },
+      {
+        id: "out-1",
+        kind: "direct",
+        failedAt: new Date(Date.UTC(2026, 11, 1, 4)).toISOString(),
+        failureCode: "retry_exhausted",
+        canRetry: true,
+      },
     ],
   });
   await renderOverlay();
@@ -858,6 +865,24 @@ it("shows a reply that was not delivered and sends it again", async () => {
 
   expect(messaging.deliveries.resend).toHaveBeenCalledWith({ id: "out-1" });
   expect(container.textContent).not.toContain("Not delivered");
+});
+
+it("shows a refusal and hides retry when the server has not allowed it", async () => {
+  messaging.status.mockResolvedValue(statusWith([identity]));
+  const failedAt = "2026-11-01T12:00:00.000Z";
+  messaging.deliveries.list.mockResolvedValue({
+    failed: [
+      { id: "out-1", kind: "group", failedAt, failureCode: "permanent_refusal", canRetry: false },
+      { id: "out-2", kind: "direct", failedAt, failureCode: "retry_exhausted", canRetry: false },
+    ],
+  });
+  await renderOverlay();
+
+  expect(container.textContent).toContain("Rejected by channel");
+  expect(container.textContent).toContain("Automatic retries exhausted");
+  expect(
+    [...container.querySelectorAll("button")].map((button) => button.textContent),
+  ).not.toContain("Retry");
 });
 
 it("shows unconfirmed delivery without offering a retry", async () => {

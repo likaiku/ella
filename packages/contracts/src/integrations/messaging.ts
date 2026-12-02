@@ -22,20 +22,29 @@ export const WidgetConnectionSchema = z.object({
 });
 export type WidgetConnection = z.infer<typeof WidgetConnectionSchema>;
 
-/**
- * One reply that could not be delivered to a chat app. It names no text and no provider handle:
- * the list exists so the owner can send it again, not to read the conversation twice.
- */
+export const MessagingDeliveryFailureCodeSchema = z.enum([
+  "destination_unavailable",
+  "permanent_refusal",
+  "retry_exhausted",
+  "provider_refused",
+]);
+export type MessagingDeliveryFailureCode = z.infer<typeof MessagingDeliveryFailureCodeSchema>;
+
+/** A failed reply's delivery metadata. */
 export const MessagingFailedDeliverySchema = z.object({
   id: Id,
   kind: z.enum(["direct", "group", "team"]),
   /** When the send last changed state, which is when it failed. */
   failedAt: z.string(),
+  failureCode: MessagingDeliveryFailureCodeSchema.optional(),
+  canRetry: z.boolean().optional(),
 });
 export type MessagingFailedDelivery = z.infer<typeof MessagingFailedDeliverySchema>;
 
 export const MessagingUnconfirmedDeliverySchema = MessagingFailedDeliverySchema.omit({
   failedAt: true,
+  failureCode: true,
+  canRetry: true,
 }).extend({ updatedAt: z.string() });
 
 export const MessagingLinkedIdentitySchema = z.object({
