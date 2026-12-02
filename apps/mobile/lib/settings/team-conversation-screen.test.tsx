@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { MessagingConversationSummary } from "@ella/contracts";
 import type { Deferred } from "@ella/core/test-async";
 import { deferred, flush } from "@ella/core/test-async";
 import type { ReactNode } from "react";
@@ -36,11 +37,13 @@ vi.mock("../api/user-error", () => ({
   errorText: (_: unknown, fallback = "Something went wrong. Try again.") => fallback,
 }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
+vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("expo-router", () => ({
   useNavigation: () => ({
     setOptions: (options: Record<string, unknown>) => Object.assign(navigation.options, options),
   }),
   useLocalSearchParams: () => ({ conversationId: route.conversationId }),
+  useFocusEffect: () => undefined,
   useRouter: () => ({ back }),
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
@@ -66,20 +69,47 @@ vi.mock("../../components/settings/settings-group", () => ({
       {footer}
     </section>
   ),
+  SettingsInputRow: ({
+    accessibilityLabel,
+    value,
+    onChangeText,
+  }: {
+    accessibilityLabel: string;
+    value: string;
+    onChangeText: (value: string) => void;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      value={value}
+      onChange={(event) => onChangeText(event.target.value)}
+    />
+  ),
   SettingsRow: ({
     title,
+    detail,
     value,
     trailing,
+    disabled,
+    onPress,
   }: {
     title: string;
+    detail?: string;
     value?: string;
     trailing?: ReactNode;
-  }) => (
-    <div data-row>
-      {value === undefined ? title : `${title}: ${value}`}
-      {trailing}
-    </div>
-  ),
+    disabled?: boolean;
+    onPress?: () => void;
+  }) =>
+    onPress ? (
+      <button type="button" disabled={disabled} onClick={onPress}>
+        {title}
+      </button>
+    ) : (
+      <div data-row>
+        {value === undefined ? title : `${title}: ${value}`}
+        {detail}
+        {trailing}
+      </div>
+    ),
 }));
 vi.mock("../../components/ui/menu-picker", () => ({
   MenuPickerMenu: ({
@@ -187,6 +217,7 @@ beforeEach(() => {
         },
       };
     }
+    if (path === "messaging/conversations/list") return { conversations: [] };
     return { ok: true };
   }) as never);
   container = document.createElement("div");
@@ -258,6 +289,124 @@ async function click(label: string) {
 function rows() {
   return [...container.querySelectorAll("[data-row]")].map((row) => row.textContent);
 }
+
+it("confirms takeover and release and replies to the message shown when the draft opened", async () => {
+  let conversation: MessagingConversationSummary = {
+    id: "room-1",
+    provider: "slack",
+    name: "#launch",
+    botId: "bot-1",
+    botName: "Chief",
+    takeoverStatus: "bot_active",
+    takeoverExpiresAt: null,
+    lastMessageAt: null,
+    canTakeOver: true,
+    canRelease: false,
+    canReply: false,
+  };
+  const answers = vi.mocked(rpc).getMockImplementation() as (path: string) => Promise<unknown>;
+  vi.mocked(rpc).mockImplementation((async (path: string) => {
+    if (path === "messaging/conversations/list") return { conversations: [conversation] };
+    if (path === "messaging/conversations/takeover") {
+      conversation = {
+        ...conversation,
+        takeoverStatus: "human_active",
+        canTakeOver: false,
+        canRelease: true,
+        canReply: true,
+        lastMessagePreview: "Original question",
+        replyToMessageId: "original-message",
+      };
+    }
+    if (path === "messaging/conversations/release") {
+      conversation = {
+        ...conversation,
+        takeoverStatus: "bot_resuming",
+        canTakeOver: true,
+        canRelease: false,
+        canReply: false,
+      };
+    }
+    return answers(path);
+  }) as never);
+
+  await render();
+  await settle();
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/conversations/list",
+    { conversationId: "room-1" },
+    expect.objectContaining(pinned),
+  );
+  await click("Take over");
+  const confirm = async (label: string) => {
+    const buttons = alert.mock.calls.at(-1)?.[2] as { text: string; onPress?: () => void }[];
+    const press = buttons.find((button) => button.text === label)?.onPress;
+    if (!press) throw new Error(`Missing confirmation for ${label}`);
+    await act(async () => press());
+    await settle();
+  };
+  expect(rpc).not.toHaveBeenCalledWith(
+    "messaging/conversations/takeover",
+    expect.anything(),
+    pinned,
+  );
+  await confirm("Take over");
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/conversations/takeover",
+    { conversationId: "room-1" },
+    pinned,
+  );
+  await click("Reply");
+  expect(container.textContent).toContain("Original question");
+
+  conversation = {
+    ...conversation,
+    lastMessagePreview: "New question",
+    replyToMessageId: "new-message",
+  };
+  await act(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: rpcQuery("messaging/conversations/list", { conversationId: "room-1" }).queryKey,
+    });
+  });
+  await settle();
+  expect(container.textContent).toContain("Original question");
+  expect(container.textContent).not.toContain("New question");
+  const reply = container.querySelector<HTMLInputElement>('input[aria-label="Reply"]');
+  if (!reply) throw new Error("Missing reply field");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      reply,
+      "I can help.",
+    );
+    reply.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("Send reply");
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/conversations/reply",
+    {
+      conversationId: "room-1",
+      replyToMessageId: "original-message",
+      content: "I can help.",
+      clientNonce: expect.any(String),
+    },
+    pinned,
+  );
+  await settle();
+  await click("Return to bot");
+  expect(rpc).not.toHaveBeenCalledWith(
+    "messaging/conversations/release",
+    expect.anything(),
+    pinned,
+  );
+  await confirm("Return to bot");
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/conversations/release",
+    { conversationId: "room-1" },
+    pinned,
+  );
+  expect(container.textContent).not.toContain("Send reply");
+});
 
 it("shows the bot's reply mode and rules until the room overrides them, then saves", async () => {
   await render();

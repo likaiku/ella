@@ -52,6 +52,8 @@ export const MessagingConversationSummarySchema = z.object({
   takeoverStatus: ConversationTakeoverStatusSchema,
   takeoverExpiresAt: z.string().nullable(),
   lastMessageAt: z.string().nullable(),
+  canTakeOver: z.boolean().optional(),
+  canRelease: z.boolean().optional(),
   canReply: z.boolean().optional(),
   lastMessagePreview: z.string().optional(),
   replyToMessageId: Id.optional(),

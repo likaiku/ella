@@ -98,7 +98,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
         const owner = await signup("Support owner");
         const operator = await signup("Support operator");
         const { userId, spaceId } = await account(owner);
-        const { userId: operatorId } = await account(operator);
+        const { userId: operatorId, spaceId: operatorHome } = await account(operator);
         const { organizationId } = await db.space.findUniqueOrThrow({ where: { id: spaceId } });
         await db.member.create({
           data: {
@@ -203,6 +203,24 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
           const other = await db.externalMessage.findFirstOrThrow({
             where: { providerEventId: note.handle },
           });
+          const detail = { conversationId };
+          const targeted = await request(operator, "messaging/conversations/list", detail, spaceId);
+          expect(targeted.status).toBe(200);
+          expect(await targeted.json()).toMatchObject({
+            json: {
+              conversations: [
+                { id: conversationId, canTakeOver: false, canRelease: true, canReply: true },
+              ],
+            },
+          });
+          const personal = await request(
+            operator,
+            "messaging/conversations/list",
+            detail,
+            operatorHome,
+          );
+          expect(personal.status).toBe(200);
+          expect(await personal.json()).toMatchObject({ json: { conversations: [] } });
           const sendFromPreview = { ...reply, replyToMessageId: original.id };
           await emulator.emitInbound({
             workspaceId,

@@ -309,8 +309,10 @@ export const integrationsRpc = {
     },
     /** Conversation hand-over: a person answers while the bot stays silent. */
     conversations: {
-      /** The Space's latest conversations, for the hand-over workbench. */
-      list: oc.output(MessagingConversationListSchema),
+      /** The Space's latest conversations, or one conversation by ID. */
+      list: oc
+        .input(ConversationTakeoverInputSchema.partial().optional())
+        .output(MessagingConversationListSchema),
       takeover: oc.input(ConversationTakeoverInputSchema).output(ConversationTakeoverSchema),
       reply: oc.input(ConversationReplyInputSchema).output(z.object({ messageId: Id })),
       /** Hands the conversation back to the bot; the summary opens its resumed turn. */

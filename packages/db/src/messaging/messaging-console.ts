@@ -60,10 +60,10 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
 
   return {
     requireRead,
-    async list(actor: Actor): Promise<MessagingConversationList> {
+    async list(actor: Actor, conversationId?: string): Promise<MessagingConversationList> {
       const { subject, organizationId } = await requireRead(actor);
       const rows = await prisma.externalConversation.findMany({
-        where: { spaceId: actor.spaceId },
+        where: { spaceId: actor.spaceId, id: conversationId },
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
         take: CONVERSATION_PAGE_SIZE,
         select: {
@@ -90,18 +90,26 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
         conversations: await Promise.all(
           rows.map(async (row) => {
             const isWidget = row.provider === WIDGET_CONNECTION_PROVIDER;
-            const isOperator =
-              row.takeoverUserId === actor.userId &&
-              takeoverPausesAgent(row) &&
-              evaluateAuthorization(subject, {
-                action: "conversation:takeover",
-                resource: {
-                  type: "conversation",
-                  id: row.id,
-                  organizationId,
-                  spaceId: actor.spaceId,
-                },
-              }).allowed;
+            const resource = {
+              type: "conversation" as const,
+              id: row.id,
+              organizationId,
+              spaceId: actor.spaceId,
+            };
+            const held = takeoverPausesAgent(row);
+            const canOperate = evaluateAuthorization(subject, {
+              action: "conversation:takeover",
+              resource,
+            }).allowed;
+            const isOperator = row.takeoverUserId === actor.userId && held && canOperate;
+            const canRelease =
+              held &&
+              evaluateAuthorization(subject, { action: "conversation:release", resource })
+                .allowed &&
+              (row.takeoverUserId === null ||
+                row.takeoverUserId === actor.userId ||
+                evaluateAuthorization(subject, { action: "conversation:manage", resource })
+                  .allowed);
             const latest = row.messages[0];
             const team =
               isOperator && !isWidget && teamRoutes
@@ -135,6 +143,8 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
                 : "bot_active",
               takeoverExpiresAt: row.takeoverExpiresAt?.toISOString() ?? null,
               lastMessageAt: latest?.createdAt.toISOString() ?? null,
+              canTakeOver: canOperate && !held && row.takeoverStatus !== "closed",
+              canRelease,
               canReply,
               ...(canReply && inbound
                 ? {

@@ -13,6 +13,9 @@ name: Messaging
     timeout: 3000
 - takeScreenshot: 01-messaging
 - tapOn: ".*#launch.*"
+- extendedWaitUntil:
+    visible: "Take over"
+    timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: 02-team-conversation

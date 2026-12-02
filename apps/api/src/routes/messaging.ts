@@ -173,8 +173,8 @@ export function messagingRoutes(ctx: RouterContext) {
         }),
       },
       conversations: {
-        list: authed.messaging.conversations.list.handler(async ({ context }) =>
-          messagingConsole.list(context.actor),
+        list: authed.messaging.conversations.list.handler(async ({ context, input }) =>
+          messagingConsole.list(context.actor, input?.conversationId),
         ),
         takeover: authed.messaging.conversations.takeover.handler(async ({ context, input }) =>
           conversationTakeover.takeover(context.actor, input.conversationId),
