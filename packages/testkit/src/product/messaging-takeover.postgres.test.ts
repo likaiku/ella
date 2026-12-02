@@ -118,7 +118,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
         });
         expect(session.status).toBe(200);
         const { token } = (await session.json()) as { token: string };
-        async function sendVisitorMessage(content: string) {
+        async function sendVisitorMessage(content: string, clientNonce = randomUUID()) {
           const response = await app.request(`${widgetPath}/messages`, {
             method: "POST",
             headers: {
@@ -126,7 +126,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
               origin: widgetOrigin,
               authorization: `Bearer ${token}`,
             },
-            body: JSON.stringify({ clientNonce: randomUUID(), content }),
+            body: JSON.stringify({ clientNonce, content }),
           });
           expect(response.status).toBe(200);
         }
@@ -210,12 +210,25 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
         expect(
           await rpc(operator, "messaging/conversations/takeover", { conversationId }, spaceId),
         ).toMatchObject({ status: "human_active", takeoverUserId: userId });
-        await sendVisitorMessage("I am waiting for support.");
+        const visitorMessage = "I am waiting for support.";
+        const visitorNonce = randomUUID();
+        await sendVisitorMessage(visitorMessage, visitorNonce);
+        await sendVisitorMessage(visitorMessage, visitorNonce);
+        const pausedMessage = await db.externalMessage.findFirstOrThrow({
+          where: { externalConversationId: conversationId, providerEventId: visitorNonce },
+        });
+        expect(pausedMessage).toMatchObject({
+          status: "ignored",
+          engagementReason: "human_takeover",
+          runId: null,
+          threadMessageId: expect.any(String),
+        });
         expect(
-          await db.externalMessage.findFirstOrThrow({
-            where: { externalConversationId: conversationId, content: "I am waiting for support." },
-          }),
-        ).toMatchObject({ status: "ignored", engagementReason: "human_takeover", runId: null });
+          (await visitorReplies()).filter((message) => message.text === visitorMessage),
+        ).toEqual([expect.objectContaining({ role: "user", text: visitorMessage })]);
+        expect(
+          await db.run.count({ where: { sourceMessageId: pausedMessage.threadMessageId } }),
+        ).toBe(0);
 
         const replyProcedure = "messaging/conversations/reply";
         const reply = {

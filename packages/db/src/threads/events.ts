@@ -230,8 +230,8 @@ export interface SendUserMessageInput {
   linkMessageToRun?: boolean;
   /** Internal bot sender: enforce both bots' cross-space policy in the write transaction. */
   crossSpaceSenderBotId?: string;
-  /** When false, persist the user message without starting a run (team-chat transcript). */
-  createRun?: boolean;
+  /** False stores only the transcript. A callback checks channel state under the send transaction. */
+  createRun?: boolean | ((tx: Prisma.TransactionClient) => Promise<boolean>);
   /** When true, start a new run even if the bot is already busy (team-chat delivery). */
   allowParallelRun?: boolean;
   /** Model every routine in an inbound delivery agreed on. */
@@ -498,9 +498,13 @@ export async function sendUserMessage(
   await loadSpaceContentKeys(prisma, input.spaceId);
   const commit = () =>
     prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const createRun =
+        typeof input.createRun === "function"
+          ? await input.createRun(tx)
+          : input.createRun !== false;
       // Webhooks, texts and other bots can reach a Space until its teardown finishes; one being
       // deleted takes no new turns. A transcript copy that starts none is still kept.
-      if (input.createRun !== false && !(await spaceTakesWork(tx, input.spaceId)))
+      if (createRun && !(await spaceTakesWork(tx, input.spaceId)))
         throw new SpaceDeletionInProgressError();
       // Message first: its thread-row lock serializes the whole send against clearThread, so a
       // concurrent clear either sees the committed run and cancels it, or strictly precedes this
@@ -521,7 +525,6 @@ export async function sendUserMessage(
         throw new CrossSpaceCommunicationBlockedError();
       }
       const author = await loadMessageAuthor(tx, input.authorUserId);
-      const createRun = input.createRun !== false;
       // Include the creation intro. It has no tools, so it must not absorb the message, and a
       // second run would overlap it on a dedicated computer. Pending steering waits for the
       // continuation that starts when the intro finishes.
@@ -653,7 +656,7 @@ export async function sendUserMessage(
       });
       return { message, task, run, busy, event };
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  const committed = await commit().catch(async (error) => {
+  const committed = await withTransactionRetry(commit).catch(async (error) => {
     const winner = await replay();
     if (winner) return { replay: winner } as const;
     throw error;

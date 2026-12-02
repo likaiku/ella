@@ -12,6 +12,7 @@ import { ClientError, takeoverPausesAgent } from "@ella/core";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
 import {
   ChangeLatch,
+  lockConversation,
   runAsSystem,
   SendClaimLostError,
   SpaceDeletionInProgressError,
@@ -500,15 +501,6 @@ async function postMessage(
   });
   if (recorded.status !== "received") return { duplicate: true };
 
-  // A person answering this visitor keeps the reply: the message is stored, the bot stays quiet.
-  if (takeoverPausesAgent(opened)) {
-    await deps.prisma.externalMessage.updateMany({
-      where: { id: recorded.id, status: "received" },
-      data: { status: "ignored", engagementReason: "human_takeover" },
-    });
-    return { duplicate: false };
-  }
-
   let sent: Awaited<ReturnType<WidgetIntakeDeps["events"]["sendUserMessage"]>>;
   try {
     sent = await deps.events.sendUserMessage({
@@ -521,11 +513,15 @@ async function postMessage(
       prompt: content,
       trigger: "messaging",
       clientNonce: `${WIDGET_VISITOR_NONCE_PREFIX}${session.id}:${input.clientNonce}`,
-      claim: async (tx, { runId }) => {
-        if (!runId) return false;
+      // The same lock orders takeover with deciding whether this message may start a run.
+      createRun: async (tx) =>
+        !takeoverPausesAgent(await lockConversation(tx, opened.id, session.spaceId), now()),
+      claim: async (tx, { messageId, runId }) => {
         const claimed = await tx.externalMessage.updateMany({
           where: { id: recorded.id, status: "received" },
-          data: { status: "running", runId },
+          data: runId
+            ? { status: "running", runId, threadMessageId: messageId }
+            : { status: "ignored", engagementReason: "human_takeover", threadMessageId: messageId },
         });
         return claimed.count === 1;
       },

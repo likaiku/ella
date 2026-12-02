@@ -177,7 +177,8 @@ export async function expireConversationTakeover(
   });
 }
 
-async function lockConversation(
+/** Serialize changes to a conversation and writes that depend on its takeover state. */
+export async function lockConversation(
   tx: Prisma.TransactionClient,
   conversationId: string,
   spaceId: string,

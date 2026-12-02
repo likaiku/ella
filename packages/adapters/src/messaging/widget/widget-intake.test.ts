@@ -1,5 +1,5 @@
 import type { RealtimeFanout } from "@ella/adapter-kit";
-import type { PrismaClient } from "@ella/db";
+import type { Prisma, PrismaClient, SendUserMessageInput } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import { hashVisitorSecret } from "./visitor-session.js";
 import type { WidgetIntakeDeps } from "./widget-intake.js";
@@ -61,6 +61,10 @@ function fakePrisma(input: {
     (where as { provider_workspaceId_externalKey: { externalKey: string } })
       .provider_workspaceId_externalKey.externalKey;
   const prisma = {
+    $queryRawUnsafe: async (_query: string, id: string, spaceId: string) =>
+      state.conversation?.id === id && state.conversation.spaceId === spaceId
+        ? [state.conversation]
+        : [],
     messagingInstallation: {
       findUnique: async () =>
         input.installation === undefined ? installation : input.installation,
@@ -139,12 +143,20 @@ function intake(
 ) {
   const sendUserMessage =
     options.sendUserMessage ??
-    vi.fn(async (input: { claim?: (tx: unknown, sent: unknown) => Promise<boolean> }) => {
-      await input.claim?.(
-        { externalMessage: (prisma as unknown as { externalMessage: object }).externalMessage },
-        { messageId: "message-1", runId: "run-1" },
-      );
-      return { messageId: "message-1", seq: 1, taskId: "task-1", runId: "run-1" };
+    vi.fn(async (input: SendUserMessageInput) => {
+      const tx = prisma as unknown as Prisma.TransactionClient;
+      const createRun =
+        typeof input.createRun === "function"
+          ? await input.createRun(tx)
+          : input.createRun !== false;
+      const result = {
+        messageId: "message-1",
+        seq: 1,
+        taskId: createRun ? "task-1" : null,
+        runId: createRun ? "run-1" : null,
+      };
+      await input.claim?.(tx, result);
+      return result;
     });
   const enqueue = vi.fn(async () => undefined);
   const deps = {
@@ -340,7 +352,7 @@ describe("widget intake", () => {
         workspaceId: "site-1",
         externalKey: widgetVisitorKey(hashVisitorSecret("handle")),
         takeoverStatus: "human_active",
-        takeoverExpiresAt: new Date(Date.now() + 60_000),
+        takeoverExpiresAt: new Date(NOW.getTime() + 60_000),
         thread: { id: "thread-1" },
       },
     });
@@ -356,10 +368,14 @@ describe("widget intake", () => {
       }),
     ).toEqual({ duplicate: false });
 
-    expect(sendUserMessage).not.toHaveBeenCalled();
+    expect(sendUserMessage).toHaveBeenCalledOnce();
     expect(enqueue).not.toHaveBeenCalled();
     expect(state.external).toEqual([
-      expect.objectContaining({ status: "ignored", engagementReason: "human_takeover" }),
+      expect.objectContaining({
+        status: "ignored",
+        engagementReason: "human_takeover",
+        threadMessageId: "message-1",
+      }),
     ]);
   });
 
