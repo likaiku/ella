@@ -301,21 +301,19 @@ describe("matchChannelRoutingPolicy", () => {
     ).toBeNull();
   });
 
-  it("ignores a policy whose stored rules no longer parse", () => {
-    const broken = {
-      id: "broken",
+  it("ignores a higher-priority policy bound to another connection", () => {
+    const other = policy({
+      id: "other",
       priority: 0,
-      enabled: true,
-      connectionId: null,
-      version: 1,
-      rules: [{ kind: "keyword" }],
-    } satisfies ChannelRoutingPolicyRecord;
+      connectionId: "conn-2",
+      rules: [{ kind: "fixed_agent", botId: "bot-other", enabled: true }],
+    });
     const valid = policy({
       id: "valid",
       priority: 1,
       rules: [{ kind: "default_agent", botId: "bot-valid", enabled: true }],
     });
-    expect(matchChannelRoutingPolicy([broken, valid], context)).toMatchObject({
+    expect(matchChannelRoutingPolicy([other, valid], context)).toMatchObject({
       policyId: "valid",
       botId: "bot-valid",
     });

@@ -8,7 +8,7 @@ import {
   WIDGET_VISITOR_NONCE_PREFIX,
 } from "@ella/contracts";
 import type { ClientErrorKind } from "@ella/core";
-import { ClientError, takeoverPausesAgent } from "@ella/core";
+import { ClientError } from "@ella/core";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
 import {
   ChangeLatch,
@@ -30,6 +30,8 @@ import {
   verifyVisitorToken,
   visitorSessionExpiresAt,
 } from "./visitor-session.js";
+import type { WidgetMessageRoute } from "./widget-routing.js";
+import { recordWidgetRouting, routeWidgetMessage } from "./widget-routing.js";
 
 export { WIDGET_CONNECTION_PROVIDER, WIDGET_MESSAGE_MAX_CHARS };
 
@@ -497,11 +499,12 @@ async function postMessage(
       status: "received",
     },
     update: {},
-    select: { id: true, status: true },
+    select: { id: true, status: true, createdAt: true },
   });
   if (recorded.status !== "received") return { duplicate: true };
 
   let sent: Awaited<ReturnType<WidgetIntakeDeps["events"]["sendUserMessage"]>>;
+  let route: WidgetMessageRoute;
   try {
     sent = await deps.events.sendUserMessage({
       spaceId: session.spaceId,
@@ -514,17 +517,28 @@ async function postMessage(
       trigger: "messaging",
       clientNonce: `${WIDGET_VISITOR_NONCE_PREFIX}${session.id}:${input.clientNonce}`,
       // The same lock orders takeover with deciding whether this message may start a run.
-      createRun: async (tx) =>
-        !takeoverPausesAgent(await lockConversation(tx, opened.id, session.spaceId), now()),
-      claim: async (tx, { messageId, runId }) => {
-        const claimed = await tx.externalMessage.updateMany({
-          where: { id: recorded.id, status: "received" },
-          data: runId
-            ? { status: "running", runId, threadMessageId: messageId }
-            : { status: "ignored", engagementReason: "human_takeover", threadMessageId: messageId },
+      createRun: async (tx) => {
+        const conversation = await lockConversation(tx, opened.id, session.spaceId);
+        route = await routeWidgetMessage(tx, {
+          conversation,
+          connection: installation,
+          origin: session.origin,
+          content,
+          receivedAt: recorded.createdAt,
+          now: now(),
         });
-        return claimed.count === 1;
+        return route.kind === "agent" ? { botId: route.botId } : false;
       },
+      claim: (tx, sent) =>
+        recordWidgetRouting(tx, {
+          ...sent,
+          route,
+          inboundId: recorded.id,
+          conversationId: opened.id,
+          threadId: opened.thread.id,
+          defaultBotId: installation.botId,
+          spaceId: session.spaceId,
+        }),
     });
   } catch (error) {
     // A concurrent delivery of the same message already started its run.

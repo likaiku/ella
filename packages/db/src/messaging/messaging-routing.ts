@@ -58,6 +58,20 @@ function toVersion(row: VersionRow): ChannelRoutingPolicyVersion {
   };
 }
 
+export async function readInboundRoutingPolicies(
+  db: Db,
+  input: { spaceId: string; connectionId: string | null },
+): Promise<ChannelRoutingPolicy[]> {
+  const rows = await db.channelRoutingPolicy.findMany({
+    where: {
+      spaceId: input.spaceId,
+      enabled: true,
+      OR: [{ connectionId: null }, { connectionId: input.connectionId }],
+    },
+  });
+  return rows.map(toPolicy);
+}
+
 /** Every agent a set of rules can send a conversation to. */
 function agentIdsIn(rules: ChannelRoutingPolicy["rules"]): string[] {
   return [...new Set(rules.flatMap((rule) => (rule.kind === "fallback" ? [] : [rule.botId])))];
@@ -140,6 +154,38 @@ async function assertConnectionInSpace(
   }
 }
 
+async function requireRoutingAccess(
+  db: Db,
+  actor: Actor,
+  action: "conversation:read" | "conversation:manage",
+): Promise<void> {
+  const scope = await db.space.findUnique({
+    where: { id: actor.spaceId },
+    select: { organizationId: true },
+  });
+  const subject =
+    scope &&
+    (await resolveAuthorizationContext(db, {
+      userId: actor.userId,
+      workspaceId: actor.spaceId,
+      organizationId: scope.organizationId,
+    }));
+  if (
+    !scope ||
+    !subject ||
+    !evaluateAuthorization(subject, {
+      action,
+      resource: { ...scope, type: "space", id: actor.spaceId, spaceId: actor.spaceId },
+    }).allowed
+  ) {
+    throw new ChannelRoutingPolicyError(
+      "FORBIDDEN",
+      "You cannot access channel routing.",
+      "ROUTING_FORBIDDEN",
+    );
+  }
+}
+
 function samePolicy(row: PolicyRow, input: ChannelRoutingPolicySaveInput): boolean {
   if (
     row.priority !== input.priority ||
@@ -166,6 +212,7 @@ export interface ChannelRoutingPolicies {
 export function createChannelRoutingPolicies(prisma: PrismaClient): ChannelRoutingPolicies {
   return {
     async list(actor) {
+      await requireRoutingAccess(prisma, actor, "conversation:read");
       const rows = await prisma.channelRoutingPolicy.findMany({
         where: { spaceId: actor.spaceId },
         orderBy: [{ priority: "asc" }, { id: "asc" }],
@@ -174,9 +221,14 @@ export function createChannelRoutingPolicies(prisma: PrismaClient): ChannelRouti
     },
 
     async save(actor, input) {
+      await requireRoutingAccess(prisma, actor, "conversation:manage");
       await assertManagesAgents(prisma, actor, agentIdsIn(input.rules));
       const connectionId = input.connectionId ?? null;
-      await assertConnectionInSpace(prisma, actor.spaceId, connectionId);
+      const connectionIds = new Set([
+        connectionId,
+        ...input.rules.flatMap((rule) => (rule.kind === "connection" ? [rule.connectionId] : [])),
+      ]);
+      for (const id of connectionIds) await assertConnectionInSpace(prisma, actor.spaceId, id);
       const rules: Prisma.InputJsonValue = input.rules;
 
       const saved = await prisma.$transaction(async (tx) => {
@@ -243,6 +295,7 @@ export function createChannelRoutingPolicies(prisma: PrismaClient): ChannelRouti
     },
 
     async history(actor, policyId) {
+      await requireRoutingAccess(prisma, actor, "conversation:read");
       const policy = await prisma.channelRoutingPolicy.findFirst({
         where: { id: policyId, spaceId: actor.spaceId },
         select: { id: true },

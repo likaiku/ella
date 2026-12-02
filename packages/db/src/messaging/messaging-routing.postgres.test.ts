@@ -155,4 +155,26 @@ describePostgres("channel routing policies (PostgreSQL)", () => {
       ),
     ).rejects.toMatchObject({ code: "ROUTING_AGENT_NOT_FOUND" });
   });
+
+  it("requires conversation management even when a policy only sends a fixed reply", async () => {
+    await system.member.create({
+      data: {
+        id: randomUUID(),
+        organizationId,
+        userId: outsiderId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    const member = actor(outsiderId);
+    await expect(
+      asActor(member, () =>
+        service.save(member, {
+          enabled: true,
+          priority: 1,
+          rules: [{ kind: "fallback", action: "message", message: "Closed", enabled: true }],
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "ROUTING_FORBIDDEN" });
+  });
 });

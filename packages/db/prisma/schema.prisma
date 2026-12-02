@@ -3240,8 +3240,10 @@ model ExternalMessage {
   replyThreadId          String?
   batchContext           String?
   engagementReason       String?
+  routingPolicyId        String?
+  routingPolicyVersion   Int?
   judgedAt               DateTime?
-  /// received, observed, deferred, running, delivered (its reply is recorded) or ignored.
+  /// received, observed, deferred, running, delivered, ignored or routing_failed.
   status                 String                @default("received")
   runId                  String?               @unique
   run                    Run?                  @relation(fields: [runId], references: [id], onDelete: SetNull)

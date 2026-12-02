@@ -230,8 +230,8 @@ export interface SendUserMessageInput {
   linkMessageToRun?: boolean;
   /** Internal bot sender: enforce both bots' cross-space policy in the write transaction. */
   crossSpaceSenderBotId?: string;
-  /** False stores only the transcript. A callback checks channel state under the send transaction. */
-  createRun?: boolean | ((tx: Prisma.TransactionClient) => Promise<boolean>);
+  /** False stores only the transcript. A channel can check its state and select a bot in this transaction. */
+  createRun?: boolean | ((tx: Prisma.TransactionClient) => Promise<boolean | { botId: string }>);
   /** When true, start a new run even if the bot is already busy (team-chat delivery). */
   allowParallelRun?: boolean;
   /** Model every routine in an inbound delivery agreed on. */
@@ -502,6 +502,7 @@ export async function sendUserMessage(
         typeof input.createRun === "function"
           ? await input.createRun(tx)
           : input.createRun !== false;
+      const botId = typeof createRun === "object" ? createRun.botId : input.botId;
       // Webhooks, texts and other bots can reach a Space until its teardown finishes; one being
       // deleted takes no new turns. A transcript copy that starts none is still kept.
       if (createRun && !(await spaceTakesWork(tx, input.spaceId)))
@@ -520,7 +521,7 @@ export async function sendUserMessage(
       });
       if (
         input.crossSpaceSenderBotId &&
-        !(await crossSpaceCommunicationAllowed(tx, input.crossSpaceSenderBotId, input.botId))
+        !(await crossSpaceCommunicationAllowed(tx, input.crossSpaceSenderBotId, botId))
       ) {
         throw new CrossSpaceCommunicationBlockedError();
       }
@@ -533,7 +534,7 @@ export async function sendUserMessage(
           ? await tx.run.findMany({
               where: {
                 threadId: input.threadId,
-                botId: input.botId,
+                botId,
                 status: {
                   in: [...QUEUE_HOLDING_RUN_STATUSES],
                 },
@@ -579,7 +580,7 @@ export async function sendUserMessage(
         task = await tx.task.create({
           data: {
             spaceId: input.spaceId,
-            botId: input.botId,
+            botId,
             threadId: input.threadId,
             userId: input.userId,
             prompt: input.prompt,
@@ -589,7 +590,7 @@ export async function sendUserMessage(
         run = await tx.run.create({
           data: {
             spaceId: input.spaceId,
-            botId: input.botId,
+            botId,
             threadId: input.threadId,
             taskId: task.id,
             userId: input.userId,
@@ -615,7 +616,7 @@ export async function sendUserMessage(
         await tx.steeringMessage.create({
           data: {
             messageId: message.id,
-            botId: input.botId,
+            botId,
             userId: input.userId,
             // External deliveries retain their origin and never become app follow-ups.
             runId: held ? null : busy.id,
@@ -633,15 +634,10 @@ export async function sendUserMessage(
         });
         await tx.message.update({ where: { id: message.id }, data: { runId: busy.id } });
       }
-      if (
-        input.claim &&
-        !(await input.claim(tx, { messageId: message.id, runId: run?.id ?? busy?.id ?? null }))
-      )
-        throw new SendClaimLostError();
       const event = await appendEventInTransaction(tx, {
         spaceId: input.spaceId,
         threadId: input.threadId,
-        botId: input.botId,
+        botId,
         type: "thread.message.created",
         runId: run?.id ?? busy?.id,
         payload: {
@@ -654,6 +650,11 @@ export async function sendUserMessage(
           callId: callIdFromClientNonce(message.clientNonce),
         },
       });
+      if (
+        input.claim &&
+        !(await input.claim(tx, { messageId: message.id, runId: run?.id ?? busy?.id ?? null }))
+      )
+        throw new SendClaimLostError();
       return { message, task, run, busy, event };
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
   const committed = await withTransactionRetry(commit).catch(async (error) => {

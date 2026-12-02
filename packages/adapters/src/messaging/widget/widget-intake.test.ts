@@ -25,7 +25,8 @@ const installation = {
   botId: "bot-1",
   status: "active",
   widgetOrigins: [ORIGIN],
-  bot: { name: "Support", archivedAt: null },
+  bot: { name: "Support", archivedAt: null, userId: "owner-1" },
+  space: { organizationId: "org-1" },
 };
 
 function sessionRow(overrides: Row = {}): Row {
@@ -60,18 +61,25 @@ function fakePrisma(input: {
   const keyOf = (where: Row) =>
     (where as { provider_workspaceId_externalKey: { externalKey: string } })
       .provider_workspaceId_externalKey.externalKey;
+  const currentInstallation = () =>
+    input.installation === undefined ? installation : input.installation;
   const prisma = {
     $queryRawUnsafe: async (_query: string, id: string, spaceId: string) =>
       state.conversation?.id === id && state.conversation.spaceId === spaceId
         ? [state.conversation]
         : [],
     messagingInstallation: {
-      findUnique: async () =>
-        input.installation === undefined ? installation : input.installation,
+      findUnique: async () => currentInstallation(),
+      findFirst: async () => currentInstallation(),
     },
     spaceMember: {
       findFirst: async () => (input.member === false ? null : { id: "member" }),
+      findUnique: async () => ({ id: "space-member", organizationId: "org-1", role: "owner" }),
     },
+    member: { findUnique: async () => ({ id: "member", role: "owner" }) },
+    authorizationRole: { findUnique: async () => null, findMany: async () => [] },
+    authorizationMemberDepartment: { findMany: async () => [] },
+    authorizationPolicyState: { findUnique: async () => null },
     channelVisitorSession: {
       findUnique: async ({ where }: { where: { tokenHash: string } }) =>
         state.sessions.find((row) => row.tokenHash === where.tokenHash) ?? null,
@@ -105,6 +113,7 @@ function fakePrisma(input: {
         return { id: "thread-1" };
       },
     },
+    channelRoutingPolicy: { findMany: async () => [] },
     externalMessage: {
       upsert: async ({
         where,
@@ -115,8 +124,8 @@ function fakePrisma(input: {
       }) => {
         const eventId = where.externalConversationId_providerEventId.providerEventId;
         const existing = state.external.find((entry) => entry.providerEventId === eventId);
-        if (existing) return { id: existing.id, status: existing.status };
-        const row: Row = { id: `external-${state.external.length + 1}`, ...create };
+        if (existing) return existing;
+        const row: Row = { id: `external-${state.external.length + 1}`, createdAt: NOW, ...create };
         state.external.push(row);
         return { id: row.id, status: row.status };
       },

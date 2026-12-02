@@ -896,9 +896,9 @@ function teamChannelAddress(conversation: TakeoverConversation): string {
 }
 
 /** The operator may hand off, but the connection's execution identity must still be allowed to run. */
-async function agentCanUseChannel(
+export async function agentCanUseChannel(
   tx: Prisma.TransactionClient,
-  conversation: TakeoverConversation,
+  conversation: Pick<TakeoverConversation, "userId" | "spaceId" | "botId">,
   organizationId: string,
   resource: { botOwner: string; connection: { id: string; ownerUserId?: string } },
 ): Promise<boolean> {

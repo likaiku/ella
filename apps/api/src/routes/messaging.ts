@@ -59,9 +59,8 @@ export function messagingRoutes(ctx: RouterContext) {
       });
       if (!thread) return;
       const stopped = await cancelThreadRuns(actor, {
-        kind: "bot",
+        kind: "external",
         threadId: thread.id,
-        botId: conversation.botId,
       })(tx);
       if (!stopped.runIds.length) return;
       return async () => {
