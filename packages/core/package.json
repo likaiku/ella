@@ -55,6 +55,16 @@
       "development": "./src/node/approval-effect-key.ts",
       "default": "./src/node/approval-effect-key.ts"
     },
+    "./node/agent-behavior-config": {
+      "types": "./src/node/agent-behavior-config.ts",
+      "development": "./src/node/agent-behavior-config.ts",
+      "default": "./src/node/agent-behavior-config.ts"
+    },
+    "./node/workflow-definition": {
+      "types": "./src/node/workflow-definition.ts",
+      "development": "./src/node/workflow-definition.ts",
+      "default": "./src/node/workflow-definition.ts"
+    },
     "./node/screen-proxy-response": {
       "types": "./src/node/screen-proxy-response.ts",
       "development": "./src/node/screen-proxy-response.ts",

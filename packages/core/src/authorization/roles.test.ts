@@ -71,6 +71,39 @@ describe("system roles", () => {
     );
   });
 
+  test("grants draft and revision permissions with the ADR role scopes", () => {
+    const actions = [
+      "bot:draft:read",
+      "bot:draft:write",
+      "bot:revision:read",
+      "bot:publish",
+      "bot:rollback",
+    ] as const;
+    for (const action of actions) {
+      for (const role of ["owner", "admin"] as const) {
+        expect(
+          evaluateAuthorization(subject(role, role), {
+            action,
+            resource: { ...bot, ownerUserId: "another-user" },
+          }).allowed,
+          `${role} ${action}`,
+        ).toBe(true);
+      }
+      expect(
+        evaluateAuthorization(subject("member", "member"), { action, resource: bot }).allowed,
+      ).toBe(true);
+      expect(
+        evaluateAuthorization(subject("member", "member"), {
+          action,
+          resource: { ...bot, ownerUserId: "another-user" },
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluateAuthorization(subject("member", "guest"), { action, resource: bot }).allowed,
+      ).toBe(false);
+    }
+  });
+
   test("allows only the owner system role to delete the organization", () => {
     expect(
       evaluateAuthorization(subject("admin", "admin"), {

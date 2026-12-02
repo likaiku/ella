@@ -12,6 +12,18 @@ import {
 } from "./authorization.js";
 
 describe("authorization contracts", () => {
+  test("accepts the Agent draft and revision permission keys", () => {
+    for (const key of [
+      "bot:draft:read",
+      "bot:draft:write",
+      "bot:revision:read",
+      "bot:publish",
+      "bot:rollback",
+    ]) {
+      expect(AuthorizationPermissionSchema.safeParse({ key, scope: "own" }).success).toBe(true);
+    }
+  });
+
   test("rejects an unknown permission key at the API boundary", () => {
     expect(
       AuthorizationPermissionSchema.safeParse({ key: "tool:unknown", scope: "space" }).success,

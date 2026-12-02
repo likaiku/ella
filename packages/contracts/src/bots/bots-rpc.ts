@@ -30,6 +30,20 @@ import {
 import { BotEmailAddressesSchema, BotEmailAddressSchema, BotEmailNameSchema } from "./bot-email.js";
 import { MemoryDocumentSchema, MemoryPromptBudgetSchema, MemoryScopeSchema } from "./bot-memory.js";
 import {
+  BotDraftGetInputSchema,
+  BotDraftInitializeInputSchema,
+  BotDraftResetInputSchema,
+  BotDraftSchema,
+  BotDraftUpdateInputSchema,
+  BotPublishInputSchema,
+  BotPublishResultSchema,
+  BotRevisionGetInputSchema,
+  BotRevisionSchema,
+  BotRevisionsListInputSchema,
+  BotRollbackInputSchema,
+  BotRollbackResultSchema,
+} from "./bot-revisions.js";
+import {
   BotSecretMetadata,
   BotSecretPutInput,
   StoredBotSecretName,
@@ -103,6 +117,18 @@ export const botsRpc = {
       }),
     ),
     revealWebhookSecret: oc.input(botId).output(z.object({ secret: z.string() })),
+    draft: {
+      initialize: oc.input(BotDraftInitializeInputSchema).output(BotDraftSchema),
+      get: oc.input(BotDraftGetInputSchema).output(BotDraftSchema),
+      update: oc.input(BotDraftUpdateInputSchema).output(BotDraftSchema),
+      reset: oc.input(BotDraftResetInputSchema).output(BotDraftSchema),
+    },
+    revisions: {
+      list: oc.input(BotRevisionsListInputSchema).output(z.array(BotRevisionSchema)),
+      get: oc.input(BotRevisionGetInputSchema).output(BotRevisionSchema),
+    },
+    publish: oc.input(BotPublishInputSchema).output(BotPublishResultSchema),
+    rollback: oc.input(BotRollbackInputSchema).output(BotRollbackResultSchema),
   },
   botSections: {
     list: oc.output(z.array(BotSectionSchema)),
