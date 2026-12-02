@@ -1440,6 +1440,9 @@ describeMessaging("messaging surface journeys", () => {
         body: JSON.stringify({ json: input }),
       });
     const groupThread = groupThreadId(`unconfirmed-${stamp}`);
+    const channel = await prisma.messagingChannel.create({
+      data: { provider: "sendblue", threadId: groupThread },
+    });
     async function seed(label: string) {
       const signedUp = await app.request("/api/auth/sign-up/email", {
         method: "POST",
@@ -1481,25 +1484,75 @@ describeMessaging("messaging surface journeys", () => {
           body: "Example reply",
         },
       });
-      return { cookie, ...json, outbound };
+      const membership = await prisma.messagingChannelMember.create({
+        data: { channelId: channel.id, address: uniqueNumber(), status: "left" },
+      });
+      const conversation = await prisma.externalConversation.create({
+        data: {
+          provider: "sendblue",
+          workspaceId: json.spaceId,
+          externalKey: `group:${membership.id}`,
+          conversationId: groupThread,
+          groupMembershipId: membership.id,
+          spaceId: json.spaceId,
+          userId: json.userId,
+          botId: bot.id,
+        },
+      });
+      const pruned = await prisma.messagingOutbound.create({
+        data: {
+          idempotencyKey: `workbench:pruned:${conversation.id}`,
+          threadId: groupThread,
+          groupConversationId: conversation.id,
+          sourceMessageId: randomUUID(),
+          kind: "group",
+          status: "unknown",
+          body: "Example reply whose source was pruned",
+        },
+      });
+      await prisma.messagingOutbound.create({
+        data: {
+          idempotencyKey: `workbench:other-room:${conversation.id}`,
+          threadId: groupThreadId(`different-room-${stamp}`),
+          groupConversationId: conversation.id,
+          sourceMessageId: source.id,
+          kind: "group",
+          status: "unknown",
+          body: "Example reply from another room",
+        },
+      });
+      return { cookie, ...json, outbound, pruned };
     }
 
     const first = await seed("first");
     const second = await seed("second");
     const response = await request(first.cookie, "messaging/deliveries/list");
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    const firstResult = (await response.json()) as { json: { unconfirmed: unknown[] } };
+    expect(firstResult.json.unconfirmed).toHaveLength(2);
+    expect(firstResult).toEqual({
       json: {
         failed: [],
-        unconfirmed: [
+        unconfirmed: expect.arrayContaining([
           {
             id: first.outbound.id,
             kind: "group",
             updatedAt: first.outbound.updatedAt.toISOString(),
           },
-        ],
+          {
+            id: first.pruned.id,
+            kind: "group",
+            updatedAt: first.pruned.updatedAt.toISOString(),
+          },
+        ]),
       },
     });
+    const other = await request(second.cookie, "messaging/deliveries/list");
+    expect(other.status).toBe(200);
+    const own = (await other.json()) as { json: { unconfirmed: Array<{ id: string }> } };
+    expect(own.json.unconfirmed.map(({ id }) => id).sort()).toEqual(
+      [second.outbound.id, second.pruned.id].sort(),
+    );
     const outside = await request(first.cookie, "messaging/deliveries/list", {}, second.spaceId);
     expect(outside.status).toBe(401);
 

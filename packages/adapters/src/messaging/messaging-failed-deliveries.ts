@@ -34,6 +34,7 @@ type DeliveryRow = {
   identityId: string | null;
   threadId: string | null;
   sourceMessageId: string | null;
+  groupConversationId: string | null;
   updatedAt: Date;
 };
 
@@ -43,6 +44,7 @@ const DELIVERY_ROW = {
   identityId: true,
   threadId: true,
   sourceMessageId: true,
+  groupConversationId: true,
   updatedAt: true,
 } as const;
 
@@ -120,7 +122,7 @@ async function resend(
   if (lane) await deps.send([lane]);
 }
 
-/** Direct sends belong to the linked account and mirrored sends to the source thread. */
+/** Policy-routed group sends keep their Space after the transcript is pruned. */
 async function spacesOf(
   prisma: Prisma.TransactionClient,
   rows: readonly DeliveryRow[],
@@ -130,7 +132,10 @@ async function spacesOf(
     ...new Set(rows.flatMap((row) => (row.sourceMessageId ? [row.sourceMessageId] : []))),
   ];
   const threadIds = [...new Set(rows.flatMap((row) => (row.threadId ? [row.threadId] : [])))];
-  const [identities, sources, threads] = await Promise.all([
+  const groupConversationIds = [
+    ...new Set(rows.flatMap((row) => (row.groupConversationId ? [row.groupConversationId] : []))),
+  ];
+  const [identities, sources, threads, groupConversations] = await Promise.all([
     identityIds.length
       ? prisma.messagingIdentity.findMany({
           where: { id: { in: identityIds } },
@@ -149,12 +154,24 @@ async function spacesOf(
           select: { id: true, spaceId: true },
         })
       : [],
+    groupConversationIds.length
+      ? prisma.externalConversation.findMany({
+          where: { id: { in: groupConversationIds }, groupMembershipId: { not: null } },
+          select: { id: true, spaceId: true, conversationId: true },
+        })
+      : [],
   ]);
   const identitySpace = new Map(identities.map((row) => [row.id, row.spaceId]));
   const sourceSpace = new Map(sources.map((row) => [row.id, row.thread.spaceId]));
   const threadSpace = new Map(threads.map((row) => [row.id, row.spaceId]));
+  const groupConversation = new Map(groupConversations.map((row) => [row.id, row]));
   const spaces = new Map<string, string>();
   for (const row of rows) {
+    if (row.groupConversationId) {
+      const origin = groupConversation.get(row.groupConversationId);
+      if (origin && origin.conversationId === row.threadId) spaces.set(row.id, origin.spaceId);
+      continue;
+    }
     const spaceId =
       (row.identityId ? identitySpace.get(row.identityId) : undefined) ??
       (row.sourceMessageId ? sourceSpace.get(row.sourceMessageId) : undefined) ??
