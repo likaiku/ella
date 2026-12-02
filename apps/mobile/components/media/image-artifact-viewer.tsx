@@ -197,13 +197,16 @@ function ZoomableImage({
     Gesture.Exclusive(doubleTap, singleTap),
     Gesture.Simultaneous(pinch, pan),
   );
-  const animatedStyle = useMotionStyle(() => ({
-    transform: [
-      { translateX: translateX.value },
-      { translateY: translateY.value + dismissY.value },
-      { scale: scale.value },
-    ],
-  }));
+  const animatedStyle = useMotionStyle(() => {
+    "worklet";
+    return {
+      transform: [
+        { translateX: translateX.value },
+        { translateY: translateY.value + dismissY.value },
+        { scale: scale.value },
+      ],
+    };
+  });
 
   return (
     <GestureDetector gesture={gesture}>
@@ -236,10 +239,13 @@ export function ImageArtifactViewer({
   const tokens = mobileTokens();
   const insets = useSafeAreaInsets();
   const dismissY = useMotionValue(0);
-  const backdropStyle = useMotionStyle(() => ({
-    backgroundColor: tokens.background,
-    opacity: imageDismissBackdropOpacity(dismissY.value),
-  }));
+  const backdropStyle = useMotionStyle(() => {
+    "worklet";
+    return {
+      backgroundColor: tokens.background,
+      opacity: imageDismissBackdropOpacity(dismissY.value),
+    };
+  });
   const closed = useRef(false);
   const close = () => {
     if (closed.current) return;

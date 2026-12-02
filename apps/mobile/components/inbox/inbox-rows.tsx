@@ -190,7 +190,10 @@ export function SectionToggle({
 
 export function SectionChevron({ collapsed }: { collapsed: boolean }) {
   const rotation = useMotionTransition(collapsed ? 0 : 90, "timing", 220);
-  const style = useMotionStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
+  const style = useMotionStyle(() => {
+    "worklet";
+    return { transform: [{ rotate: `${rotation.value}deg` }] };
+  });
   return (
     <MotionView sample={style}>
       <NativeSymbol

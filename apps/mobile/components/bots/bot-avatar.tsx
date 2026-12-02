@@ -88,6 +88,7 @@ function liveFrame(life: AvatarLife) {
 /** The body transform for an avatar `size` points wide. */
 function useBodyStyle(life: AvatarLife, size: number) {
   return useMotionStyle(() => {
+    "worklet";
     const { frame, grow } = liveFrame(life);
     return {
       opacity: 1 - grow,
@@ -276,6 +277,7 @@ function Dot({
   life: AvatarLife;
 }) {
   const style = useMotionStyle(() => {
+    "worklet";
     const dot = avatarThinkingDot(slot, life.seconds.value, life.morph.value);
     const unit = size / AVATAR_MOTION_UNITS;
     const radius = dot.radius * unit;

@@ -78,8 +78,14 @@ export function ActivityMark({
   const cycling = bots.length >= 2 && !reducedMotion && onScreen;
   useTimeout(() => setIndex((current) => current + 1), cycling ? CYCLE_MS : null, index);
 
-  const rowStyle = useMotionStyle(() => ({ height: height.value }));
-  const markStyle = useMotionStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const rowStyle = useMotionStyle(() => {
+    "worklet";
+    return { height: height.value };
+  });
+  const markStyle = useMotionStyle(() => {
+    "worklet";
+    return { transform: [{ scale: scale.value }] };
+  });
   const bot = bots[index % bots.length];
   if (!bot) return null;
   const photo = bot.color.startsWith("data:image/");
@@ -170,9 +176,10 @@ function PhotoDot({
   still: boolean;
   color: string;
 }) {
-  const style = useMotionStyle(() => ({
-    opacity: still ? 0.6 : avatarPhotoDot(slot, ms.value, typing),
-  }));
+  const style = useMotionStyle(() => {
+    "worklet";
+    return { opacity: still ? 0.6 : avatarPhotoDot(slot, ms.value, typing) };
+  });
   return (
     <MotionView
       sample={style}

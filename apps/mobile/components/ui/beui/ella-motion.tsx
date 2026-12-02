@@ -131,6 +131,7 @@ export function useMotionReaction<T>(
   useAnimatedReaction(prepare, react);
 }
 
+/** BEUI hook aliases need explicit worklet directives on callbacks passed from product code. */
 export const useMotionStyle = useAnimatedStyle;
 type MotionStyleHandle = ReturnType<typeof useAnimatedStyle>;
 
@@ -173,6 +174,11 @@ function riseOut() {
   };
 }
 
+const emptyMotionStyle = () => {
+  "worklet";
+  return {};
+};
+
 /**
  * BEUI-owned view motion. Product code supplies only the state sampler and desired transition;
  * reduced motion removes enter/exit animations while leaving the rendered state intact.
@@ -194,7 +200,7 @@ export function MotionView({
   style?: ViewProps["style"];
 }) {
   const sampled = typeof sample === "function" ? sample : undefined;
-  const animatedStyle = useAnimatedStyle(sampled ?? (() => ({})));
+  const animatedStyle = useAnimatedStyle(sampled ?? emptyMotionStyle);
   return (
     <Animated.View
       style={[animatedStyle, typeof sample === "function" ? undefined : sample, style]}

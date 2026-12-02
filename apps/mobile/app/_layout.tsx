@@ -175,8 +175,14 @@ function SplitFrame({ children }: { children: ReactNode }) {
     .onEnd((_event, success) => {
       if (success) chooseInboxWidth(paneWidth.value);
     });
-  const paneStyle = useMotionStyle(() => ({ width: paneWidth.value }));
-  const handleStyle = useMotionStyle(() => ({ left: paneWidth.value - DIVIDER_GRAB_WIDTH / 2 }));
+  const paneStyle = useMotionStyle(() => {
+    "worklet";
+    return { width: paneWidth.value };
+  });
+  const handleStyle = useMotionStyle(() => {
+    "worklet";
+    return { left: paneWidth.value - DIVIDER_GRAB_WIDTH / 2 };
+  });
   return (
     <View style={{ flex: 1, flexDirection: "row" }}>
       {showsInbox ? (

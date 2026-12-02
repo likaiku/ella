@@ -146,7 +146,10 @@ export function useLife(
   const moving = clock !== "still";
   // The shared clock runs in milliseconds; avatar clips and schedules are authored in seconds.
   const milliseconds = useMotionClock(moving, LIFE_RUN_SECONDS * 1000);
-  const seconds = useMotionDerivedValue(() => milliseconds.value / 1000);
+  const seconds = useMotionDerivedValue(() => {
+    "worklet";
+    return milliseconds.value / 1000;
+  });
   const awake = useMotionValue(0);
   // Only the chat's activity mark turns into the typing dots. A still or lazy avatar keeps
   // its face, and a parked one (Reduce Motion) only blinks.
