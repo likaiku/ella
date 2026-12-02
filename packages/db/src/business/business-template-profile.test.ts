@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
 import { CUSTOMER_SUPPORT_PROFILE } from "@ella/core";
+import { describe, expect, it, vi } from "vitest";
 import { writeBusinessProfileDraftIfAbsent } from "./business-template-profile.js";
 
 describe("writeBusinessProfileDraftIfAbsent", () => {
@@ -9,10 +9,7 @@ describe("writeBusinessProfileDraftIfAbsent", () => {
     const createProfile = vi.fn().mockResolvedValue({ id: "prof-1" });
     const tx = {
       businessProfile: {
-        findUnique: vi
-          .fn()
-          .mockResolvedValueOnce(null)
-          .mockResolvedValueOnce({ id: "prof-1" }),
+        findUnique: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "prof-1" }),
         create: createProfile,
         update: updateProfile,
       },

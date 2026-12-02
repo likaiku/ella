@@ -69,13 +69,13 @@ describe("applyWorkflowRunTerminalSettlement", () => {
       $transaction: vi.fn(async (work: (tx: unknown) => Promise<void>) =>
         work({
           workflowNodeExecution: {
-          findFirst: vi.fn(async () => ({
-            id: "node-1",
-            status: "running",
-            workflowExecutionId: "exec-1",
-            spaceId: "space-1",
-            nextRunAt: null,
-          })),
+            findFirst: vi.fn(async () => ({
+              id: "node-1",
+              status: "running",
+              workflowExecutionId: "exec-1",
+              spaceId: "space-1",
+              nextRunAt: null,
+            })),
             update,
           },
           run: {

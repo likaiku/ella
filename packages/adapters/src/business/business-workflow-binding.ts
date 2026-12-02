@@ -77,7 +77,7 @@ export function acceptBusinessWorkflowBinding(
   row: BindingRow | null,
   expected: { spaceId: string; botId: string; definitionId: string; versionNumber: number },
 ): ApprovedBusinessWorkflow | null {
-  if (!row || !row.enabled) return null;
+  if (!row?.enabled) return null;
   if (row.spaceId !== expected.spaceId || row.botId !== expected.botId) return null;
   if (row.workflowDefinitionId !== expected.definitionId) return null;
   const version = row.workflowVersion;

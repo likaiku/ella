@@ -30,12 +30,12 @@ describe("planWorkflowToolNode", () => {
       outcome: "invalid",
       code: "workflow.tool.invalid",
     });
-    expect(planWorkflowToolNode({ ...ready, mapping: { ticketId: { nested: true } } }).outcome).toBe(
+    expect(
+      planWorkflowToolNode({ ...ready, mapping: { ticketId: { nested: true } } }).outcome,
+    ).toBe("invalid");
+    expect(planWorkflowToolNode({ ...ready, mapping: { ticketId: "{{ missing }}" } }).outcome).toBe(
       "invalid",
     );
-    expect(
-      planWorkflowToolNode({ ...ready, mapping: { ticketId: "{{ missing }}" } }).outcome,
-    ).toBe("invalid");
     expect(planWorkflowToolNode({ ...ready, mapping: { token: "stored" } }).outcome).toBe(
       "invalid",
     );

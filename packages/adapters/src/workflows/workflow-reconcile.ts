@@ -27,12 +27,7 @@ export function createWorkflowReconciler(deps: Deps): () => Promise<void> {
     const runningExecutions = await deps.prisma.workflowExecution.findMany({
       where: {
         status: {
-          in: storedExecutionStatusFilter([
-            "queued",
-            "running",
-            "waiting_approval",
-            "paused",
-          ]),
+          in: storedExecutionStatusFilter(["queued", "running", "waiting_approval", "paused"]),
         },
       },
       select: {
