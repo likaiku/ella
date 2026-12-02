@@ -278,8 +278,10 @@ export async function executeWorkflowNode(
       ) {
         const nodeInput = readJsonColumn(
           WorkflowNodeInputSchema,
-          row.input ?? {},
-          { table: "workflow_node_executions", column: "input", id: row.id },
+          row.input ?? row.workflowExecution.input ?? {},
+          row.input == null
+            ? { table: "workflow_executions", column: "input", id: row.workflowExecutionId }
+            : { table: "workflow_node_executions", column: "input", id: row.id },
           "reject",
         );
         if (workflowNodeTypeIs(nodeDef.type, "condition")) {

@@ -1,0 +1,269 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  createBackgroundJobHandlers,
+  EncryptedSecretStore,
+  GraphileJobPublisher,
+  GraphileJobWorkerHost,
+  LocalAgentHomeStore,
+  LocalArtifactStore,
+  SpaceMemoryProviderResolver,
+} from "@ella/adapters";
+import type { createApp } from "@ella/api/app";
+import type { BotDraft } from "@ella/contracts";
+import { createPool, createThreadEvents } from "@ella/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { sessionCookieHeader } from "../index.js";
+import { asSystem } from "../system-db.js";
+
+const origin = "http://127.0.0.1:5173";
+const describePostgres = process.env.VERIFY_DATABASE === "1" ? describe : describe.skip;
+
+describePostgres("workflow through HTTP RPC and Graphile", () => {
+  let handles: Awaited<ReturnType<typeof createApp>>;
+  let pool: ReturnType<typeof createPool>;
+  let worker: GraphileJobWorkerHost;
+  let dataDir: string;
+  const encryptionKey = "workflow-journey-test-encryption-key";
+
+  beforeAll(async () => {
+    const { createApp } = await import("@ella/api/app");
+    const databaseUrl = process.env.DATABASE_URL!;
+    dataDir = await mkdtemp(path.join(tmpdir(), "ella-workflow-journey-"));
+    handles = await createApp({
+      databaseUrl,
+      encryptionKey,
+      dataDir,
+      webOrigin: origin,
+      authUrl: origin,
+      signupsEnabled: "true",
+      agentRuntime: "scripted",
+      defaultProvider: "scripted",
+      defaultModel: "scripted",
+      sandboxProvider: "fake",
+      wakeupDriver: "graphile",
+    });
+    const { prisma, executor, runtime, sandbox } = handles;
+    pool = createPool(databaseUrl);
+    const secretStore = new EncryptedSecretStore(encryptionKey);
+    worker = new GraphileJobWorkerHost(pool, { concurrency: 2, pollInterval: 25 });
+    await worker.start(
+      createBackgroundJobHandlers({
+        prisma,
+        executor,
+        runtime,
+        sandbox,
+        home: new LocalAgentHomeStore(dataDir),
+        artifacts: new LocalArtifactStore(dataDir),
+        events: createThreadEvents(prisma),
+        jobs: new GraphileJobPublisher(pool, prisma),
+        workerId: "workflow-journey",
+        secretStore,
+        memoryProviders: new SpaceMemoryProviderResolver(prisma, secretStore),
+      }),
+    );
+  });
+
+  afterAll(async () => {
+    await worker?.stop();
+    await handles?.stop();
+    await pool?.end();
+    if (dataDir) await rm(dataDir, { recursive: true, force: true });
+  });
+
+  async function signup() {
+    const response = await handles.app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin },
+      body: JSON.stringify({
+        email: `workflow-${randomUUID()}@example.test`,
+        password: "workflow-test-password",
+        name: "Workflow tester",
+      }),
+    });
+    expect(response.ok).toBe(true);
+    return sessionCookieHeader(response);
+  }
+
+  function request(cookie: string, procedure: string, input: unknown, spaceId?: string) {
+    return handles.app.request(`/rpc/${procedure}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie,
+        origin,
+        ...(spaceId ? { "x-ella-space-id": spaceId } : {}),
+      },
+      body: JSON.stringify({ json: input }),
+    });
+  }
+
+  async function rpc<T>(cookie: string, procedure: string, input: unknown): Promise<T> {
+    const response = await request(cookie, procedure, input);
+    const body = (await response.json()) as { json: T };
+    expect(response.status, procedure).toBe(200);
+    return body.json;
+  }
+
+  it("publishes and runs a workflow while hiding its resources from another Space", async () => {
+    const owner = await signup();
+    const outsider = await signup();
+    const draft = await rpc<{ id: string; status: string }>(owner, "workflows/create", {
+      name: "Route order",
+      definition: {
+        schemaVersion: 1,
+        nodes: [
+          {
+            nodeKey: "check",
+            type: "condition",
+            config: { when: { op: "equals", path: "status", value: "open" } },
+          },
+          {
+            nodeKey: "transform",
+            type: "transform",
+            config: { set: { queue: "orders", request_status: "{{status}}" } },
+          },
+          { nodeKey: "end", type: "end", config: {} },
+        ],
+        edges: [
+          { source: "check", target: "transform" },
+          { source: "transform", target: "end" },
+        ],
+      },
+    });
+    expect(draft.status).toBe("draft");
+    const { versionId, digest } = await rpc<{ versionId: string; digest: string }>(
+      owner,
+      "workflows/publish",
+      { definitionId: draft.id },
+    );
+    expect((await request(outsider, "workflows/start", { versionId })).status).toBe(404);
+    const db = asSystem(handles.prisma);
+    const { spaceId } = await rpc<{ spaceId: string }>(owner, "me", {});
+    const { userId } = await rpc<{ userId: string }>(outsider, "me", {});
+    const { organizationId } = await db.space.findUniqueOrThrow({ where: { id: spaceId } });
+    await db.member.create({
+      data: { id: randomUUID(), organizationId, userId, role: "member", createdAt: new Date() },
+    });
+    expect((await request(outsider, "workflows/start", { versionId }, spaceId)).status).toBe(403);
+    const { id } = await rpc<{ id: string }>(owner, "workflows/start", {
+      versionId,
+      input: { status: "open" },
+    });
+    const executionId = { executionId: id };
+    expect((await request(outsider, "workflows/execution", executionId)).status).toBe(404);
+    expect((await request(outsider, "workflows/nodes", executionId)).status).toBe(404);
+    await vi.waitFor(
+      async () => {
+        expect(await rpc(owner, "workflows/execution", executionId)).toMatchObject({
+          status: "succeeded",
+          definitionDigest: digest,
+        });
+      },
+      { timeout: 12_000, interval: 50 },
+    );
+    expect(await rpc(owner, "workflows/nodes", executionId)).toEqual(
+      expect.arrayContaining(
+        ["check", "transform", "end"].map((nodeKey) =>
+          expect.objectContaining({ nodeKey, status: "succeeded" }),
+        ),
+      ),
+    );
+    const outputs = await db.workflowNodeExecution.findMany({
+      where: { workflowExecutionId: id },
+      select: { nodeKey: true, output: true },
+    });
+    expect(outputs).toEqual(
+      expect.arrayContaining([
+        { nodeKey: "check", output: { matched: true } },
+        { nodeKey: "transform", output: { queue: "orders", request_status: "open" } },
+      ]),
+    );
+  }, 20_000);
+
+  it("runs Agent and Tool nodes through the published Bot and records the tool outcome", async () => {
+    const owner = await signup();
+    const bot = await rpc<{ id: string }>(owner, "bots/create", {
+      name: "Workflow runner",
+      title: "",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const botId = bot.id;
+    const botDraft = await rpc<BotDraft>(owner, "bots/draft/initialize", { botId });
+    await rpc(owner, "bots/publish", {
+      botId,
+      expectedRevisionCounter: botDraft.revisionCounter,
+      expectedPublishedRevisionId: botDraft.publishedRevisionId,
+      idempotencyKey: randomUUID(),
+      acknowledgedIssueCodes: botDraft.compatibilityReport.issues
+        .filter((issue) => issue.severity === "review")
+        .map((issue) => issue.code),
+    });
+
+    const draft = await rpc<{ id: string }>(owner, "workflows/create", {
+      name: "Review files",
+      definition: {
+        schemaVersion: 1,
+        nodes: [
+          { nodeKey: "agent", type: "agent", config: { botId } },
+          { nodeKey: "list", type: "tool", config: { botId, toolName: "list_files" } },
+          { nodeKey: "end", type: "end", config: {} },
+        ],
+        edges: [
+          { source: "agent", target: "list" },
+          { source: "list", target: "end" },
+        ],
+      },
+    });
+    const { versionId } = await rpc<{ versionId: string }>(owner, "workflows/publish", {
+      definitionId: draft.id,
+    });
+    const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", { versionId });
+    await vi.waitFor(
+      async () => {
+        expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
+          status: "succeeded",
+        });
+      },
+      { timeout: 12_000, interval: 50 },
+    );
+
+    const db = asSystem(handles.prisma);
+    const runs = await db.run.findMany({
+      where: { botId, clientNonce: { startsWith: "workflow-node:" } },
+      select: { id: true, status: true, trigger: true },
+    });
+    expect(runs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ trigger: "workflow", status: "completed" }),
+        expect.objectContaining({ trigger: "workflow_tool", status: "completed" }),
+      ]),
+    );
+    expect(runs).toHaveLength(2);
+    const node = await db.workflowNodeExecution.findFirstOrThrow({
+      where: { workflowExecutionId: executionId, nodeKey: "list" },
+      select: { output: true },
+    });
+    expect(node.output).toEqual({ path: "", entries: expect.any(Array) });
+
+    await rpc(owner, "bots/update", { botId, disabledBuiltinTools: ["list_files"] });
+    const blocked = await rpc<{ id: string }>(owner, "workflows/start", { versionId });
+    await vi.waitFor(
+      async () => {
+        expect(await rpc(owner, "workflows/execution", { executionId: blocked.id })).toMatchObject({
+          status: "failed",
+        });
+      },
+      { timeout: 12_000, interval: 50 },
+    );
+    const refused = await db.workflowNodeExecution.findFirstOrThrow({
+      where: { workflowExecutionId: blocked.id, nodeKey: "list" },
+      select: { output: true },
+    });
+    expect(refused.output).toBeNull();
+  }, 20_000);
+});
