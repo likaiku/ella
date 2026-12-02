@@ -66,7 +66,12 @@ describe("organization integration release gate", () => {
       INTEGRATION_HUB_GRAY_ORGS: "organization-1",
     });
     const { prisma } = database("connected");
-    grant.mockResolvedValue({ allowed: true });
+    grant.mockResolvedValue({
+      allowed: true,
+      reason: "allowed",
+      grantIds: ["grant-1"],
+      deniedBy: null,
+    });
     await expect(
       authorizeOrganizationIntegrationTool(prisma, { ...call, release: gray }),
     ).resolves.toEqual({ allowed: true, integrationId: "integration-1" });
@@ -74,7 +79,7 @@ describe("organization integration release gate", () => {
 
   it("still refuses a published integration whose grant was revoked", async () => {
     const { prisma } = database("connected");
-    grant.mockResolvedValue({ allowed: false });
+    grant.mockResolvedValue({ allowed: false, reason: "no_grant", grantIds: [], deniedBy: null });
     await expect(
       authorizeOrganizationIntegrationTool(prisma, { ...call, release: enforce }),
     ).resolves.toEqual({
@@ -86,7 +91,7 @@ describe("organization integration release gate", () => {
 
   it("records a shadow decision and leaves the outcome to V3", async () => {
     const { prisma } = database("connected");
-    grant.mockResolvedValue({ allowed: false });
+    grant.mockResolvedValue({ allowed: false, reason: "no_grant", grantIds: [], deniedBy: null });
     await expect(
       authorizeOrganizationIntegrationTool(prisma, { ...call, release: shadow }),
     ).resolves.toEqual({ allowed: true, integrationId: "integration-1" });

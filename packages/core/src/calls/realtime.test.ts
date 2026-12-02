@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { deferred } from "../primitives/async.test-support.js";
 import type {
   RealtimeCallActivity,
   RealtimeCallConnection,
@@ -16,21 +17,19 @@ function fakeProvider() {
     setActivity: vi.fn(),
     close: vi.fn(),
   };
-  let resolve!: (value: RealtimeCallConnection<Stream>) => void;
+  const ready = deferred<RealtimeCallConnection<Stream>>();
   const provider: RealtimeCallProvider<Stream> = {
     descriptor: { id: "test", remote: "avatar", localVideo: true },
     connect(next) {
       handlers = next;
-      return new Promise((done) => {
-        resolve = done;
-      });
+      return ready.promise;
     },
   };
   return {
     provider,
     connection,
     handlers: () => handlers,
-    resolve: (value: RealtimeCallConnection<Stream>) => resolve(value),
+    resolve: ready.resolve,
   };
 }
 

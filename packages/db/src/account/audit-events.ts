@@ -10,9 +10,16 @@ import {
   AuditActorTypeSchema,
   AuditEventMetadataSchema,
   AuditOutcomeSchema,
+  AuthorizationPermissionSchema,
   PLATFORM_AUDIT_ORGANIZATION_ID,
+  sensitivePayloadKey,
 } from "@ella/contracts";
-import { getLogger } from "@ella/logging";
+import {
+  evaluateAuthorization,
+  mergeAuthorizationPermissions,
+  systemRolePermissions,
+} from "@ella/core";
+import { getLogger, redactSensitiveText } from "@ella/logging";
 import { GUEST_ROLE, ownedOrganizationId } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { JsonObject, readJsonColumn, warnJsonColumnOnce } from "../database/json-column.js";
@@ -266,11 +273,12 @@ function bounded(value: string | null | undefined, max: number): string | null {
 }
 
 /**
- * The organization whose audit log this actor may read, and whose events. Owners and admins read
- * everyone's (`actorId` null); another full member reads only what they did themselves.
+ * The organization whose audit log this actor may read, and whose events. Organization
+ * `audit:read` reads everyone's (`actorId` null). Another full member reads only what they did
+ * themselves. A guest, or a member of another organization, reads nothing.
  */
 export async function auditLogAccess(
-  db: Pick<PrismaClient, "member">,
+  db: Pick<PrismaClient, "member" | "authorizationRole">,
   actor: { userId: string; spaceId: string },
 ): Promise<{ organizationId: string; actorId: string | null } | null> {
   const member = await db.member.findFirst({
@@ -279,11 +287,67 @@ export async function auditLogAccess(
       role: { not: GUEST_ROLE },
       organization: { spaces: { some: { id: actor.spaceId } } },
     },
-    select: { organizationId: true, role: true },
+    select: { id: true, organizationId: true, role: true },
   });
   if (!member) return null;
-  const everyone = organizationRole(member.role) !== "member";
+  const role = organizationRole(member.role);
+  const granted = organizationAuditRead(member.organizationId, actor.userId, role, []);
+  const custom = granted
+    ? []
+    : await db.authorizationRole.findMany({
+        where: {
+          organizationId: member.organizationId,
+          kind: "custom",
+          members: { some: { memberId: member.id } },
+        },
+        select: { permissions: { select: { permissionKey: true, scope: true } } },
+      });
+  const everyone =
+    granted ||
+    organizationAuditRead(
+      member.organizationId,
+      actor.userId,
+      role,
+      custom.flatMap((row) => row.permissions),
+    );
   return { organizationId: member.organizationId, actorId: everyone ? null : actor.userId };
+}
+
+/**
+ * Organization `audit:read` is the boundary for the whole log. The resource names no space, so a
+ * space-scoped or own-scoped grant does not widen it, and a grant in another organization is not
+ * loaded here.
+ */
+function organizationAuditRead(
+  organizationId: string,
+  userId: string,
+  role: ReturnType<typeof organizationRole>,
+  custom: { permissionKey: string; scope: string }[],
+): boolean {
+  const granted = custom.flatMap((permission) => {
+    const parsed = AuthorizationPermissionSchema.safeParse({
+      key: permission.permissionKey,
+      scope: permission.scope,
+    });
+    return parsed.success ? [parsed.data] : [];
+  });
+  return evaluateAuthorization(
+    {
+      userId,
+      organizationId,
+      spaceId: "organization",
+      organizationRole: role,
+      spaceRole: "member",
+      roleIds: [],
+      departmentIds: [],
+      permissions: mergeAuthorizationPermissions([...systemRolePermissions(role), ...granted]),
+      policyVersion: 1,
+    },
+    {
+      action: "audit:read",
+      resource: { type: "organization", id: organizationId, organizationId },
+    },
+  ).allowed;
 }
 
 /** The filter with the reader's own limit applied over whatever they asked for. */
@@ -319,6 +383,7 @@ export async function listAuditEvents(
   db: Pick<PrismaClient, "auditEvent">,
   organizationId: string,
   input: AuditEventListInput,
+  viewer: { actorId: string | null },
 ): Promise<AuditEventPage> {
   const after = input.cursor
     ? await db.auditEvent.findFirst({
@@ -345,21 +410,22 @@ export async function listAuditEvents(
   });
   const page = rows.slice(0, input.limit);
   return {
-    events: page.map(auditEventDto),
+    events: page.map((row) => presentOrganizationAuditEvent(auditEventDto(row), viewer)),
     nextCursor: rows.length > input.limit ? (page.at(-1)?.id ?? null) : null,
   };
 }
 
-/** Every matching event, newest first, as JSON Lines. */
+/** Every matching event, newest first, as JSON Lines, for the same viewer as the list. */
 export async function* exportAuditEvents(
   db: Pick<PrismaClient, "auditEvent">,
   organizationId: string,
   filter: AuditEventFilter,
+  viewer: { actorId: string | null },
 ): AsyncGenerator<string> {
   let cursor: string | undefined;
   do {
     const page = await runAsSystem("export the audit log", () =>
-      listAuditEvents(db, organizationId, { ...filter, cursor, limit: 500 }),
+      listAuditEvents(db, organizationId, { ...filter, cursor, limit: 500 }, viewer),
     );
     for (const event of page.events) yield `${JSON.stringify(event)}\n`;
     cursor = page.nextCursor ?? undefined;
@@ -373,21 +439,58 @@ export function auditEventDto(row: AuditEventRow): AuditEvent {
     organizationId: row.scope === "platform" ? null : row.organizationId,
     scope: row.scope === "platform" ? "platform" : "organization",
     spaceId: row.spaceId,
-    spaceName: row.spaceName,
+    spaceName: scrubOptional(row.spaceName),
     actorType: AuditActorTypeSchema.catch("system").parse(row.actorType),
     actorId: row.actorId,
-    actorLabel: row.actorLabel,
+    actorLabel: scrubOptional(row.actorLabel),
     action: row.action,
     targetType: row.targetType,
-    targetId: row.targetId,
-    targetLabel: row.targetLabel,
+    targetId: scrubOptional(row.targetId),
+    targetLabel: scrubOptional(row.targetLabel),
     outcome: AuditOutcomeSchema.catch("success").parse(row.outcome),
     runId: row.runId,
     threadId: row.threadId,
-    ip: row.ip,
-    userAgent: row.userAgent,
-    metadata: storedAuditMetadata(row),
+    ip: scrubOptional(row.ip),
+    userAgent: scrubOptional(row.userAgent),
+    metadata: scrubAuditMetadata(storedAuditMetadata(row)),
   };
+}
+
+/** Caller addresses stay with organization `audit:read`. Secret text is already gone for everyone. */
+function presentOrganizationAuditEvent(
+  event: AuditEvent,
+  viewer: { actorId: string | null },
+): AuditEvent {
+  if (viewer.actorId === null) return event;
+  return { ...event, ip: null, userAgent: null };
+}
+
+function scrubAuditMetadata(metadata: AuditEventMetadata): AuditEventMetadata {
+  const kept: AuditEventMetadata = {};
+  for (const [key, value] of Object.entries(metadata)) {
+    if (sensitivePayloadKey(key)) continue;
+    kept[key] = typeof value === "string" ? scrubSecretText(value) : value;
+  }
+  return kept;
+}
+
+function scrubOptional(value: string | null | undefined): string | null {
+  if (!value) return null;
+  return scrubSecretText(value);
+}
+
+/** Addresses stay. Secret-shaped text does not, even under a safe key on an older row. */
+function scrubSecretText(value: string): string {
+  const held: string[] = [];
+  const parked = value.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, (email) => {
+    const mark = `\uE000${held.length}\uE001`;
+    held.push(email);
+    return mark;
+  });
+  return redactSensitiveText(parked).replace(
+    /\uE000(\d+)\uE001/g,
+    (_, index: string) => held[Number(index)] ?? "",
+  );
 }
 
 const AuditMetadataValue = AuditEventMetadataSchema.valueType;

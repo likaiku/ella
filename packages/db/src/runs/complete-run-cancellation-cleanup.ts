@@ -3,6 +3,7 @@ import type { Prisma } from "../database/client.js";
 import { JsonColumnMismatchError, readJsonColumn } from "../database/json-column.js";
 import { IsolationError } from "../database/scope.js";
 import { createPendingSteeringRun } from "../threads/thread-steering.js";
+import { invokeBoundWorkflowRunTerminalHook } from "../workflows/workflow-run-terminal.js";
 
 const TimeoutControlResultSchema = z
   .object({
@@ -101,6 +102,12 @@ export async function completeRunCancellationCleanup(
       },
     });
     if (completed.count !== 1) throw new IsolationError();
+    await invokeBoundWorkflowRunTerminalHook(tx, {
+      spaceId: input.spaceId,
+      runId: request.runId,
+      cleanupComplete: true,
+      runStatusHint: "failed",
+    });
     return continuationRunId;
   }
 
@@ -112,5 +119,11 @@ export async function completeRunCancellationCleanup(
     data: { cleanupCompletedAt: new Date() },
   });
   if (completed.count !== 1) throw new IsolationError();
+  await invokeBoundWorkflowRunTerminalHook(tx, {
+    spaceId: input.spaceId,
+    runId: request.runId,
+    cleanupComplete: true,
+    runStatusHint: "cancelled",
+  });
   return null;
 }

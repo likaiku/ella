@@ -8,6 +8,7 @@ import {
   prepareApiInstall,
   prepareGraphqlInstall,
   previewPluginInstall,
+  readBusinessCapabilityCatalog,
   verifyMcpInstall,
 } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
@@ -101,6 +102,9 @@ export function capabilitiesRoutes(ctx: RouterContext) {
       }),
     },
     capabilities: {
+      businessCatalog: authed.capabilities.businessCatalog.handler(({ context }) =>
+        readBusinessCapabilityCatalog(deps.prisma, context.actor),
+      ),
       list: authed.capabilities.list.handler(async ({ context }) => {
         const rows = await deps.prisma.capabilityInstall.findMany({
           where: availableInSpace(context.actor),

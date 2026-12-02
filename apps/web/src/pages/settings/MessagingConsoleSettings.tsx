@@ -3,13 +3,14 @@ import type {
   MessagingConversationSummary,
   MessagingInstallationSummary,
 } from "@ella/contracts";
-import { Button } from "@ella/ui-web";
+import { Button, Field, FieldGroup, FieldLabel, Input, OptionSelect } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useId, useMemo, useState } from "react";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { providerLabel } from "../../lib/integrations/messaging";
-import { rpc } from "../../lib/query/rpc";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
+import type { RpcClient } from "../../lib/query/rpc";
 
 const HEALTH_LABEL = {
   healthy: "Healthy",
@@ -65,28 +66,32 @@ function ruleSummary(
  */
 export function MessagingConsoleSettings() {
   const { t } = useLingui();
-  const queryClient = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
+  const id = useId();
+  const queries = useSpaceQueries();
   const [priority, setPriority] = useState("0");
   const [agentId, setAgentId] = useState("");
   const [keyword, setKeyword] = useState("");
 
-  const botsQuery = useQuery({ queryKey: ["bots", "console"], queryFn: () => rpc.bots.list() });
-  const installationsQuery = useQuery({
-    queryKey: ["messaging", "installations", "console"],
-    queryFn: () => rpc.messaging.installations.list(),
-  });
-  const routingQuery = useQuery({
-    queryKey: ["messaging", "routing", "console"],
-    queryFn: () => rpc.messaging.routing.list(),
-  });
-  const conversationsQuery = useQuery({
-    queryKey: ["messaging", "conversations", "console"],
-    queryFn: () => rpc.messaging.conversations.list(),
-  });
-  const statsQuery = useQuery({
-    queryKey: ["messaging", "stats", "console"],
-    queryFn: () => rpc.messaging.stats(),
+  const installationsRead = queries.messaging.installations.list.queryOptions();
+  const routingRead = queries.messaging.routing.list.queryOptions();
+  const conversationsRead = queries.messaging.conversations.list.queryOptions();
+  const statsRead = queries.messaging.stats.queryOptions();
+  const botsQuery = useQuery(queries.bots.list.queryOptions());
+  const installationsQuery = useQuery(installationsRead);
+  const routingQuery = useQuery(routingRead);
+  const conversationsQuery = useQuery(conversationsRead);
+  const statsQuery = useQuery(statsRead);
+  const action = useSave<(client: RpcClient) => Promise<unknown>>({
+    save: (write, client) => write(client),
+    stale: [
+      installationsRead.queryKey,
+      routingRead.queryKey,
+      conversationsRead.queryKey,
+      statsRead.queryKey,
+    ],
+    onSaved: (result) => {
+      if (result === "rule-added") setKeyword("");
+    },
   });
 
   const bots = botsQuery.data ?? [];
@@ -96,21 +101,6 @@ export function MessagingConsoleSettings() {
   const stats = statsQuery.data ?? null;
   const selectedAgent = agentId || bots[0]?.id || "";
   const showTraining = installations.length > 0 || policies.length > 0 || conversations.length > 0;
-
-  async function act(action: () => Promise<unknown>) {
-    setError(null);
-    try {
-      await action();
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["messaging", "installations"] }),
-        queryClient.invalidateQueries({ queryKey: ["messaging", "routing"] }),
-        queryClient.invalidateQueries({ queryKey: ["messaging", "conversations"] }),
-        queryClient.invalidateQueries({ queryKey: ["messaging", "stats"] }),
-      ]);
-    } catch {
-      setError(t`Couldn't update channel settings`);
-    }
-  }
 
   const conversationRow = useMemo(
     () =>
@@ -128,29 +118,36 @@ export function MessagingConsoleSettings() {
 
   return (
     <div className="space-y-6">
-      {error ? <p className="text-body-sm text-danger">{error}</p> : null}
+      {action.error ? (
+        <p role="alert" className="text-body-sm text-destructive">
+          <Trans>Couldn't update channel settings</Trans>
+        </p>
+      ) : null}
 
       {installations.length > 0 ? (
         <SettingsGroup title={<Trans>Channels</Trans>}>
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border">
             {installations.map((installation: MessagingInstallationSummary) => (
               <li
                 key={installation.id}
-                className="flex items-center justify-between gap-3 text-body text-foreground/75"
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-body text-foreground"
               >
                 <span className="min-w-0 truncate">
-                  {providerLabel(installation.provider)} · {installation.workspaceName}
-                  <span className="ml-2 text-label text-muted-foreground/70">
-                    {installation.botName ?? agentName(bots, installation.botId)} ·{" "}
-                    {HEALTH_LABEL[installation.healthStatus]} · {installation.status}
+                  <span>{installation.workspaceName}</span>
+                  <span className="flex flex-wrap gap-x-2 text-label text-muted-foreground">
+                    <span>{providerLabel(installation.provider)}</span>
+                    <span>{installation.botName ?? agentName(bots, installation.botId)}</span>
+                    <span>{HEALTH_LABEL[installation.healthStatus]}</span>
+                    <span>{installation.status}</span>
                   </span>
                 </span>
                 <span className="flex shrink-0 gap-2">
                   <Button
                     size="sm"
                     variant="secondary"
+                    disabled={action.pending}
                     onClick={() =>
-                      void act(() =>
+                      action.run((rpc) =>
                         rpc.messaging.installations.checkHealth({ id: installation.id }),
                       )
                     }
@@ -160,8 +157,9 @@ export function MessagingConsoleSettings() {
                   <Button
                     size="sm"
                     variant="secondary"
+                    disabled={action.pending}
                     onClick={() =>
-                      void act(() =>
+                      action.run((rpc) =>
                         rpc.messaging.installations.setStatus({
                           id: installation.id,
                           status: installation.status === "active" ? "disabled" : "active",
@@ -184,15 +182,15 @@ export function MessagingConsoleSettings() {
 
       <SettingsGroup title={<Trans>Routing</Trans>}>
         {policies.length === 0 ? (
-          <p className="text-body-sm text-muted-foreground">
+          <p className="px-4 py-3 text-body-sm text-muted-foreground">
             <Trans>No routing rules yet. Messages go to the conversation's own agent.</Trans>
           </p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border">
             {policies.map((policy) => (
               <li
                 key={policy.id}
-                className="flex items-center justify-between gap-3 text-body text-foreground/75"
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-body text-foreground"
               >
                 <span className="min-w-0 truncate">
                   <span className="text-label text-muted-foreground/70">
@@ -206,8 +204,9 @@ export function MessagingConsoleSettings() {
                 <Button
                   size="sm"
                   variant="secondary"
+                  disabled={action.pending}
                   onClick={() =>
-                    void act(() =>
+                    action.run((rpc) =>
                       rpc.messaging.routing.save({
                         policyId: policy.id,
                         connectionId: policy.connectionId,
@@ -226,44 +225,48 @@ export function MessagingConsoleSettings() {
         )}
 
         {bots.length > 0 ? (
-          <div className="flex flex-wrap items-end gap-2 pt-2">
-            <label className="text-body-sm text-muted-foreground">
-              <Trans>Priority</Trans>
-              <input
-                className="ml-2 w-16 rounded border border-border bg-transparent px-2 py-1"
+          <FieldGroup className="grid grid-cols-1 items-end gap-3 px-4 py-3 sm:grid-cols-[5rem_minmax(0,1fr)_minmax(0,1.5fr)_auto]">
+            <Field>
+              <FieldLabel htmlFor={`${id}-priority`}>
+                <Trans>Priority</Trans>
+              </FieldLabel>
+              <Input
+                id={`${id}-priority`}
+                size="sm"
                 inputMode="numeric"
                 value={priority}
                 onChange={(event) => setPriority(event.target.value.replace(/\D/g, ""))}
               />
-            </label>
-            <label className="text-body-sm text-muted-foreground">
-              <Trans>Agent</Trans>
-              <select
-                className="ml-2 rounded border border-border bg-transparent px-2 py-1"
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${id}-agent`}>
+                <Trans>Agent</Trans>
+              </FieldLabel>
+              <OptionSelect
+                id={`${id}-agent`}
+                size="sm"
                 value={selectedAgent}
-                onChange={(event) => setAgentId(event.target.value)}
-              >
-                {bots.map((bot) => (
-                  <option key={bot.id} value={bot.id}>
-                    {bot.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-body-sm text-muted-foreground">
-              <Trans>Keywords</Trans>
-              <input
-                className="ml-2 w-48 rounded border border-border bg-transparent px-2 py-1"
+                onValueChange={setAgentId}
+                options={bots.map((bot) => ({ value: bot.id, label: bot.name }))}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${id}-keywords`}>
+                <Trans>Keywords</Trans>
+              </FieldLabel>
+              <Input
+                id={`${id}-keywords`}
+                size="sm"
                 placeholder={t`Optional, comma separated`}
                 value={keyword}
                 onChange={(event) => setKeyword(event.target.value)}
               />
-            </label>
+            </Field>
             <Button
               size="sm"
-              disabled={!selectedAgent}
+              disabled={!selectedAgent || action.pending}
               onClick={() =>
-                void act(async () => {
+                action.run(async (rpc) => {
                   const keywords = keyword
                     .split(",")
                     .map((word) => word.trim())
@@ -277,51 +280,54 @@ export function MessagingConsoleSettings() {
                         : { kind: "default_agent", botId: selectedAgent, enabled: true },
                     ],
                   });
-                  setKeyword("");
+                  return "rule-added";
                 })
               }
             >
               <Trans>Add rule</Trans>
             </Button>
-          </div>
+          </FieldGroup>
         ) : null}
       </SettingsGroup>
 
       <SettingsGroup title={<Trans>Conversations</Trans>}>
         {stats ? (
-          <p className="text-body-sm text-muted-foreground">
+          <p className="px-4 py-3 text-body-sm text-muted-foreground">
             <Trans>
               Last {stats.windowDays} days: {stats.inbound} received, {stats.outbound} replies
             </Trans>
-            {stats.averageResponseSeconds === null
-              ? null
-              : t` · average reply ${stats.averageResponseSeconds}s`}
+            {stats.averageResponseSeconds === null ? null : (
+              <span className="block">{t`average reply ${stats.averageResponseSeconds}s`}</span>
+            )}
           </p>
         ) : null}
         {conversationRow.length === 0 ? (
-          <p className="text-body-sm text-muted-foreground">
+          <p className="px-4 py-3 text-body-sm text-muted-foreground">
             <Trans>No conversations yet.</Trans>
           </p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border">
             {conversationRow.map(({ conversation, status, lastMessageAt }) => (
               <li
                 key={conversation.id}
-                className="flex items-center justify-between gap-3 text-body text-foreground/75"
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-body text-foreground"
               >
                 <span className="min-w-0 truncate">
                   {conversation.name ?? t`Conversation`}
-                  <span className="ml-2 text-label text-muted-foreground/70">
-                    {providerLabel(conversation.provider)} · {conversation.botName} · {status}
-                    {lastMessageAt ? ` · ${lastMessageAt}` : ""}
+                  <span className="flex flex-wrap gap-x-2 text-label text-muted-foreground">
+                    <span>{providerLabel(conversation.provider)}</span>
+                    <span>{conversation.botName}</span>
+                    <span>{status}</span>
+                    {lastMessageAt ? <span>{lastMessageAt}</span> : null}
                   </span>
                 </span>
                 {conversation.takeoverStatus === "human_active" ? (
                   <Button
                     size="sm"
                     variant="secondary"
+                    disabled={action.pending}
                     onClick={() =>
-                      void act(() =>
+                      action.run((rpc) =>
                         rpc.messaging.conversations.release({ conversationId: conversation.id }),
                       )
                     }
@@ -332,9 +338,9 @@ export function MessagingConsoleSettings() {
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={conversation.takeoverStatus === "closed"}
+                    disabled={conversation.takeoverStatus === "closed" || action.pending}
                     onClick={() =>
-                      void act(() =>
+                      action.run((rpc) =>
                         rpc.messaging.conversations.takeover({ conversationId: conversation.id }),
                       )
                     }

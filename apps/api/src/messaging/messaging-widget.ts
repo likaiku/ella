@@ -1,5 +1,6 @@
 import type { WidgetIntake } from "@ella/adapters";
 import { WidgetRefusedError } from "@ella/adapters";
+import { SatisfactionAnswersSchema } from "@ella/contracts";
 import type { Context, Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { clientErrorStatus } from "../client-error-status.js";
@@ -83,6 +84,21 @@ export function mountMessagingWidgetRoutes(app: Hono, deps: { widget: WidgetInta
     }),
   );
 
+  app.post(`${MESSAGING_WIDGET_BASE_PATH}/:connectionId/satisfaction`, (c) =>
+    answer(c, async () => {
+      const token = requireBearer(c);
+      const answers = SatisfactionAnswersSchema.safeParse(await readJson(c));
+      if (!answers.success) throw new WidgetRefusedError("invalid_request");
+      await deps.widget.submitSatisfaction({
+        connectionId: c.req.param("connectionId"),
+        origin: c.req.header("origin") ?? "",
+        token,
+        answers: answers.data,
+      });
+      return { accepted: true };
+    }),
+  );
+
   app.get(`${MESSAGING_WIDGET_BASE_PATH}/:connectionId/messages`, (c) =>
     answer(c, async () =>
       deps.widget.readReplies({
@@ -125,6 +141,7 @@ export function mountMessagingWidgetRoutes(app: Hono, deps: { widget: WidgetInta
     `${MESSAGING_WIDGET_BASE_PATH}/:connectionId/session`,
     `${MESSAGING_WIDGET_BASE_PATH}/:connectionId/messages`,
     `${MESSAGING_WIDGET_BASE_PATH}/:connectionId/messages/stream`,
+    `${MESSAGING_WIDGET_BASE_PATH}/:connectionId/satisfaction`,
   ]) {
     app.options(path, async (c) => {
       const headers = await pageHeaders(c);

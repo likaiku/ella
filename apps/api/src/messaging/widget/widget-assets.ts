@@ -97,6 +97,19 @@ export const WIDGET_EMBED_SCRIPT = `(function () {
     });
   }
 
+  function rate(answers) {
+    fetch(base + "/" + encodeURIComponent(connection) + "/satisfaction", {
+      method: "POST", mode: "cors", credentials: "omit",
+      headers: { "authorization": "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify(answers)
+    }).then(function (response) {
+      if (!response.ok) throw new Error("unavailable");
+      post({ type: "ratingSaved" });
+    }).catch(function () {
+      post({ type: "ratingFailed" });
+    });
+  }
+
   /** One held read; when it ends the page reopens it, and reopening is the catch-up. */
   function listen() {
     if (stream || !token) return;
@@ -168,6 +181,7 @@ export const WIDGET_EMBED_SCRIPT = `(function () {
     var message = event.data;
     if (!message || typeof message !== "object") return;
     if (message.type === "send" && typeof message.text === "string") send(message.text);
+    else if (message.type === "rate" && token) rate(message.answers);
     else if (message.type === "close") show(false);
     else if (message.type === "ready") {
       var greeting = { type: "greeting" };
@@ -198,6 +212,11 @@ export const WIDGET_FRAME_SCRIPT = `(function () {
   var input = document.getElementById("text");
   var name = document.getElementById("name");
   var seen = 0;
+  var ratingPanel = document.getElementById("rating-panel");
+  var ratingForm = document.getElementById("rating-form");
+  var ratingStatus = document.getElementById("rating-status");
+  var ratingButton = document.getElementById("submit-rating");
+  var rated = false;
 
   function send(payload) {
     if (parent) parent.postMessage(payload, target);
@@ -208,6 +227,7 @@ export const WIDGET_FRAME_SCRIPT = `(function () {
     row.className = reply.role === "bot" ? "reply" : "mine";
     row.textContent = reply.text;
     list.appendChild(row);
+    if (reply.role === "bot" && !rated) ratingPanel.hidden = false;
     list.scrollTop = list.scrollHeight;
   }
 
@@ -217,6 +237,19 @@ export const WIDGET_FRAME_SCRIPT = `(function () {
     row.textContent = text;
     list.appendChild(row);
   }
+
+  ratingForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (ratingButton.disabled) return;
+    var data = new FormData(ratingForm);
+    ratingButton.disabled = true;
+    ratingStatus.textContent = "";
+    send({ type: "rate", answers: {
+      rating: Number(data.get("rating")),
+      solved: data.get("solved") === "yes",
+      feedback: String(data.get("feedback") || "")
+    }});
+  });
 
   if (form && input) {
     form.addEventListener("submit", function (event) {
@@ -243,6 +276,14 @@ export const WIDGET_FRAME_SCRIPT = `(function () {
         seen = reply.seq;
         bubble(reply);
       });
+    } else if (message.type === "ratingSaved") {
+      rated = true;
+      ratingPanel.hidden = true;
+      ratingStatus.textContent = "Rating submitted.";
+      input.focus();
+    } else if (message.type === "ratingFailed") {
+      ratingButton.disabled = false;
+      ratingStatus.textContent = "Couldn’t submit your rating. Try again.";
     } else if (message.type === "error") {
       notice("Chat is unavailable right now.");
     }
@@ -277,6 +318,15 @@ header strong { font-size: 15px; font-weight: 600; }
 #messages .reply { background: #f2f2f2; align-self: flex-start; }
 #messages .mine { background: #111; color: #fff; align-self: flex-end; }
 #messages .notice { background: none; color: #666; font-size: 13px; align-self: center; }
+#rating-panel, #rating-status { padding: 4px 16px; font-size: 14px; }
+#rating-status:empty { display: none; }
+#rating-panel { max-height: 65%; overflow-y: auto; }
+#rating-panel summary { cursor: pointer; padding-block: 5px; }
+#rating-form { display: grid; gap: 8px; margin: 8px 0; }
+#rating-form fieldset { margin: 0; border: 0; padding: 0; }
+#rating-form fieldset label { display: inline-flex; align-items: center; padding: 4px; cursor: pointer; }
+#rating-form textarea { display: block; width: 100%; padding: 6px 8px; border: 1px solid #aaa; border-radius: 8px; font: inherit; color: inherit; background: transparent; }
+#submit-rating { justify-self: start; border: 1px solid #aaa; padding: 6px 10px; border-radius: 8px; font: inherit; color: inherit; background: transparent; cursor: pointer; }
 #composer { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid #e6e6e6; }
 #text {
   flex: 1; resize: none; min-height: 40px; max-height: 120px;
@@ -313,6 +363,21 @@ export function widgetFrameHtml(basePath: string): string {
 <button id="close" type="button" aria-label="Close chat">&times;</button>
 </header>
 <ol id="messages"></ol>
+<details id="rating-panel" hidden>
+<summary>Rate this chat</summary>
+<form id="rating-form">
+<fieldset><legend>How many stars?</legend>
+${[1, 2, 3, 4, 5].map((score) => `<label><input type="radio" name="rating" value="${score}" required>${score}</label>`).join("")}
+</fieldset>
+<fieldset><legend>Was your issue resolved?</legend>
+<label><input name="solved" type="radio" value="yes" required>Yes</label>
+<label><input name="solved" type="radio" value="no" required>No</label>
+</fieldset>
+<label>Feedback (optional)<textarea rows="2" maxlength="2000" name="feedback"></textarea></label>
+<button id="submit-rating" type="submit">Submit rating</button>
+</form>
+</details>
+<div id="rating-status" role="status"></div>
 <form id="composer">
 <textarea id="text" rows="1" aria-label="Message" placeholder="Message"></textarea>
 <button type="submit">Send</button>

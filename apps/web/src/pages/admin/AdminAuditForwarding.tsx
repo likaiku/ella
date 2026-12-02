@@ -1,13 +1,12 @@
 import type { AdminAuditTestDelivery } from "@ella/contracts";
 import { Button, Card, CardContent, SectionHeading, Spinner } from "@ella/ui-web";
+import { useLingui as useLinguiRuntime } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { useAdminAccess } from "./admin-access";
-
-const dateTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
 
 /**
  * The deployment forwards its audit log to one receiver set on the server, so this shows that
@@ -16,6 +15,11 @@ const dateTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeSty
  */
 export function AdminAuditForwarding() {
   const { t } = useLingui();
+  const { i18n } = useLinguiRuntime();
+  const dateTime = new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
   const { can } = useAdminAccess();
   const queries = useSpaceQueries();
   const status = useQuery(queries.admin.audit.forwarding.queryOptions());

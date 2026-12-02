@@ -159,6 +159,7 @@ export function contentRoutes(ctx: RouterContext) {
           costUsd: row.costUsd,
           costSource: row.costSource,
           pricingVersion: row.pricingVersion,
+          meteringRuleVersion: row.meteringRuleVersion,
           usageSource: row.usageSource,
           callId: row.callId,
           operationId: row.operationId,

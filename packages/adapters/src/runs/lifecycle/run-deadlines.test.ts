@@ -97,6 +97,40 @@ describe("run deadline cleanup", () => {
     );
   });
 
+  it("selects an explicit deadline without dropping the product lifetime or a live lease", async () => {
+    const f = fixture();
+    vi.mocked(expireRunDeadline).mockResolvedValue(null);
+
+    await reconcileRunDeadlines(f.deps);
+
+    expect(f.deps.prisma.run.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          AND: [
+            {
+              OR: [
+                {
+                  status: { in: ["queued", "waiting_input", "waiting_takeover"] },
+                  leaseOwner: null,
+                },
+                {
+                  status: { in: ["leased", "running"] },
+                  leaseExpiresAt: { lte: f.deps.now },
+                },
+              ],
+            },
+            {
+              OR: [
+                { createdAt: { lte: new Date(f.deps.now.getTime() - f.deps.lifetimeMs) } },
+                { deadlineAt: { lte: f.deps.now } },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+  });
+
   it("leaves durable cleanup pending and does not wake a continuation after teardown failure", async () => {
     const f = fixture();
     vi.mocked(expireRunDeadline).mockResolvedValue({

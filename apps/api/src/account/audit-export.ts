@@ -5,8 +5,9 @@ import { auditLogAccess, auditLogScope, exportAuditEvents, recordAuditEvent } fr
 import type { Hono } from "hono";
 
 /**
- * `GET /api/audit-events/export`: the organization's audit log as JSON Lines, newest first. A
- * member who is not an owner or admin gets only their own events.
+ * `GET /api/audit-events/export`: the organization's audit log as JSON Lines, newest first.
+ * Organization `audit:read` receives everyone's events. Another full member receives only their
+ * own, without caller addresses. The export is recorded with the existing audit write.
  */
 export function mountAuditExportRoute(
   app: Hono,
@@ -21,13 +22,14 @@ export function mountAuditExportRoute(
     const parsed = AuditEventFilterSchema.safeParse(c.req.query());
     if (!parsed.success) return c.text("Invalid filter", 400, headers);
     const filter = auditLogScope(access, parsed.data);
-    await recordAuditEvent({
+    const recorded = await recordAuditEvent({
       action: "audit_log.exported",
       actor: { type: "user", id: actor.userId },
       organizationId: access.organizationId,
       metadata: filter,
     });
-    const lines = exportAuditEvents(deps.prisma, access.organizationId, filter);
+    if (recorded !== "recorded") return c.text("Audit export is unavailable", 503, headers);
+    const lines = exportAuditEvents(deps.prisma, access.organizationId, filter, access);
     const encoder = new TextEncoder();
     const body = new ReadableStream<Uint8Array>({
       async pull(controller) {

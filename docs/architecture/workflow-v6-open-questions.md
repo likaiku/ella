@@ -1,7 +1,7 @@
 # Workflow V6 开放问题分析与待决策清单
 
-> 状态：**待决策**。本文只做分析，不修改任何受影响实现（依据用户决策记录 §3「等待最终决策后再修改受影响实现」）。
-> 基线：Git HEAD `2c1efed8f`。V6 Task 1–2 已完成并落地（Contracts / Graph Compiler / 7 张表 / RLS / 不可变触发器）。
+> 状态：**OQ-1 至 OQ-5 已由 2026-12-02 实施总文档决定**。决定见 [decisions.md](../../.trae/specs/workflow-v6-orchestration/decisions.md)。
+> 代码基线：`main` `4ad16faa9427a096fad87508a9085b08bed5ed2a`。该提交没有 Task 1 的契约/编译器，也没有 Task 2 的 7 张表。下文若写“Task 1–2 已完成”，指的是另一份工作区记录，不是这个提交。
 > 相关：[adr-workflow-orchestration.md](file:///Users/likai/Desktop/Ella/ella/docs/architecture/adr-workflow-orchestration.md)、[spec.md](file:///Users/likai/Desktop/Ella/ella/.trae/specs/workflow-v6-orchestration/spec.md)、[tasks.md](file:///Users/likai/Desktop/Ella/ella/.trae/specs/workflow-v6-orchestration/tasks.md)。
 
 ## 一、问题产生的原因

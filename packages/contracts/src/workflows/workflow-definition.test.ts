@@ -172,6 +172,44 @@ describe("validateWorkflowDefinition", () => {
     expect(validateWorkflowDefinition(definition({ nodes, edges })).status).toBe("blocked");
   });
 
+  it("accepts an approval node with a business risk or with the level omitted", () => {
+    const named = definition({
+      nodes: [
+        { nodeKey: "gate", type: "approval", config: { riskLevel: "FINANCIAL" } },
+        { nodeKey: "end", type: "end", config: {} },
+      ],
+      edges: [{ source: "gate", target: "end" }],
+    });
+    const omitted = definition({
+      nodes: [
+        { nodeKey: "gate", type: "approval", config: {} },
+        { nodeKey: "end", type: "end", config: {} },
+      ],
+      edges: [{ source: "gate", target: "end" }],
+    });
+    expect(validateWorkflowDefinition(named).status).toBe("ok");
+    expect(validateWorkflowDefinition(omitted).status).toBe("ok");
+  });
+
+  it("blocks an approval node whose risk level is not a business risk", () => {
+    const report = validateWorkflowDefinition(
+      definition({
+        nodes: [
+          { nodeKey: "gate", type: "approval", config: { riskLevel: "low" } },
+          { nodeKey: "end", type: "end", config: {} },
+        ],
+        edges: [{ source: "gate", target: "end" }],
+      }),
+    );
+    expect(report.status).toBe("blocked");
+    expect(report.issues).toContainEqual(
+      expect.objectContaining({
+        code: "approval_risk",
+        path: ["nodes", 0, "config", "riskLevel"],
+      }),
+    );
+  });
+
   it("allows condition branches where only the taken branch is followed", () => {
     const branched = definition({
       nodes: [

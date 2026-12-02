@@ -18,6 +18,11 @@ import {
   FieldLabel,
   ListSearchInput,
   OptionSelect,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
   Table,
   TableBody,
   TableCell,
@@ -26,6 +31,7 @@ import {
   TableRow,
   Textarea,
 } from "@ella/ui-web";
+import { useLingui as useLinguiRuntime } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
@@ -42,7 +48,6 @@ import {
   useAdminPagination,
 } from "./admin-page-parts";
 
-const dateTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
 const activeStatuses = new Set([
   "queued",
   "leased",
@@ -53,7 +58,29 @@ const activeStatuses = new Set([
 
 export function AdminRunsPage() {
   const { t } = useLingui();
+  const { i18n } = useLinguiRuntime();
+  const dateTime = new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
   const { can } = useAdminAccess();
+  const duration = new Intl.NumberFormat(i18n.locale, {
+    style: "unit",
+    unit: "second",
+    unitDisplay: "short",
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  const statusLabels = {
+    queued: t`Queued`,
+    leased: t`Starting`,
+    running: t`Running`,
+    waiting_input: t`Waiting for input`,
+    waiting_takeover: t`Waiting for takeover`,
+    completed: t`Completed`,
+    failed: t`Failed`,
+    cancelled: t`Cancelled`,
+  } satisfies Record<RunStatus, string>;
   const canCancel = can("admin.runs.cancel");
   const queries = useSpaceQueries();
   const { params, cursor, applyParams, nextPage, previousPage, canPrevious } = useAdminPagination();
@@ -76,12 +103,15 @@ export function AdminRunsPage() {
     stale: [queries.admin.runs.list.key()],
     onSaved: () => {
       setSelected(null);
+      setDetailId(null);
       setReason("");
     },
   });
   const [selected, setSelected] = useState<NonNullable<typeof runs.data>["items"][number] | null>(
     null,
   );
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const details = runs.data?.items.find((run) => run.id === detailId);
   const [reason, setReason] = useState("");
 
   function applyFilters(event?: FormEvent) {
@@ -107,7 +137,7 @@ export function AdminRunsPage() {
   }
 
   return (
-    <AdminPage title={t`Agents & runs`} description={t`Run status and safe operational controls.`}>
+    <AdminPage title={t`Runs`}>
       <form className="mt-6 flex flex-wrap items-end gap-2" onSubmit={applyFilters}>
         <div className="min-w-64 flex-1">
           <ListSearchInput
@@ -122,11 +152,11 @@ export function AdminRunsPage() {
           aria-label={t`Run status`}
           options={[
             { value: "all", label: t`All runs` },
-            { value: "running", label: t`Running` },
-            { value: "waiting_input", label: t`Waiting for input` },
-            { value: "completed", label: t`Completed` },
-            { value: "failed", label: t`Failed` },
-            { value: "cancelled", label: t`Cancelled` },
+            { value: "running", label: statusLabels.running },
+            { value: "waiting_input", label: statusLabels.waiting_input },
+            { value: "completed", label: statusLabels.completed },
+            { value: "failed", label: statusLabels.failed },
+            { value: "cancelled", label: statusLabels.cancelled },
           ]}
           onValueChange={(next) => {
             applyParams((updated) => {
@@ -153,7 +183,7 @@ export function AdminRunsPage() {
                 />
               ) : (
                 <Table>
-                  <TableHeader>
+                  <TableHeader className="bg-muted/40">
                     <TableRow>
                       <TableHead>{t`Run`}</TableHead>
                       <TableHead>{t`Status`}</TableHead>
@@ -172,7 +202,7 @@ export function AdminRunsPage() {
                         </TableCell>
                         <TableCell>
                           <Badge variant={run.status === "failed" ? "destructive" : "outline"}>
-                            {run.status.replaceAll("_", " ")}
+                            {statusLabels[run.status]}
                           </Badge>
                         </TableCell>
                         <TableCell>
@@ -187,22 +217,12 @@ export function AdminRunsPage() {
                             : t`Not started`}
                         </TableCell>
                         <TableCell>
-                          {run.durationMs === null
-                            ? "—"
-                            : t`${(run.durationMs / 1000).toFixed(1)}s`}
+                          {run.durationMs === null ? "—" : duration.format(run.durationMs / 1000)}
                         </TableCell>
                         <TableCell className="text-right">
-                          {canCancel && activeStatuses.has(run.status) ? (
-                            <Button
-                              variant="text"
-                              size="sm"
-                              onClick={() => {
-                                setSelected(run);
-                                setReason("");
-                                cancel.reset();
-                              }}
-                            >{t`Cancel run`}</Button>
-                          ) : null}
+                          <Button variant="text" size="sm" onClick={() => setDetailId(run.id)}>
+                            {t`View details`}
+                          </Button>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -219,6 +239,60 @@ export function AdminRunsPage() {
         onPrevious={previousPage}
         canPrevious={canPrevious}
       />
+
+      <Sheet
+        open={details !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setDetailId(null);
+        }}
+      >
+        <SheetContent className="overflow-y-auto sm:max-w-md">
+          {details ? (
+            <>
+              <SheetHeader className="border-b">
+                <SheetTitle>{details.botName}</SheetTitle>
+                <SheetDescription>{details.spaceName}</SheetDescription>
+              </SheetHeader>
+              <div className="px-4">
+                <dl className="divide-y text-body-sm">
+                  {[
+                    [t`Status`, statusLabels[details.status]],
+                    [t`Model`, details.modelId ?? "—"],
+                    [
+                      t`Started`,
+                      details.startedAt
+                        ? dateTime.format(new Date(details.startedAt))
+                        : t`Not started`,
+                    ],
+                    [
+                      t`Duration`,
+                      details.durationMs === null
+                        ? "—"
+                        : duration.format(details.durationMs / 1000),
+                    ],
+                  ].map(([label, value]) => (
+                    <div key={label} className="flex justify-between gap-4 py-3">
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="min-w-0 text-right break-words">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {canCancel && activeStatuses.has(details.status) ? (
+                  <Button
+                    className="mt-4"
+                    variant="outline"
+                    onClick={() => {
+                      setSelected(details);
+                      setReason("");
+                      cancel.reset();
+                    }}
+                  >{t`Cancel run`}</Button>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+        </SheetContent>
+      </Sheet>
 
       <AlertDialog open={selected !== null} onOpenChange={close}>
         <AlertDialogContent>

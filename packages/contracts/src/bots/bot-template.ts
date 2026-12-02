@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { BotTemplateBusinessSchema } from "../business/bot-template-business.js";
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -51,6 +52,8 @@ export const BotTemplateSchema = z.strictObject({
     .max(5),
   /** Connection catalog slugs; the bot asks for any that are missing and works without them. */
   apps: z.array(slug).max(6),
+  /** Business agent install metadata; absent on general templates. */
+  business: BotTemplateBusinessSchema.optional(),
 });
 export type BotTemplate = z.infer<typeof BotTemplateSchema>;
 

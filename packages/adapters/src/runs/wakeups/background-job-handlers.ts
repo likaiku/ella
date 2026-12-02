@@ -61,6 +61,10 @@ import { pollPurchase } from "../../payments/purchase-poll.js";
 import { compactHistory } from "../../runtime/context/history-compaction.js";
 import { expireRunSecrets } from "../../secrets/run-secrets-expiry.js";
 import { retrySecretCleanup } from "../../secrets/secret-cleanup.js";
+import {
+  executeWorkflowNode,
+  runWorkflowSchedule,
+} from "../../workflows/workflow-node-executor.js";
 import type { createRunExecutor } from "../executor/executor.js";
 
 type Tenant = { spaceId: string; userId: string };
@@ -171,6 +175,20 @@ export function createBackgroundJobHandlers(deps: {
         select: { computer: { select: OWNER } },
       })
     )?.computer ?? null;
+  const workflowExecution = async ({ executionId }: { executionId: string }) => {
+    const row = await deps.prisma.workflowExecution.findUnique({
+      where: { id: executionId },
+      select: { spaceId: true, startedByUserId: true },
+    });
+    return row ? { spaceId: row.spaceId, userId: row.startedByUserId } : null;
+  };
+  const workflowNode = async ({ nodeExecutionId }: { nodeExecutionId: string }) => {
+    const row = await deps.prisma.workflowNodeExecution.findUnique({
+      where: { id: nodeExecutionId },
+      select: { spaceId: true, workflowExecution: { select: { startedByUserId: true } } },
+    });
+    return row ? { spaceId: row.spaceId, userId: row.workflowExecution.startedByUserId } : null;
+  };
 
   return {
     "page.revise": async ({ requestId }, _execution, attempt) => {
@@ -362,6 +380,26 @@ export function createBackgroundJobHandlers(deps: {
       async (payload: BackgroundJobPayloads["memory.purge-history"]) => payload,
       async (payload) => retryConversationMemoryPurge(deps, payload),
     ),
+    "workflow.schedule": asOwner(workflowExecution, async (payload, _execution, tenant) => {
+      try {
+        await runWorkflowSchedule(
+          { prisma: deps.prisma, jobs: deps.jobs },
+          { ...payload, spaceId: tenant.spaceId },
+        );
+      } finally {
+        await deps.events.publishSpaceChange?.(tenant.spaceId, "workflows");
+      }
+    }),
+    "workflow.execute_node": asOwner(workflowNode, async (payload, _execution, tenant) => {
+      try {
+        await executeWorkflowNode(
+          { prisma: deps.prisma, jobs: deps.jobs },
+          { ...payload, spaceId: tenant.spaceId },
+        );
+      } finally {
+        await deps.events.publishSpaceChange?.(tenant.spaceId, "workflows");
+      }
+    }),
     "memory.retain-turn": asOwner(
       async (payload: BackgroundJobPayloads["memory.retain-turn"]) =>
         // Source was captured from the run before submission; group deletion may remove that row.

@@ -18,6 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@ella/ui-web";
+import { useLingui as useLinguiRuntime } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
@@ -34,10 +35,10 @@ import {
   useAdminPagination,
 } from "./admin-page-parts";
 
-const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
-
 export function AdminUsersPage() {
   const { t } = useLingui();
+  const { i18n } = useLinguiRuntime();
+  const date = new Intl.DateTimeFormat(i18n.locale, { dateStyle: "medium" });
   const { can } = useAdminAccess();
   const queries = useSpaceQueries();
   const { params, cursor, applyParams, nextPage, previousPage, canPrevious } = useAdminPagination();
@@ -71,7 +72,6 @@ export function AdminUsersPage() {
   return (
     <AdminPage
       title={t`Users`}
-      description={t`Accounts and their organization memberships.`}
       action={
         can("admin.organizations.read") ? (
           <Link
@@ -125,7 +125,7 @@ export function AdminUsersPage() {
                 />
               ) : (
                 <Table>
-                  <TableHeader>
+                  <TableHeader className="bg-muted/40">
                     <TableRow>
                       <TableHead>{t`User`}</TableHead>
                       <TableHead>{t`Status`}</TableHead>

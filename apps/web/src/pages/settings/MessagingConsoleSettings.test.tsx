@@ -86,9 +86,10 @@ vi.mock("@lingui/react/macro", () => {
     Trans: ({ children }: { children?: ReactNode }) => children,
   };
 });
-vi.mock("@ella/ui-web", () => {
+vi.mock("@ella/ui-web", async (importOriginal) => {
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    ...(await importOriginal<typeof import("@ella/ui-web")>()),
     Button: ({ children, onClick, disabled }: ComponentProps<"button">) => (
       <button type="button" disabled={disabled} onClick={onClick}>
         {children}

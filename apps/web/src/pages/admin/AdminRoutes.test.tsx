@@ -29,6 +29,7 @@ vi.mock("../../lib/query/user-error", () => ({
 }));
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
+    i18n,
     t: (strings: TemplateStringsArray, ...values: unknown[]) =>
       strings.reduce((text, part, index) => `${text}${values[index - 1] ?? ""}${part}`),
   }),
@@ -42,6 +43,7 @@ vi.mock("@ella/ui-web", () => {
     </button>
   );
   return {
+    OptionSelect: Pass,
     Sidebar: Pass,
     SidebarContent: Pass,
     SidebarFooter: Pass,

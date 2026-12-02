@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { BotServerConnectInput, EllaDesktop } from "@ella/contracts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -92,7 +93,13 @@ function bridge(overrides: Partial<NonNullable<EllaDesktop["botServers"]>> = {})
 
 async function render(botServers?: NonNullable<EllaDesktop["botServers"]>) {
   window.ellaDesktop = (botServers ? { botServers } : {}) as unknown as EllaDesktop;
-  await act(async () => root.render(<BotServerSettings botId="bot-a" />));
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BotServerSettings botId="bot-a" />
+      </QueryClientProvider>,
+    ),
+  );
   return container;
 }
 

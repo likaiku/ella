@@ -81,10 +81,68 @@ describe("usage ledger", () => {
           parentRunId: "run-fixture",
           cacheWriteTokens: 0,
           billing: "subscription",
+          pricingVersion: "v1",
+          costUsd: 0.001,
         }),
       ],
       skipDuplicates: true,
     });
+    const row = createMany.mock.calls[0]?.[0].data[0];
+    expect(row?.callId).toBe("call-fixture");
+    expect(row?.meteringRuleVersion).toBeUndefined();
+    expect(Number.isInteger(row?.inputTokens)).toBe(true);
+    expect(Number.isInteger(row?.outputTokens)).toBe(true);
+  });
+  it("stores a metering rule revision apart from provider pricing", async () => {
+    const createMany = vi.fn(async (_args: { data: Prisma.UsageRecordCreateManyInput[] }) => ({
+      count: 1,
+    }));
+    const prisma = client(createMany);
+    await recordUsage(
+      prisma,
+      {
+        type: "usage",
+        provider: "fixture",
+        model: "test",
+        callId: "call-rule",
+        inputTokens: 4,
+        outputTokens: 1,
+        costUsd: 0.25,
+        pricingVersion: "provider-catalog-2026",
+        meteringRuleVersion: "meter-2026-12",
+      },
+      { spaceId: "space-fixture", userId: "user-fixture" },
+    );
+    expect(createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          callId: "call-rule",
+          pricingVersion: "provider-catalog-2026",
+          meteringRuleVersion: "meter-2026-12",
+          inputTokens: 4,
+          outputTokens: 1,
+          costUsd: 0.25,
+        }),
+      ],
+      skipDuplicates: true,
+    });
+    createMany.mockClear();
+    await recordUsage(
+      prisma,
+      {
+        type: "usage",
+        provider: "fixture",
+        model: "test",
+        callId: "call-blank",
+        inputTokens: 1,
+        outputTokens: 1,
+        pricingVersion: "provider-catalog-2026",
+        meteringRuleVersion: "   ",
+      },
+      { spaceId: "space-fixture", userId: "user-fixture" },
+    );
+    expect(createMany.mock.calls[0]?.[0].data[0]?.meteringRuleVersion).toBeUndefined();
+    expect(createMany.mock.calls[0]?.[0].data[0]?.pricingVersion).toBe("provider-catalog-2026");
   });
   it("keeps unknown usage null and never invents a foreground run for background work", async () => {
     const createMany = vi.fn(async (_args: { data: Prisma.UsageRecordCreateManyInput[] }) => ({
@@ -112,7 +170,11 @@ describe("usage ledger", () => {
     expect(data?.runId).toBeUndefined();
   });
   it("fills in who paid when a later report reconciles a recorded call", async () => {
-    const updateMany = vi.fn(async (_args: { data: { billing?: string } }) => ({ count: 1 }));
+    const updateMany = vi.fn(
+      async (_args: { data: { billing?: string; meteringRuleVersion?: string } }) => ({
+        count: 1,
+      }),
+    );
     const tx = { usageRecord: { createMany: vi.fn(async () => ({ count: 0 })), updateMany } };
     const prisma = {
       $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(tx),
@@ -136,6 +198,46 @@ describe("usage ledger", () => {
       undefined,
       "deployment",
     ]);
+    expect(updateMany.mock.calls[0]?.[0].data.meteringRuleVersion).toBeUndefined();
+  });
+  it("attaches a metering rule revision to the same call when settlement updates it", async () => {
+    const updateMany = vi.fn(
+      async (_args: {
+        where: { callId: string };
+        data: { pricingVersion?: string | null; meteringRuleVersion?: string };
+      }) => ({ count: 1 }),
+    );
+    const tx = { usageRecord: { createMany: vi.fn(async () => ({ count: 0 })), updateMany } };
+    const prisma = {
+      $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(tx),
+    } as unknown as Pick<PrismaClient, "$transaction">;
+    await recordUsage(
+      prisma,
+      {
+        type: "usage",
+        provider: "fixture",
+        model: "test",
+        callId: "call-fixture",
+        inputTokens: 10,
+        outputTokens: 2,
+        pricingVersion: "provider-catalog-2026",
+        meteringRuleVersion: "meter-2026-12",
+      },
+      { fundingSource: "operator", spaceId: "space-fixture", userId: "user-fixture" },
+      true,
+    );
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        callId: "call-fixture",
+        fundingSource: "operator",
+        userId: "user-fixture",
+        spaceId: "space-fixture",
+      },
+      data: expect.objectContaining({
+        pricingVersion: "provider-catalog-2026",
+        meteringRuleVersion: "meter-2026-12",
+      }),
+    });
   });
   it("records usage whose first transaction lost a deadlock", async () => {
     const createMany = vi

@@ -8,6 +8,7 @@ import { Button, Field, FieldGroup, FieldLabel, Input, OptionSelect, Textarea } 
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useId, useState } from "react";
 import { useBotServer } from "../../../lib/platform/use-bot-server";
+import { useSave } from "../../../lib/query/query";
 import { PanelSection } from "./bot-settings-sections";
 
 type BotServer = ReturnType<typeof useBotServer>;
@@ -128,32 +129,42 @@ function ConnectServer({ server }: { server: BotServer }) {
     known: string | null;
   } | null>(null);
 
-  const submit = async (fingerprint?: string) => {
-    const input: BotServerConnectInput = {
-      host,
-      port: Number(port),
-      username,
-      authMethod,
-      ...(fingerprint === undefined ? {} : { fingerprint }),
-      ...(authMethod === "key" ? { privateKey, passphrase } : { password }),
-    };
-    const result = await server.connect(input);
-    setUnverified(
-      result?.status === "unverified"
-        ? { fingerprint: result.fingerprint, known: result.known }
-        : null,
-    );
-  };
+  const connect = useSave({
+    save: async (fingerprint?: string) => {
+      const input: BotServerConnectInput = {
+        host,
+        port: Number(port),
+        username,
+        authMethod,
+        ...(fingerprint === undefined ? {} : { fingerprint }),
+        ...(authMethod === "key" ? { privateKey, passphrase } : { password }),
+      };
+      const result = await server.connect(input).catch(() => {
+        throw new Error(t`Could not reach the server.`);
+      });
+      if (result.status === "failed") throw new Error(result.message);
+      return result;
+    },
+    onFailed: () => setUnverified(null),
+    onSaved(result) {
+      if (result.status === "connected") server.connected(result.state);
+      setUnverified(
+        result.status === "unverified"
+          ? { fingerprint: result.fingerprint, known: result.known }
+          : null,
+      );
+    },
+  });
 
   return (
     <form
       data-testid="bot-server-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!server.busy) void submit();
+        connect.run(undefined);
       }}
     >
-      <fieldset className="contents" disabled={server.busy}>
+      <fieldset className="contents" disabled={connect.pending}>
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor={`${ids}-host`}>
@@ -270,19 +281,19 @@ function ConnectServer({ server }: { server: BotServer }) {
             type="button"
             size="sm"
             className="mt-2"
-            disabled={server.busy}
-            onClick={() => void submit(unverified.fingerprint)}
+            disabled={connect.pending}
+            onClick={() => connect.run(unverified.fingerprint)}
           >
             <Trans>Trust and connect</Trans>
           </Button>
         </div>
       ) : null}
-      {server.error ? (
+      {connect.error || server.error ? (
         <p role="alert" className="mt-3 text-body-sm text-destructive">
-          {server.error}
+          {connect.error?.message || server.error}
         </p>
       ) : null}
-      <Button type="submit" size="sm" className="mt-3" disabled={server.busy}>
+      <Button type="submit" size="sm" className="mt-3" disabled={connect.pending}>
         <Trans>Connect</Trans>
       </Button>
     </form>
@@ -294,6 +305,10 @@ function ConnectServer({ server }: { server: BotServer }) {
  * can reach it, so nothing renders where that bridge is absent.
  */
 export function BotServerSettings({ botId }: { botId: string }) {
+  return <ServerPanel key={botId} botId={botId} />;
+}
+
+function ServerPanel({ botId }: { botId: string }) {
   const server = useBotServer(botId);
   if (!server.available) return null;
   const saved = server.state?.config ?? null;

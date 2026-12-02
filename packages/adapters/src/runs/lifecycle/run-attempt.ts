@@ -5,7 +5,7 @@ import {
   isTerminal,
   RUN_LIFETIME_TIMEOUT_MS,
   RunDeadlineExceededError,
-  runDeadlineRemainingMs,
+  runDeadlineInstantMs,
 } from "@ella/core";
 import {
   accountDeactivated,
@@ -54,6 +54,18 @@ import { claimRun, finishRunAttempt, renewRunLease, requeueComputerRun } from ".
 
 const RUN_HEARTBEAT_MS = 60_000;
 const MAX_DEADLINE_TIMER_MS = 2_147_483_647;
+
+function attemptRunDeadline(
+  run: { createdAt: Date | null; deadlineAt?: Date | null },
+  lifetimeMs: number,
+  now: Date,
+): { deadlineAt: Date; remaining: number | undefined } {
+  const instant = runDeadlineInstantMs(run.createdAt ?? undefined, lifetimeMs, run.deadlineAt);
+  return {
+    deadlineAt: new Date(instant ?? Number.NaN),
+    remaining: instant === undefined ? undefined : instant - now.getTime(),
+  };
+}
 
 async function approvalPolicyDefaults(deps: ExecutorDeps) {
   const includedApproval = await modelCreditBillingEnabled(deps);
@@ -141,12 +153,8 @@ export async function claimRunAttempt(
   const claimed = await claimRun(deps, run, workerId);
   if (!claimed) return;
   const claim = { run, runId: run.id, workerId, ...claimed, takeover };
-  const deadlineAt = new Date(
-    (run.createdAt?.getTime() ?? Number.NaN) +
-      (deps.runLifetimeTimeoutMs ?? RUN_LIFETIME_TIMEOUT_MS),
-  );
-  const remaining = runDeadlineRemainingMs(
-    run.createdAt,
+  const { deadlineAt, remaining } = attemptRunDeadline(
+    run,
     deps.runLifetimeTimeoutMs ?? RUN_LIFETIME_TIMEOUT_MS,
     deps.now?.() ?? new Date(),
   );
@@ -453,10 +461,7 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
     lease.completed = true;
     clearInterval(heartbeat);
   };
-  const deadlineAt = new Date(
-    (run.createdAt?.getTime() ?? Number.NaN) +
-      (baseDeps.runLifetimeTimeoutMs ?? RUN_LIFETIME_TIMEOUT_MS),
-  );
+  const lifetimeMs = baseDeps.runLifetimeTimeoutMs ?? RUN_LIFETIME_TIMEOUT_MS;
   let deadlineTimer: RunHold["deadlineTimer"] = null;
   let deadlineDisposed = false;
   const deadlineState: { error: RunDeadlineExceededError | null } = { error: null };
@@ -467,9 +472,9 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
   };
   const scheduleDeadline = () => {
     if (deadlineDisposed || lease.completed) return;
-    const left = runDeadlineRemainingMs(
-      run.createdAt,
-      baseDeps.runLifetimeTimeoutMs ?? RUN_LIFETIME_TIMEOUT_MS,
+    const { deadlineAt, remaining: left } = attemptRunDeadline(
+      run,
+      lifetimeMs,
       baseDeps.now?.() ?? new Date(),
     );
     if (left === undefined) return;

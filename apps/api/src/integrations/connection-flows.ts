@@ -28,6 +28,7 @@ import { IsolationError, ProviderTransactionBusyError, recordSecurityEvent } fro
 import { getLogger } from "@ella/logging";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
 import type { RouterDeps } from "../router.js";
+import { personalConnectionRead } from "./personal-connection.js";
 import { recordToolConnected } from "./tool-connect-analytics.js";
 
 function isAmbiguousRemoteRevokeFailure(error: unknown): boolean {
@@ -591,16 +592,7 @@ export async function completeConnection(
     );
     recordToolConnected(deps.analytics, context.actor.userId, row);
   }
-  return {
-    id: row.id,
-    connectorId: row.connectorId,
-    provider: row.provider,
-    displayName: row.displayName,
-    status: row.status as "pending" | "connected" | "revoked" | "error",
-    capabilities: [],
-    allowedTools: row.allowedTools,
-    createdAt: row.createdAt.toISOString(),
-  };
+  return personalConnectionRead(row);
 }
 
 /** A removal's provider call ends this long into its transaction, leaving time to commit. */

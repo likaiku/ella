@@ -23,7 +23,6 @@ import {
   organizationIntegrationsQuery,
 } from "../../lib/integrations/organization-integrations";
 import { queryClient, useQueryUserId, useSave } from "../../lib/query/query";
-import { rpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import type { Organization } from "../../lib/spaces/organizations";
 import { EnterpriseIntegrationDetail } from "./EnterpriseIntegrationDetail";
@@ -65,15 +64,21 @@ export function EnterpriseIntegrationsSettings({
         (attention?.failingIntegrations ?? 0) === 0
           ? null
           : t`${attention?.failingIntegrations} need attention`,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : "";
+      ].filter(Boolean)
+    : [];
   return (
     <div className="space-y-8">
       <SettingsPageHeader
         title={t`Integrations`}
-        subtitle={summary || undefined}
+        subtitle={
+          summary.length ? (
+            <span className="flex flex-wrap gap-x-2">
+              {summary.map((label) => (
+                <span key={label}>{label}</span>
+              ))}
+            </span>
+          ) : undefined
+        }
         onBack={onBack}
         trailing={
           <Button size="sm" onClick={() => setAdding(true)}>
@@ -100,8 +105,9 @@ export function EnterpriseIntegrationsSettings({
                   <p>{integration.name}</p>
                   <p className="text-body-sm text-muted-foreground">
                     <IntegrationKindText kind={integration.kind} />
-                    {" · "}
-                    <IntegrationStatusText status={integration.status} />
+                    <span className="ms-2">
+                      <IntegrationStatusText status={integration.status} />
+                    </span>
                   </p>
                 </div>
               }

@@ -6,6 +6,7 @@ export * from "./cloud-agents.js";
 export * from "./connector-errors.js";
 export * from "./decisions.js";
 export * from "./email-errors.js";
+export * from "./integration-provider-contract.js";
 export * from "./interfaces.js";
 export * from "./media-generation.js";
 export * from "./meeting-calendar.js";

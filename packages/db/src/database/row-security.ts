@@ -132,6 +132,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "NativeCalendarRequest",
   "MemoryRevision",
   "Artifact",
+  "OrganizationKnowledgeDocument",
   "Secret",
   "BotSecret",
   "VaultCredential",
@@ -220,6 +221,11 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "WorkflowNodeAttempt",
   "WorkflowApproval",
   "WorkflowExecutionEvent",
+  "BusinessProfile",
+  "BusinessProfileVersion",
+  "SatisfactionRating",
+  "BotRevisionBusinessProfile",
+  "BusinessAgentWorkflow",
 ]);
 
 /**

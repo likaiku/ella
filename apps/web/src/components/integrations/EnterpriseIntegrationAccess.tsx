@@ -142,7 +142,9 @@ export function EnterpriseIntegrationAccess({
                     ) : (
                       <Trans>Denied</Trans>
                     )}
-                    {grant.allowedTools.length > 0 ? ` · ${grant.allowedTools.join(", ")}` : null}
+                    {grant.allowedTools.length > 0 ? (
+                      <span className="block">{grant.allowedTools.join(", ")}</span>
+                    ) : null}
                   </p>
                 </div>
               }

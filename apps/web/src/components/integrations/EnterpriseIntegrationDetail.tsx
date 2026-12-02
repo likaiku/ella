@@ -122,8 +122,9 @@ export function EnterpriseIntegrationDetail({
         subtitle={
           <>
             <IntegrationKindText kind={integration.kind} />
-            {" · "}
-            <IntegrationStatusText status={integration.status} />
+            <span className="ms-2">
+              <IntegrationStatusText status={integration.status} />
+            </span>
           </>
         }
         onBack={onBack}

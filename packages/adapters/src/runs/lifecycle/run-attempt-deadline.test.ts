@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { holdRun } from "./run-attempt.js";
 
-function fixture(lifetimeMs = 2_000, ageMs = 1_000) {
+function fixture(lifetimeMs = 2_000, ageMs = 1_000, deadlineAt?: Date | null) {
   const now = new Date("2026-01-01T00:00:00.000Z");
   const deps = {
     now: () => new Date(),
@@ -11,12 +11,14 @@ function fixture(lifetimeMs = 2_000, ageMs = 1_000) {
     secrets: [],
     events: {},
   } as unknown as ExecutorDeps;
+  const createdAt = new Date(now.getTime() - ageMs);
   const claim = {
     run: {
       id: "run-1",
       botId: "bot-1",
       threadId: "thread-1",
-      createdAt: new Date(now.getTime() - ageMs),
+      createdAt,
+      ...(deadlineAt !== undefined ? { deadlineAt } : {}),
       trigger: "user",
     },
     runId: "run-1",
@@ -71,6 +73,37 @@ describe("attempt run deadline", () => {
     vi.advanceTimersByTime(day);
     expect(main.signal.aborted).toBe(true);
     expect(main.signal.reason).toBeInstanceOf(RunDeadlineExceededError);
+    hold.stopHeartbeatAfterCompletion();
+    hold.disposeDeadline();
+  });
+
+  it("aborts at an explicit earlier deadline", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    const createdAt = new Date("2026-01-01T00:00:00.000Z");
+    const hold = fixture(2_000, 0, new Date(createdAt.getTime() + 500));
+    const main = new AbortController();
+    hold.abort.controller = main;
+    vi.advanceTimersByTime(499);
+    expect(main.signal.aborted).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(main.signal.aborted).toBe(true);
+    expect(main.signal.reason).toBeInstanceOf(RunDeadlineExceededError);
+    hold.stopHeartbeatAfterCompletion();
+    hold.disposeDeadline();
+  });
+
+  it("does not let an explicit later deadline extend the product lifetime", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    const createdAt = new Date("2026-01-01T00:00:00.000Z");
+    const hold = fixture(2_000, 0, new Date(createdAt.getTime() + 10_000));
+    const main = new AbortController();
+    hold.abort.controller = main;
+    vi.advanceTimersByTime(1_999);
+    expect(main.signal.aborted).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(main.signal.aborted).toBe(true);
     hold.stopHeartbeatAfterCompletion();
     hold.disposeDeadline();
   });

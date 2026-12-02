@@ -44,6 +44,7 @@ vi.mock("@ella/ui-web", () => {
   );
   const Link = ({ children, ...props }: ComponentProps<"a">) => <a {...props}>{children}</a>;
   return {
+    OptionSelect: Pass,
     Sidebar: Pass,
     SidebarContent: Pass,
     SidebarFooter: Pass,
@@ -129,9 +130,10 @@ afterEach(async () => {
 it("redirects a signed-in user without platform access to the product", async () => {
   api.access.mockRejectedValue(new Error("Forbidden"));
   await render();
-  await act(async () => vi.waitFor(() => expect(container.textContent).toBe("")));
-  await act(async () => undefined);
-  expect(container.textContent).toContain("Product home");
+  await vi.waitFor(async () => {
+    await act(async () => undefined);
+    expect(container.textContent).toContain("Product home");
+  });
 });
 
 it("shows the complete control-plane navigation to a platform administrator", async () => {
@@ -144,13 +146,14 @@ it("shows the complete control-plane navigation to a platform administrator", as
   await waitFor(() => expect(container.textContent).toContain("Admin home"));
   for (const label of [
     "Overview",
-    "Users & organizations",
-    "Devices & clients",
-    "Agents & runs",
-    "Models & AI",
-    "Billing & access",
-    "Content & ecosystem",
-    "Security & audit",
+    "Users",
+    "Organizations",
+    "Devices",
+    "Runs",
+    "Model usage",
+    "Access policy",
+    "Operations",
+    "Audit log",
     "Plugins",
     "Administrators",
   ]) {
@@ -160,7 +163,7 @@ it("shows the complete control-plane navigation to a platform administrator", as
 
 it("translates navigation labels and their collapsed tooltips at runtime", async () => {
   i18n.load("en-XA", {
-    [messageId("Resources")]: "Resources translated",
+    [messageId("Platform")]: "Platform translated",
     [messageId("Overview")]: "Overview translated",
     [messageId("Platform administration")]: "Administration translated",
   });
@@ -172,7 +175,7 @@ it("translates navigation labels and their collapsed tooltips at runtime", async
   });
   await render();
   await waitFor(() => expect(container.textContent).toContain("Admin home"));
-  expect(container.textContent).toContain("Resources translated");
+  expect(container.textContent).toContain("Platform translated");
   expect(container.textContent).toContain("Overview translated");
   expect(container.textContent).toContain("Administration translated");
   expect(container.querySelector('button[data-tooltip="Overview translated"]')).not.toBeNull();
@@ -187,7 +190,7 @@ it("hides sections an administrator cannot read", async () => {
   });
   await render();
   await waitFor(() => expect(container.textContent).toContain("Admin home"));
-  expect(container.textContent).toContain("Users & organizations");
-  expect(container.textContent).not.toContain("Security & audit");
+  expect(container.textContent).toContain("Users");
+  expect(container.textContent).not.toContain("Audit log");
   expect(container.textContent).not.toContain("Administrators");
 });

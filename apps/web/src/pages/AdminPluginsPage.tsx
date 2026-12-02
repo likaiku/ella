@@ -1,11 +1,13 @@
-import { SectionHeading, Tabs, TabsContent, TabsList, TabsTrigger } from "@ella/ui-web";
-import { Trans } from "@lingui/react/macro";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useSearchParams } from "react-router-dom";
 import { AdminOverviewPage } from "./admin/AdminOverviewPage";
 import { useAdminAccess } from "./admin/admin-access";
+import { AdminPage } from "./admin/admin-page-parts";
 import { PluginSubmissionsPanel } from "./PluginSubmissionsPanel";
 
 export function AdminPluginsPage() {
+  const { t } = useLingui();
   const { can } = useAdminAccess();
   const canManageDeployment = can("admin.settings.manage") && can("admin.plugins.manage");
   const [params, setParams] = useSearchParams();
@@ -13,10 +15,7 @@ export function AdminPluginsPage() {
     canManageDeployment && params.get("view") === "deployment" ? "deployment" : "submissions";
 
   return (
-    <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
-      <SectionHeading as="h2" variant="heading" className="text-2xl tracking-tight">
-        <Trans>Plugins</Trans>
-      </SectionHeading>
+    <AdminPage title={t`Plugins`}>
       <Tabs
         value={view}
         onValueChange={(next) => {
@@ -47,6 +46,6 @@ export function AdminPluginsPage() {
           </TabsContent>
         )}
       </Tabs>
-    </div>
+    </AdminPage>
   );
 }

@@ -12,6 +12,10 @@ import {
   connectionContext,
   revokeConnection,
 } from "../integrations/connection-flows.js";
+import {
+  personalConnectionList,
+  personalConnectionRead,
+} from "../integrations/personal-connection.js";
 import { recordToolConnected } from "../integrations/tool-connect-analytics.js";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "./context.js";
@@ -171,16 +175,7 @@ export function connectionsRoutes(ctx: RouterContext) {
         const rows = await deps.prisma.connection.findMany({
           where: { spaceId: context.actor.spaceId, userId: context.actor.userId },
         });
-        return rows.map((row) => ({
-          id: row.id,
-          connectorId: row.connectorId,
-          provider: row.provider,
-          displayName: row.displayName,
-          status: row.status as "pending" | "connected" | "revoked" | "error",
-          capabilities: [],
-          allowedTools: row.allowedTools,
-          createdAt: row.createdAt.toISOString(),
-        }));
+        return personalConnectionList(rows);
       }),
       begin: authed.connections.begin.handler(({ context, input }) =>
         beginConnection(deps, context, input),
@@ -201,16 +196,7 @@ export function connectionsRoutes(ctx: RouterContext) {
           where: { id: existing.id },
           data: { displayName: input.displayName },
         });
-        return {
-          id: row.id,
-          connectorId: row.connectorId,
-          provider: row.provider,
-          displayName: row.displayName,
-          status: row.status as "pending" | "connected" | "revoked" | "error",
-          capabilities: [],
-          allowedTools: row.allowedTools,
-          createdAt: row.createdAt.toISOString(),
-        };
+        return personalConnectionRead(row);
       }),
       revoke: authed.connections.revoke.handler(({ context, input }) =>
         revokeConnection(deps, context, input),

@@ -52,7 +52,10 @@ vi.mock("../../lib/query/query", async (importOriginal) => {
         },
         runs: { list: read("runs", api.runs) },
         models: { list: read("models", api.models) },
-        audit: { list: read("audit", api.audit) },
+        audit: {
+          list: read("audit", api.audit),
+          forwarding: read("audit-forwarding", () => ({ enabled: false })),
+        },
         admins: { list: read("admins", api.admins) },
       },
     }),
@@ -420,6 +423,16 @@ it("wraps the organization search row on narrow screens", async () => {
   expect(container.querySelector("form")?.className).toContain("flex-wrap");
 });
 
+it("formats run duration in the active locale in the list and details", async () => {
+  i18n.load("fr", {});
+  i18n.activate("fr");
+  api.runs.mockResolvedValue({ items: [{ ...run, durationMs: 1500 }], nextCursor: null });
+  await render(<AdminRunsPage />, "/admin/runs");
+  await waitFor(() => expect(container.textContent).toContain("1,5"));
+  await act(async () => button("View details").click());
+  expect(container.textContent?.match(/1,5/g)).toHaveLength(2);
+});
+
 it("hides run cancellation without the cancel permission", async () => {
   const permissions: AdminPermission[] = ["admin.runs.read"];
   await render(<AdminRunsPage />, "/admin/runs", { role: "admin", source: "grant", permissions });
@@ -493,6 +506,7 @@ it("keeps cursor history in the URL and returns through previous pages", async (
 it("requires a reason and cancels an active run", async () => {
   await render(<AdminRunsPage />, "/admin/runs");
   await waitFor(() => expect(container.textContent).toContain("Example Bot"));
+  await act(async () => button("View details").click());
   await act(async () => button("Cancel run").click());
   const dialog = container.querySelector('[role="alertdialog"]');
   if (!dialog) throw new Error("Missing confirmation");

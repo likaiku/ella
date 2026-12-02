@@ -17,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@ella/ui-web";
+import { useLingui as useLinguiRuntime } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
@@ -31,10 +32,10 @@ import {
   useAdminPagination,
 } from "./admin-page-parts";
 
-const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
-
 export function AdminOrganizationsPage() {
   const { t } = useLingui();
+  const { i18n } = useLinguiRuntime();
+  const date = new Intl.DateTimeFormat(i18n.locale, { dateStyle: "medium" });
   const queries = useSpaceQueries();
   const { params, cursor, applyParams, nextPage, previousPage, canPrevious } = useAdminPagination();
   const [search, setSearch] = useState(params.get("query") ?? "");
@@ -58,10 +59,7 @@ export function AdminOrganizationsPage() {
   }
 
   return (
-    <AdminPage
-      title={t`Organizations`}
-      description={t`Workspaces, memberships, and billing status.`}
-    >
+    <AdminPage title={t`Organizations`}>
       <form className="mt-6 flex max-w-xl flex-wrap items-end gap-2" onSubmit={applyFilters}>
         <div className="min-w-0 flex-1 basis-64">
           <ListSearchInput
@@ -88,7 +86,7 @@ export function AdminOrganizationsPage() {
                 />
               ) : (
                 <Table>
-                  <TableHeader>
+                  <TableHeader className="bg-muted/40">
                     <TableRow>
                       <TableHead>{t`Organization`}</TableHead>
                       <TableHead>{t`Members`}</TableHead>

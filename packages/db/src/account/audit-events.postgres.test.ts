@@ -62,7 +62,12 @@ describePostgres("audit events (PostgreSQL)", () => {
     });
     await prisma.space.delete({ where: { id: spaceId } });
 
-    const page = await listAuditEvents(prisma, organizationId, { spaceId, limit: 10 });
+    const page = await listAuditEvents(
+      prisma,
+      organizationId,
+      { spaceId, limit: 10 },
+      { actorId: null },
+    );
     expect(page.events).toEqual([
       expect.objectContaining({
         action: "tool.call",

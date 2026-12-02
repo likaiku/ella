@@ -22,6 +22,7 @@ model AiDataConsent {
 }
 
 model User {
+  satisfactionRatings SatisfactionRating[]
   meetingSessions MeetingSession[]
   nativeCalendarRequests NativeCalendarRequest[]
   aiDataConsents AiDataConsent[]
@@ -129,6 +130,7 @@ model User {
   @@map("user")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+  businessProfileVersions BusinessProfileVersion[]
 }
 
 /// A row with no answers means the user skipped the survey.
@@ -782,6 +784,8 @@ model AuthorizationPolicyState {
 }
 
 model Space {
+  knowledgeDocuments OrganizationKnowledgeDocument[]
+  satisfactionRatings SatisfactionRating[]
   meetingSessions MeetingSession[]
   meetingAllowanceUses MeetingAllowanceUse[]
   runControlRequests RunControlRequest[]
@@ -858,6 +862,10 @@ model Space {
   @@map("spaces")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+  businessProfiles BusinessProfile[]
+  businessProfileVersions BusinessProfileVersion[]
+  botRevisionBusinessProfiles BotRevisionBusinessProfile[]
+  businessAgentWorkflows BusinessAgentWorkflow[]
 }
 
 /// A space's data encryption key, wrapped by a master key. There is no foreign key:
@@ -1074,6 +1082,27 @@ model UserModelCredential {
   @@map("user_model_credentials")
 }
 
+/// First explicit customer rating of a ticket or external conversation.
+model SatisfactionRating {
+  id          String   @id @default(cuid())
+  spaceId     String
+  space       Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  subjectKind String
+  subjectId   String
+  rating      Int
+  solved      Boolean
+  feedback    String   @default("")
+  source      String
+  raterKind   String
+  raterUserId String?
+  raterUser   User?    @relation(fields: [raterUserId], references: [id], onDelete: Cascade)
+  submittedAt DateTime @default(now())
+
+  @@unique([spaceId, subjectKind, subjectId])
+  @@index([spaceId, submittedAt])
+  @@map("satisfaction_ratings")
+}
+
 /// A problem or suggestion a user asked their bot to send to the people who run this server.
 /// The ids point at where it happened; the description is written to leave out personal details.
 model FeedbackReport {
@@ -1253,6 +1282,8 @@ model Bot {
   @@map("bots")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+  businessProfile BusinessProfile?
+  businessAgentWorkflows BusinessAgentWorkflow[]
 }
 
 model BotDraft {
@@ -1299,9 +1330,11 @@ model BotRevision {
   status              String    @default("PUBLISHED")
   publishedBot        Bot?      @relation("BotPublishedRevision")
   basedDrafts         BotDraft[] @relation("BotDraftBaseRevision")
+  businessProfileBinding BotRevisionBusinessProfile?
 
   @@unique([botId, revisionNumber])
   @@unique([id, botId, spaceId])
+  @@unique([id, spaceId])
   @@index([spaceId, createdAt])
   @@map("bot_revisions")
 }
@@ -1321,6 +1354,82 @@ model BotRevisionOperation {
   @@unique([spaceId, botId, actorUserId, action, idempotencyKey], map: "bot_revision_operations_idempotency_key")
   @@index([spaceId, createdAt])
   @@map("bot_revision_operations")
+}
+
+model BusinessProfile {
+  id               String   @id @default(cuid())
+  spaceId          String
+  space            Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId            String
+  bot              Bot      @relation(fields: [botId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  currentVersionId String?
+  currentVersion   BusinessProfileVersion? @relation("BusinessProfileCurrentVersion", fields: [currentVersionId, spaceId], references: [id, spaceId], onDelete: SetNull)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  versions         BusinessProfileVersion[] @relation("BusinessProfileVersions")
+
+  @@unique([botId])
+  @@unique([botId, spaceId])
+  @@unique([id, spaceId])
+  @@index([spaceId])
+  @@map("business_profiles")
+}
+
+model BusinessProfileVersion {
+  id              String   @id @default(cuid())
+  spaceId         String
+  space           Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  profileId       String
+  businessProfile BusinessProfile @relation("BusinessProfileVersions", fields: [profileId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  versionNumber   Int
+  schemaVersion   Int
+  profile         Json
+  digest          String
+  status          String   @default("DRAFT")
+  createdByUserId String
+  createdByUser   User     @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdAt       DateTime @default(now())
+  currentProfiles BusinessProfile[] @relation("BusinessProfileCurrentVersion")
+  revisionBindings BotRevisionBusinessProfile[]
+
+  @@unique([profileId, versionNumber])
+  @@unique([id, profileId, spaceId])
+  @@unique([id, spaceId])
+  @@index([spaceId, status])
+  @@map("business_profile_versions")
+}
+
+model BotRevisionBusinessProfile {
+  revisionId               String   @id
+  spaceId                  String
+  space                    Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  revision                 BotRevision @relation(fields: [revisionId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  businessProfileVersionId String
+  businessProfileVersion   BusinessProfileVersion @relation(fields: [businessProfileVersionId, spaceId], references: [id, spaceId], onDelete: Restrict)
+  digest                   String
+  createdAt                DateTime @default(now())
+
+  @@unique([revisionId, spaceId])
+  @@map("bot_revision_business_profiles")
+}
+
+model BusinessAgentWorkflow {
+  id                   String   @id @default(cuid())
+  spaceId              String
+  space                Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId                String
+  bot                  Bot      @relation(fields: [botId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  workflowDefinitionId String
+  workflowDefinition   WorkflowDefinition @relation(fields: [workflowDefinitionId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  workflowVersionId    String
+  workflowVersion      WorkflowVersion @relation(fields: [workflowVersionId, spaceId], references: [id, spaceId], onDelete: Restrict)
+  enabled              Boolean  @default(true)
+  createdAt            DateTime @default(now())
+
+  @@unique([botId, workflowDefinitionId])
+  @@unique([id, spaceId])
+  @@index([spaceId, enabled])
+  @@map("business_agent_workflows")
 }
 
 model BotSection {
@@ -1587,6 +1696,8 @@ model Run {
   retryOfRunId         String?           @unique
   // Durable retry schedule; null means runnable immediately when queued.
   wakeAt               DateTime?
+  // Explicit earlier deadline for one owned Run. Null keeps the product lifetime from createdAt.
+  deadlineAt           DateTime?
   // Server-side first visible output, preserved across attempts and resumes.
   firstResponseAt      DateTime?
   startedAt            DateTime?
@@ -1616,6 +1727,7 @@ model Run {
   @@index([threadId, status, createdAt])
   @@index([threadId, createdAt, id])
   @@index([userId, status, createdAt])
+  // Partial index runs_deadline_at_idx (runs with an explicit deadline) is created in SQL.
   // Partial index runs_recent_activity_idx (recent foreground activity) is created in SQL.
   // Partial index runs_bot_outcome_pending_idx (unreturned bot-message outcomes) is created in SQL.
   // Partial index runs_helper_outcome_pending_idx (unreturned background-helper outcomes) is created in SQL.
@@ -1853,6 +1965,8 @@ model ExternalEffect {
   approvalManifestVersion Int?
   /// The digest of the exact manifest the approval was granted for.
   approvalManifestDigest String?
+  /// Terminal tool audit outcome for this effect. Null when no execution outcome was observed.
+  toolSucceeded    Boolean?
   approvalRequestedToolName String?
   approvalRequestedManifestVersion Int?
   approvalRequestHash String?
@@ -2417,7 +2531,22 @@ model ComputerExecutionLease {
   @@map("computer_execution_leases")
 }
 
+/// An organization administrator explicitly registered this artifact family as a document.
+model OrganizationKnowledgeDocument {
+  artifactId     String
+  spaceId        String
+  organizationId String
+  createdAt      DateTime @default(now())
+  artifact       Artifact @relation(fields: [artifactId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  space          Space    @relation(fields: [spaceId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@id([artifactId, spaceId])
+  @@index([organizationId, spaceId])
+  @@map("organization_knowledge_documents")
+}
+
 model Artifact {
+  knowledgeDocument OrganizationKnowledgeDocument?
   id         String     @id @default(cuid())
   spaceId    String
   space      Space      @relation(fields: [spaceId], references: [id], onDelete: Cascade)
@@ -2451,6 +2580,7 @@ model Artifact {
   @@index([spaceId, botId])
   @@index([groupId])
   @@index([rootArtifactId])
+  @@unique([id, spaceId])
   // artifacts_family_version_key is raw SQL: Prisma cannot express COALESCE indexes.
   @@map("artifacts")
 }
@@ -2587,7 +2717,11 @@ model UsageRecord {
   currency           String   @default("usd")
   auditRevision      Int      @default(0)
   costSource         String?
+  /// Provider catalog or tariff identity. Not an Ella metering-rule revision.
   pricingVersion     String?
+  /// Ella metering-rule revision applied to this call. Null on existing rows and
+  /// when the call was not priced by a versioned rule.
+  meteringRuleVersion String?
   pricingSnapshot    Json?
   usageSource        String?
   callId             String?  @unique
@@ -3071,6 +3205,8 @@ model ExternalConversation {
   /// Conversation hand-over: bot_active, waiting_human, human_active, bot_resuming or closed.
   takeoverStatus           String            @default("bot_active")
   takeoverUserId           String?
+  /// Null on historical conversations whose takeover history could not be recovered.
+  hasHumanTakeover         Boolean?          @default(false)
   takeoverStartedAt        DateTime?
   takeoverExpiresAt        DateTime?
   spaceId                  String
@@ -3701,6 +3837,7 @@ model WorkflowDefinition {
 
   versions    WorkflowVersion[]
   executions  WorkflowExecution[]
+  businessAgentWorkflows BusinessAgentWorkflow[]
 
   @@unique([id, spaceId])
   @@index([spaceId, userId])
@@ -3723,6 +3860,7 @@ model WorkflowVersion {
   publishedAt           DateTime?
 
   executions WorkflowExecution[]
+  businessAgentWorkflows BusinessAgentWorkflow[]
 
   @@unique([id, spaceId])
   @@unique([workflowDefinitionId, versionNumber])
@@ -3801,6 +3939,7 @@ model WorkflowNodeAttempt {
   output           Json?
   error            Json?
   workerId         String?
+  configDigest     String?
   createdAt        DateTime @default(now())
 
   nodeExecution WorkflowNodeExecution @relation(fields: [nodeExecutionId, spaceId], references: [id, spaceId], onDelete: Cascade)

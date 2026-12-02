@@ -28,6 +28,8 @@ export const AuthorizationPermissionKeySchema = z.enum([
   "bot:rollback",
   "routine:manage",
   "routine:run",
+  "workflow:manage",
+  "workflow:run",
   "connection:manage",
   "connection:use",
   "conversation:read",

@@ -16,6 +16,8 @@ import {
   runAsSystemInTransaction,
   runInheritsAuthorization,
 } from "@ella/db";
+import { findApprovedBusinessWorkflow } from "../../business/business-workflow-binding.js";
+import { parseBusinessWorkflowToolName } from "../../business/business-workflow.tool-definition.js";
 import { authorizeOrganizationIntegrationTool } from "../../integrations/organization-integration-runtime.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolRequest } from "./run-tool-request.js";
@@ -43,7 +45,7 @@ export interface ToolAuthorizationDecision {
 
 type Requirement = {
   action: AuthorizationPermissionKey;
-  resourceType: "tool" | "bot" | "routine" | "connection" | "computer" | "space";
+  resourceType: "tool" | "bot" | "routine" | "connection" | "computer" | "space" | "workflow";
 };
 
 const BOT_ACTIONS: Readonly<Record<string, AuthorizationPermissionKey>> = {
@@ -103,6 +105,8 @@ function requirementsFor(request: ToolRequest, manifest: ToolManifest): Requirem
     requirements.push({ action: "connection:manage", resourceType: "connection" });
   if (request.name === "create_space")
     requirements.push({ action: "space:manage", resourceType: "space" });
+  if (parseBusinessWorkflowToolName(request.name))
+    requirements.push({ action: "workflow:run", resourceType: "workflow" });
   const destinations = destinationsFor(manifest);
   if (
     COMPUTER_TOOLS.has(request.name) ||
@@ -265,6 +269,25 @@ async function resourceFor(
             ownerUserId: row.userId,
           }
         : null;
+    }
+    case "workflow": {
+      const parsed = parseBusinessWorkflowToolName(request.name);
+      if (!parsed) return null;
+      const approved = await findApprovedBusinessWorkflow(db, {
+        spaceId: run.spaceId,
+        botId: bot.id,
+        definitionId: parsed.definitionId,
+        versionNumber: parsed.versionNumber,
+      });
+      if (!approved) return null;
+      return {
+        ...base,
+        ...(await ownedResource(approved.ownerUserId)),
+        type: "workflow",
+        id: approved.workflowVersionId,
+        spaceId: approved.spaceId,
+        ownerUserId: approved.ownerUserId,
+      };
     }
     case "connection": {
       if (request.name === "connect_app")

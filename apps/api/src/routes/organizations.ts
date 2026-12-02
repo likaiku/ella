@@ -8,15 +8,19 @@ import {
   forgetRevokedMember,
   GUEST_ROLE,
   InvalidSpaceNameError,
+  IsolationError,
   leaveOrganization,
   leaveOrganizationSpaces,
   listMemberOrganizations,
   listOrganizationMembers,
+  organizationOverview,
   previewOrganizationInvitation,
   recordAuditEvent,
   renameOrganization,
   revokeOrganizationMember,
   runAsSystem,
+  runAsTenant,
+  setOrganizationKnowledgeDocument,
   setOrganizationMemberRole,
 } from "@ella/db";
 import { bestEffort } from "@ella/logging";
@@ -28,6 +32,7 @@ import { afterSpaceDeparture } from "../spaces/space-departure.js";
 import type { RouterContext } from "./context.js";
 import { organizationAuthorizationRoutes } from "./organization-authorization.js";
 import { organizationIntegrationRoutes } from "./organization-integrations.js";
+import { organizationMemberOffboardingRoutes } from "./organization-offboarding.js";
 
 function invitationUrl(deps: RouterDeps, invitationId: string): string {
   return new URL(`/join/${invitationId}`, deps.env.webOrigin).toString();
@@ -43,6 +48,34 @@ export function organizationsRoutes(ctx: RouterContext) {
         runAsSystem("list the organizations a user belongs to", () =>
           listMemberOrganizations(deps.prisma, context.actor),
         ),
+      ),
+      overview: authed.organizations.overview.handler(async ({ context, input }) => {
+        const { userId } = context.actor;
+        const { organizationId } = input;
+        if (context.workspace?.organizationId === organizationId) {
+          return organizationOverview(deps.prisma, { userId, organizationId });
+        }
+        // A member of several organizations can open a different one's overview.
+        // Resolve one of their actual spaces there so RLS checks their organization role.
+        const membership = await runAsSystem(
+          "resolve the viewer's space in the requested organization",
+          () =>
+            deps.prisma.spaceMember.findFirst({
+              where: { userId, organizationId, space: { deletingAt: null } },
+              select: { spaceId: true },
+            }),
+        );
+        if (!membership) throw new IsolationError();
+        return runAsTenant({ userId, spaceId: membership.spaceId }, () =>
+          organizationOverview(deps.prisma, { organizationId, userId }),
+        );
+      }),
+      setKnowledgeDocument: authed.organizations.setKnowledgeDocument.handler(
+        async ({ context, input }) => {
+          const result = await setOrganizationKnowledgeDocument(deps.prisma, context.actor, input);
+          void deps.events?.publishOrganizationChange?.(input.organizationId);
+          return result;
+        },
       ),
       create: authed.organizations.create.handler(({ context, input }) =>
         runAsSystem("create an organization for its owner", async () => {
@@ -119,6 +152,7 @@ export function organizationsRoutes(ctx: RouterContext) {
         }),
       ),
       members: {
+        ...organizationMemberOffboardingRoutes(ctx),
         list: authed.organizations.members.list.handler(({ context, input }) =>
           runAsSystem("list an organization's members for one of them", async () => {
             const listed = await listOrganizationMembers(deps.prisma, {

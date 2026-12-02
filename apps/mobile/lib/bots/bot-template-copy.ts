@@ -57,6 +57,16 @@ Suggested review: request changes.
 **#479 Fix date parsing in reports**
 Looks good. Suggested review: approve.`,
       };
+    case "customer-support":
+      return {
+        name: t`Customer support`,
+        summary: t`Answers questions, drafts replies, and manages support tickets`,
+        sample: t`**Order ORD-1042** (mock)
+- Status: Shipped
+- Items: 1× Wireless mouse
+
+I can update ticket RAK-18 to waiting on customer with a draft reply. I cannot refund or change the order.`,
+      };
     case "topic-watch":
       return {
         name: t`Topic watch`,

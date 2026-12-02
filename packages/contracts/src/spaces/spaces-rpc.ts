@@ -13,14 +13,6 @@ import {
 } from "../authorization/authorization.js";
 import { Id } from "../ids.js";
 import {
-  BeginOrganizationIntegrationCredentialInputSchema,
-  CompleteOrganizationIntegrationCredentialInputSchema,
-  OrganizationIntegrationCredentialReferenceSchema,
-  OrganizationIntegrationCredentialSchema,
-  OrganizationIntegrationCredentialsReferenceSchema,
-  RotateOrganizationIntegrationCredentialInputSchema,
-} from "../integrations/organization-integration-credentials.js";
-import {
   OrganizationIntegrationAuditInputSchema,
   OrganizationIntegrationAuditPageSchema,
   OrganizationIntegrationDetailSchema,
@@ -31,6 +23,14 @@ import {
   OrganizationIntegrationUsageSchema,
   OrganizationIntegrationWindowInputSchema,
 } from "../integrations/organization-integration-console.js";
+import {
+  BeginOrganizationIntegrationCredentialInputSchema,
+  CompleteOrganizationIntegrationCredentialInputSchema,
+  OrganizationIntegrationCredentialReferenceSchema,
+  OrganizationIntegrationCredentialSchema,
+  OrganizationIntegrationCredentialsReferenceSchema,
+  RotateOrganizationIntegrationCredentialInputSchema,
+} from "../integrations/organization-integration-credentials.js";
 import {
   CreateOrganizationIntegrationGrantInputSchema,
   OrganizationIntegrationGrantDecisionSchema,
@@ -61,7 +61,9 @@ import { CreateGroupInput, GroupDetailSchema, GroupSchema, UpdateGroupInput } fr
 import {
   OrganizationInvitationPreviewSchema,
   OrganizationListSchema,
+  OrganizationMemberOffboardingInventorySchema,
   OrganizationMembersSchema,
+  OrganizationOverviewSchema,
   OrganizationRoleSchema,
 } from "./organization.js";
 import {
@@ -120,6 +122,10 @@ export const spacesRpc = {
   },
   organizations: {
     list: oc.output(OrganizationListSchema),
+    overview: oc.input(z.object({ organizationId: Id })).output(OrganizationOverviewSchema),
+    setKnowledgeDocument: oc
+      .input(z.object({ organizationId: Id, artifactId: Id, registered: z.boolean() }))
+      .output(z.object({ registered: z.boolean() })),
     authorization: {
       roles: {
         list: oc.input(z.object({ organizationId: Id })).output(z.array(AuthorizationRoleSchema)),
@@ -181,6 +187,14 @@ export const spacesRpc = {
       .output(z.object({ ok: z.literal(true), activeSpaceId: Id })),
     members: {
       list: oc.input(z.object({ organizationId: Id })).output(OrganizationMembersSchema),
+      /**
+       * Owner and admins. Agents, workflows, integrations, and connections this member owns or
+       * created in this organization. A pending or connected connection still needs a new
+       * authorization. Nothing is deleted or transferred, and no credential is returned.
+       */
+      offboarding: oc
+        .input(z.object({ organizationId: Id, userId: Id }))
+        .output(OrganizationMemberOffboardingInventorySchema),
       /** Owner and admins. The owner's role never changes. */
       setRole: oc
         .input(

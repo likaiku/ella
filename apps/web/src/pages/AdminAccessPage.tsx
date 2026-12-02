@@ -12,6 +12,7 @@ import {
   Field,
   FieldLabel,
   Input,
+  SectionHeading,
   Spinner,
   toast,
 } from "@ella/ui-web";
@@ -23,15 +24,17 @@ import { useState } from "react";
 import { formatBillingAmount } from "../lib/billing/billing";
 import { useSave, useSpaceQueries } from "../lib/query/query";
 import { errorText } from "../lib/query/user-error";
+import { AdminPage } from "./admin/admin-page-parts";
 
 export function AdminAccessPage() {
+  const { t } = useLingui();
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-8 sm:px-8">
-      <h2 className="text-heading3 font-medium">
-        <Trans>Free access</Trans>
-      </h2>
-      <AccessGrantsPanel />
-    </div>
+    <AdminPage title={t`Access policy`}>
+      <div className="mt-6 max-w-4xl space-y-4">
+        <SectionHeading as="h3" variant="heading">{t`Free access`}</SectionHeading>
+        <AccessGrantsPanel />
+      </div>
+    </AdminPage>
   );
 }
 

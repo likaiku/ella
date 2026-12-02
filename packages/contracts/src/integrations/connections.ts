@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
+import { IntegrationHealthSchema } from "./integration-contract.js";
 
 export const ConnectionSchema = z.object({
   id: Id,
@@ -7,6 +8,11 @@ export const ConnectionSchema = z.object({
   provider: z.string(),
   displayName: z.string(),
   status: z.enum(["pending", "connected", "revoked", "error"]),
+  /**
+   * Health of the stored lifecycle. Omitted on a connection payload saved
+   * before this read; it is not a probe.
+   */
+  health: IntegrationHealthSchema.optional(),
   capabilities: z.array(z.string()),
   /** The app's tools this account may use; empty means all of them. */
   allowedTools: z.array(z.string()),

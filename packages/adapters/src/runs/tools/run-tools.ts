@@ -6,6 +6,7 @@ import {
   isTerminatingReplyResult,
 } from "../../approvals/approval-effect.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
+import { isBusinessWorkflowToolName } from "../../business/business-workflow.tool-definition.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
 import {
   meetingTranscriptArgs,
@@ -51,6 +52,7 @@ import {
   userComputerObserve,
   userComputerShell,
 } from "./run-tools-user-computer.js";
+import { businessWorkflowTool } from "./run-tools-workflow.js";
 
 const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(computerTools),
@@ -90,7 +92,12 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
 
 function toolHandler(name: string): ToolHandler {
   return (
-    TOOL_HANDLERS.get(name) ?? (name.startsWith("cloud_agent_") ? cloudAgentTool : connectorTool)
+    TOOL_HANDLERS.get(name) ??
+    (isBusinessWorkflowToolName(name)
+      ? businessWorkflowTool
+      : name.startsWith("cloud_agent_")
+        ? cloudAgentTool
+        : connectorTool)
   );
 }
 

@@ -18,7 +18,10 @@ import {
   resolveMcpOAuthFileTemplate,
 } from "@ella/contracts";
 import type { OrganizationIntegrationRelease } from "@ella/core";
-import { organizationIntegrationModeFor } from "@ella/core";
+import {
+  effectiveOrganizationIntegrationCredentialStatus,
+  organizationIntegrationModeFor,
+} from "@ella/core";
 import type { McpServer, PrismaClient, ThreadEvents } from "@ella/db";
 import {
   availableInSpace,
@@ -96,6 +99,7 @@ type SessionEntry = {
   recordId?: string;
   /** For a process holding a renewable access token: when to replace it. */
   accessTokenExpiresAt?: number;
+  organizationCredentialExpiresAt?: Date;
   /** Private directory holding the process's credential files; removed with the session. */
   credentialDir?: string;
   /** A local process, reaped after {@link McpConnectorOptions.idleMs} without use. */
@@ -1196,6 +1200,16 @@ export class McpConnector implements ConnectorProvider {
     const sessionKey = this.sessionKey(server, context);
     const existing = this.sessions.get(sessionKey);
     if (existing && existing.revision === server.revision) {
+      if (
+        existing.organizationCredentialExpiresAt &&
+        effectiveOrganizationIntegrationCredentialStatus(
+          "active",
+          existing.organizationCredentialExpiresAt,
+        ) === "expired"
+      ) {
+        await this.evict(sessionKey);
+        return this.sessionFor(server, context);
+      }
       existing.lastUsedAt = Date.now();
       // A stdio process reads its access token once at launch; relaunch it before the
       // token lapses so it starts with the renewed one.
@@ -1258,6 +1272,7 @@ export class McpConnector implements ConnectorProvider {
         digest,
         recordId,
         accessTokenExpiresAt,
+        organizationCredentialExpiresAt,
         credentialDir,
         launchSecrets,
       }) => {
@@ -1273,6 +1288,7 @@ export class McpConnector implements ConnectorProvider {
           digest,
           recordId,
           accessTokenExpiresAt,
+          organizationCredentialExpiresAt,
           credentialDir,
           stdio: server.transport === "stdio",
           lastUsedAt: Date.now(),
@@ -1308,6 +1324,7 @@ export class McpConnector implements ConnectorProvider {
     digest?: string;
     recordId?: string;
     accessTokenExpiresAt?: number;
+    organizationCredentialExpiresAt?: Date;
     credentialDir?: string;
     launchSecrets?: string[];
   }> {
@@ -1320,7 +1337,9 @@ export class McpConnector implements ConnectorProvider {
     try {
       // An organization server never holds a personal secret; it reads the active
       // credential of its integration, which the E2 lifecycle rotates and revokes.
-      const organizationCredential = server.integrationId
+      // The stored status stays "active" after expiresAt. That row is expired, the
+      // same read the credential DTO uses, so the secret is not unsealed.
+      const loadedOrganizationCredential = server.integrationId
         ? await this.prisma.organizationIntegrationCredential.findFirst({
             where: {
               integrationId: server.integrationId,
@@ -1328,9 +1347,17 @@ export class McpConnector implements ConnectorProvider {
               ciphertext: { not: null },
             },
             orderBy: { version: "desc" },
-            select: { id: true, ciphertext: true },
+            select: { id: true, ciphertext: true, expiresAt: true },
           })
         : null;
+      const organizationCredential =
+        loadedOrganizationCredential?.ciphertext &&
+        effectiveOrganizationIntegrationCredentialStatus(
+          "active",
+          loadedOrganizationCredential.expiresAt,
+        ) === "active"
+          ? loadedOrganizationCredential
+          : null;
       if (server.integrationId && !organizationCredential?.ciphertext)
         throw new McpConnectFailure("This integration has no active credential", "reconnect");
       let secret = server.secretId
@@ -1564,6 +1591,7 @@ export class McpConnector implements ConnectorProvider {
         digest,
         recordId,
         accessTokenExpiresAt: accessTokenExpiresAtMs,
+        organizationCredentialExpiresAt: organizationCredential?.expiresAt ?? undefined,
         credentialDir,
         launchSecrets,
       };

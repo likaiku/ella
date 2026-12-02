@@ -9,6 +9,8 @@ import { localAgentsRpc } from "../agents/local-agents-rpc.js";
 import { artifactsRpc } from "../artifacts/artifacts-rpc.js";
 import { billingRpc } from "../billing/billing-rpc.js";
 import { botsRpc } from "../bots/bots-rpc.js";
+import { businessRpc } from "../business/business-metrics.js";
+import { satisfactionRpc } from "../business/business-satisfaction.js";
 import { serverRpc } from "../clients/server-rpc.js";
 import { computersRpc } from "../computers/computers-rpc.js";
 import { integrationsRpc } from "../integrations/integrations-rpc.js";
@@ -20,11 +22,13 @@ import { runsRpc } from "../runs/runs-rpc.js";
 import { skillsRpc } from "../skills/skills-rpc.js";
 import { spacesRpc } from "../spaces/spaces-rpc.js";
 import { threadsRpc } from "../threads/threads-rpc.js";
+import { workflowsRpc } from "../workflows/workflows-rpc.js";
 
 export const appContract = {
   ...accountRpc,
   ...adminRpc,
   ...billingRpc,
+  business: { ...businessRpc.business, satisfaction: satisfactionRpc },
   ...spacesRpc,
   ...serverRpc,
   ...computersRpc,
@@ -35,6 +39,7 @@ export const appContract = {
   ...meetingsRpc,
   ...meetingCalendarRpc,
   ...routinesRpc,
+  ...workflowsRpc,
   ...artifactsRpc,
   ...skillsRpc,
   ...integrationsRpc,

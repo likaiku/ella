@@ -138,6 +138,34 @@ describePostgres("organization authorization management (PostgreSQL)", () => {
     await db.pool.end();
   });
 
+  it("seeds workflow permissions for a new organization's system roles", async () => {
+    const { organizationId } = await owner();
+    const roles = await system.authorizationRole.findMany({
+      where: { organizationId, kind: "system" },
+      select: {
+        key: true,
+        permissions: {
+          where: { permissionKey: { startsWith: "workflow:" } },
+          select: { permissionKey: true, scope: true },
+          orderBy: { permissionKey: "asc" },
+        },
+      },
+    });
+    const space = [
+      { permissionKey: "workflow:manage", scope: "space" },
+      { permissionKey: "workflow:run", scope: "space" },
+    ];
+    expect(Object.fromEntries(roles.map(({ key, permissions }) => [key, permissions]))).toEqual({
+      owner: space,
+      admin: space,
+      member: [
+        { permissionKey: "workflow:manage", scope: "own" },
+        { permissionKey: "workflow:run", scope: "own" },
+      ],
+      guest: [],
+    });
+  });
+
   it("lets an owner manage roles, departments and assignments with audit and realtime records", async () => {
     const organization = await owner();
     const target = await member(organization, "member");

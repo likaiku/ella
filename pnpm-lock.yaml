@@ -876,6 +876,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@ella/api':
+        specifier: workspace:*
+        version: link:../../../apps/api
       '@types/dockerode':
         specifier: 4.0.2
         version: 4.0.2

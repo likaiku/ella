@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { BusinessCapabilityCatalogSchema } from "../business/business-capability.js";
 import { Id } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { settingsScopeInput } from "../settings-scope.js";
@@ -85,6 +86,8 @@ export const integrationsRpc = {
     review: oc.input(PluginSubmissionReviewSchema).output(PluginSubmissionSchema),
   },
   capabilities: {
+    /** Tools, skills, and MCP the signed-in member may use in the current Space. */
+    businessCatalog: oc.output(BusinessCapabilityCatalogSchema),
     list: oc.output(z.array(CapabilityInstallSchema)),
     sourcePresets: oc.output(z.array(McpSourcePresetSchema)),
     catalogSearch: oc

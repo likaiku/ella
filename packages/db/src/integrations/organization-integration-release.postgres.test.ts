@@ -25,7 +25,7 @@ const describePostgres =
  */
 describePostgres("organization integration release drills (PostgreSQL)", () => {
   let db: ReturnType<typeof createDb>;
-  let system: ReturnType<typeof asSystem>;
+  let system: ReturnType<typeof createDb>["prisma"];
   const organizationIds: string[] = [];
   const userIds: string[] = [];
 

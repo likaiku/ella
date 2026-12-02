@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@ella/adapter-kit";
 import type { AgentImportSettings, ImportedMcpServer } from "@ella/adapters";
 import {
@@ -55,6 +54,7 @@ import {
   reportJsonColumnOnce,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 
 type Reader = Pick<Prisma.TransactionClient, "memoryDocument" | "agentSkill" | "mcpServer">;
@@ -78,6 +78,7 @@ export type AgentImportServices<PreparedKey = unknown> = {
       computerMode: AgentImportCreateInput["computerMode"];
       modelProvider: string | null;
       modelId: string | null;
+      disabledBuiltinTools?: string[];
       seed: (tx: Prisma.TransactionClient, botId: string) => Promise<void>;
     },
   ) => Promise<Bot>;
@@ -415,6 +416,8 @@ export type ImportedBotRequest = Pick<
   cards?: MessageBlock[];
   /** Runs first in the create's transaction. */
   beforeWrite?: (tx: Prisma.TransactionClient) => Promise<void>;
+  disabledBuiltinTools?: string[];
+  businessProfileInstall?: (tx: Prisma.TransactionClient, botId: string) => Promise<void>;
 };
 
 /** `created` is false when the key's earlier create is returned instead. */
@@ -737,6 +740,7 @@ export async function writeImportedBot<PreparedKey>(
       });
       await announceAdded(tx, botId, message, thread.id, blocks);
     }
+    await input.businessProfileInstall?.(tx, botId);
     await tx.agentImport.create({
       data: {
         ...owner,
@@ -760,6 +764,7 @@ export async function writeImportedBot<PreparedKey>(
       computerMode: input.computerMode,
       modelProvider: model?.provider ?? null,
       modelId: model?.modelId ?? null,
+      disabledBuiltinTools: input.disabledBuiltinTools,
       seed: write,
     });
   } catch (error) {

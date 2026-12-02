@@ -79,6 +79,10 @@ function fixture(
         }),
       ),
     },
+    businessAgentWorkflow: {
+      findFirst: vi.fn<() => Promise<ReturnType<typeof approvedWorkflow> | null>>(async () => null),
+    },
+    externalEffect: { create: vi.fn() },
   };
   const ctx = {
     deps: { prisma },
@@ -104,6 +108,26 @@ function fixture(
     sandboxRequirements: [],
   };
   return { ctx, request, manifest, prisma };
+}
+
+function approvedWorkflow() {
+  return {
+    spaceId: "space-1",
+    botId: "bot-1",
+    enabled: true,
+    workflowDefinitionId: "def-1",
+    workflowVersionId: "ver-9",
+    workflowDefinition: { userId: "user-1", spaceId: "space-1", name: "Refund review" },
+    workflowVersion: {
+      id: "ver-9",
+      versionNumber: 2,
+      status: "published",
+      spaceId: "space-1",
+      workflowDefinitionId: "def-1",
+      definitionDigest: "sha256:pinned",
+      definition: {},
+    },
+  };
 }
 
 beforeEach(() => {
@@ -394,6 +418,42 @@ describe("live Tool Call authorization", () => {
     await expect(authorizeToolCall(ctx, request, manifest)).resolves.toMatchObject({
       allowed: false,
       reasonCode: "membership_revoked",
+    });
+  });
+
+  it("denies a workflow start the bot is not approved to run, without an external effect", async () => {
+    const { ctx, request, manifest, prisma } = fixture({ name: "workflow:def-1@2" });
+    await expect(authorizeToolCall(ctx, request, manifest)).resolves.toMatchObject({
+      allowed: false,
+      reasonCode: "resource_mismatch",
+      authorizationSource: "live",
+    });
+    expect(prisma.externalEffect.create).not.toHaveBeenCalled();
+  });
+
+  it("denies a published workflow when live workflow:run is missing, without an external effect", async () => {
+    vi.mocked(resolveAuthorizationContext).mockResolvedValueOnce({
+      ...subject,
+      spaceRole: "guest",
+      permissions: systemRolePermissions("guest"),
+    });
+    const { ctx, request, manifest, prisma } = fixture({ name: "workflow:def-1@2" });
+    prisma.businessAgentWorkflow.findFirst.mockResolvedValueOnce(approvedWorkflow());
+    await expect(authorizeToolCall(ctx, request, manifest)).resolves.toMatchObject({
+      allowed: false,
+      reasonCode: "permission_missing",
+      authorizationSource: "live",
+    });
+    expect(prisma.externalEffect.create).not.toHaveBeenCalled();
+  });
+
+  it("allows the workflow owner to start the pinned published version", async () => {
+    const { ctx, request, manifest, prisma } = fixture({ name: "workflow:def-1@2" });
+    prisma.businessAgentWorkflow.findFirst.mockResolvedValueOnce(approvedWorkflow());
+    await expect(authorizeToolCall(ctx, request, manifest)).resolves.toMatchObject({
+      allowed: true,
+      reasonCode: "allowed",
+      authorizationSource: "live",
     });
   });
 

@@ -1,5 +1,3 @@
-import { createRouterClient } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import type { BackgroundJob, ManagedConnectorProvider } from "@ella/adapter-kit";
 import { connectionCleanupJob } from "@ella/adapter-kit";
 import {
@@ -12,6 +10,8 @@ import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import { configureProviderTransactionPool, runProviderTransaction } from "@ella/db";
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
+import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter, handle } from "../router-test-support.js";
@@ -53,6 +53,7 @@ describe("connections.complete", () => {
         providerRef: "gmail",
         displayName: "Gmail",
         status: "pending",
+        allowedTools: [],
         createdAt: new Date(0),
       };
       const client = {
@@ -153,6 +154,7 @@ describe("connections.complete", () => {
       provider: "gmail",
       displayName: "Gmail",
       status: "connected",
+      allowedTools: [],
       createdAt: new Date("2026-08-26T00:00:00.000Z"),
     });
     const prisma = {
@@ -164,6 +166,7 @@ describe("connections.complete", () => {
           displayName: "Gmail",
           providerRef: "gmail-state",
           status: "pending",
+          allowedTools: [],
           createdAt: new Date("2026-08-26T00:00:00.000Z"),
         }),
         findMany: vi.fn().mockResolvedValue([]),
@@ -177,6 +180,7 @@ describe("connections.complete", () => {
           displayName: "Gmail",
           providerRef: "gmail-state",
           status: "pending",
+          allowedTools: [],
           createdAt: new Date("2026-08-26T00:00:00.000Z"),
         };
         const tx = {
@@ -251,6 +255,7 @@ describe("connections.complete", () => {
         displayName: "Gmail",
         providerRef: "gmail-state",
         status: "pending",
+        allowedTools: [],
         createdAt: new Date("2026-08-26T00:00:00.000Z"),
       };
       const connectionReady = vi.fn().mockResolvedValue(true);
@@ -333,6 +338,7 @@ describe("connections.complete", () => {
       displayName: "Gmail",
       providerRef: "gmail-state",
       status: "pending",
+      allowedTools: [],
       createdAt: new Date("2026-08-26T00:00:00.000Z"),
     };
     const otherRow = {
@@ -344,6 +350,7 @@ describe("connections.complete", () => {
       displayName: "Slack",
       providerRef: "slack-account",
       status: "pending",
+      allowedTools: [],
       createdAt: new Date("2026-08-26T00:00:00.000Z"),
     };
     const slowProvider = deferred<boolean>();
@@ -449,6 +456,7 @@ describe("connections.complete", () => {
       displayName: "Gmail",
       providerRef: "gmail",
       status,
+      allowedTools: [],
       createdAt: new Date("2026-08-26T00:00:00.000Z"),
     };
     const connection = {

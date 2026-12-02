@@ -673,7 +673,7 @@ export function createBotRevisionService(prisma: PrismaClient) {
           }
           const report = await preflightBotRevision(
             tx,
-            { spaceId: actor.spaceId, botOwnerUserId: bot.userId },
+            { spaceId: actor.spaceId, botOwnerUserId: bot.userId, botId: bot.id },
             config,
             readCompatibilityReport(existing.compatibilityReport, "bot_drafts", existing.id),
           );
@@ -830,7 +830,7 @@ export function createBotRevisionService(prisma: PrismaClient) {
           }
           const report = await preflightBotRevision(
             tx,
-            { spaceId: actor.spaceId, botOwnerUserId: bot.userId },
+            { spaceId: actor.spaceId, botOwnerUserId: bot.userId, botId: bot.id },
             config,
             readCompatibilityReport(revision.compatibilityReport, "bot_revisions", revision.id),
           );

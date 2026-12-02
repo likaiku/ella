@@ -3,6 +3,7 @@ import { ACTIVE_RUN_STATUSES, RUN_DEADLINE_FAILURE } from "@ella/core";
 import type { Prisma } from "../database/client.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "../threads/events.js";
 import { discardAnsweredSteering } from "../threads/thread-steering.js";
+import { invokeBoundWorkflowRunTerminalHook } from "../workflows/workflow-run-terminal.js";
 import { lockRunBots } from "./cancel-runs.js";
 import { clearEndedRunState } from "./run-secrets.js";
 import { createRunTimeoutCleanup } from "./run-timeout-cleanup.js";
@@ -142,6 +143,12 @@ export async function expireRunDeadline(
   const { cleanup, controlRequestId } = await createRunTimeoutCleanup(tx, {
     runId: input.runId,
     eventSeq: event.seq,
+  });
+  await invokeBoundWorkflowRunTerminalHook(tx, {
+    spaceId: run.spaceId,
+    runId: input.runId,
+    cleanupComplete: false,
+    runStatusHint: "failed",
   });
   return { seq: event.seq, cleanup, controlRequestId };
 }

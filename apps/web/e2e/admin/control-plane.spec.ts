@@ -193,7 +193,7 @@ test("an administrator reviews the platform overview and resource pages", async 
   await expect(page.getByText("Example Admin", { exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "admin-overview");
 
-  await page.getByRole("link", { name: "Users & organizations", exact: true }).click();
+  await page.getByRole("link", { name: "Users", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Users", exact: true })).toBeVisible();
   await expect(page.getByText("Example User", { exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "admin-users");
@@ -204,16 +204,24 @@ test("an administrator reviews the platform overview and resource pages", async 
   await captureScreenshot(page, testInfo, "admin-organizations");
 
   for (const [navigation, heading, path] of [
-    ["Devices & clients", "Devices & clients", "/admin/devices"],
-    ["Agents & runs", "Agents & runs", "/admin/runs"],
-    ["Models & AI", "Models & AI", "/admin/models"],
-    ["Security & audit", "Security & audit", "/admin/audit"],
+    ["Devices", "Devices", "/admin/devices"],
+    ["Runs", "Runs", "/admin/runs"],
+    ["Model usage", "Model usage", "/admin/models"],
+    ["Audit log", "Audit log", "/admin/audit"],
     ["Administrators", "Administrators", "/admin/admins"],
   ] as const) {
     await page.getByRole("link", { name: navigation, exact: true }).click();
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await captureScreenshot(page, testInfo, `admin-${path.slice("/admin/".length)}`);
+    if (path === "/admin/runs") {
+      await page.getByRole("button", { name: "View details" }).click();
+      const details = page.getByRole("dialog", { name: "Example Bot" });
+      await expect(details.getByText("Example Space")).toBeVisible();
+      await captureScreenshot(page, testInfo, "admin-run-details");
+      await page.keyboard.press("Escape");
+      await expect(details).toBeHidden();
+    }
     if (path === "/admin/admins") {
       await page.getByRole("button", { name: "Grant access", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Grant access", exact: true });
@@ -223,4 +231,34 @@ test("an administrator reviews the platform overview and resource pages", async 
       await expect(dialog).toBeHidden();
     }
   }
+
+  await page.goto("/admin");
+  const appearance = page.getByRole("combobox", { name: "Appearance" });
+  const language = page.getByRole("combobox", { name: "Language" });
+  await appearance.click();
+  await page.getByRole("option", { name: "Dark", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await language.click();
+  await page.getByRole("option", { name: "简体中文", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await expect(page.getByRole("link", { name: "插件", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.getByRole("link", { name: "插件", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "平台总览" })).toBeVisible();
+  await captureScreenshot(page, testInfo, "admin-dark-chinese");
+
+  await page.getByRole("combobox", { name: "语言" }).click();
+  await page.getByRole("option", { name: "עברית", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+  const sidebar = page.locator('[data-slot="sidebar-container"]');
+  await expect(sidebar).toHaveAttribute("data-side", "right");
+  await expect
+    .poll(async () => {
+      const panel = await sidebar.boundingBox();
+      const content = await page.locator('[data-slot="sidebar-inset"]').boundingBox();
+      return !!panel && !!content && panel.x >= content.x + content.width - 1;
+    })
+    .toBe(true);
+  await captureScreenshot(page, testInfo, "admin-rtl");
 });

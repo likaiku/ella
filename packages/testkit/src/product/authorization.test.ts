@@ -8,7 +8,7 @@ import {
   PrismaPushTokenStore,
 } from "@ella/adapters";
 import type { createApp } from "@ella/api/app";
-import type { appContract, Space, SpaceNavigation } from "@ella/contracts";
+import type { appContract, BusinessMetrics, Space, SpaceNavigation } from "@ella/contracts";
 import {
   claimSpaceDeletionForMember,
   deleteClaimedSpaceForMember,
@@ -240,6 +240,278 @@ describeWithDatabase("API authorization and resource isolation", () => {
     ]);
   });
 
+  it("counts explicitly registered document families and restricts changes to their organization's managers", async () => {
+    const owner = await signup(app, `knowledge-owner-${stamp}@ella.test`, "Owner");
+    const other = await signup(app, `knowledge-other-${stamp}@ella.test`, "Member");
+    const { spaceId, userId } = await rpc<Actor>(app, owner, "me");
+    const otherActor = await rpc<Actor>(app, other, "me");
+    const { organizationId } = await db.space.findUniqueOrThrow({ where: { id: spaceId } });
+    const data = {
+      spaceId,
+      userId,
+      name: "Guide.txt",
+      mimeType: "text/plain",
+      size: 5,
+      hash: "test-hash",
+      storageKey: "test/guide",
+    };
+    const root = await db.artifact.create({ data });
+    const revision = await db.artifact.create({
+      data: { ...data, rootArtifactId: root.id, version: 2, storageKey: "test/guide-2" },
+    });
+    const register = { organizationId, artifactId: revision.id, registered: true };
+    const procedure = "organizations/setKnowledgeDocument";
+    const count = async () =>
+      (
+        await rpc<{ knowledgeDocuments: { value: number } }>(app, owner, "organizations/overview", {
+          organizationId,
+        })
+      ).knowledgeDocuments.value;
+
+    expect(await count()).toBe(0);
+    await expectDenied(app, other, procedure, register);
+    await expectDenied(app, other, "organizations/overview", { organizationId });
+    await rpc(app, owner, procedure, register);
+    await rpc(app, owner, procedure, { ...register, artifactId: root.id });
+    expect(
+      await db.auditEvent.count({
+        where: {
+          spaceId,
+          organizationId,
+          targetId: root.id,
+          action: "knowledge.document.registered",
+        },
+      }),
+    ).toBe(1);
+    expect(await count()).toBe(1);
+    expect(
+      await runAsTenant(otherActor, () =>
+        handles.prisma.organizationKnowledgeDocument.count({ where: { organizationId } }),
+      ),
+    ).toBe(0);
+
+    await db.member.create({
+      data: {
+        id: `knowledge-member-${stamp}`,
+        userId: otherActor.userId,
+        organizationId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    await expect(
+      raw(app, other, "organizations/overview", { organizationId }, spaceId),
+    ).resolves.toMatchObject({ status: 403 });
+    const remove = { ...register, registered: false };
+    await expect(raw(app, other, procedure, remove, spaceId)).resolves.toMatchObject({
+      status: 403,
+    });
+    const membership = { organizationId_userId: { organizationId, userId: otherActor.userId } };
+    await db.member.update({ where: membership, data: { role: "guest" } });
+    await expectDenied(app, other, "organizations/overview", { organizationId }, spaceId);
+    await db.member.update({ where: membership, data: { role: "admin" } });
+    const crossOrganization = await rpc<{ knowledgeDocuments: { value: number } }>(
+      app,
+      other,
+      "organizations/overview",
+      { organizationId },
+      otherActor.spaceId,
+    );
+    expect(crossOrganization.knowledgeDocuments.value).toBe(1);
+    expect(await count()).toBe(1);
+    await rpc(app, owner, procedure, remove);
+    expect(await count()).toBe(0);
+    expect(
+      await db.artifact.count({ where: { spaceId, id: { in: [root.id, revision.id] } } }),
+    ).toBe(2);
+    await rpc(app, owner, procedure, register);
+    await db.artifact.delete({ where: { id: root.id } });
+    expect(await count()).toBe(0);
+  });
+
+  it("keeps business metrics within the signed-in space", async () => {
+    const owner = await signup(app, `metrics-owner-${stamp}@ella.test`, "Owner");
+    const other = await signup(app, `metrics-other-${stamp}@ella.test`, "Other");
+    const { spaceId, userId } = await rpc<Actor>(app, owner, "me");
+    const bot = await rpc<Bot>(app, owner, "bots/create", botInput("Metrics"), spaceId);
+    const thread = await db.thread.findUniqueOrThrow({ where: { botId: bot.id } });
+    const task = await db.task.create({
+      data: {
+        spaceId,
+        userId,
+        botId: bot.id,
+        threadId: thread.id,
+        prompt: "test",
+        status: "queued",
+      },
+    });
+    await db.run.create({
+      data: {
+        spaceId,
+        userId,
+        botId: bot.id,
+        threadId: thread.id,
+        taskId: task.id,
+        trigger: "created",
+        status: "failed",
+      },
+    });
+
+    const metrics = await rpc<BusinessMetrics>(app, owner, "business/metrics");
+    expect(metrics.callVolume.value).toBeGreaterThan(0);
+    expect((await rpc<BusinessMetrics>(app, other, "business/metrics")).callVolume.value).toBe(0);
+    await expectDenied(app, other, "business/metrics", {}, spaceId);
+    const { organizationId } = await db.space.findUniqueOrThrow({ where: { id: spaceId } });
+    const peer = await rpc<Actor>(app, other, "me");
+    await db.member.create({
+      data: {
+        id: `metrics-member-${stamp}`,
+        organizationId,
+        userId: peer.userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    expect((await rpc<Actor>(app, other, "me", {}, spaceId)).spaceId).toBe(spaceId);
+    expect((await raw(app, other, "business/metrics", {}, spaceId)).status).toBe(403);
+  });
+
+  it("only lets the ticket author submit and read the first satisfaction rating", async () => {
+    const author = await signup(app, `rating-author-${stamp}@ella.test`, "Author");
+    const peer = await signup(app, `rating-peer-${stamp}@ella.test`, "Peer");
+    const { userId, spaceId } = await rpc<Actor>(app, author, "me");
+    const reviewer = await rpc<Actor>(app, peer, "me");
+    const board = await db.board.upsert({ where: { spaceId }, create: { spaceId }, update: {} });
+    const ticket = await db.ticket.create({
+      data: { boardId: board.id, spaceId, createdByUserId: userId, number: 1, title: "Support" },
+    });
+    const subject = { subjectKind: "ticket", subjectId: ticket.id };
+    const input = { ...subject, rating: 4, solved: true, feedback: "Private feedback" };
+    const submit = "business/satisfaction/submit";
+    const get = "business/satisfaction/get";
+
+    expect(await rpc(app, author, get, subject)).toBeNull();
+    expect(
+      (await rpc<BusinessMetrics>(app, author, "business/metrics")).satisfaction.availability,
+    ).toBe("unavailable");
+    expect((await raw(app, author, submit, { ...input, rating: 6 })).status).toBe(400);
+    expect(
+      (await raw(app, author, submit, { ...input, raterUserId: reviewer.userId })).status,
+    ).toBe(400);
+    const receipt = await rpc(app, author, submit, input);
+    expect(receipt).toMatchObject({ rating: 4, solved: true, feedback: "Private feedback" });
+    expect(await rpc(app, author, submit, { ...input, rating: 1 })).toEqual(receipt);
+    expect(await rpc(app, author, get, subject)).toEqual(receipt);
+    const metrics = await rpc<BusinessMetrics>(app, author, "business/metrics");
+    expect(metrics.satisfaction).toEqual({
+      source: "user_rating",
+      availability: "available",
+      value: 4,
+    });
+    expect(JSON.stringify(metrics)).not.toContain("Private feedback");
+    expect(await db.satisfactionRating.count({ where: { subjectId: ticket.id } })).toBe(1);
+    expect(
+      await runAsTenant(reviewer, () =>
+        handles.prisma.satisfactionRating.count({ where: { subjectId: ticket.id } }),
+      ),
+    ).toBe(0);
+    await expectDenied(app, peer, get, subject);
+
+    // The peer now belongs to the author's organization and can select its default space.
+    const space = await db.space.findUniqueOrThrow({ where: { id: spaceId } });
+    await db.member.create({
+      data: {
+        id: `rating-member-${stamp}`,
+        organizationId: space.organizationId,
+        userId: reviewer.userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    expect((await rpc<Actor>(app, peer, "me", {}, spaceId)).spaceId).toBe(spaceId);
+    expect((await raw(app, peer, get, subject, spaceId)).status).toBe(404);
+    expect((await raw(app, peer, submit, input, spaceId)).status).toBe(404);
+    await expect(
+      db.satisfactionRating.create({
+        data: {
+          spaceId,
+          subjectKind: "ticket",
+          subjectId: "out-of-range",
+          rating: 0,
+          solved: false,
+          source: "ticket",
+          raterKind: "user",
+          raterUserId: userId,
+        },
+      }),
+    ).rejects.toThrow(/check constraint/i);
+  });
+
+  it("binds a visitor's satisfaction rating to their own conversation", async () => {
+    const owner = await signup(app, `visitor-rating-${stamp}@ella.test`, "Host");
+    const { spaceId, userId } = await rpc<Actor>(app, owner, "me");
+    const bot = await rpc<Bot>(app, owner, "bots/create", botInput("Support"));
+    const origin = "https://shop.example.test";
+    const installation = await db.messagingInstallation.create({
+      data: {
+        spaceId,
+        userId,
+        botId: bot.id,
+        provider: "web_widget",
+        workspaceId: `rating-site-${stamp}`,
+        workspaceName: "Support",
+        widgetOrigins: [origin],
+      },
+    });
+    const post = (path: string, body: unknown, token?: string) =>
+      app.request(`/api/v1/messaging/widget/${installation.id}/${path}`, {
+        method: "POST",
+        headers: {
+          origin,
+          "content-type": "application/json",
+          ...(token && { authorization: `Bearer ${token}` }),
+        },
+        body: JSON.stringify(body),
+      });
+    const session = await post("session", {});
+    expect(session.status).toBe(200);
+    const { token } = (await session.json()) as { token: string };
+    expect(
+      (
+        await post(
+          "messages",
+          { clientNonce: "support-test", content: "Where is my order?" },
+          token,
+        )
+      ).status,
+    ).toBe(200);
+    const input = { rating: 5, solved: true, feedback: "It worked" };
+    expect((await post("satisfaction", input)).status).toBe(401);
+    const foreign = (await (await post("session", {})).json()) as { token: string };
+    expect((await post("satisfaction", input, foreign.token)).status).toBe(404);
+    expect((await post("satisfaction", { ...input, spaceId }, token)).status).toBe(400);
+    expect((await post("satisfaction", input, token)).status).toBe(200);
+    expect((await post("satisfaction", { ...input, rating: 2 }, token)).status).toBe(200);
+    expect((await rpc<BusinessMetrics>(app, owner, "business/metrics")).satisfaction).toEqual({
+      source: "user_rating",
+      availability: "available",
+      value: 5,
+    });
+    const conversation = await db.externalConversation.findFirstOrThrow({
+      where: { spaceId, botId: bot.id },
+    });
+    expect(await db.satisfactionRating.findMany({ where: { spaceId } })).toEqual([
+      expect.objectContaining({
+        ...input,
+        subjectKind: "conversation",
+        subjectId: conversation.id,
+        source: "channel",
+        raterKind: "visitor",
+        raterUserId: null,
+      }),
+    ]);
+  });
+
   it("rejects unauthenticated calls to every protected RPC family", async () => {
     const calls = exhaustiveProtectedCalls([
       ["me"],
@@ -313,11 +585,20 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["spaces/invites/accept", { token: "missing-token" }],
       ["spaces/invites/cancel", { spaceId: "missing-space" }],
       ["organizations/list"],
+      ["organizations/overview", { organizationId: "missing-organization" }],
+      [
+        "organizations/setKnowledgeDocument",
+        { organizationId: "missing-organization", artifactId: "missing-file", registered: true },
+      ],
       ["organizations/create", { name: "Nope" }],
       ["organizations/rename", { organizationId: "missing-organization", name: "Nope" }],
       ["organizations/remove", { organizationId: "missing-organization" }],
       ["organizations/leave", { organizationId: "missing-organization" }],
       ["organizations/members/list", { organizationId: "missing-organization" }],
+      [
+        "organizations/members/offboarding",
+        { organizationId: "missing-organization", userId: "missing-user" },
+      ],
       [
         "organizations/members/setRole",
         { organizationId: "missing-organization", userId: "missing-user", role: "member" },
@@ -349,6 +630,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["organizations/authorization/members/unassignRole"],
       ["organizations/authorization/members/assignDepartment"],
       ["organizations/authorization/members/unassignDepartment"],
+      ["organizations/integrations/audit"],
+      ["organizations/integrations/get"],
+      ["organizations/integrations/health"],
+      ["organizations/integrations/overview"],
+      ["organizations/integrations/probe"],
+      ["organizations/integrations/publish"],
+      ["organizations/integrations/usage"],
       ["organizations/integrations/list", { organizationId: "missing-organization" }],
       [
         "organizations/integrations/create",
@@ -494,6 +782,27 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["meetings/deleteTranscript", { id: "missing-meeting" }],
       ["meetings/ask", { id: "missing-meeting", question: "What was decided?" }],
       ["bots/get", { botId: "missing-bot" }],
+      ["bots/draft/initialize"],
+      ["bots/draft/get"],
+      ["bots/draft/update"],
+      ["bots/draft/reset"],
+      ["bots/revisions/list"],
+      ["bots/revisions/get"],
+      ["bots/publish"],
+      ["bots/rollback"],
+      ["workflows/list"],
+      ["workflows/validate"],
+      ["workflows/get"],
+      ["workflows/update"],
+      ["workflows/create"],
+      ["workflows/publish"],
+      ["workflows/execution"],
+      ["workflows/start"],
+      ["workflows/cancel"],
+      ["workflows/nodes"],
+      ["workflows/retry"],
+      ["workflows/pendingApprovals"],
+      ["workflows/decide"],
       ["bots/create", botInput("Unauthenticated")],
       ["bots/duplicate", { botId: "missing-bot" }],
       ["bots/importPreview", { files: [{ path: "SOUL.md", content: "Calm." }] }],
@@ -667,6 +976,13 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["agentSkills/update", { skillId: "missing-skill", description: "Nope" }],
       ["agentSkills/remove", { skillId: "missing-skill" }],
       ["capabilities/list"],
+      ["capabilities/businessCatalog"],
+      ["business/metrics"],
+      ["business/satisfaction/get", { subjectKind: "ticket", subjectId: "missing" }],
+      [
+        "business/satisfaction/submit",
+        { subjectKind: "ticket", subjectId: "missing", rating: 4, solved: true },
+      ],
       ["capabilities/sourcePresets"],
       ["capabilities/install", capabilityInput("Unauthenticated")],
       ["capabilities/remove", { id: "missing-capability" }],
@@ -784,6 +1100,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["marketplace/catalog"],
       ["marketplace/review"],
       ["marketplace/submissions"],
+      ["mcp/assignments/remove"],
+      ["mcp/servers/forBot"],
       ["mcp/servers/list"],
       ["mcp/servers/create"],
       ["mcp/servers/connect"],
@@ -808,6 +1126,19 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["onboarding/appConnected"],
       ["integrationSetup/get"],
       ["integrationSetup/save"],
+      ["messaging/conversations/list"],
+      ["messaging/conversations/release"],
+      ["messaging/conversations/takeover"],
+      ["messaging/deliveries/list"],
+      ["messaging/deliveries/resend"],
+      ["messaging/installations/checkHealth"],
+      ["messaging/installations/setStatus"],
+      ["messaging/installations/widget/get"],
+      ["messaging/installations/widget/set"],
+      ["messaging/routing/history"],
+      ["messaging/routing/list"],
+      ["messaging/routing/save"],
+      ["messaging/stats"],
       ["messaging/installations/list"],
       ["messaging/installations/start"],
       ["messaging/installations/complete", { state: "state", code: "code" }],
@@ -2907,6 +3238,10 @@ interface Bot {
 
 function exhaustiveProtectedCalls<
   const Calls extends ReadonlyArray<readonly [ProtectedRpcPath, unknown?]>,
->(calls: Calls & (ProtectedRpcPath extends Calls[number][0] ? unknown : never)): Calls {
+>(
+  calls: Calls & {
+    [Missing in Exclude<ProtectedRpcPath, Calls[number][0]>]: never;
+  },
+): Calls {
   return calls;
 }

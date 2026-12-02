@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   mountSecretBrokerRoute,
   SECRET_BROKER_REQUESTS_PATH,
-} from "../../../../apps/api/src/secrets/secret-broker-route.js";
+} from "@ella/api/secret-broker-route";
 import {
   createSecretBrokerServer,
   forwardSecretBrokerRequest,

@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type {
   Actor,
   AgentImportPlan,
@@ -18,11 +17,14 @@ import {
   BOT_TEMPLATES,
   botTemplateApps,
   buildSkillMd,
+  businessTemplateDisabledBuiltinTools,
+  businessTemplateInstallProfile,
   findBotTemplate,
   renameRoutineSkillMentions,
   renameSkillMd,
 } from "@ella/core";
-import { availableInSpace, Prisma } from "@ella/db";
+import { availableInSpace, Prisma, writeBusinessProfileDraftIfAbsent } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import type { AgentImportServices, Built } from "./agent-import.js";
 import { requestDigest, savedTimeZone, writeImportedBot } from "./agent-import.js";
 
@@ -142,10 +144,24 @@ export async function createBotFromTemplate<PreparedKey>(
   if (!template) throw new ORPCError("NOT_FOUND", { message: "No template has that id." });
   // Skills the plan reuses instead of adding, checked again when the bot is written.
   let reusedRows: { id: string; name: string; content: string }[] = [];
+  const business = template.business;
   const request: Parameters<typeof writeImportedBot>[2] = {
     importKey: importKey(template.id),
     // The same for every version, so an existing bot is returned whatever changed since.
     digest: requestDigest({ templateId: template.id }),
+    ...(business
+      ? {
+          disabledBuiltinTools: businessTemplateDisabledBuiltinTools(business),
+          businessProfileInstall: async (tx, botId) => {
+            await writeBusinessProfileDraftIfAbsent(tx, {
+              spaceId: actor.spaceId,
+              botId,
+              createdByUserId: actor.userId,
+              profile: businessTemplateInstallProfile(business),
+            });
+          },
+        }
+      : {}),
     name: input.name ?? template.name,
     description: template.description,
     selection: {

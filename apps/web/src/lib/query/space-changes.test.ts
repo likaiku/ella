@@ -35,8 +35,28 @@ it("marks only the reads a change kind covers as stale", async () => {
 it("knows which frames are read changes", () => {
   expect(isReadChangeKind("runs")).toBe(true);
   expect(isReadChangeKind("routines")).toBe(true);
+  expect(isReadChangeKind("workflows")).toBe(true);
   expect(isReadChangeKind("computerUpdates")).toBe(false);
   expect(isReadChangeKind("toString")).toBe(false);
+});
+
+it("refreshes open workflow reads when a catch-up signal arrives", async () => {
+  const client = new QueryClient();
+  const queryKey = key("workflows", "pendingApprovals");
+  const unrelated = key("bots", "list");
+  const read = vi.fn().mockResolvedValueOnce(["pending"]).mockResolvedValueOnce([]);
+  client.setQueryData(unrelated, ["bot"]);
+  const observer = new QueryObserver(client, { queryKey, queryFn: read });
+  const stop = observer.subscribe(() => {});
+  try {
+    await vi.waitFor(() => expect(client.getQueryData(queryKey)).toEqual(["pending"]));
+    await spaceChanged("workflows", client);
+    expect(client.getQueryData(queryKey)).toEqual([]);
+    expect(client.getQueryState(unrelated)?.isInvalidated).toBe(false);
+  } finally {
+    stop();
+    client.clear();
+  }
 });
 
 it("re-reads a completed run when its signal arrives during the first Activity read", async () => {

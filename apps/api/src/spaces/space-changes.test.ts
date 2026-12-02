@@ -1,9 +1,9 @@
-import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@ella/contracts";
 import { pageChangesScope } from "@ella/db";
+import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
-import { createRouter } from "../router.js";
+import { createRouter as createAppRouter } from "../router.js";
 import { spaceChangesFor } from "./space-change-procedures.js";
 
 const actor: Actor = {
@@ -12,6 +12,10 @@ const actor: Actor = {
   email: "user@ella.test",
   isDeploymentOwner: true,
 };
+
+function createRouter(deps: RouterDeps) {
+  return createAppRouter({ ...deps, env: { sandboxProvider: "fake" } as RouterDeps["env"] });
+}
 
 const followChatAlerts = async function* (_userId: string, _spaceId: string, signal: AbortSignal) {
   await new Promise((resolve) => signal.addEventListener("abort", resolve));
@@ -24,6 +28,7 @@ describe("notifications.subscribe space change signals", () => {
       yield "computerUpdates" as const;
       yield "runs" as const;
       yield "routines" as const;
+      yield "workflows" as const;
     });
     const client = createRouterClient(
       createRouter({
@@ -36,6 +41,7 @@ describe("notifications.subscribe space change signals", () => {
       expect((await iterator.next()).value).toEqual({ type: "computerUpdates" });
       expect((await iterator.next()).value).toEqual({ type: "runs" });
       expect((await iterator.next()).value).toEqual({ type: "routines" });
+      expect((await iterator.next()).value).toEqual({ type: "workflows" });
       expect(followSpaceChanges).toHaveBeenCalledWith(actor.spaceId, expect.any(AbortSignal));
     } finally {
       controller.abort();

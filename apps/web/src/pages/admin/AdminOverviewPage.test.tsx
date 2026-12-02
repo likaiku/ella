@@ -13,6 +13,7 @@ vi.mock("@lingui/react/macro", async (importOriginal) => ({
   Trans: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("../../lib/query/rpc", () => ({
+  selectedSpaceId: () => null,
   rpc: {
     admin: {
       settings: { update: vi.fn() },

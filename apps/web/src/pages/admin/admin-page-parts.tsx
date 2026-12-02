@@ -24,10 +24,10 @@ export function AdminPage({
   children: ReactNode;
 }) {
   return (
-    <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
+    <div className="mx-auto w-full max-w-[1510px] px-4 py-7 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <SectionHeading as="h2" variant="heading" className="text-2xl tracking-tight">
+          <SectionHeading as="h2" variant="heading" className="text-display font-semibold">
             {title}
           </SectionHeading>
           {description ? (

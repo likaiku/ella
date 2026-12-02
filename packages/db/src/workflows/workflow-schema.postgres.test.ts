@@ -215,6 +215,25 @@ describePostgres("workflow schema invariants (PostgreSQL)", () => {
     expect(v?.definitionDigest).toBe("sha256:abc");
   });
 
+  it("allows a decision on a pending approval and prevents rewriting it", async () => {
+    const where = { id: A.approvalId };
+    await owner.prisma.workflowApproval.update({
+      where,
+      data: {
+        status: "APPROVED",
+        decidedAt: new Date(),
+        decidedByUserId: B.userId,
+        decisionNote: "Reviewed",
+      },
+    });
+    await expect(
+      owner.prisma.workflowApproval.update({ where, data: { decisionNote: "Changed" } }),
+    ).rejects.toThrow("Workflow approval decision is immutable");
+    await expect(
+      owner.prisma.workflowApproval.update({ where, data: { status: "PENDING" } }),
+    ).rejects.toThrow("Workflow approval decision is immutable");
+  });
+
   it("enforces a unique (nodeExecutionId, ordinal) key for node attempts", async () => {
     await expect(
       owner.prisma.workflowNodeAttempt.create({

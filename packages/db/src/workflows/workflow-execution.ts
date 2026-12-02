@@ -1,0 +1,559 @@
+import { randomUUID } from "node:crypto";
+import type { BackgroundJob, JobPublisher, JobTransaction } from "@ella/adapter-kit";
+import {
+  workflowExecuteNodeJob,
+  workflowExecuteNodeJobKey,
+  workflowScheduleJob,
+} from "@ella/adapter-kit";
+import type { WorkflowNodeExecutionStatus } from "@ella/contracts";
+import {
+  findSensitivePayloadKey,
+  WORKFLOW_EXECUTION_STARTED_KIND,
+  WORKFLOW_SCHEDULE_EVENT_KIND,
+} from "@ella/contracts";
+import {
+  assertWorkflowExecutionTransition,
+  assertWorkflowNodeExecutionTransition,
+  planWorkflowDelayWake,
+  readyWorkflowNodeKeys,
+  WorkflowExecutionError,
+  workflowFailureStopsRun,
+  workflowInFlightCount,
+  workflowReadyWithinCap,
+} from "@ella/core";
+import { readJsonColumn } from "../database/json-column.js";
+import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import {
+  StoredWorkflowDefinitionSchema,
+  WorkflowExecutionEventPayloadSchema,
+  WorkflowExecutionInputSchema,
+  WorkflowScheduleEventPayloadSchema,
+  workflowJson,
+} from "./workflow-columns.js";
+import {
+  attemptStatusWrite,
+  executionStatusWrite,
+  isPublishedWorkflowVersion,
+  nodeStatusWrite,
+  readApprovalStatus,
+  readExecutionStatus,
+  readNodeStatus,
+  storedApprovalStatus,
+  storedApprovalStatusFilter,
+  storedExecutionStatus,
+  storedNodeStatus,
+  workflowNodeErrorJson,
+  workflowNodeTypeIs,
+} from "./workflow-row.js";
+import { applyWorkflowRunTerminalSettlement } from "./workflow-run-terminal.js";
+
+type WorkflowDb = Pick<
+  PrismaClient,
+  | "$transaction"
+  | "run"
+  | "workflowVersion"
+  | "workflowExecution"
+  | "workflowNodeExecution"
+  | "workflowNodeAttempt"
+  | "workflowExecutionEvent"
+  | "workflowApproval"
+>;
+
+type WorkflowTx = Pick<
+  Prisma.TransactionClient,
+  | "workflowVersion"
+  | "workflowExecution"
+  | "workflowNodeExecution"
+  | "workflowNodeAttempt"
+  | "workflowExecutionEvent"
+  | "workflowApproval"
+>;
+
+type Jobs = Pick<JobPublisher, "enqueue" | "enqueueIn">;
+
+const MAX_CONCURRENT_WORKFLOW_NODES = 8;
+
+export type CreateWorkflowExecutionInput = {
+  spaceId: string;
+  workflowVersionId: string;
+  startedByUserId: string;
+  input?: unknown;
+  /** Ignored; the pinned version row is the digest. */
+  definitionDigest?: string;
+  /** Business run that started this execution. A repeat returns the same row. */
+  sourceRunId?: string;
+};
+
+/** Links one business run to the published version it started. */
+export function businessRunWorkflowIdempotencyKey(
+  runId: string,
+  workflowVersionId: string,
+): string {
+  return `business-run:${runId}:${workflowVersionId}`;
+}
+
+function versionRowRef(versionId: string) {
+  return { table: "workflow_versions", column: "definition", id: versionId };
+}
+
+function rejectSecretInput(input: unknown): void {
+  const path = input === undefined ? undefined : findSensitivePayloadKey(input);
+  if (path) {
+    throw new WorkflowExecutionError(
+      "BAD_REQUEST",
+      `Workflow input cannot contain secret-shaped field ${path}`,
+      "workflow.input.secret",
+    );
+  }
+}
+
+function failurePolicyOf(definition: {
+  failurePolicy?: "fail_fast" | "continue" | "retry" | "compensate";
+}) {
+  return definition.failurePolicy;
+}
+
+export async function createWorkflowExecution(
+  deps: { prisma: WorkflowDb; jobs: Jobs },
+  input: CreateWorkflowExecutionInput,
+): Promise<{ executionId: string; transitionKey: string; definitionDigest: string }> {
+  rejectSecretInput(input.input);
+  if (input.input !== undefined) WorkflowExecutionInputSchema.parse(input.input);
+
+  return deps.prisma.$transaction(async (tx) => {
+    const version = await tx.workflowVersion.findFirst({
+      where: { id: input.workflowVersionId, spaceId: input.spaceId },
+      select: {
+        id: true,
+        workflowDefinitionId: true,
+        definitionDigest: true,
+        definition: true,
+        status: true,
+      },
+    });
+    if (!version) {
+      throw new WorkflowExecutionError("NOT_FOUND", "Workflow version was not found");
+    }
+    if (!isPublishedWorkflowVersion(version.status)) {
+      throw new WorkflowExecutionError(
+        "CONFLICT",
+        "Workflow version is not published",
+        "workflow.version.unpublished",
+      );
+    }
+    const idempotencyKey = input.sourceRunId
+      ? businessRunWorkflowIdempotencyKey(input.sourceRunId, version.id)
+      : undefined;
+    if (idempotencyKey) {
+      const existing = await tx.workflowExecution.findFirst({
+        where: {
+          spaceId: input.spaceId,
+          workflowVersionId: version.id,
+          idempotencyKey,
+        },
+        select: { id: true },
+      });
+      if (existing) {
+        return {
+          executionId: existing.id,
+          transitionKey: "1",
+          definitionDigest: version.definitionDigest,
+        };
+      }
+    }
+    const definition = readJsonColumn(
+      StoredWorkflowDefinitionSchema,
+      version.definition,
+      versionRowRef(version.id),
+      "reject",
+    );
+    const executionId = randomUUID();
+    await tx.workflowExecution.create({
+      data: {
+        id: executionId,
+        spaceId: input.spaceId,
+        workflowDefinitionId: version.workflowDefinitionId,
+        workflowVersionId: version.id,
+        status: storedExecutionStatus("queued"),
+        startedByUserId: input.startedByUserId,
+        ...(input.input !== undefined ? { input: workflowJson(input.input) } : {}),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      },
+    });
+    await tx.workflowNodeExecution.createMany({
+      data: definition.nodes.map((node) => ({
+        id: randomUUID(),
+        spaceId: input.spaceId,
+        workflowExecutionId: executionId,
+        nodeKey: node.nodeKey,
+        nodeType: node.type,
+        status: storedNodeStatus("pending"),
+      })),
+    });
+    const transitionKey = "1";
+    await tx.workflowExecutionEvent.create({
+      data: {
+        id: randomUUID(),
+        spaceId: input.spaceId,
+        workflowExecutionId: executionId,
+        seq: 1,
+        eventType: WORKFLOW_EXECUTION_STARTED_KIND,
+        payload: {
+          transitionKey,
+          ...(input.sourceRunId ? { sourceRunId: input.sourceRunId } : {}),
+        },
+      },
+    });
+    await deps.jobs.enqueueIn(
+      tx as JobTransaction,
+      workflowScheduleJob(executionId, transitionKey),
+    );
+    return { executionId, transitionKey, definitionDigest: version.definitionDigest };
+  });
+}
+
+/** The execution a business run started, including after that execution resumes. */
+export async function readBusinessRunWorkflowExecution(
+  prisma: Pick<WorkflowDb, "workflowExecution">,
+  input: { spaceId: string; runId: string; workflowVersionId: string },
+) {
+  return prisma.workflowExecution.findFirst({
+    where: {
+      spaceId: input.spaceId,
+      workflowVersionId: input.workflowVersionId,
+      idempotencyKey: businessRunWorkflowIdempotencyKey(input.runId, input.workflowVersionId),
+    },
+    select: {
+      id: true,
+      workflowVersionId: true,
+      startedByUserId: true,
+      status: true,
+    },
+  });
+}
+
+async function scheduleTransitionSeen(
+  tx: WorkflowTx,
+  executionId: string,
+  spaceId: string,
+  transitionKey: string,
+): Promise<boolean> {
+  const events = await tx.workflowExecutionEvent.findMany({
+    where: { workflowExecutionId: executionId, spaceId, eventType: WORKFLOW_SCHEDULE_EVENT_KIND },
+    select: { payload: true },
+  });
+  return events.some((event) => {
+    const parsed = WorkflowScheduleEventPayloadSchema.safeParse(event.payload);
+    return parsed.success && parsed.data.transitionKey === transitionKey;
+  });
+}
+
+async function nextEventSeq(tx: WorkflowTx, executionId: string, spaceId: string): Promise<number> {
+  const max = await tx.workflowExecutionEvent.aggregate({
+    where: { workflowExecutionId: executionId, spaceId },
+    _max: { seq: true },
+  });
+  return (max._max.seq ?? 0) + 1;
+}
+
+export async function ensureNodeAttempt(
+  tx: WorkflowTx,
+  input: {
+    spaceId: string;
+    nodeExecutionId: string;
+    ordinal: number;
+    configDigest?: string | null;
+  },
+): Promise<{ id: string; ordinal: number; startedAt: Date; created: boolean }> {
+  const existing = await tx.workflowNodeAttempt.findFirst({
+    where: {
+      nodeExecutionId: input.nodeExecutionId,
+      spaceId: input.spaceId,
+      ordinal: input.ordinal,
+    },
+    select: { id: true, ordinal: true, startedAt: true },
+  });
+  if (existing) return { ...existing, created: false };
+  const created = await tx.workflowNodeAttempt.create({
+    data: {
+      id: randomUUID(),
+      spaceId: input.spaceId,
+      nodeExecutionId: input.nodeExecutionId,
+      ordinal: input.ordinal,
+      ...attemptStatusWrite("running"),
+      configDigest: input.configDigest ?? null,
+    },
+    select: { id: true, ordinal: true, startedAt: true },
+  });
+  return { ...created, created: true };
+}
+
+function parseDefinition(versionId: string, value: unknown) {
+  return readJsonColumn(StoredWorkflowDefinitionSchema, value, versionRowRef(versionId), "reject");
+}
+
+export async function applyWorkflowSchedule(
+  deps: { prisma: WorkflowDb; jobs: Jobs },
+  input: { spaceId: string; executionId: string; transitionKey: string },
+): Promise<void> {
+  await applyWorkflowRunTerminalSettlement(deps, {
+    spaceId: input.spaceId,
+    executionId: input.executionId,
+    transitionKey: input.transitionKey,
+  });
+  await deps.prisma.$transaction(async (tx) => {
+    if (await scheduleTransitionSeen(tx, input.executionId, input.spaceId, input.transitionKey)) {
+      return;
+    }
+    const execution = await tx.workflowExecution.findFirst({
+      where: { id: input.executionId, spaceId: input.spaceId },
+      select: {
+        id: true,
+        spaceId: true,
+        status: true,
+        workflowVersionId: true,
+        workflowVersion: { select: { definition: true, id: true, definitionDigest: true } },
+        nodeExecutions: {
+          select: {
+            id: true,
+            nodeKey: true,
+            status: true,
+            nextRunAt: true,
+            currentOrdinal: true,
+          },
+        },
+        approvals: { select: { id: true, status: true, expiresAt: true, nodeExecutionId: true } },
+      },
+    });
+    if (!execution) {
+      throw new WorkflowExecutionError("NOT_FOUND", "Workflow execution was not found");
+    }
+    let executionStatus = readExecutionStatus(execution.status);
+    if (
+      executionStatus === "succeeded" ||
+      executionStatus === "failed" ||
+      executionStatus === "cancelled"
+    ) {
+      return;
+    }
+    const definition = parseDefinition(
+      execution.workflowVersion.id,
+      execution.workflowVersion.definition,
+    );
+    if (executionStatus === "queued") {
+      executionStatus = assertWorkflowExecutionTransition(executionStatus, "running");
+      await tx.workflowExecution.update({
+        where: { id_spaceId: { id: execution.id, spaceId: execution.spaceId } },
+        data: executionStatusWrite(executionStatus),
+      });
+    }
+
+    const now = new Date();
+    const stateMap = new Map(
+      execution.nodeExecutions.map(
+        (row) => [row.nodeKey, readNodeStatus(row.status, row.nextRunAt)] as const,
+      ),
+    );
+    for (const row of execution.nodeExecutions) {
+      const status = stateMap.get(row.nodeKey);
+      if (status !== "running" || !row.nextRunAt) continue;
+      const node = definition.nodes.find((candidate) => candidate.nodeKey === row.nodeKey);
+      if (!node || !workflowNodeTypeIs(node.type, "delay")) continue;
+      const timeoutMs = typeof node.timeoutMs === "number" ? node.timeoutMs : undefined;
+      const ordinal = row.currentOrdinal ?? 1;
+      let startedAt: Date | null = null;
+      if (timeoutMs !== undefined) {
+        const attempt = await tx.workflowNodeAttempt.findFirst({
+          where: { nodeExecutionId: row.id, spaceId: input.spaceId, ordinal },
+          select: { startedAt: true },
+        });
+        startedAt = attempt?.startedAt ?? null;
+      }
+      const wake = planWorkflowDelayWake({
+        now,
+        readyAt: row.nextRunAt,
+        startedAt,
+        timeoutMs,
+      });
+      if (wake.action === "wait") continue;
+      const finished = assertWorkflowNodeExecutionTransition(status, wake.status);
+      await tx.workflowNodeExecution.update({
+        where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
+        data: { ...nodeStatusWrite(finished), nextRunAt: null },
+      });
+      await tx.workflowNodeAttempt.updateMany({
+        where: { nodeExecutionId: row.id, spaceId: input.spaceId, ordinal },
+        data: attemptStatusWrite(wake.status === "succeeded" ? "succeeded" : "failed"),
+      });
+      stateMap.set(row.nodeKey, finished);
+    }
+    for (const approval of execution.approvals) {
+      if (
+        readApprovalStatus(approval.status) !== "pending" ||
+        !approval.expiresAt ||
+        approval.expiresAt > now
+      ) {
+        continue;
+      }
+      const node = execution.nodeExecutions.find((row) => row.id === approval.nodeExecutionId);
+      if (!node || stateMap.get(node.nodeKey) !== "waiting_approval") continue;
+      const expiredWrite = await tx.workflowApproval.updateMany({
+        where: {
+          id: approval.id,
+          spaceId: input.spaceId,
+          status: { in: storedApprovalStatusFilter(["pending"]) },
+        },
+        data: { status: storedApprovalStatus("expired") },
+      });
+      if (expiredWrite.count === 0) continue;
+      const expired = assertWorkflowNodeExecutionTransition("waiting_approval", "failed");
+      await tx.workflowNodeExecution.update({
+        where: { id_spaceId: { id: node.id, spaceId: input.spaceId } },
+        data: {
+          ...nodeStatusWrite(expired),
+          error: workflowNodeErrorJson("workflow.approval.expired"),
+        },
+      });
+      stateMap.set(node.nodeKey, expired);
+    }
+    const queuedJobs: BackgroundJob[] = [];
+    if (workflowFailureStopsRun(failurePolicyOf(definition), stateMap.values())) {
+      executionStatus = assertWorkflowExecutionTransition(executionStatus, "failed");
+      await tx.workflowExecution.update({
+        where: { id_spaceId: { id: execution.id, spaceId: execution.spaceId } },
+        data: executionStatusWrite(executionStatus),
+      });
+      for (const row of execution.nodeExecutions) {
+        const status = stateMap.get(row.nodeKey);
+        if (
+          status !== "pending" &&
+          status !== "ready" &&
+          status !== "queued" &&
+          status !== "running" &&
+          status !== "waiting_approval" &&
+          status !== "retry_wait"
+        ) {
+          continue;
+        }
+        const cancelled = assertWorkflowNodeExecutionTransition(status, "cancelled");
+        await tx.workflowNodeExecution.update({
+          where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
+          data: nodeStatusWrite(cancelled),
+        });
+        stateMap.set(row.nodeKey, cancelled);
+      }
+    } else {
+      const readyKeys = workflowReadyWithinCap(
+        readyWorkflowNodeKeys(definition, stateMap),
+        workflowInFlightCount(stateMap.values()),
+        MAX_CONCURRENT_WORKFLOW_NODES,
+      );
+      for (const nodeKey of readyKeys) {
+        const row = execution.nodeExecutions.find((candidate) => candidate.nodeKey === nodeKey);
+        if (!row) continue;
+        const next = assertWorkflowNodeExecutionTransition(
+          readNodeStatus(row.status, row.nextRunAt),
+          "ready",
+        );
+        const queued = assertWorkflowNodeExecutionTransition(next, "queued");
+        await tx.workflowNodeExecution.update({
+          where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
+          data: nodeStatusWrite(queued),
+        });
+        queuedJobs.push(workflowExecuteNodeJob(row.id, 1));
+        stateMap.set(nodeKey, queued);
+      }
+    }
+
+    const endNodes = definition.nodes.filter((node) => workflowNodeTypeIs(node.type, "end"));
+    const allEndsDone =
+      endNodes.length > 0 && endNodes.every((node) => stateMap.get(node.nodeKey) === "succeeded");
+    if (allEndsDone && executionStatus === "running") {
+      const finished = assertWorkflowExecutionTransition(executionStatus, "succeeded");
+      await tx.workflowExecution.update({
+        where: { id_spaceId: { id: execution.id, spaceId: execution.spaceId } },
+        data: executionStatusWrite(finished),
+      });
+      executionStatus = finished;
+    }
+
+    const seq = await nextEventSeq(tx, execution.id, input.spaceId);
+    await tx.workflowExecutionEvent.create({
+      data: {
+        id: randomUUID(),
+        spaceId: input.spaceId,
+        workflowExecutionId: execution.id,
+        seq,
+        eventType: WORKFLOW_SCHEDULE_EVENT_KIND,
+        payload: WorkflowScheduleEventPayloadSchema.parse({ transitionKey: input.transitionKey }),
+      },
+    });
+
+    for (const job of queuedJobs) {
+      if (job.name !== "workflow.execute_node") continue;
+      await deps.jobs.enqueueIn(tx as JobTransaction, {
+        ...job,
+        replaceKey: workflowExecuteNodeJobKey(job.payload.nodeExecutionId, job.payload.ordinal),
+      });
+    }
+  });
+}
+
+export async function nextWorkflowScheduleTransitionKey(
+  tx: WorkflowTx,
+  executionId: string,
+  spaceId: string,
+): Promise<string> {
+  return String(await nextEventSeq(tx, executionId, spaceId));
+}
+
+export async function recordWorkflowNodeTerminal(
+  deps: { prisma: WorkflowDb; jobs: Jobs },
+  input: {
+    spaceId: string;
+    executionId: string;
+    nodeExecutionId: string;
+    ordinal: number;
+    status: WorkflowNodeExecutionStatus;
+    transitionKey?: string;
+  },
+): Promise<void> {
+  await deps.prisma.$transaction(async (tx) => {
+    const node = await tx.workflowNodeExecution.findFirst({
+      where: { id: input.nodeExecutionId, spaceId: input.spaceId },
+      select: { id: true, status: true, nodeKey: true, nextRunAt: true },
+    });
+    if (!node) throw new WorkflowExecutionError("NOT_FOUND", "Workflow node was not found");
+    const next = assertWorkflowNodeExecutionTransition(
+      readNodeStatus(node.status, node.nextRunAt),
+      input.status,
+    );
+    await tx.workflowNodeExecution.update({
+      where: { id_spaceId: { id: node.id, spaceId: input.spaceId } },
+      data: nodeStatusWrite(next),
+    });
+    await tx.workflowNodeAttempt.updateMany({
+      where: { nodeExecutionId: node.id, spaceId: input.spaceId, ordinal: input.ordinal },
+      data: attemptStatusWrite(input.status === "succeeded" ? "succeeded" : "failed"),
+    });
+    if (input.transitionKey) {
+      await deps.jobs.enqueueIn(
+        tx as JobTransaction,
+        workflowScheduleJob(input.executionId, input.transitionKey),
+      );
+    }
+  });
+}
+
+export function readWorkflowExecutionEventPayload(executionId: string, value: unknown) {
+  return readJsonColumn(
+    WorkflowExecutionEventPayloadSchema,
+    value,
+    {
+      table: "workflow_execution_events",
+      column: "payload",
+      id: executionId,
+    },
+    "reject",
+  );
+}

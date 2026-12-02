@@ -8,6 +8,13 @@ import type { SpaceChangeKind } from "@ella/contracts";
 const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
   "artifacts.create": ["artifacts"],
   "artifacts.remove": ["artifacts"],
+  "workflows.create": ["workflows"],
+  "workflows.update": ["workflows"],
+  "workflows.publish": ["workflows"],
+  "workflows.start": ["workflows"],
+  "workflows.cancel": ["workflows"],
+  "workflows.retry": ["workflows"],
+  "workflows.decide": ["workflows"],
   "routines.create": ["routines"],
   "routines.update": ["routines"],
   "routines.remove": ["routines"],

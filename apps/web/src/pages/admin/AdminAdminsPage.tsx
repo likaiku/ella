@@ -33,6 +33,7 @@ import {
   TableHeader,
   TableRow,
 } from "@ella/ui-web";
+import { useLingui as useLinguiRuntime } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { FormEvent } from "react";
@@ -42,10 +43,13 @@ import { errorText } from "../../lib/query/user-error";
 import { useAdminAccess } from "./admin-access";
 import { AdminEmpty, AdminPage, AdminQueryState } from "./admin-page-parts";
 
-const dateTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
-
 export function AdminAdminsPage() {
   const { t } = useLingui();
+  const { i18n } = useLinguiRuntime();
+  const dateTime = new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
   const { access } = useAdminAccess();
   const canManage = access.role === "super_admin";
   const permissionLabels: Record<AdminPermission, string> = {
@@ -106,7 +110,6 @@ export function AdminAdminsPage() {
   return (
     <AdminPage
       title={t`Administrators`}
-      description={t`Platform access from the environment or an explicit grant.`}
       action={
         canManage ? (
           <Button
@@ -131,7 +134,7 @@ export function AdminAdminsPage() {
                 />
               ) : (
                 <Table>
-                  <TableHeader>
+                  <TableHeader className="bg-muted/40">
                     <TableRow>
                       <TableHead>{t`Administrator`}</TableHead>
                       <TableHead>{t`Role`}</TableHead>
@@ -148,7 +151,11 @@ export function AdminAdminsPage() {
                           <div className="text-body-sm text-muted-foreground">{admin.email}</div>
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline">{admin.role.replaceAll("_", " ")}</Badge>
+                          <Badge variant="outline">
+                            {admin.role === "super_admin"
+                              ? t`Super administrator`
+                              : t`Administrator`}
+                          </Badge>
                         </TableCell>
                         <TableCell>
                           {admin.source === "environment" ? t`Environment` : t`Grant`}

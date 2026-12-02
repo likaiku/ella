@@ -41,6 +41,7 @@ const StoredUsage = z
     costUsd: tokens.optional(),
     costSource: z.string().nullish(),
     pricingVersion: z.string().nullish(),
+    meteringRuleVersion: z.string().nullish(),
     pricingSnapshot: z.record(z.string(), z.unknown()).nullish(),
     usageSource: z.string().nullish(),
     countedTokens: CountedTokens.extend({ ifStopped: CountedTokens.optional() }).nullish(),

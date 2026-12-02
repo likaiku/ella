@@ -129,7 +129,12 @@ describe("ConnectorRegistry", () => {
     const unrestricted = { ...readOnly, id: "full", allowedTools: [] };
     const results: ConnectorEvent[] = [];
     for await (const event of registry.execute(
-      { tool: "write", args: {}, executionId: "test", route: { connectorId: "example" } },
+      {
+        tool: "write",
+        args: {},
+        executionId: "test",
+        route: { connectorId: "example", toolName: "write" },
+      },
       { ...context, connectedConnections: [readOnly, unrestricted] },
     ))
       results.push(event);
@@ -142,7 +147,12 @@ describe("ConnectorRegistry", () => {
     const registry = new ConnectorRegistry([provider]);
     const events: ConnectorEvent[] = [];
     for await (const event of registry.execute(
-      { tool: "write", args: {}, executionId: "test", route: { connectorId: "example" } },
+      {
+        tool: "write",
+        args: {},
+        executionId: "test",
+        route: { connectorId: "example", toolName: "write" },
+      },
       {
         ...context,
         connectedConnections: [

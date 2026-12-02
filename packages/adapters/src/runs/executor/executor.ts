@@ -1,5 +1,9 @@
 import { DEFAULT_CONTEXT_STRATEGY } from "@ella/adapter-kit";
-import { RUN_DEADLINE_FAILURE, RunDeadlineExceededError } from "@ella/core";
+import {
+  RUN_DEADLINE_FAILURE,
+  RunDeadlineExceededError,
+  WORKFLOW_TOOL_RUN_TRIGGER,
+} from "@ella/core";
 import type { ThreadEvents } from "@ella/db";
 import { retryWhileDatabaseUnavailable } from "@ella/db";
 import { createBrowserProvider } from "../../browser/browser-provider-factory.js";
@@ -28,6 +32,7 @@ import {
 } from "../lifecycle/run-lifecycle.js";
 import { resolveConnectedRunModel, resolveRunModel } from "../turn/run-model.js";
 import { runModelTurn } from "../turn/run-model-turn.js";
+import { runWorkflowToolAction } from "../turn/run-workflow-tool.js";
 import type { ExecutorDeps } from "./executor-deps.js";
 
 export function createRunExecutor(executorDeps: ExecutorDeps) {
@@ -105,6 +110,13 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           return;
         }
         if (hold.deadlineError) throw hold.deadlineError;
+        if (turn.ctx.run.trigger === WORKFLOW_TOOL_RUN_TRIGGER) {
+          await runWorkflowToolAction(turn.ctx, {
+            ownCredential: turn.model.resolved.ownCredential,
+            active: turn.fallbacks.activeModel,
+          });
+          return;
+        }
         await runModelTurn(services, hold, turn);
       } catch (setupError) {
         const caughtError = hold.deadlineError ?? setupError;

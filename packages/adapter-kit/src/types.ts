@@ -855,7 +855,13 @@ export interface AgentUsage {
   totalTokens?: number | null;
   costUsd?: number | null;
   costSource?: string | null;
+  /** Provider catalog or tariff identity. Not an Ella metering-rule revision. */
   pricingVersion?: string | null;
+  /**
+   * Ella metering-rule revision applied to this call.
+   * Absent when no versioned rule priced it. Never copied from `pricingVersion`.
+   */
+  meteringRuleVersion?: string | null;
   pricingSnapshot?: Record<string, unknown> | null;
   usageSource?: string | null;
   /** Our own count for a call that reached the provider but ended without a reported cost,
@@ -1183,6 +1189,8 @@ export interface BackgroundJobPayloads {
     userId: string;
     message: Pick<TransactionalEmail, "subject" | "text" | "html" | "headers">;
   };
+  "workflow.schedule": { executionId: string; transitionKey: string };
+  "workflow.execute_node": { nodeExecutionId: string; ordinal: number };
 }
 
 /**

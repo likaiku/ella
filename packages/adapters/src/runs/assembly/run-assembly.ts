@@ -1,4 +1,5 @@
 import { bestEffort } from "@ella/logging";
+import { businessWorkflowTools } from "../../business/business-workflow-binding.js";
 import { isMeetingChat, recentChatMeetings } from "../../meetings/meeting-chat.js";
 import { recentMeetingContext } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
@@ -51,6 +52,15 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     capabilities,
     meetingTranscriptsAvailable: meetings.some(({ status }) => status === "ready"),
   });
+  if (hold.run.trigger !== "created") {
+    const boundWorkflows = await businessWorkflowTools(hold.deps.prisma, {
+      spaceId: hold.run.spaceId,
+      botId: records.bot.id,
+    });
+    for (const tool of boundWorkflows) {
+      if (!capabilities.disabledBuiltinTools.has(tool.name)) tools.tools.push(tool);
+    }
+  }
   const computerInstructions = await loadComputerInstructions(hold, {
     records,
     connected,

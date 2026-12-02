@@ -1,3 +1,4 @@
+import { appContract } from "@ella/contracts";
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -557,14 +558,22 @@ describe("security events in the audit log", () => {
 
 describe("who reads the audit log", () => {
   const actor = { userId: "user-1", spaceId: "space-1" };
-  const withRole = (role: string | null) => {
+  const withRole = (
+    role: string | null,
+    permissions: { permissionKey: string; scope: string }[] = [],
+  ) => {
     const findFirst = vi.fn(async (_args: unknown) =>
-      role ? { organizationId: "org-1", role } : null,
+      role ? { id: "member-1", organizationId: "org-1", role } : null,
     );
-    return { db: { member: { findFirst } } as never, findFirst };
+    const findMany = vi.fn(async () => [{ permissions }]);
+    return {
+      db: { member: { findFirst }, authorizationRole: { findMany } } as never,
+      findFirst,
+      findMany,
+    };
   };
 
-  it("gives owners and admins everyone's events and other members only their own", async () => {
+  it("gives organization audit readers everyone's events and other members only their own", async () => {
     expect(await auditLogAccess(withRole("owner").db, actor)).toEqual({
       organizationId: "org-1",
       actorId: null,
@@ -578,10 +587,41 @@ describe("who reads the audit log", () => {
       organizationId: "org-1",
       actorId: null,
     });
-    expect(await auditLogAccess(withRole("member").db, actor)).toEqual({
+    const member = withRole("member");
+    expect(await auditLogAccess(member.db, actor)).toEqual({
       organizationId: "org-1",
       actorId: "user-1",
     });
+    expect(member.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          organizationId: "org-1",
+          kind: "custom",
+          members: { some: { memberId: "member-1" } },
+        },
+      }),
+    );
+  });
+
+  it("lets a custom organization audit:read grant read everyone's events, and no narrower grant", async () => {
+    expect(
+      await auditLogAccess(
+        withRole("member", [{ permissionKey: "audit:read", scope: "organization" }]).db,
+        actor,
+      ),
+    ).toEqual({ organizationId: "org-1", actorId: null });
+    expect(
+      await auditLogAccess(
+        withRole("member", [{ permissionKey: "audit:read", scope: "space" }]).db,
+        actor,
+      ),
+    ).toEqual({ organizationId: "org-1", actorId: "user-1" });
+    expect(
+      await auditLogAccess(
+        withRole("member", [{ permissionKey: "audit:read", scope: "own" }]).db,
+        actor,
+      ),
+    ).toEqual({ organizationId: "org-1", actorId: "user-1" });
   });
 
   it("gives nothing to someone outside the space's organization or only a guest of it", async () => {
@@ -633,11 +673,16 @@ describe("listAuditEvents", () => {
         findMany: vi.fn(async (_args: unknown) => [row("event-8"), row("event-7"), row("event-6")]),
       },
     };
-    const page = await listAuditEvents(db as never, "org-1", {
-      cursor: "event-9",
-      limit: 2,
-      action: "space.created",
-    });
+    const page = await listAuditEvents(
+      db as never,
+      "org-1",
+      {
+        cursor: "event-9",
+        limit: 2,
+        action: "space.created",
+      },
+      { actorId: null },
+    );
     expect(page.events.map((event) => event.id)).toEqual(["event-8", "event-7"]);
     expect(page.nextCursor).toBe("event-7");
     expect(db.auditEvent.findFirst).toHaveBeenCalledWith(
@@ -646,6 +691,119 @@ describe("listAuditEvents", () => {
     const where = (db.auditEvent.findMany.mock.calls[0]![0] as { where: Record<string, unknown> })
       .where;
     expect(where).toMatchObject({ organizationId: "org-1", action: "space.created" });
+  });
+
+  it("returns nothing when the cursor belongs to another organization", async () => {
+    const findMany = vi.fn();
+    const db = {
+      auditEvent: {
+        findFirst: vi.fn(async () => null),
+        findMany,
+      },
+    };
+    const page = await listAuditEvents(
+      db as never,
+      "org-1",
+      { cursor: "event-other", limit: 10 },
+      { actorId: null },
+    );
+    expect(page).toEqual({ events: [], nextCursor: null });
+    expect(findMany).not.toHaveBeenCalled();
+    expect(db.auditEvent.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "event-other", organizationId: "org-1" } }),
+    );
+  });
+
+  it("hides caller addresses from a member and never returns a secret", async () => {
+    const createdAt = new Date("2026-12-02T00:00:00.000Z");
+    const row = {
+      id: "event-1",
+      createdAt,
+      organizationId: "org-1",
+      scope: "organization",
+      spaceId: "space-1",
+      spaceName: "Acme",
+      actorType: "user",
+      actorId: "user-1",
+      actorLabel: "owner@example.test",
+      action: "credential.changed",
+      targetType: "vault_credential",
+      targetId: "item-1",
+      targetLabel: "chase-personal",
+      outcome: "success",
+      runId: null,
+      threadId: null,
+      ip: "203.0.113.5",
+      userAgent: "Mozilla/5.0",
+      metadata: {
+        kind: "vault_credential",
+        secret: "super-secret-value",
+        apiKey: "sk-live-secret-value",
+        note: "Bearer super-secret-value",
+        attempts: 2,
+      },
+    };
+    const db = {
+      auditEvent: {
+        findMany: vi.fn(async () => [row]),
+      },
+    };
+    const member = await listAuditEvents(
+      db as never,
+      "org-1",
+      { limit: 10 },
+      { actorId: "user-1" },
+    );
+    const reader = await listAuditEvents(db as never, "org-1", { limit: 10 }, { actorId: null });
+    const memberText = JSON.stringify(member);
+    const readerText = JSON.stringify(reader);
+    expect(member.events[0]).toMatchObject({
+      action: "credential.changed",
+      actorLabel: "owner@example.test",
+      targetLabel: "chase-personal",
+      ip: null,
+      userAgent: null,
+      metadata: { kind: "vault_credential", attempts: 2 },
+    });
+    expect(reader.events[0]).toMatchObject({
+      ip: "203.0.113.5",
+      userAgent: "Mozilla/5.0",
+      actorLabel: "owner@example.test",
+    });
+    for (const text of [memberText, readerText]) {
+      expect(text).not.toContain("super-secret-value");
+      expect(text).not.toContain("sk-live-secret-value");
+    }
+    expect(member.events[0]?.metadata).not.toHaveProperty("secret");
+    expect(member.events[0]?.metadata).not.toHaveProperty("apiKey");
+    expect(db.auditEvent.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ organizationId: "org-1" }) }),
+    );
+  });
+});
+
+describe("audit procedures", () => {
+  it("has no procedure that updates or deletes an audit event", () => {
+    const names: string[] = [];
+    const walk = (node: unknown, prefix: string) => {
+      if (!node || typeof node !== "object") return;
+      if ("~orpc" in node) {
+        names.push(prefix);
+        return;
+      }
+      for (const [key, value] of Object.entries(node)) {
+        if (key.startsWith("~")) continue;
+        walk(value, prefix ? `${prefix}/${key}` : key);
+      }
+    };
+    walk(appContract, "");
+    expect(names).toContain("audit/events");
+    expect(names.filter((name) => name.startsWith("audit/"))).toEqual(["audit/events"]);
+    expect(
+      names.filter(
+        (name) => name.includes("audit") && /(update|delete|remove|patch|edit)/.test(name),
+      ),
+    ).toEqual([]);
   });
 });
 

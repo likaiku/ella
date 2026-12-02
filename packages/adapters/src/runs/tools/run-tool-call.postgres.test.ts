@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type * as Db from "@ella/db";
-import { appendEventInTransaction, createDb, runAsSystem } from "@ella/db";
+import { appendEventInTransaction, createDb, runAsSystem, runAsTenant } from "@ella/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
 import { createToolCall } from "./run-tool-call.js";
@@ -155,7 +155,7 @@ postgres("tool completion durability (PostgreSQL)", () => {
     ]);
     expect(
       await fixture(() => prisma.externalEffect.findUniqueOrThrow({ where: { id: effect.id } })),
-    ).toMatchObject({ status: "executing", result: null });
+    ).toMatchObject({ status: "executing", result: null, toolSucceeded: null });
     expect(await fixture(() => prisma.auditEvent.count({ where: { runId: run.id } }))).toBe(0);
     expect(
       await fixture(() =>
@@ -163,6 +163,41 @@ postgres("tool completion durability (PostgreSQL)", () => {
       ),
     ).toBe(0);
   });
+
+  it.each([
+    [{ ok: true }, "tool.completed", true],
+    [{ error: "not found" }, "tool.failed", false],
+  ] as const)(
+    "records an observed execution outcome for an effect returning %j",
+    async (result, action, succeeded) => {
+      const effect = await fixture(() =>
+        prisma.externalEffect.create({
+          data: {
+            spaceId: run.spaceId,
+            runId: run.id,
+            kind: "read_file",
+            idempotencyKey: `${id}-${action}`,
+            status: "executing",
+            request: { path: "notes.md" },
+          },
+        }),
+      );
+      const call = tool(effect, action);
+      call.claimedEffect = true;
+      await expect(runAsTenant(run, () => call.persistEffectResult(result))).resolves.toBe(true);
+      const settled = await fixture(() =>
+        prisma.externalEffect.findUniqueOrThrow({ where: { id: effect.id } }),
+      );
+      expect(settled).toMatchObject({ status: "completed", toolSucceeded: succeeded });
+      const audit = await fixture(() =>
+        prisma.auditEvent.findFirstOrThrow({
+          where: { runId: run.id, action, metadata: { path: ["effectId"], equals: effect.id } },
+          select: { outcome: true },
+        }),
+      );
+      expect(audit.outcome).toBe(succeeded ? "success" : "failure");
+    },
+  );
 
   it.each([
     [{ ok: true }, "tool.completed", "succeeded"],

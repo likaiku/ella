@@ -111,7 +111,7 @@ export function createRunTrustLoaders(
   } = input;
   let approvalRulesPromise: Promise<ActionApprovalRule[]> | undefined;
   const loadApprovalRules = () => {
-    if (policySnapshot) return Promise.resolve(policySnapshot.rules as ActionApprovalRule[]);
+    if (policySnapshot) return Promise.resolve(policySnapshot.rules);
     approvalRulesPromise ??= listApprovalRules(deps.prisma, {
       userId: run.userId,
       spaceId: run.spaceId,

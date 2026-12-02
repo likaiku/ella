@@ -92,6 +92,7 @@ export function offeringUsage(
     costUsd: rejected ? 0 : cost,
     costSource: rejected ? "provider-rejection" : known ? "deployment-tariff" : null,
     pricingVersion: `deployment-tariff:${entry.id}`,
+    meteringRuleVersion: known && !rejected ? "deployment-token-buckets-v1" : undefined,
     pricingSnapshot: {
       ...entry.price,
       creditOfferingId: entry.id,

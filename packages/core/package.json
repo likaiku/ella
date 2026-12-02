@@ -65,6 +65,16 @@
       "development": "./src/node/workflow-definition.ts",
       "default": "./src/node/workflow-definition.ts"
     },
+    "./node/business-profile": {
+      "types": "./src/node/business-profile.ts",
+      "development": "./src/node/business-profile.ts",
+      "default": "./src/node/business-profile.ts"
+    },
+    "./bots/bot-revision-dependency": {
+      "types": "./src/bots/bot-revision-dependency.ts",
+      "development": "./src/bots/bot-revision-dependency.ts",
+      "default": "./src/bots/bot-revision-dependency.ts"
+    },
     "./node/screen-proxy-response": {
       "types": "./src/node/screen-proxy-response.ts",
       "development": "./src/node/screen-proxy-response.ts",

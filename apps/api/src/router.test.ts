@@ -1,8 +1,6 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createRouterClient } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import {
   MEMORY_REVISION_CONFLICT_ERROR,
   MemoryRevisionConflictError,
@@ -14,6 +12,8 @@ import * as adapters from "@ella/adapters";
 import { LocalAgentHomeStore, serializeModelSecret } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
+import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "./router.js";
 import { createRouter as createRouterWith } from "./router.js";
@@ -1005,7 +1005,7 @@ describe("adapter refusals answered by type", () => {
   } satisfies Actor;
   const call = (deps: RouterDeps, path: string, body: unknown) =>
     handle(
-      appHandler(deps),
+      appHandler({ ...deps, env: deps.env ?? ({ sandboxProvider: "fake" } as RouterDeps["env"]) }),
       new Request(`http://127.0.0.1/rpc/${path}`, {
         method: "POST",
         headers: { "content-type": "application/json" },

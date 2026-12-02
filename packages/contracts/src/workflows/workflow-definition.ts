@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { workflowApprovalNodeRisk } from "./workflow-approval.js";
 
 export const WORKFLOW_DEFINITION_SCHEMA_VERSION = 1 as const;
 
@@ -54,6 +55,7 @@ const WorkflowEdgeSchema = z.strictObject({
   source: NodeKey,
   target: NodeKey,
   when: z.string().min(1).max(64).optional(),
+  joinPolicy: z.enum(["all_success", "any_success"]).optional(),
 });
 
 export const WorkflowDefinitionV1Schema = z
@@ -61,6 +63,7 @@ export const WorkflowDefinitionV1Schema = z
     schemaVersion: z.literal(WORKFLOW_DEFINITION_SCHEMA_VERSION),
     nodes: z.array(WorkflowNodeSchema).min(1).max(WORKFLOW_MAX_NODES),
     edges: z.array(WorkflowEdgeSchema).max(WORKFLOW_MAX_EDGES),
+    failurePolicy: z.enum(["fail_fast", "continue"]).optional(),
     inputSchema: JsonObject.optional(),
     outputSchema: JsonObject.optional(),
   })
@@ -102,6 +105,7 @@ export const WorkflowDefinitionV1Schema = z
   });
 
 export type WorkflowDefinitionV1 = z.infer<typeof WorkflowDefinitionV1Schema>;
+export type WorkflowDefinition = WorkflowDefinitionV1;
 export type WorkflowNode = WorkflowDefinitionV1["nodes"][number];
 export type WorkflowEdge = WorkflowDefinitionV1["edges"][number];
 
@@ -308,6 +312,16 @@ export function validateWorkflowDefinition(input: unknown): WorkflowDefinitionVa
   }
 
   const issues: WorkflowDefinitionIssue[] = [];
+
+  for (const [index, node] of definition.nodes.entries()) {
+    if (node.type !== "approval") continue;
+    if (workflowApprovalNodeRisk(node.config) !== null) continue;
+    issues.push({
+      code: "approval_risk",
+      path: ["nodes", index, "config", "riskLevel"],
+      message: "Approval risk level is not recognized",
+    });
+  }
 
   // Isolated nodes participate in no edge at all.
   for (const [index, node] of definition.nodes.entries()) {

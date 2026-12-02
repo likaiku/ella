@@ -8,6 +8,13 @@ import {
 } from "./model-credits.js";
 
 type UsageEvent = Extract<AgentRuntimeEvent, { type: "usage" }>;
+
+/** A blank value is not a revision. Provider pricingVersion is a different fact. */
+function meteringRuleRevision(version: string | null | undefined): string | undefined {
+  if (typeof version !== "string" || version.trim() === "") return undefined;
+  return version;
+}
+
 export interface UsageAttribution {
   fundingSource?: "customer" | "operator";
   spaceId: string;
@@ -26,6 +33,7 @@ export async function recordUsage(
   attribution: UsageAttribution,
   reconcile = false,
 ) {
+  const ruleRevision = meteringRuleRevision(event.meteringRuleVersion);
   const observation = {
     providerRequestId: event.providerRequestId ?? null,
     inputTokens: event.inputTokens,
@@ -38,6 +46,7 @@ export async function recordUsage(
     costUsd: event.costUsd ?? null,
     costSource: event.costSource ?? null,
     pricingVersion: event.pricingVersion ?? null,
+    ...(ruleRevision ? { meteringRuleVersion: ruleRevision } : {}),
     pricingSnapshot: event.pricingSnapshot
       ? JSON.parse(JSON.stringify(event.pricingSnapshot))
       : undefined,

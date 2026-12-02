@@ -26,17 +26,24 @@ export async function reconcileRunDeadlines(deps: {
 }): Promise<void> {
   const cutoff = new Date(deps.now.getTime() - deps.lifetimeMs);
   for (let page = 0; page < deps.maxPagesPerPass; page += 1) {
+    // An explicit deadlineAt is due on its own. A null one still waits for createdAt.
     const runs = await deps.prisma.run.findMany({
       where: {
-        createdAt: { lte: cutoff },
-        OR: [
+        AND: [
           {
-            status: { in: ["queued", "waiting_input", "waiting_takeover"] },
-            leaseOwner: null,
+            OR: [
+              {
+                status: { in: ["queued", "waiting_input", "waiting_takeover"] },
+                leaseOwner: null,
+              },
+              {
+                status: { in: ["leased", "running"] },
+                leaseExpiresAt: { lte: deps.now },
+              },
+            ],
           },
           {
-            status: { in: ["leased", "running"] },
-            leaseExpiresAt: { lte: deps.now },
+            OR: [{ createdAt: { lte: cutoff } }, { deadlineAt: { lte: deps.now } }],
           },
         ],
       },

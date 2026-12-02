@@ -1,35 +1,25 @@
-import type {
-  BotServerConnectInput,
-  BotServerConnectResult,
-  BotServerState,
-} from "@ella/contracts";
+import type { BotServerConnectInput, BotServerState } from "@ella/contracts";
 import { t } from "@lingui/core/macro";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useSave } from "../query/query";
 import { desktopBridge } from "./desktop";
 
-/** A bot with no server saved on this computer. */
 export const NO_BOT_SERVER: BotServerState = { config: null, metrics: null, error: null };
 
-/**
- * A bot's own server, kept by the desktop app. Nothing is read, saved or checked where the app
- * provides no bridge, so the same panel is inert in a browser.
- */
+/** Native server access belongs to the desktop bridge on this computer. */
 export function useBotServer(botId: string) {
   const bridge = desktopBridge()?.botServers;
   const [state, setState] = useState<BotServerState | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
+  const [readError, setReadError] = useState<string | null>(null);
   useEffect(() => {
     if (!bridge) return;
     let alive = true;
-    setError(null);
     bridge.state(botId).then(
       (next) => {
         if (alive) setState(next);
       },
       () => {
-        if (alive) setError(t`Could not read the server.`);
+        if (alive) setReadError(t`Could not read the server.`);
       },
     );
     return () => {
@@ -37,63 +27,31 @@ export function useBotServer(botId: string) {
     };
   }, [bridge, botId]);
 
-  const connect = useCallback(
-    async (input: BotServerConnectInput): Promise<BotServerConnectResult | null> => {
-      if (!bridge) return null;
-      setBusy(true);
-      setError(null);
-      try {
-        const result = await bridge.connect(botId, input);
-        if (result.status === "connected") setState(result.state);
-        if (result.status === "failed") setError(result.message);
-        return result;
-      } catch {
-        setError(t`Could not reach the server.`);
-        return null;
-      } finally {
-        setBusy(false);
-      }
-    },
-    [bridge, botId],
-  );
-
-  const run = useCallback(async (action: () => Promise<BotServerState>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      setState(await action());
-    } catch {
-      setError(t`Could not read the server.`);
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-
-  const refresh = useCallback(async () => {
-    if (bridge) await run(() => bridge.refresh(botId));
-  }, [bridge, botId, run]);
-
-  const disconnect = useCallback(async () => {
-    if (!bridge) return;
-    setBusy(true);
-    setError(null);
-    try {
+  const action = useSave({
+    save: async (operation: "refresh" | "disconnect") => {
+      if (!bridge) return NO_BOT_SERVER;
+      if (operation === "refresh") return bridge.refresh(botId);
       await bridge.disconnect(botId);
-      setState(NO_BOT_SERVER);
-    } catch {
-      setError(t`Could not remove the server.`);
-    } finally {
-      setBusy(false);
-    }
-  }, [bridge, botId]);
+      return NO_BOT_SERVER;
+    },
+    onSaved: setState,
+  });
 
   return {
-    available: bridge !== undefined,
+    available: Boolean(bridge),
     state,
-    busy,
-    error,
-    connect,
-    refresh,
-    disconnect,
+    busy: action.pending,
+    error: action.error
+      ? action.input === "disconnect"
+        ? t`Could not remove the server.`
+        : t`Could not read the server.`
+      : readError,
+    connect: (input: BotServerConnectInput) => bridge!.connect(botId, input),
+    connected: (next: BotServerState) => {
+      setReadError(null);
+      setState(next);
+    },
+    refresh: () => action.run("refresh"),
+    disconnect: () => action.run("disconnect"),
   };
 }

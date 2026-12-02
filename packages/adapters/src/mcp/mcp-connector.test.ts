@@ -2642,6 +2642,63 @@ describe("MCP connector session cache", () => {
     }
   });
 
+  it("refuses new and cached sessions after an organization credential expires", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const state = { failNext: false, initializations: 0, sessionNotFound: 0, ttlMs: 0 };
+    vi.stubGlobal("fetch", mcpFetch(state));
+    const server = { ...SERVER, integrationId: "integration-1" };
+    const context = {
+      spaceId: "w1",
+      userId: "u1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+    } as never;
+    const connect = (
+      expiresAt: Date | null,
+      load: (ref: string, options: { recordId: string }) => Promise<unknown>,
+    ) =>
+      new McpConnector(
+        {
+          organizationIntegrationCredential: {
+            findFirst: async () => ({ id: "credential-1", ciphertext: "sealed-ref", expiresAt }),
+          },
+        } as never,
+        { load } as never,
+        { network: TEST_NETWORK },
+      );
+    const open = (connector: McpConnector) =>
+      (
+        connector as unknown as {
+          sessionFor: (server: unknown, context: unknown) => Promise<unknown>;
+        }
+      ).sessionFor(server, context);
+    const expiredLoad = vi.fn();
+    const expired = connect(new Date(Date.now() - 60_000), expiredLoad);
+    const currentLoad = vi.fn(async () => "fake-token");
+    const expiresAt = new Date(Date.now() + 60_000);
+    const current = connect(expiresAt, currentLoad);
+    try {
+      await expect(open(expired)).rejects.toThrow("This integration has no active credential");
+      expect(expiredLoad).not.toHaveBeenCalled();
+      await open(current);
+      expect(state.initializations).toBe(1);
+      expect(currentLoad).toHaveBeenCalledOnce();
+      expect(currentLoad).toHaveBeenCalledWith(
+        "sealed-ref",
+        expect.objectContaining({ recordId: "credential-1" }),
+      );
+      vi.setSystemTime(expiresAt);
+      await expect(open(current)).rejects.toThrow("This integration has no active credential");
+      expect(state.initializations).toBe(1);
+      expect(currentLoad).toHaveBeenCalledOnce();
+    } finally {
+      await expired.close();
+      await current.close();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each(["changed configuration", "missing replacement secret"])(
     "does not connect with a stale server when the %s prevents loading credentials",
     async (scenario) => {

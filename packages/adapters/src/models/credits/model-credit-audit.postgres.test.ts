@@ -231,6 +231,7 @@ dbTests("durable model credit audit", () => {
       expect(await prisma.usageRecord.findUnique({ where: { callId: f.callId } })).toMatchObject({
         costUsd: 0.25,
         costSource: "deployment-tariff",
+        meteringRuleVersion: "deployment-token-buckets-v1",
       });
       expect(
         await prisma.modelCreditEntry.findUnique({ where: { callId: f.callId } }),

@@ -1,6 +1,7 @@
 import { ACTIVE_RUN_STATUSES, BACKGROUND_HELPER_TRIGGER } from "@ella/core";
 import type { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
+import { invokeBoundWorkflowRunTerminalHook } from "../workflows/workflow-run-terminal.js";
 import { clearEndedRunState } from "./run-secrets.js";
 
 export async function lockRunBots(
@@ -28,7 +29,8 @@ export async function cancelRunsInTransaction<
   tx: Pick<
     Prisma.TransactionClient,
     "run" | "attempt" | "task" | "externalEffect" | "secret" | "message"
-  >,
+  > &
+    Parameters<typeof invokeBoundWorkflowRunTerminalHook>[0],
   runs: ReadonlyArray<Run>,
   cancelledAt: Date,
 ): Promise<Run[]> {
@@ -59,6 +61,14 @@ export async function cancelRunsInTransaction<
     where: { id: { in: cancelled.map((run) => run.taskId) } },
     data: { status: "cancelled" },
   });
+  for (const run of cancelled) {
+    await invokeBoundWorkflowRunTerminalHook(tx, {
+      spaceId: run.spaceId,
+      runId: run.id,
+      cleanupComplete: false,
+      runStatusHint: "cancelled",
+    });
+  }
   return cancelled;
 }
 

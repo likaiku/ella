@@ -1,4 +1,5 @@
 import type { BotTemplate, ConnectionCatalogItem } from "@ella/contracts";
+import { CUSTOMER_SUPPORT_BOT_TEMPLATE } from "../business/business-templates.js";
 import { matchConnectedAppCatalog } from "../integrations/app-connect.js";
 
 /**
@@ -219,6 +220,11 @@ export const BOT_TEMPLATES: readonly BotTemplate[] = [
       },
     ],
     apps: [],
+  },
+  {
+    id: "customer-support",
+    version: 1,
+    ...CUSTOMER_SUPPORT_BOT_TEMPLATE,
   },
 ];
 

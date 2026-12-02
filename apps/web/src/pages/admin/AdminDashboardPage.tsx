@@ -1,9 +1,9 @@
+import { textDirectionForLocale } from "@ella/core";
 import {
   Badge,
   Button,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   SectionHeading,
@@ -15,21 +15,28 @@ import {
   TableHeader,
   TableRow,
 } from "@ella/ui-web";
+import { useLingui as useLinguiRuntime } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, ArrowUpRight, Bot, CircleDollarSign, Users } from "lucide-react";
+import { Activity, ChevronRight, Package, RefreshCw } from "lucide-react";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
-
-const number = new Intl.NumberFormat("en-US");
-const compact = new Intl.NumberFormat("en-US", { notation: "compact" });
-const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-const dateTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
+import { useAdminAccess } from "./admin-access";
+import { AdminPage } from "./admin-page-parts";
 
 export function AdminDashboardPage() {
   const { t } = useLingui();
+  const { i18n } = useLinguiRuntime();
+  const number = new Intl.NumberFormat(i18n.locale);
+  const money = new Intl.NumberFormat(i18n.locale, { style: "currency", currency: "USD" });
+  const outcomeLabels = { success: t`Success`, failure: t`Failure`, denied: t`Denied` };
+  const dateTime = new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const { can } = useAdminAccess();
   const queries = useSpaceQueries();
   const range = useMemo(() => {
     const to = new Date();
@@ -65,69 +72,51 @@ export function AdminDashboardPage() {
       label: t`Total users`,
       value: number.format(data.metrics.users),
       detail: t`${number.format(data.metrics.newUsers)} new in the last 30 days`,
-      icon: Users,
     },
     {
       label: t`Online devices`,
       value: number.format(data.metrics.onlineDevices),
       detail: t`${number.format(data.metrics.totalDevices)} registered`,
-      icon: Activity,
     },
     {
       label: t`Active runs`,
       value: number.format(data.metrics.activeRuns),
       detail: t`${number.format(data.metrics.runsStarted)} started in this period`,
-      icon: Bot,
     },
     {
       label: t`Model cost`,
       value: data.metrics.costUsd === null ? "—" : money.format(data.metrics.costUsd),
-      detail:
-        data.metrics.runSuccessRate === null
-          ? t`No completed runs`
-          : t`${(data.metrics.runSuccessRate * 100).toFixed(1)}% run success`,
-      icon: CircleDollarSign,
+      detail: "USD",
     },
   ];
+  const successRate = data.metrics.runSuccessRate;
+  const failedRunLink = can("admin.runs.read");
+  const pluginLink = can("admin.plugins.manage");
 
   return (
-    <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <SectionHeading as="h2" variant="heading" className="text-2xl tracking-tight">
-            {t`Platform overview`}
-          </SectionHeading>
-          <p className="mt-1 flex flex-wrap gap-2 text-body text-muted-foreground">
-            <span>{t`Last 30 days`}</span>
-            <span>{dateTime.format(new Date(data.generatedAt))}</span>
-          </p>
-        </div>
+    <AdminPage
+      title={t`Platform overview`}
+      description={t`Last 30 days ending ${dateTime.format(new Date(data.generatedAt))}`}
+      action={
         <Button variant="outline" size="sm" onClick={() => void dashboard.refetch()}>
-          <ArrowUpRight aria-hidden="true" />
+          <RefreshCw aria-hidden="true" />
           {t`Refresh`}
         </Button>
-      </div>
-
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      }
+    >
+      <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border lg:grid-cols-4">
         {metrics.map((metric) => (
-          <Card key={metric.label}>
-            <CardHeader>
-              <CardDescription className="flex items-center gap-2">
-                <metric.icon className="size-4" aria-hidden="true" />
-                {metric.label}
-              </CardDescription>
-              <CardTitle className="pt-2 text-3xl tabular-nums tracking-tight">
-                {metric.value}
-              </CardTitle>
-              <CardDescription>{metric.detail}</CardDescription>
-            </CardHeader>
-          </Card>
+          <div key={metric.label} className="min-w-0 bg-card px-4 py-4 sm:px-5">
+            <dt className="text-body-sm text-muted-foreground">{metric.label}</dt>
+            <dd className="my-1 text-display font-semibold tabular-nums">{metric.value}</dd>
+            <dd className="text-body-sm text-muted-foreground">{metric.detail}</dd>
+          </div>
         ))}
-      </div>
+      </dl>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(20rem,1fr)]">
-        <Card>
-          <CardHeader>
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(15rem,1fr)]">
+        <Card className="gap-0 py-0">
+          <CardHeader className="border-b py-3">
             <CardTitle>{t`New users`}</CardTitle>
           </CardHeader>
           <CardContent>
@@ -135,43 +124,62 @@ export function AdminDashboardPage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
+        <Card className="gap-0 py-0">
+          <CardHeader className="border-b py-3">
             <CardTitle>{t`Needs attention`}</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            <AttentionLink
-              to="/admin/runs?status=failed"
-              count={data.attention.failedRuns}
-              label={t`failed runs`}
-            />
-            <AttentionLink
-              to="/admin/plugins"
-              count={data.attention.pendingSubmissions}
-              label={t`plugin submissions`}
-            />
-            <div className="mt-2 grid grid-cols-2 gap-3 border-t pt-4 text-body-sm">
+          <CardContent className="px-0">
+            {failedRunLink ? (
+              <AttentionLink
+                to="/admin/runs?status=failed"
+                count={number.format(data.attention.failedRuns)}
+                destructive={data.attention.failedRuns > 0}
+                label={t`Failed runs`}
+                icon={Activity}
+              />
+            ) : null}
+            {pluginLink ? (
+              <AttentionLink
+                to="/admin/plugins"
+                count={number.format(data.attention.pendingSubmissions)}
+                label={t`Plugin submissions`}
+                icon={Package}
+              />
+            ) : null}
+            <dl className="grid grid-cols-2 gap-3 px-4 py-4 text-body-sm">
               <div>
-                <div className="text-muted-foreground">{t`Organizations`}</div>
-                <div className="mt-1 font-medium tabular-nums">
+                <dt className="text-muted-foreground">{t`Organizations`}</dt>
+                <dd className="text-heading2 font-medium tabular-nums">
                   {number.format(data.metrics.organizations)}
-                </div>
+                </dd>
               </div>
               <div>
-                <div className="text-muted-foreground">{t`Successful runs`}</div>
-                <div className="mt-1 font-medium tabular-nums">
-                  {compact.format(data.metrics.runsSucceeded)}
-                </div>
+                <dt className="text-muted-foreground">{t`Run success rate`}</dt>
+                <dd className="text-heading2 font-medium tabular-nums">
+                  {successRate === null
+                    ? "—"
+                    : new Intl.NumberFormat(i18n.locale, {
+                        style: "percent",
+                        minimumFractionDigits: 1,
+                        maximumFractionDigits: 1,
+                      }).format(successRate)}
+                </dd>
               </div>
-            </div>
+            </dl>
           </CardContent>
         </Card>
       </div>
 
-      <Card className="mt-4">
-        <CardHeader>
+      <Card className="mt-4 gap-0 py-0">
+        <CardHeader className="flex items-center justify-between gap-3 border-b py-3">
           <CardTitle>{t`Recent admin activity`}</CardTitle>
-          <CardDescription>{t`Latest platform and organization audit events`}</CardDescription>
+          {can("admin.audit.read") ? (
+            <Button
+              variant="text"
+              size="sm"
+              render={<Link to="/admin/audit" />}
+            >{t`View audit log`}</Button>
+          ) : null}
         </CardHeader>
         <CardContent className="px-0">
           {data.recentActivity.length === 0 ? (
@@ -180,7 +188,7 @@ export function AdminDashboardPage() {
             </p>
           ) : (
             <Table>
-              <TableHeader>
+              <TableHeader className="bg-muted/40">
                 <TableRow>
                   <TableHead>{t`Time`}</TableHead>
                   <TableHead>{t`Actor`}</TableHead>
@@ -198,7 +206,7 @@ export function AdminDashboardPage() {
                     <TableCell className="font-mono text-body-sm">{event.action}</TableCell>
                     <TableCell>
                       <Badge variant={event.outcome === "success" ? "secondary" : "destructive"}>
-                        {event.outcome}
+                        {outcomeLabels[event.outcome]}
                       </Badge>
                     </TableCell>
                   </TableRow>
@@ -208,26 +216,49 @@ export function AdminDashboardPage() {
           )}
         </CardContent>
       </Card>
-    </div>
+    </AdminPage>
   );
 }
 
-function AttentionLink({ to, count, label }: { to: string; count: number; label: string }) {
+function AttentionLink({
+  to,
+  count,
+  label,
+  icon: Icon,
+  destructive,
+}: {
+  to: string;
+  count: string;
+  label: string;
+  icon: typeof Activity;
+  destructive?: boolean;
+}) {
   return (
     <Link
       to={to}
-      className="flex items-center justify-between rounded-lg border px-3 py-2.5 text-body hover:bg-muted/50"
+      className="flex items-center gap-2 border-b px-4 py-3 text-body hover:bg-muted/50"
     >
-      <span>
-        <strong className="tabular-nums">{number.format(count)}</strong> {label}
-      </span>
-      <ArrowUpRight className="size-4 text-muted-foreground" aria-hidden="true" />
+      <Icon className="size-4 shrink-0" aria-hidden="true" />
+      <span className="flex-1">{label}</span>
+      <strong className={destructive ? "tabular-nums text-destructive" : "tabular-nums"}>
+        {count}
+      </strong>
+      <ChevronRight
+        className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+        aria-hidden="true"
+      />
     </Link>
   );
 }
 
 function UserTrend({ values }: { values: Array<{ at: string; count: number }> }) {
   const { t } = useLingui();
+  const { i18n } = useLinguiRuntime();
+  const rtl = textDirectionForLocale(i18n.locale) === "rtl";
+  const dateTime = new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
   if (values.length === 0) {
     return (
       <p className="py-10 text-center text-body text-muted-foreground">{t`No user activity`}</p>
@@ -250,7 +281,7 @@ function UserTrend({ values }: { values: Array<{ at: string; count: number }> })
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
-      className="h-56 w-full overflow-visible text-primary"
+      className="h-44 w-full overflow-visible text-primary"
       role="img"
       aria-label={t`New users over time`}
     >
@@ -267,6 +298,10 @@ function UserTrend({ values }: { values: Array<{ at: string; count: number }> })
           strokeWidth="1"
         />
       ))}
+      <polygon
+        points={`${points[0]?.x},${height - padding} ${path} ${points.at(-1)?.x},${height - padding}`}
+        className="fill-muted"
+      />
       <polyline points={path} fill="none" stroke="currentColor" strokeWidth="2.5" />
       {points.map((point) => (
         <g key={point.at} data-point={point.count}>
@@ -274,13 +309,18 @@ function UserTrend({ values }: { values: Array<{ at: string; count: number }> })
           <title>{`${dateTime.format(new Date(point.at))}: ${point.count}`}</title>
         </g>
       ))}
-      <text x={padding} y={height - 4} className="fill-muted-foreground text-xs">
+      <text
+        x={padding}
+        y={height - 4}
+        textAnchor={rtl ? "end" : "start"}
+        className="fill-muted-foreground text-xs"
+      >
         {dateTime.format(new Date(values[0]?.at ?? Date.now()))}
       </text>
       <text
         x={width - padding}
         y={height - 4}
-        textAnchor="end"
+        textAnchor={rtl ? "start" : "end"}
         className="fill-muted-foreground text-xs"
       >
         {dateTime.format(new Date(values.at(-1)?.at ?? Date.now()))}

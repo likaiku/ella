@@ -9,25 +9,26 @@ import {
   TableHeader,
   TableRow,
 } from "@ella/ui-web";
+import { useLingui as useLinguiRuntime } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useSpaceQueries } from "../../lib/query/query";
 import { AdminEmpty, AdminPage, AdminQueryState } from "./admin-page-parts";
 
-const number = new Intl.NumberFormat("en-US");
-const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-const dateTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
-
 export function AdminModelsPage() {
   const { t } = useLingui();
+  const { i18n } = useLinguiRuntime();
+  const number = new Intl.NumberFormat(i18n.locale);
+  const money = new Intl.NumberFormat(i18n.locale, { style: "currency", currency: "USD" });
+  const dateTime = new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
   const queries = useSpaceQueries();
   const models = useQuery(queries.admin.models.list.queryOptions());
 
   return (
-    <AdminPage
-      title={t`Models & AI`}
-      description={t`Aggregate model-provider usage across the deployment.`}
-    >
+    <AdminPage title={t`Model usage`}>
       <Card className="mt-6">
         <CardContent className="px-0">
           <AdminQueryState query={models}>
@@ -39,7 +40,7 @@ export function AdminModelsPage() {
                 />
               ) : (
                 <Table>
-                  <TableHeader>
+                  <TableHeader className="bg-muted/40">
                     <TableRow>
                       <TableHead>{t`Provider`}</TableHead>
                       <TableHead>{t`Connections`}</TableHead>

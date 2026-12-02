@@ -161,6 +161,14 @@ const payloadSchemas = {
       headers: z.record(z.string(), z.string()).optional(),
     }),
   }),
+  "workflow.schedule": z.object({
+    executionId: z.string().min(1),
+    transitionKey: z.string().min(1).max(128),
+  }),
+  "workflow.execute_node": z.object({
+    nodeExecutionId: z.string().min(1),
+    ordinal: z.number().int().positive(),
+  }),
 } satisfies { [Name in BackgroundJobName]: z.ZodType<BackgroundJobPayloads[Name]> };
 
 export function parseBackgroundJob(name: string, payload: unknown): BackgroundJob {
@@ -577,5 +585,39 @@ export function lifecycleEmailJob(
     replaceKey: `email.lifecycle:${payload.kind}:${payload.userId}:${payload.organizationId}`,
     queueName: `email.lifecycle:${payload.userId}`,
     maxAttempts: LIFECYCLE_EMAIL_MAX_ATTEMPTS,
+  };
+}
+
+export function workflowScheduleJobKey(executionId: string, transitionKey: string): string {
+  return `workflow:schedule:${executionId}:${transitionKey}`;
+}
+
+export function workflowExecuteNodeJobKey(nodeExecutionId: string, ordinal: number): string {
+  return `workflow:node:${nodeExecutionId}:${ordinal}`;
+}
+
+export function workflowScheduleJob(
+  executionId: string,
+  transitionKey: string,
+  availableAt?: Date,
+): BackgroundJob {
+  return {
+    name: "workflow.schedule",
+    payload: { executionId, transitionKey },
+    replaceKey: workflowScheduleJobKey(executionId, transitionKey),
+    ...(availableAt ? { availableAt } : {}),
+  };
+}
+
+export function workflowExecuteNodeJob(
+  nodeExecutionId: string,
+  ordinal: number,
+  availableAt?: Date,
+): BackgroundJob {
+  return {
+    name: "workflow.execute_node",
+    payload: { nodeExecutionId, ordinal },
+    replaceKey: workflowExecuteNodeJobKey(nodeExecutionId, ordinal),
+    ...(availableAt ? { availableAt } : {}),
   };
 }

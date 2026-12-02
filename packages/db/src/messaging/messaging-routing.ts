@@ -177,7 +177,7 @@ export function createChannelRoutingPolicies(prisma: PrismaClient): ChannelRouti
       await assertManagesAgents(prisma, actor, agentIdsIn(input.rules));
       const connectionId = input.connectionId ?? null;
       await assertConnectionInSpace(prisma, actor.spaceId, connectionId);
-      const rules = input.rules as unknown as Prisma.InputJsonValue;
+      const rules: Prisma.InputJsonValue = input.rules;
 
       const saved = await prisma.$transaction(async (tx) => {
         if (!input.policyId) {

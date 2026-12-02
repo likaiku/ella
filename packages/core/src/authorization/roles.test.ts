@@ -49,6 +49,32 @@ describe("system roles", () => {
     ).toBe(false);
   });
 
+  test("lets a member manage their own workflow but not another member's", () => {
+    const viewer = subject("member", "member");
+    const workflow = { ...bot, type: "workflow" };
+    expect(
+      evaluateAuthorization(viewer, { action: "workflow:manage", resource: workflow }).allowed,
+    ).toBe(true);
+    expect(
+      evaluateAuthorization(viewer, {
+        action: "workflow:manage",
+        resource: { ...workflow, ownerUserId: "user-2" },
+      }).allowed,
+    ).toBe(false);
+    expect(
+      evaluateAuthorization(subject("member", "guest"), {
+        action: "workflow:run",
+        resource: workflow,
+      }).allowed,
+    ).toBe(false);
+    expect(
+      evaluateAuthorization(subject("admin", "admin"), {
+        action: "workflow:manage",
+        resource: { ...workflow, ownerUserId: "user-2" },
+      }).allowed,
+    ).toBe(true);
+  });
+
   test("lets an admin manage another member's bot in the Space", () => {
     expect(
       evaluateAuthorization(subject("admin", "admin"), {

@@ -247,6 +247,8 @@ describeMessaging("messaging surface journeys", () => {
       }),
     );
     const identity = await waitForDatabase(async () => findIdentity(texter));
+    const userId = identity.userId;
+    if (!userId) throw new Error("Expected a linked messaging identity");
     const sentReplies = () =>
       prisma.messagingOutbound.count({
         where: { identityId: identity.id, kind: "dm", providerHandle: { not: null } },
@@ -260,7 +262,7 @@ describeMessaging("messaging surface journeys", () => {
         spaceId: identity.spaceId,
         botId: identity.botId,
         threadId: thread.id,
-        userId: identity.userId,
+        userId,
         prompt: "Plan the offsite",
         status: "queued",
       },
@@ -271,7 +273,7 @@ describeMessaging("messaging surface journeys", () => {
         botId: identity.botId,
         threadId: thread.id,
         taskId: task.id,
-        userId: identity.userId,
+        userId,
         status: "queued",
         trigger: "user",
       },
@@ -783,6 +785,7 @@ describeMessaging("messaging surface journeys", () => {
   // Runs last: it unlinks the first journey's identity to free its bot.
   it("links a new address to an existing account via a web-issued code", async () => {
     const owner = await requireIdentity(sender);
+    if (!owner.userId) throw new Error("Expected a linked messaging identity");
     // Unlink (as the web UI would) so the bot is free to link again.
     await prisma.messagingIdentity.delete({ where: { id: owner.id } });
     const issued = await issueMessagingLinkCode(prisma, {
@@ -798,9 +801,7 @@ describeMessaging("messaging surface journeys", () => {
       }),
     );
     expect(response.status).toBe(200);
-    const linked = await waitForDatabase<{ userId: string; botId: string }>(() =>
-      findIdentity(newAddress),
-    );
+    const linked = await waitForDatabase(() => findIdentity(newAddress));
     expect(linked.userId).toBe(owner.userId);
     expect(linked.botId).toBe(owner.botId);
     // The confirmation DM drains through the vendor to the new address.
@@ -820,9 +821,7 @@ describeMessaging("messaging surface journeys", () => {
       }),
     );
     expect(replay.status).toBe(200);
-    const replayIdentity = await waitForDatabase<{ userId: string; botId: string }>(() =>
-      findIdentity(replayAddress),
-    );
+    const replayIdentity = await waitForDatabase(() => findIdentity(replayAddress));
     expect(replayIdentity.userId).not.toBe(owner.userId);
     expect(replayIdentity.botId).not.toBe(owner.botId);
   });

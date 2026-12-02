@@ -1,10 +1,11 @@
 # ADR：Workflow V6 Orchestration 复用现有 Agent Runtime
 
-- 状态：**Proposed（待架构评审）**
+- 状态：**Accepted**（2026-12-02，实施总文档批准 OQ-1 方案 A）
 - 日期：2026-11-30
 - 基线：`fe76436248b1fcd06ebb05bb64cffc1b5bd14d39`
 - 关联审计：[Workflow V6 现有运行时审计](./workflow-v6-existing-runtime-audit.md)
-- 生效条件：架构与安全评审通过；通过前只允许文档变更，不允许新增 Workflow Prisma Model 或 Migration。
+- 决策记录：[V6 决策记录](../../.trae/specs/workflow-v6-orchestration/decisions.md)
+- 生效条件：OQ-1 的 8 项已经批准，可以按 additive 迁移新增 Workflow 表。OQ-2 用边的 Join Policy，不新增 PARALLEL / JOIN 节点。OQ-3 首期不做 WEBHOOK 节点。OQ-4 首期只记录 Published 配置 digest。未写入决策记录的扩展仍然不做。
 
 ## Context
 

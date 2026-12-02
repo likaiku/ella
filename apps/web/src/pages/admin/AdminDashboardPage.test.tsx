@@ -35,6 +35,7 @@ vi.mock("@lingui/react/macro", () => ({
 }));
 
 import { AdminDashboardPage } from "./AdminDashboardPage";
+import { AdminAccessProvider } from "./admin-access";
 
 const dashboard = {
   generatedAt: "2026-11-27T12:00:00.000Z",
@@ -83,7 +84,11 @@ beforeEach(async () => {
       <QueryClientProvider client={client}>
         <I18nProvider i18n={i18n}>
           <MemoryRouter>
-            <AdminDashboardPage />
+            <AdminAccessProvider
+              access={{ role: "super_admin", source: "environment", permissions: [] }}
+            >
+              <AdminDashboardPage />
+            </AdminAccessProvider>
           </MemoryRouter>
         </I18nProvider>
       </QueryClientProvider>,
@@ -119,11 +124,11 @@ it("links attention counts to the records that need review", () => {
     href: link.getAttribute("href"),
   }));
   expect(links).toContainEqual({
-    text: expect.stringContaining("10 failed runs"),
+    text: expect.stringContaining("Failed runs10"),
     href: "/admin/runs?status=failed",
   });
   expect(links).toContainEqual({
-    text: expect.stringContaining("2 plugin submissions"),
+    text: expect.stringContaining("Plugin submissions2"),
     href: "/admin/plugins",
   });
 });

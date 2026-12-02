@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { deferred } from "@ella/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallCamera } from "./camera";
 
@@ -52,12 +53,12 @@ describe("call camera", () => {
 
   it("stops a stream granted after the call already ended", async () => {
     const { stream, track } = cameraStream();
-    let grant: (value: MediaStream) => void = () => undefined;
-    getUserMedia.mockReturnValue(new Promise((resolve) => (grant = resolve)));
+    const grant = deferred<MediaStream>();
+    getUserMedia.mockReturnValue(grant.promise);
 
     const started = camera.start();
     camera.stop();
-    grant(stream);
+    grant.resolve(stream);
 
     await started;
     expect(track.stop).toHaveBeenCalledOnce();

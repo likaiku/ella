@@ -109,9 +109,10 @@ export function voiceErrorDetail(body: unknown): string {
   if (
     record.error &&
     typeof record.error === "object" &&
-    typeof (record.error as { message?: unknown }).message === "string"
+    "message" in record.error &&
+    typeof record.error.message === "string"
   ) {
-    return String((record.error as { message: string }).message).trim();
+    return record.error.message.trim();
   }
   return "";
 }

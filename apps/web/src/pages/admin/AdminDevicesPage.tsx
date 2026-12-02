@@ -32,6 +32,7 @@ import {
   TableRow,
   Textarea,
 } from "@ella/ui-web";
+import { useLingui as useLinguiRuntime } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Monitor, Search } from "lucide-react";
@@ -42,11 +43,15 @@ import { errorText } from "../../lib/query/user-error";
 import { useAdminAccess } from "./admin-access";
 import { AdminPagination, useAdminPagination } from "./admin-page-parts";
 
-const dateTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
 const PAGE_SIZE = 50;
 
 export function AdminDevicesPage() {
   const { t } = useLingui();
+  const { i18n } = useLinguiRuntime();
+  const dateTime = new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
   const { can } = useAdminAccess();
   const canRevoke = can("admin.devices.revoke");
   const queries = useSpaceQueries();
@@ -111,8 +116,8 @@ export function AdminDevicesPage() {
 
   return (
     <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
-      <SectionHeading as="h2" variant="heading" className="text-2xl tracking-tight">
-        {t`Devices & clients`}
+      <SectionHeading as="h2" variant="heading" className="text-display font-semibold">
+        {t`Devices`}
       </SectionHeading>
       <p className="mt-1 text-body text-muted-foreground">
         {t`Registered devices and their current connection status.`}
@@ -167,7 +172,7 @@ export function AdminDevicesPage() {
             </Empty>
           ) : (
             <Table>
-              <TableHeader>
+              <TableHeader className="bg-muted/40">
                 <TableRow>
                   <TableHead>{t`Device`}</TableHead>
                   <TableHead>{t`User`}</TableHead>
@@ -188,7 +193,9 @@ export function AdminDevicesPage() {
                       </TableCell>
                       <TableCell className="capitalize">{device.platform}</TableCell>
                       <TableCell className="text-muted-foreground">
-                        {device.lastSeenAt ? dateTime.format(new Date(device.lastSeenAt)) : "Never"}
+                        {device.lastSeenAt
+                          ? dateTime.format(new Date(device.lastSeenAt))
+                          : t`Never`}
                       </TableCell>
                       <TableCell>
                         <Badge

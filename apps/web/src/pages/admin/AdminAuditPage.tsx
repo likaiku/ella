@@ -14,6 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from "@ella/ui-web";
+import { useLingui as useLinguiRuntime } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
@@ -29,10 +30,14 @@ import {
   useAdminPagination,
 } from "./admin-page-parts";
 
-const dateTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
-
 export function AdminAuditPage() {
   const { t } = useLingui();
+  const { i18n } = useLinguiRuntime();
+  const outcomeLabels = { success: t`Success`, failure: t`Failure`, denied: t`Denied` };
+  const dateTime = new Intl.DateTimeFormat(i18n.locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
   const queries = useSpaceQueries();
   const { params, cursor, applyParams, nextPage, previousPage, canPrevious } = useAdminPagination();
   const [action, setAction] = useState(params.get("action") ?? "");
@@ -73,10 +78,7 @@ export function AdminAuditPage() {
   }
 
   return (
-    <AdminPage
-      title={t`Security & audit`}
-      description={t`Administrative actions and their outcomes.`}
-    >
+    <AdminPage title={t`Audit log`}>
       <AdminAuditForwarding />
       <form className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-5" onSubmit={applyFilters}>
         <Field className="xl:col-span-2">
@@ -128,9 +130,9 @@ export function AdminAuditPage() {
           aria-label={t`Audit outcome`}
           options={[
             { value: "all", label: t`All outcomes` },
-            { value: "success", label: t`Success` },
-            { value: "failure", label: t`Failure` },
-            { value: "denied", label: t`Denied` },
+            { value: "success", label: outcomeLabels.success },
+            { value: "failure", label: outcomeLabels.failure },
+            { value: "denied", label: outcomeLabels.denied },
           ]}
           onValueChange={(value) => setChoice("outcome", value, "all")}
           className="w-40"
@@ -145,7 +147,7 @@ export function AdminAuditPage() {
                 <AdminEmpty title={t`No audit events`} description={t`Try different filters.`} />
               ) : (
                 <Table>
-                  <TableHeader>
+                  <TableHeader className="bg-muted/40">
                     <TableRow>
                       <TableHead>{t`Time`}</TableHead>
                       <TableHead>{t`Scope`}</TableHead>
@@ -162,7 +164,9 @@ export function AdminAuditPage() {
                           {dateTime.format(new Date(event.createdAt))}
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline">{event.scope}</Badge>
+                          <Badge variant="outline">
+                            {event.scope === "platform" ? t`Platform` : t`Organization`}
+                          </Badge>
                         </TableCell>
                         <TableCell>
                           <div>{event.actorLabel ?? event.actorType}</div>
@@ -173,7 +177,7 @@ export function AdminAuditPage() {
                           <Badge
                             variant={event.outcome === "success" ? "secondary" : "destructive"}
                           >
-                            {event.outcome}
+                            {outcomeLabels[event.outcome]}
                           </Badge>
                         </TableCell>
                       </TableRow>

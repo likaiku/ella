@@ -49,13 +49,18 @@ describe("deployment model credit offerings", () => {
         costUsd: 0,
         costSource: "provider-reported",
       }),
-    ).toMatchObject({ costUsd: 5, costSource: "deployment-tariff" });
+    ).toMatchObject({
+      costUsd: 5,
+      costSource: "deployment-tariff",
+      meteringRuleVersion: "deployment-token-buckets-v1",
+    });
   });
   it("retains unknown usage and preserves the tariff for recovery", () => {
     expect(
       offeringUsage(entry, { inputTokens: null, outputTokens: null, costUsd: null }),
     ).toMatchObject({
       costUsd: null,
+      meteringRuleVersion: undefined,
       pricingSnapshot: { connectionId: entry.connectionId },
     });
     expect(offeringUsage(entry, { inputTokens: 10, outputTokens: null, costUsd: 0 })).toMatchObject(

@@ -93,6 +93,7 @@ vi.mock("@ella/ui-web", () => {
     Card: Pass,
     Dialog: Pass,
     Field: Pass,
+    FieldGroup: Pass,
     FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor}>{children}</label>
     ),

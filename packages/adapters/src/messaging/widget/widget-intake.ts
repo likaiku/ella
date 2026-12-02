@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { JobPublisher, RealtimeFanout } from "@ella/adapter-kit";
+import type { SatisfactionAnswers } from "@ella/contracts";
 import type { ClientErrorKind } from "@ella/core";
 import { ClientError, takeoverPausesAgent } from "@ella/core";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
@@ -9,6 +10,7 @@ import {
   SendClaimLostError,
   SpaceDeletionInProgressError,
   storedMessageBlocks,
+  storeVisitorSatisfaction,
   threadTopic,
 } from "@ella/db";
 import { bestEffort, getLogger } from "@ella/logging";
@@ -110,6 +112,22 @@ export function createWidgetIntake(deps: WidgetIntakeDeps) {
       clientNonce: string;
       content: string;
     }) => runAsSystem("accept a widget visitor message", () => postMessage(deps, input)),
+    submitSatisfaction: (input: {
+      connectionId: string;
+      origin: string;
+      token: string;
+      answers: SatisfactionAnswers;
+    }) =>
+      runAsSystem("record a widget visitor rating", async () => {
+        const { session, installation } = await authenticate(deps.prisma, now, input);
+        const conversation = await conversationOf(deps.prisma, session, installation);
+        if (!conversation) throw new WidgetRefusedError("not_found");
+        await storeVisitorSatisfaction(deps.prisma, {
+          spaceId: session.spaceId,
+          conversationId: conversation.id,
+          ...input.answers,
+        });
+      }),
     readReplies: (input: { connectionId: string; origin: string; token: string; after: number }) =>
       runAsSystem("read widget visitor replies", () => readReplies(deps, input)),
     /** Whether a page may call this connection at all; answered for CORS, without a session. */

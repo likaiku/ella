@@ -63,6 +63,7 @@ import {
 } from "../spaces/organization-changes.js";
 import { followSpaceChanges, publishSpaceChange } from "../spaces/space-changes.js";
 import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.js";
+import { invokeBoundWorkflowRunTerminalHook } from "../workflows/workflow-run-terminal.js";
 import { createChatAlerts } from "./chat-alerts.js";
 import {
   followIncomingCallSignals,
@@ -1010,6 +1011,12 @@ async function finalizeRunOnce(
       ? await createRunTimeoutCleanup(tx, { runId: input.runId, eventSeq: lastEvent.seq })
       : null;
     const continuationRunId = timeoutCleanup ? null : await createPendingSteeringRun(tx, input);
+    await invokeBoundWorkflowRunTerminalHook(tx, {
+      spaceId: input.spaceId,
+      runId: input.runId,
+      cleanupComplete: !timeoutCleanup,
+      runStatusHint: input.outcome === "completed" ? "completed" : "failed",
+    });
     await tx.bot.update({ where: { id: input.botId }, data: { updatedAt: now } });
     return {
       threadId: lastEvent.threadId,

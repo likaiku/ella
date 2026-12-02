@@ -24,6 +24,7 @@ import {
 import { resolveEncryptionKey } from "@ella/core/node/secrets-guard";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
 import {
+  bindWorkflowRunTerminalJobs,
   chatHistoryRetentionDays,
   createChatHistoryPruner,
   createRetentionPruner,
@@ -73,6 +74,7 @@ import type { SecretCleanupDeps } from "../../secrets/secret-cleanup.js";
 import { workspaceSaveLimits } from "../../storage/workspace-save-policy.js";
 import { createWebProvider } from "../../web/web-provider-factory.js";
 import { auditLogConfig, createAuditLogReconciler } from "../../webhooks/audit-forwarding.js";
+import { createWorkflowReconciler } from "../../workflows/workflow-reconcile.js";
 import { createRunExecutor } from "../executor/executor.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { deploymentLabsFromEnv } from "../labs-env.js";
@@ -315,6 +317,7 @@ export function createRunRuntime(
         }),
       })
     : undefined;
+  bindWorkflowRunTerminalJobs(deps.jobs);
   const executor = createRunExecutor({
     ...executorDeps,
     runtime,
@@ -469,5 +472,6 @@ export function createRunReconciler(
       { intervalMs: 60_000 },
     ),
     reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
+    reconcileWorkflows: createWorkflowReconciler({ prisma, jobs }),
   });
 }

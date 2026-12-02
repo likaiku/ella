@@ -1,5 +1,3 @@
-import { createRouterClient } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import type { BackgroundJob } from "@ella/adapter-kit";
 import {
   ConnectorAuthUnavailableError,
@@ -13,6 +11,8 @@ import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import { IsolationError, runProviderTransaction } from "@ella/db";
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
+import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { appHandler, createRouter, handle } from "../router-test-support.js";
@@ -856,6 +856,7 @@ describe("connection tool listing", () => {
       id: "connection-1",
       displayName: "Example",
       providerRef: "account-1",
+      allowedTools: [],
     }));
     const tools = [{ name: "example_action", description: "An action" }];
     const listAppTools = vi.fn(async () => tools);
@@ -863,6 +864,7 @@ describe("connection tool listing", () => {
     const connector = { discoverTools, ...(hasCatalog ? { listAppTools } : {}) };
     const client = createRouterClient(
       createRouter({
+        env: { sandboxProvider: "fake" },
         prisma: { connection: { findFirst } },
         connectors: { managed: () => connector },
       } as unknown as RouterDeps),
@@ -871,7 +873,7 @@ describe("connection tool listing", () => {
       },
     );
     expect(await client.connections.tools({ connectorId: "example", provider: "example" })).toEqual(
-      tools,
+      [{ ...tools[0], allowed: true }],
     );
     expect(findFirst).toHaveBeenCalledWith({
       where: {
@@ -881,6 +883,7 @@ describe("connection tool listing", () => {
         provider: "example",
         status: "connected",
       },
+      orderBy: { createdAt: "asc" },
     });
     if (hasCatalog) {
       expect(listAppTools).toHaveBeenCalledWith(expect.anything(), "example");
@@ -913,6 +916,7 @@ describe("connection tool listing", () => {
     });
     const client = createRouterClient(
       createRouter({
+        env: { sandboxProvider: "fake" },
         prisma: { connection: { findFirst: async () => ({ id: "connection-1" }) } },
         connectors: { managed: () => ({ discoverTools: vi.fn(), listAppTools }) },
       } as unknown as RouterDeps),

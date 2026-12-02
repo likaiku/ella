@@ -16,7 +16,10 @@ export const UsageRecordSchema = z.object({
   totalTokens: z.number().int().nullable().optional(),
   costUsd: z.number().nonnegative().nullable().optional(),
   costSource: z.string().nullable().optional(),
+  /** Provider catalog or tariff identity. Not an Ella metering-rule revision. */
   pricingVersion: z.string().nullable().optional(),
+  /** Ella metering-rule revision. Null when the call had no versioned rule. */
+  meteringRuleVersion: z.string().nullable().optional(),
   usageSource: z.string().nullable().optional(),
   callId: z.string().nullable().optional(),
   operationId: z.string().nullable().optional(),
