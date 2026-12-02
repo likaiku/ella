@@ -165,9 +165,8 @@ export async function executeWorkflowNode(
       const fromStatus = readNodeStatus(current.status, current.nextRunAt);
       const isDelay = workflowNodeTypeIs(nodeDef.type, "delay");
       if (
-        isDelay &&
-        ((fromStatus !== "queued" && fromStatus !== "running") ||
-          (current.currentOrdinal ?? 0) > input.ordinal)
+        (fromStatus !== "queued" && fromStatus !== "running") ||
+        (isDelay && (current.currentOrdinal ?? 0) > input.ordinal)
       ) {
         return;
       }

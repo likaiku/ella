@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { workflowExecuteNodeJob } from "@ella/adapter-kit";
 import {
   createBackgroundJobHandlers,
   EncryptedSecretStore,
@@ -191,7 +192,7 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     );
   }, 20_000);
 
-  it("runs Agent and Tool nodes through the published Bot and records the tool outcome", async () => {
+  it("runs Agent and Tool nodes through the published Bot and ignores a delivered node replay", async () => {
     const owner = await signup();
     const bot = await rpc<{ id: string }>(owner, "bots/create", {
       name: "Workflow runner",
@@ -219,11 +220,13 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
         nodes: [
           { nodeKey: "agent", type: "agent", config: { botId } },
           { nodeKey: "list", type: "tool", config: { botId, toolName: "list_files" } },
+          { nodeKey: "wait", type: "delay", config: { delayMs: 60_000 } },
           { nodeKey: "end", type: "end", config: {} },
         ],
         edges: [
           { source: "agent", target: "list" },
-          { source: "list", target: "end" },
+          { source: "list", target: "wait" },
+          { source: "wait", target: "end" },
         ],
       },
     });
@@ -233,18 +236,23 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", { versionId });
     await vi.waitFor(
       async () => {
-        expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
-          status: "succeeded",
-        });
+        expect(await rpc(owner, "workflows/nodes", { executionId })).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ nodeKey: "list", status: "succeeded" }),
+            expect.objectContaining({ nodeKey: "wait", status: "running" }),
+          ]),
+        );
       },
       { timeout: 12_000, interval: 50 },
     );
 
     const db = asSystem(handles.prisma);
-    const runs = await db.run.findMany({
+    const runQuery = {
       where: { botId, clientNonce: { startsWith: "workflow-node:" } },
       select: { id: true, status: true, trigger: true },
-    });
+      orderBy: { id: "asc" as const },
+    };
+    const runs = await db.run.findMany(runQuery);
     expect(runs).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ trigger: "workflow", status: "completed" }),
@@ -254,9 +262,31 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     expect(runs).toHaveLength(2);
     const node = await db.workflowNodeExecution.findFirstOrThrow({
       where: { workflowExecutionId: executionId, nodeKey: "list" },
-      select: { output: true },
+      select: { id: true, output: true, finishedAt: true },
     });
     expect(node.output).toEqual({ path: "", entries: expect.any(Array) });
+    const replay = workflowExecuteNodeJob(node.id, 1);
+    await handles.jobs.enqueue(replay);
+    await vi.waitFor(
+      async () => {
+        const { rows } = await pool.query("select key from graphile_worker.jobs where key = $1", [
+          replay.replaceKey,
+        ]);
+        expect(rows).toEqual([]);
+      },
+      { timeout: 3_000, interval: 50 },
+    );
+    expect(await db.run.findMany(runQuery)).toEqual(runs);
+    expect(await db.workflowNodeAttempt.count({ where: { nodeExecutionId: node.id } })).toBe(1);
+    expect(
+      await db.workflowNodeExecution.findFirstOrThrow({
+        where: { id: node.id },
+        select: { id: true, output: true, finishedAt: true },
+      }),
+    ).toEqual(node);
+    expect(await rpc(owner, "workflows/cancel", { executionId })).toMatchObject({
+      status: "cancelled",
+    });
 
     await rpc(owner, "bots/update", { botId, disabledBuiltinTools: ["list_files"] });
     const blocked = await rpc<{ id: string }>(owner, "workflows/start", { versionId });
