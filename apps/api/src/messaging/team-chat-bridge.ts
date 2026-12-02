@@ -171,18 +171,23 @@ export class TeamChatBridge {
       where: { id: externalMessageId },
       select: { status: true },
     });
-    if (row?.status === "ignored" || row?.status === "cancelled") return true;
+    if (
+      row?.status === "ignored" ||
+      row?.status === "cancelled" ||
+      row?.status === "routing_failed"
+    )
+      return true;
     if (row?.status !== "delivered") return false;
+    const replyKey = `external-message:${externalMessageId}`;
     const unsent = await this.deps.prisma.messagingOutbound.count({
       where: {
-        idempotencyKey: {
-          in: [
-            `external-message:${externalMessageId}`,
-            `external-message:${externalMessageId}:failure`,
-          ],
-        },
-        // Not out yet: waiting, or claimed (sent with no handle yet).
-        OR: [{ status: { not: "sent" } }, { providerHandle: null }],
+        AND: [
+          {
+            OR: [{ idempotencyKey: replyKey }, { idempotencyKey: { startsWith: `${replyKey}:` } }],
+          },
+          // Not out yet: waiting, or claimed (sent with no handle yet).
+          { OR: [{ status: { not: "sent" } }, { providerHandle: null }] },
+        ],
       },
     });
     return unsent === 0;

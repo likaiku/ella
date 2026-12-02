@@ -18,10 +18,12 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
 import {
   lockConversation,
+  recordAuditEventInTransaction,
   runAsSystem,
   SendClaimLostError,
   SpaceDeletionInProgressError,
   storedMessageBlocks,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
   teamChatRunClientNonce,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
@@ -30,7 +32,12 @@ import {
   inboundDeliveryClientNonce,
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
+import type { MessagingDelivery, OutboundLane } from "../messaging-delivery.js";
+import { splitOutboundBody } from "../messaging-platforms.js";
 import type { TeamChatEngagementJudge } from "./team-chat-judge.js";
+import { resolveMessagingThreadId } from "./team-chat-messaging.js";
+import type { TeamChatPolicyRoute } from "./team-chat-routing.js";
+import { selectTeamChatPolicyRoute } from "./team-chat-routing.js";
 
 /** A received message's run starts at once; its backup job takes over after this. */
 export const TEAM_CHAT_ENGAGE_BACKUP_MS = 60_000;
@@ -52,10 +59,19 @@ const SWEEP_BATCH = 100;
 
 class TeamChatTakenOverError extends Error {}
 
+type TeamChatPolicyFallback = Exclude<TeamChatPolicyRoute, { kind: "agent" }>;
+
+class TeamChatPolicyFallbackError extends Error {
+  constructor(readonly route: TeamChatPolicyFallback) {
+    super("Channel policy handled the team chat message without starting a run");
+  }
+}
+
 export interface TeamChatDeps {
   prisma: PrismaClient;
-  events: Pick<ThreadEvents, "sendUserMessage">;
+  events: Pick<ThreadEvents, "sendUserMessage" | "publishSpaceChange">;
   jobs: Pick<JobPublisher, "enqueue" | "enqueueIn" | "cancel" | "cancelIn">;
+  delivery?: Pick<MessagingDelivery, "recordIn" | "send">;
   judge?: TeamChatEngagementJudge;
   /** Whether a connected workspace still has the bot installed; unknown ids count as gone. */
   isInstallationActive?: (installationId: string) => Promise<boolean>;
@@ -82,6 +98,8 @@ type TeamChatMessage = {
   senderId: string;
   senderName: string;
   content: string;
+  createdAt: Date;
+  replyThreadId: string | null;
   status: string;
   batchContext: string | null;
   threadMessageId: string | null;
@@ -270,7 +288,12 @@ export class TeamChat {
         ),
       )
       .slice(-ATTACHMENT_MAX_COUNT);
-    const link = (runId: string) => ({ status: "running", runId });
+    let policy: Extract<TeamChatPolicyRoute, { kind: "agent" }> | undefined;
+    const link = (runId: string) => ({
+      status: "running",
+      runId,
+      ...(policy ? { routingPolicyId: policy.policyId, routingPolicyVersion: policy.version } : {}),
+    });
     let sent: Awaited<ReturnType<TeamChatDeps["events"]["sendUserMessage"]>>;
     try {
       sent = await this.deps.events.sendUserMessage({
@@ -284,8 +307,14 @@ export class TeamChat {
         clientNonce: teamChatRunClientNonce(conversation.provider, message.providerEventId),
         createRun: async (tx) => {
           const current = await lockConversation(tx, conversation.id, conversation.spaceId);
-          if (takeoverPausesAgent(current)) throw new TeamChatTakenOverError();
-          return true;
+          if (takeoverPausesAgent(current) || current.takeoverStatus === "closed") {
+            throw new TeamChatTakenOverError();
+          }
+          const selected = await selectTeamChatPolicyRoute(tx, current, message);
+          if (selected && selected.kind !== "agent")
+            throw new TeamChatPolicyFallbackError(selected);
+          policy = selected ?? undefined;
+          return selected ? { botId: selected.botId } : true;
         },
         linkMessageToRun: true,
         allowParallelRun: true,
@@ -304,6 +333,10 @@ export class TeamChat {
       if (error instanceof SendClaimLostError) return;
       if (error instanceof TeamChatTakenOverError) {
         await this.settleTakenOver(message.id, from);
+        return;
+      }
+      if (error instanceof TeamChatPolicyFallbackError) {
+        await this.settlePolicyFallback(message, from, error.route);
         return;
       }
       if (error instanceof SpaceDeletionInProgressError) {
@@ -325,6 +358,89 @@ export class TeamChat {
     // A replayed send skipped its claim; one that committed without the link is linked now.
     await this.settle(message.id, from, link(sent.runId), { runId: null });
     await wakeRun(this.deps.jobs, sent.runId);
+  }
+
+  private async settlePolicyFallback(
+    message: TeamChatMessage,
+    from: string[],
+    decision: TeamChatPolicyFallback,
+  ): Promise<void> {
+    const { id, spaceId } = message.externalConversation;
+    const delivery = this.deps.delivery;
+    const route =
+      decision.kind === "message" && !delivery
+        ? ({ kind: "failed", reason: "routing_unavailable", policy: decision } as const)
+        : decision;
+    const policy = route.kind === "failed" ? route.policy : route;
+    const reason =
+      route.kind === "failed"
+        ? route.reason
+        : { handoff: "routing_handoff", message: "routing_reply" }[route.kind];
+    const status = { failed: "routing_failed", handoff: "ignored", message: "delivered" }[
+      route.kind
+    ];
+    const result = await this.deps.prisma.$transaction(async (tx) => {
+      const current = await lockConversation(tx, id, spaceId);
+      const paused = takeoverPausesAgent(current) || current.takeoverStatus === "closed";
+      const settled = await tx.externalMessage.updateMany({
+        where: { id: message.id, status: { in: from } },
+        data: paused
+          ? { status: "ignored", engagementReason: "human_takeover" }
+          : {
+              status,
+              engagementReason: reason,
+              routingPolicyId: policy?.policyId ?? null,
+              routingPolicyVersion: policy?.version ?? null,
+            },
+      });
+      if (settled.count !== 1) return;
+      await this.deps.jobs.cancelIn(tx, teamChatEngageJobKey(message.id));
+      if (paused) return;
+      if (route.kind === "failed") {
+        await recordAuditEventInTransaction(tx, {
+          action: "messaging.routing.failed",
+          actor: { type: "system" },
+          spaceId,
+          target: { type: "external_message", id: message.id },
+          outcome: "failure",
+          metadata: { reason, policyId: policy?.policyId, policyVersion: policy?.version },
+        });
+      } else if (route.kind === "handoff") {
+        await tx.externalConversation.update({
+          where: { id },
+          data: {
+            takeoverStatus: "waiting_human",
+            takeoverUserId: null,
+            takeoverStartedAt: null,
+            takeoverExpiresAt: null,
+          },
+        });
+      } else if (route.kind === "message" && delivery) {
+        const lane: OutboundLane = {
+          identityId: null,
+          threadId: resolveMessagingThreadId(current.conversationId, message.replyThreadId),
+        };
+        await delivery.recordIn(
+          tx,
+          lane,
+          splitOutboundBody(current.provider, route.message).map((body, index) => ({
+            idempotencyKey:
+              index === 0
+                ? `external-message:${message.id}`
+                : `external-message:${message.id}:${index}`,
+            kind: "team",
+            threadId: lane.threadId,
+            body,
+            sourceMessageId: message.threadMessageId,
+          })),
+        );
+        return { lane };
+      }
+      return { lane: null };
+    }, THREAD_LOCK_TRANSACTION_OPTIONS);
+    if (!result) return;
+    if (result.lane) await delivery?.send([result.lane]);
+    await this.deps.events.publishSpaceChange?.(spaceId, "messagingConversations");
   }
 
   /**
@@ -633,6 +749,8 @@ export class TeamChat {
         senderId: true,
         senderName: true,
         content: true,
+        createdAt: true,
+        replyThreadId: true,
         status: true,
         batchContext: true,
         threadMessageId: true,

@@ -42,6 +42,7 @@ interface ExternalMessageRow {
   engagementReason: string | null;
   judgedAt: Date | null;
   batchContext: string | null;
+  replyThreadId: string | null;
   threadMessageId: string | null;
   runId: string | null;
   createdAt: Date;
@@ -204,6 +205,7 @@ function setup(
         query([...threadMessages.values()].map(withTranscriptOf), args),
     },
     artifact: { findMany: async (args: FindArgs) => query(artifacts, args) },
+    channelRoutingPolicy: { findMany: async () => [] },
     // The conversation's ambient scheduling lock.
     $executeRaw: async () => 0,
     /** Each digest sender's latest decision in a conversation. */
@@ -319,6 +321,7 @@ function setup(
       engagementReason: null,
       judgedAt: null,
       batchContext: null,
+      replyThreadId: null,
       threadMessageId: null,
       runId: null,
       createdAt: new Date(Date.now() - 60_000 + recorded),

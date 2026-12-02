@@ -748,10 +748,11 @@ async function teamChatCanResume(
   );
 }
 
-async function currentTeamChatRoute(
+/** Recheck a stored conversation's active binding. Operator actions also restrict it to their configured routes. */
+export async function currentTeamChatRoute(
   tx: Prisma.TransactionClient,
   conversation: TeamChatConversation,
-  routes: TeamChatResumeRoutes,
+  routes?: TeamChatResumeRoutes,
 ): Promise<{
   provider: string;
   organizationId: string;
@@ -772,12 +773,12 @@ async function currentTeamChatRoute(
     botOwner: bot.userId,
   };
   if (!route.installationId) {
-    return routes.staticBotId === conversation.botId &&
-      routes.staticProviders.includes(route.provider)
+    return !routes ||
+      (routes.staticBotId === conversation.botId && routes.staticProviders.includes(route.provider))
       ? { ...channel, connection: { id: route.provider } }
       : null;
   }
-  if (route.provider !== routes.installedProvider) return null;
+  if (routes && route.provider !== routes.installedProvider) return null;
   const installation = await tx.messagingInstallation.findFirst({
     where: {
       ...scope,

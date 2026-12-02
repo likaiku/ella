@@ -294,11 +294,12 @@ export function createRunRuntime(
         artifacts: deps.artifacts,
       })
     : undefined;
-  const teamChat = messaging
+  const teamChat = messagingDelivery
     ? new TeamChat({
         prisma: deps.prisma,
         events: deps.events,
         jobs: deps.jobs,
+        delivery: messagingDelivery,
         isInstallationActive: isMessagingInstallationActive,
         judge: new ModelTeamChatEngagementJudge({
           prisma: deps.prisma,

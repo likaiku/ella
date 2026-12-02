@@ -13,9 +13,11 @@ import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import {
   asSystem,
+  createChannelRoutingPolicies,
   createConversationTakeover,
   createDb,
   createPool,
+  createRepos,
   provisionMessagingIdentity,
   runAsSystem,
   sendUserMessage as sendUserMessageTo,
@@ -174,6 +176,70 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       transcript: Boolean(recorded.threadMessageId),
       backup: await job(teamChatEngageJobKey(recorded.id)),
     }).toEqual({ status: "running", continued: true, transcript: true, backup: undefined });
+  });
+
+  it("uses policies for the installed workspace that received the mention", async () => {
+    const { botId, spaceId, userId } = identity;
+    const actor = { spaceId, userId, email: address, isDeploymentOwner: false };
+    const specialist = await createRepos(system).createBot(actor, {
+      name: "Releases",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const install = () =>
+      system.messagingInstallation.create({
+        data: {
+          botId,
+          spaceId,
+          userId,
+          provider: "slack",
+          workspaceId: `test-workspace-${randomUUID()}`,
+          workspaceName: "Example workspace",
+          ciphertext: "fake-sealed-token",
+        },
+      });
+    const [connected, other] = await Promise.all([install(), install()]);
+    const policies = createChannelRoutingPolicies(system);
+    await policies.save(actor, {
+      connectionId: other.id,
+      priority: 0,
+      enabled: true,
+      rules: [{ kind: "fixed_agent", botId, enabled: true }],
+    });
+    const selected = await policies.save(actor, {
+      connectionId: connected.id,
+      priority: 1,
+      enabled: true,
+      rules: [{ kind: "fixed_agent", botId: specialist.id, enabled: true }],
+    });
+    const inbound = new TeamChatBridge({
+      prisma: system,
+      teamChat: teamChat(),
+      jobs,
+      providerId: connected.provider,
+      botId,
+      workspaceId: connected.workspaceId,
+    });
+    const received = await runAsSystem("installed channel mention", () =>
+      inbound.receive(
+        message({
+          workspaceId: connected.workspaceId,
+          conversationKey: `${connected.id}:slack:C-RELEASE`,
+          conversationId: `slack~${connected.id}:C-RELEASE`,
+          replyThreadId: "1700000000.000100",
+        }),
+      ),
+    );
+    const recorded = await system.externalMessage.findUniqueOrThrow({
+      where: { id: received.externalMessageId },
+      include: { run: true },
+    });
+    expect(recorded).toMatchObject({
+      routingPolicyId: selected.id,
+      routingPolicyVersion: 1,
+      run: { botId: specialist.id, userId, spaceId },
+    });
   });
 
   it("keeps the transcript when an operator takes over before a deferred message starts a run", async () => {
