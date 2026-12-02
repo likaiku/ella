@@ -9,6 +9,9 @@ import {
 } from "@ella/core";
 import { resolveAuthorizationContext } from "../authorization/context.js";
 import type { PrismaClient } from "../database/client.js";
+import { runAsSystem } from "../database/row-security.js";
+import type { TeamChatResumeRoutes } from "./messaging-takeover.js";
+import { teamReplyConnection } from "./messaging-takeover.js";
 
 const WINDOW_DAYS = 7;
 const RESPONSE_SAMPLE_MESSAGES = 500;
@@ -20,7 +23,7 @@ const REPLY_PREVIEW_CHARS = 240;
  * `conversation:read` in the Space, so an outsider never learns which conversations exist; every
  * row is scoped by the caller's Space and lists names, not platform addresses.
  */
-export function createMessagingConsole(prisma: PrismaClient) {
+export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamChatResumeRoutes) {
   async function requireRead(actor: Actor) {
     const space = await prisma.space.findUnique({
       where: { id: actor.spaceId },
@@ -66,6 +69,10 @@ export function createMessagingConsole(prisma: PrismaClient) {
         select: {
           id: true,
           provider: true,
+          conversationId: true,
+          workspaceId: true,
+          spaceId: true,
+          userId: true,
           displayName: true,
           botId: true,
           takeoverStatus: true,
@@ -73,45 +80,71 @@ export function createMessagingConsole(prisma: PrismaClient) {
           takeoverExpiresAt: true,
           bot: { select: { name: true } },
           messages: {
-            select: { createdAt: true, content: true },
-            orderBy: { createdAt: "desc" },
+            select: { id: true, createdAt: true, content: true, senderIsBot: true },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: 1,
           },
         },
       });
       return {
-        conversations: rows.map((row) => {
-          const canReply =
-            row.provider === WIDGET_CONNECTION_PROVIDER &&
-            row.takeoverUserId === actor.userId &&
-            takeoverPausesAgent(row) &&
-            evaluateAuthorization(subject, {
-              action: "conversation:takeover",
-              resource: {
-                type: "conversation",
-                id: row.id,
-                organizationId,
-                spaceId: actor.spaceId,
-              },
-            }).allowed;
-          const latest = row.messages[0];
-          return {
-            id: row.id,
-            provider: row.provider,
-            name: row.displayName,
-            botId: row.botId,
-            botName: row.bot.name,
-            takeoverStatus: isConversationTakeoverStatus(row.takeoverStatus)
-              ? row.takeoverStatus
-              : "bot_active",
-            takeoverExpiresAt: row.takeoverExpiresAt?.toISOString() ?? null,
-            lastMessageAt: latest?.createdAt.toISOString() ?? null,
-            canReply,
-            ...(canReply && latest
-              ? { lastMessagePreview: truncatePlainText(latest.content, REPLY_PREVIEW_CHARS) }
-              : {}),
-          };
-        }),
+        conversations: await Promise.all(
+          rows.map(async (row) => {
+            const isWidget = row.provider === WIDGET_CONNECTION_PROVIDER;
+            const isOperator =
+              row.takeoverUserId === actor.userId &&
+              takeoverPausesAgent(row) &&
+              evaluateAuthorization(subject, {
+                action: "conversation:takeover",
+                resource: {
+                  type: "conversation",
+                  id: row.id,
+                  organizationId,
+                  spaceId: actor.spaceId,
+                },
+              }).allowed;
+            const latest = row.messages[0];
+            const team =
+              isOperator && !isWidget && teamRoutes
+                ? await runAsSystem("read the authorized team-chat reply connection", () =>
+                    teamReplyConnection(prisma, row, teamRoutes),
+                  )
+                : null;
+            const canUseTeamConnection =
+              team &&
+              evaluateAuthorization(subject, {
+                action: "connection:use",
+                resource: team.resource,
+              }).allowed;
+            const inbound =
+              canUseTeamConnection && latest?.senderIsBot
+                ? await prisma.externalMessage.findFirst({
+                    where: { externalConversationId: row.id, senderIsBot: false },
+                    select: { id: true, content: true },
+                    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                  })
+                : latest;
+            const canReply = isOperator && (isWidget || Boolean(canUseTeamConnection && inbound));
+            return {
+              id: row.id,
+              provider: row.provider,
+              name: row.displayName,
+              botId: row.botId,
+              botName: row.bot.name,
+              takeoverStatus: isConversationTakeoverStatus(row.takeoverStatus)
+                ? row.takeoverStatus
+                : "bot_active",
+              takeoverExpiresAt: row.takeoverExpiresAt?.toISOString() ?? null,
+              lastMessageAt: latest?.createdAt.toISOString() ?? null,
+              canReply,
+              ...(canReply && inbound
+                ? {
+                    lastMessagePreview: truncatePlainText(inbound.content, REPLY_PREVIEW_CHARS),
+                    ...(!isWidget ? { replyToMessageId: inbound.id } : {}),
+                  }
+                : {}),
+            };
+          }),
+        ),
       };
     },
 

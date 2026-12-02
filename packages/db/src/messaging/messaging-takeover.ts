@@ -49,6 +49,11 @@ export interface TakeoverConversation {
   takeoverExpiresAt: Date | null;
 }
 
+type TeamChatConversation = Pick<
+  TakeoverConversation,
+  "spaceId" | "userId" | "botId" | "conversationId" | "workspaceId"
+>;
+
 type Audit = (tx: Prisma.TransactionClient, input: AuditEventInput) => Promise<void>;
 
 export class ConversationTakeoverError extends ClientError {
@@ -437,7 +442,8 @@ export function createConversationTakeover(
         const afterCommit =
           team && reply.eventSeq !== null
             ? await options.prepareTeamReply?.(tx, {
-                ...team,
+                provider: team.provider,
+                ...(await teamReplyTarget(tx, current, input.replyToMessageId)),
                 messageId: reply.messageId,
                 content: input.content,
               })
@@ -591,7 +597,7 @@ async function teamChatCanResume(
 
 async function currentTeamChatRoute(
   tx: Prisma.TransactionClient,
-  conversation: TakeoverConversation,
+  conversation: TeamChatConversation,
   routes: TeamChatResumeRoutes,
 ): Promise<{
   provider: string;
@@ -636,6 +642,30 @@ async function currentTeamChatRoute(
     : null;
 }
 
+/** Call only for conversations already scoped to the operator's Space. */
+export async function teamReplyConnection(
+  db: Prisma.TransactionClient,
+  conversation: TeamChatConversation,
+  routes: TeamChatResumeRoutes,
+) {
+  const route = await currentTeamChatRoute(db, conversation, routes);
+  if (!route) return null;
+  const member = await db.spaceMember.findUnique({
+    where: { spaceId_userId: { spaceId: conversation.spaceId, userId: route.botOwner } },
+    select: { id: true },
+  });
+  if (!member) return null;
+  return {
+    provider: route.provider,
+    resource: {
+      type: "connection",
+      organizationId: route.organizationId,
+      spaceId: conversation.spaceId,
+      ...route.connection,
+    },
+  };
+}
+
 async function authorizeTeamReply(
   tx: Prisma.TransactionClient,
   conversation: TakeoverConversation,
@@ -645,32 +675,19 @@ async function authorizeTeamReply(
   const route = await runAsSystemInTransaction(
     tx,
     "check the authorized team-chat connection",
-    async () => {
-      const current = await currentTeamChatRoute(tx, conversation, routes);
-      if (!current) return null;
-      const member = await tx.spaceMember.findUnique({
-        where: { spaceId_userId: { spaceId: conversation.spaceId, userId: current.botOwner } },
-        select: { id: true },
-      });
-      return member ? current : null;
-    },
+    () => teamReplyConnection(tx, conversation, routes),
   );
   if (!route) return null;
   const subject = await resolveAuthorizationContext(tx, {
     userId: actor.userId,
     workspaceId: actor.spaceId,
-    organizationId: route.organizationId,
+    organizationId: route.resource.organizationId,
   });
   if (
     !subject ||
     !evaluateAuthorization(subject, {
       action: "connection:use",
-      resource: {
-        type: "connection",
-        organizationId: route.organizationId,
-        spaceId: actor.spaceId,
-        ...route.connection,
-      },
+      resource: route.resource,
     }).allowed
   ) {
     throw new ConversationTakeoverError(
@@ -679,16 +696,50 @@ async function authorizeTeamReply(
       "CONVERSATION_FORBIDDEN",
     );
   }
-  const latest = await tx.externalMessage.findFirst({
-    where: { externalConversationId: conversation.id, senderIsBot: false },
+  return route;
+}
+
+async function teamReplyTarget(
+  tx: Prisma.TransactionClient,
+  conversation: TakeoverConversation,
+  replyToMessageId?: string,
+) {
+  const target = await tx.externalMessage.findFirst({
+    where: {
+      id: replyToMessageId,
+      externalConversationId: conversation.id,
+      senderIsBot: false,
+    },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { replyThreadId: true },
   });
+  if (replyToMessageId && !target) {
+    throw new ConversationTakeoverError(
+      "NOT_FOUND",
+      "The message you are replying to is unavailable.",
+      "CONVERSATION_REPLY_TARGET_NOT_FOUND",
+    );
+  }
   return {
-    provider: route.provider,
-    channel: conversation.conversationId,
-    replyThreadId: latest?.replyThreadId ?? null,
+    channel:
+      replyToMessageId && !target?.replyThreadId
+        ? teamChannelAddress(conversation)
+        : conversation.conversationId,
+    replyThreadId: target?.replyThreadId ?? null,
   };
+}
+
+/** The key names the channel even if a newer inbound event gave the address a thread suffix. */
+function teamChannelAddress(conversation: TakeoverConversation): string {
+  const { conversationId, externalKey } = conversation;
+  const route = messagingThreadRoute(conversationId);
+  if (!route) return conversationId;
+  const installationPrefix = route.installationId ? `${route.installationId}:` : "";
+  if (!externalKey.startsWith(installationPrefix)) return conversationId;
+  const key = externalKey.slice(installationPrefix.length);
+  return route.address.startsWith(`${key}:`)
+    ? `${conversationId.slice(0, -route.address.length)}${key}`
+    : conversationId;
 }
 
 /** The operator may hand off, but the connection's execution identity must still be allowed to run. */

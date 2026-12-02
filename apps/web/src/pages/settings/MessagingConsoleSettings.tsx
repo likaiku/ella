@@ -4,7 +4,7 @@ import type {
   MessagingConversationSummary,
   MessagingInstallationSummary,
 } from "@ella/contracts";
-import { WIDGET_MESSAGE_MAX_CHARS } from "@ella/contracts";
+import { WIDGET_CONNECTION_PROVIDER, WIDGET_MESSAGE_MAX_CHARS } from "@ella/contracts";
 import { Button, Field, FieldGroup, FieldLabel, Input, OptionSelect, Textarea } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { QueryKey } from "@tanstack/react-query";
@@ -28,6 +28,11 @@ const STATUS_LABEL: Record<string, string> = {
   bot_resuming: "Agent resuming",
   closed: "Closed",
 };
+
+type ReplyTarget = Pick<
+  MessagingConversationSummary,
+  "id" | "provider" | "lastMessagePreview" | "replyToMessageId"
+>;
 
 function agentName(bots: Array<{ id: string; name: string }>, botId: string): string {
   return bots.find((bot) => bot.id === botId)?.name ?? "Agent";
@@ -74,7 +79,7 @@ export function MessagingConsoleSettings() {
   const [priority, setPriority] = useState("0");
   const [agentId, setAgentId] = useState("");
   const [keyword, setKeyword] = useState("");
-  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
 
   const installationsRead = queries.messaging.installations.list.queryOptions();
   const routingRead = queries.messaging.routing.list.queryOptions();
@@ -331,10 +336,14 @@ export function MessagingConsoleSettings() {
                       size="sm"
                       variant="secondary"
                       onClick={() =>
-                        setReplyTo(replyTo === conversation.id ? null : conversation.id)
+                        setReplyTo(replyTo?.id === conversation.id ? null : conversation)
                       }
                     >
-                      {replyTo === conversation.id ? <Trans>Cancel</Trans> : <Trans>Reply</Trans>}
+                      {replyTo?.id === conversation.id ? (
+                        <Trans>Cancel</Trans>
+                      ) : (
+                        <Trans>Reply</Trans>
+                      )}
                     </Button>
                   ) : null}
                   {conversation.takeoverStatus === "human_active" ? (
@@ -365,9 +374,9 @@ export function MessagingConsoleSettings() {
                     </Button>
                   )}
                 </span>
-                {conversation.canReply && replyTo === conversation.id ? (
-                  <WidgetReplyForm
-                    conversation={conversation}
+                {conversation.canReply && replyTo?.id === conversation.id ? (
+                  <ConversationReplyForm
+                    conversation={replyTo}
                     listKey={conversationsRead.queryKey}
                     onSent={() => setReplyTo(null)}
                   />
@@ -381,12 +390,12 @@ export function MessagingConsoleSettings() {
   );
 }
 
-function WidgetReplyForm({
+function ConversationReplyForm({
   conversation,
   listKey,
   onSent,
 }: {
-  conversation: MessagingConversationSummary;
+  conversation: ReplyTarget;
   listKey: QueryKey;
   onSent: () => void;
 }) {
@@ -404,8 +413,16 @@ function WidgetReplyForm({
       className="w-full space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (content)
-          send.run({ conversationId: conversation.id, content, clientNonce: draft.clientNonce });
+        if (content) {
+          send.run({
+            conversationId: conversation.id,
+            content,
+            clientNonce: draft.clientNonce,
+            ...(conversation.replyToMessageId
+              ? { replyToMessageId: conversation.replyToMessageId }
+              : {}),
+          });
+        }
       }}
     >
       {conversation.lastMessagePreview ? (
@@ -416,7 +433,11 @@ function WidgetReplyForm({
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor={inputId}>
-            <Trans>Reply to visitor</Trans>
+            {conversation.provider === WIDGET_CONNECTION_PROVIDER ? (
+              <Trans>Reply to visitor</Trans>
+            ) : (
+              <Trans>Reply to message</Trans>
+            )}
           </FieldLabel>
           <Textarea
             id={inputId}

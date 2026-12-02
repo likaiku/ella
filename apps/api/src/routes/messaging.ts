@@ -72,7 +72,10 @@ export function messagingRoutes(ctx: RouterContext) {
       };
     },
   });
-  const messagingConsole = createMessagingConsole(deps.prisma);
+  const messagingConsole = createMessagingConsole(
+    deps.prisma,
+    delivery ? deps.teamChatResume : undefined,
+  );
   // A send again starts in this process after the retry and its backup are recorded.
   const failedDeliveries = () => {
     if (!delivery) return undefined;

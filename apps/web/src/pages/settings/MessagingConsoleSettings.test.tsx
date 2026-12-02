@@ -171,6 +171,51 @@ it("lets the current Widget operator send a reply from the conversation row", as
   expect(container.querySelector("textarea")).toBeNull();
 });
 
+it("keeps a team-chat draft attached to the message shown when it opened", async () => {
+  const { conversations } = await messaging.conversations.list();
+  const conversation = {
+    ...conversations[0]!,
+    takeoverStatus: "human_active" as const,
+    canReply: true,
+    lastMessagePreview: "Can someone check the original thread?",
+    replyToMessageId: "original-inbound",
+  };
+  messaging.conversations.list.mockResolvedValueOnce({ conversations: [conversation] });
+  await render();
+  await act(async () => click("Reply").click());
+  expect(container.textContent).toContain(conversation.lastMessagePreview);
+
+  messaging.conversations.list.mockResolvedValueOnce({
+    conversations: [
+      {
+        ...conversation,
+        lastMessagePreview: "A newer thread arrived.",
+        replyToMessageId: "newer-inbound",
+      },
+    ],
+  });
+  await act(async () => {
+    await client.invalidateQueries();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(container.textContent).toContain(conversation.lastMessagePreview);
+  const input = container.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      input,
+      "I can help.",
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => click("Send reply").click());
+  expect(messaging.conversations.reply).toHaveBeenCalledWith({
+    conversationId: conversation.id,
+    clientNonce: expect.any(String),
+    content: "I can help.",
+    replyToMessageId: conversation.replyToMessageId,
+  });
+});
+
 beforeEach(() => {
   vi.useFakeTimers();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

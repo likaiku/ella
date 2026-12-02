@@ -30,6 +30,8 @@ export const ConversationTakeoverInputSchema = z.object({
 export const ConversationReplyInputSchema = ConversationTakeoverInputSchema.extend({
   clientNonce: z.uuid(),
   content: z.string().trim().min(1).max(WIDGET_MESSAGE_MAX_CHARS),
+  /** Reuse the team-chat message shown when the operator opened the reply. */
+  replyToMessageId: Id.optional(),
 });
 export type ConversationReplyInput = z.infer<typeof ConversationReplyInputSchema>;
 
@@ -52,6 +54,7 @@ export const MessagingConversationSummarySchema = z.object({
   lastMessageAt: z.string().nullable(),
   canReply: z.boolean().optional(),
   lastMessagePreview: z.string().optional(),
+  replyToMessageId: Id.optional(),
 });
 export type MessagingConversationSummary = z.infer<typeof MessagingConversationSummarySchema>;
 

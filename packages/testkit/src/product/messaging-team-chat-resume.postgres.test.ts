@@ -149,6 +149,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
           await emulator.emitInbound({
             workspaceId,
             threadId: channel,
+            conversationKey: "C-SUPPORT",
             replyThreadId: "1700000000.000100",
             kind: "ambient",
             content: "Can a person help?",
@@ -174,8 +175,67 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
           content: "I can take a look at this.",
         };
         if (mode === "deployment") {
+          const original = await db.externalMessage.findFirstOrThrow({
+            where: { externalConversationId: conversationId, content: "Can a person help?" },
+          });
+          const list = await request(operator, "messaging/conversations/list", {}, spaceId);
+          expect(list.status).toBe(200);
+          const preview = await list.json();
+          const bystanderList = await request(owner, "messaging/conversations/list", {}, spaceId);
+          expect(bystanderList.status).toBe(200);
+          const bystanders = (
+            (await bystanderList.json()) as {
+              json: { conversations: Array<{ id: string }> };
+            }
+          ).json.conversations;
+          const bystander = bystanders.find((entry) => entry.id === conversationId);
+          expect(bystander).toMatchObject({ canReply: false });
+          expect(bystander).not.toHaveProperty("lastMessagePreview");
+          expect(bystander).not.toHaveProperty("replyToMessageId");
           expect((await request(owner, replyProcedure, reply, spaceId)).status).toBe(403);
           expect(emulator.sent).toEqual([]);
+          const note = await emulator.emitInbound({
+            workspaceId,
+            threadId: "slack:C-OTHER",
+            kind: "ambient",
+            content: "From a different channel.",
+          });
+          const other = await db.externalMessage.findFirstOrThrow({
+            where: { providerEventId: note.handle },
+          });
+          const sendFromPreview = { ...reply, replyToMessageId: original.id };
+          await emulator.emitInbound({
+            workspaceId,
+            threadId: `${channel}:1700000000.000200`,
+            conversationKey: "C-SUPPORT",
+            replyThreadId: "1700000000.000200",
+            kind: "ambient",
+            content: "A newer thread needs another answer.",
+          });
+          const automated = await emulator.emitInbound({
+            workspaceId,
+            threadId: `${channel}:1700000000.000200`,
+            conversationKey: "C-SUPPORT",
+            replyThreadId: "1700000000.000200",
+            senderIsBot: true,
+            kind: "ambient",
+            content: "An automated status update.",
+          });
+          const automatedMessage = await db.externalMessage.findFirstOrThrow({
+            where: { externalConversationId: conversationId, providerEventId: automated.handle },
+          });
+          const refreshed = await request(operator, "messaging/conversations/list", {}, spaceId);
+          expect(refreshed.status).toBe(200);
+          expect(await refreshed.json()).toMatchObject({
+            json: {
+              conversations: expect.arrayContaining([
+                expect.objectContaining({
+                  id: conversationId,
+                  lastMessagePreview: "A newer thread needs another answer.",
+                }),
+              ]),
+            },
+          });
           const witnessedBackups: string[] = [];
           const send = emulator.sendToThread.bind(emulator);
           const transport = vi
@@ -194,8 +254,8 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
               return send(input, context);
             });
           const responses = await Promise.all([
-            request(operator, replyProcedure, reply, spaceId),
-            request(operator, replyProcedure, reply, spaceId),
+            request(operator, replyProcedure, sendFromPreview, spaceId),
+            request(operator, replyProcedure, sendFromPreview, spaceId),
           ]).finally(() => transport.mockRestore());
           expect(responses.map((response) => response.status)).toEqual([200, 200]);
           const [first, second] = (await Promise.all(
@@ -231,6 +291,72 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
             }),
           ).toBe(1);
           expect(await db.run.count({ where: { threadId } })).toBe(0);
+          expect(preview).toMatchObject({
+            json: {
+              conversations: [
+                expect.objectContaining({
+                  id: conversationId,
+                  canReply: true,
+                  lastMessagePreview: original.content,
+                  replyToMessageId: original.id,
+                }),
+              ],
+            },
+          });
+          const foreign = await request(
+            operator,
+            replyProcedure,
+            {
+              ...reply,
+              clientNonce: randomUUID(),
+              replyToMessageId: other.id,
+            },
+            spaceId,
+          );
+          expect(foreign.status).toBe(404);
+          const botTarget = await request(
+            operator,
+            replyProcedure,
+            {
+              ...reply,
+              clientNonce: randomUUID(),
+              replyToMessageId: automatedMessage.id,
+            },
+            spaceId,
+          );
+          expect(botTarget.status).toBe(404);
+          expect(emulator.sent).toHaveLength(1);
+
+          const root = await emulator.emitInbound({
+            workspaceId,
+            conversationKey: "C-SUPPORT",
+            threadId: channel,
+            kind: "ambient",
+            content: "This was posted to the channel.",
+          });
+          await emulator.emitInbound({
+            workspaceId,
+            conversationKey: "C-SUPPORT",
+            threadId: `${channel}:1700000000.000300`,
+            replyThreadId: "1700000000.000300",
+            kind: "ambient",
+            content: "Another thread.",
+          });
+          const channelMessage = await db.externalMessage.findFirstOrThrow({
+            where: { externalConversationId: conversationId, providerEventId: root.handle },
+          });
+          const channelReply = await request(
+            operator,
+            replyProcedure,
+            {
+              ...reply,
+              clientNonce: randomUUID(),
+              replyToMessageId: channelMessage.id,
+            },
+            spaceId,
+          );
+          expect(channelReply.status).toBe(200);
+          expect(emulator.sent.at(-1)?.threadId).toBe(channel);
         }
         const procedure = "messaging/conversations/release";
         const summary = "Keep this conversation with the current agent.";
