@@ -25,6 +25,7 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
   let handles: Awaited<ReturnType<typeof createApp>>;
   let pool: ReturnType<typeof createPool>;
   let worker: GraphileJobWorkerHost;
+  let handlers: ReturnType<typeof createBackgroundJobHandlers>;
   let dataDir: string;
   const encryptionKey = "workflow-journey-test-encryption-key";
 
@@ -49,21 +50,20 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     pool = createPool(databaseUrl);
     const secretStore = new EncryptedSecretStore(encryptionKey);
     worker = new GraphileJobWorkerHost(pool, { concurrency: 2, pollInterval: 25 });
-    await worker.start(
-      createBackgroundJobHandlers({
-        prisma,
-        executor,
-        runtime,
-        sandbox,
-        home: new LocalAgentHomeStore(dataDir),
-        artifacts: new LocalArtifactStore(dataDir),
-        events: createThreadEvents(prisma),
-        jobs: new GraphileJobPublisher(pool, prisma),
-        workerId: "workflow-journey",
-        secretStore,
-        memoryProviders: new SpaceMemoryProviderResolver(prisma, secretStore),
-      }),
-    );
+    handlers = createBackgroundJobHandlers({
+      prisma,
+      executor,
+      runtime,
+      sandbox,
+      home: new LocalAgentHomeStore(dataDir),
+      artifacts: new LocalArtifactStore(dataDir),
+      events: createThreadEvents(prisma),
+      jobs: new GraphileJobPublisher(pool, prisma),
+      workerId: "workflow-journey",
+      secretStore,
+      memoryProviders: new SpaceMemoryProviderResolver(prisma, secretStore),
+    });
+    await worker.start(handlers);
   });
 
   afterAll(async () => {
@@ -148,10 +148,18 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
       data: { id: randomUUID(), organizationId, userId, role: "member", createdAt: new Date() },
     });
     expect((await request(outsider, "workflows/start", { versionId }, spaceId)).status).toBe(403);
-    const { id } = await rpc<{ id: string }>(owner, "workflows/start", {
-      versionId,
-      input: { status: "open" },
-    });
+    await worker.stop();
+    let id: string;
+    try {
+      const queued = await rpc<{ id: string; status: string }>(owner, "workflows/start", {
+        versionId,
+        input: { status: "open" },
+      });
+      id = queued.id;
+      expect(queued.status).toBe("queued");
+    } finally {
+      await worker.start(handlers);
+    }
     const executionId = { executionId: id };
     expect((await request(outsider, "workflows/execution", executionId)).status).toBe(404);
     expect((await request(outsider, "workflows/nodes", executionId)).status).toBe(404);
