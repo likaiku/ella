@@ -3,8 +3,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { messagingSendJobKey } from "@ella/adapter-kit";
-import { MessagingTeamChatEmulator } from "@ella/adapters";
-import { createPool } from "@ella/db";
+import { MessagingTeamChatEmulator, ScriptedAgentRuntime } from "@ella/adapters";
+import { deferred } from "@ella/core/test-async";
+import { createPool, createRepos } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
@@ -19,6 +20,27 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
       const { createApp } = await import("@ella/api/app");
       const botId = randomUUID();
       const emulator = new MessagingTeamChatEmulator({ provider: "slack" });
+      const activeQuestion = "Can someone check my account?";
+      const lateReply = "This reply was being generated when support took over.";
+      const started = deferred<string>();
+      const finish = deferred();
+      const exited = deferred();
+      const runtime = new ScriptedAgentRuntime();
+      const run = runtime.run.bind(runtime);
+      vi.spyOn(runtime, "run").mockImplementation(async function* (input, context) {
+        if (!input.prompt.includes(activeQuestion)) {
+          yield* run(input, context);
+          return;
+        }
+        started.resolve(input.runId);
+        try {
+          await finish.promise;
+          yield { type: "text", text: lateReply };
+          yield { type: "done", text: lateReply };
+        } finally {
+          exited.resolve();
+        }
+      });
       const { app, prisma, stop } = await createApp({
         databaseUrl: process.env.DATABASE_URL!,
         dataDir,
@@ -27,6 +49,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
         authUrl: origin,
         signupsEnabled: "true",
         agentRuntime: "scripted",
+        runtime,
         defaultProvider: "scripted",
         defaultModel: "scripted",
         sandboxProvider: "fake",
@@ -86,9 +109,10 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
             createdAt: new Date(),
           },
         });
-        await db.bot.create({
-          data: { id: botId, userId, spaceId, name: "Support", color: "blue" },
-        });
+        await createRepos(db).createBot(
+          { spaceId, userId, email: "support@example.test", isDeploymentOwner: false },
+          { id: botId, name: "Support", description: "", instructions: "", notifyOnFinish: false },
+        );
 
         const channel = "slack:C-SUPPORT";
         const workspaceId = `workspace-${randomUUID()}`;
@@ -269,7 +293,60 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
         expect(released.status).toBe(200);
         expect(await released.json()).toMatchObject({ json: { status: "bot_active" } });
         expect(await db.run.count({ where: { threadId } })).toBe(1);
+        if (mode === "deployment") {
+          const activeChannel = "slack:C-ACTIVE";
+          const inbound = await emulator.emitInbound({
+            workspaceId,
+            threadId: activeChannel,
+            kind: "mention",
+            content: activeQuestion,
+          });
+          const activeConversation = await db.externalConversation.findFirstOrThrow({
+            where: { spaceId, botId, workspaceId, conversationId: activeChannel },
+            select: { id: true },
+          });
+          const activeMessage = await db.externalMessage.findUniqueOrThrow({
+            where: {
+              externalConversationId_providerEventId: {
+                externalConversationId: activeConversation.id,
+                providerEventId: inbound.handle,
+              },
+            },
+          });
+          expect(activeMessage.runId, activeMessage.status).toBeTruthy();
+          const activeRunId = activeMessage.runId!;
+          await vi.waitFor(() =>
+            expect(runtime.run).toHaveBeenCalledWith(
+              expect.objectContaining({
+                runId: activeRunId,
+                prompt: expect.stringContaining(activeQuestion),
+              }),
+              expect.anything(),
+            ),
+          );
+          expect(await started.promise).toBe(activeRunId);
+          const tookOver = await request(
+            operator,
+            "messaging/conversations/takeover",
+            { conversationId: activeConversation.id },
+            spaceId,
+          );
+          expect(tookOver.status).toBe(200);
+          expect(await db.run.findUniqueOrThrow({ where: { id: activeRunId } })).toMatchObject({
+            status: "cancelled",
+          });
+          expect(
+            await db.runControlRequest.count({
+              where: { runId: activeRunId, actorId: operatorId, action: "cancel" },
+            }),
+          ).toBe(1);
+          finish.resolve();
+          await exited.promise;
+          expect(await db.message.count({ where: { runId: activeRunId, role: "bot" } })).toBe(0);
+          expect(emulator.sent.some((message) => message.body === lateReply)).toBe(false);
+        }
       } finally {
+        finish.resolve();
         await stop();
         await jobs.end();
         await rm(dataDir, { recursive: true, force: true });

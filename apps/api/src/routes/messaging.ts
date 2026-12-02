@@ -8,7 +8,6 @@ import {
   wakeRun,
 } from "@ella/adapters";
 import type { Actor, ConversationTakeover } from "@ella/contracts";
-import { WIDGET_CONNECTION_PROVIDER } from "@ella/contracts";
 import { ClientError, displayName } from "@ella/core";
 import type { ConversationTakeoverService, PrismaClient } from "@ella/db";
 import {
@@ -54,7 +53,6 @@ export function messagingRoutes(ctx: RouterContext) {
         }
       : undefined,
     async prepareTakeover(tx, actor, conversation) {
-      if (conversation.provider !== WIDGET_CONNECTION_PROVIDER) return;
       const thread = await tx.thread.findFirst({
         where: { externalConversationId: conversation.id, spaceId: actor.spaceId },
         select: { id: true },
@@ -68,7 +66,7 @@ export function messagingRoutes(ctx: RouterContext) {
       if (!stopped.runIds.length) return;
       return async () => {
         await bestEffort(
-          "finish cancelling runs after Widget takeover",
+          "finish cancelling runs after conversation takeover",
           finishThreadStop(deps, actor, stopped),
         );
       };
