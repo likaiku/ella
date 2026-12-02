@@ -1138,6 +1138,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["messaging/installations/setStatus"],
       ["messaging/installations/widget/get"],
       ["messaging/installations/widget/set"],
+      ["messaging/routing/failures"],
       ["messaging/routing/history"],
       ["messaging/routing/list"],
       ["messaging/routing/save"],

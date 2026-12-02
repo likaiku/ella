@@ -10,7 +10,8 @@ type Procedure =
   | {
       [Router in keyof RpcClient & string]: readonly [Router, keyof RpcClient[Router] & string];
     }[keyof RpcClient & string]
-  | readonly ["messaging", "conversations", keyof RpcClient["messaging"]["conversations"] & string];
+  | readonly ["messaging", "conversations", keyof RpcClient["messaging"]["conversations"] & string]
+  | readonly ["messaging", "routing", keyof RpcClient["messaging"]["routing"] & string];
 
 const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   runs: [
@@ -36,6 +37,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   messagingConversations: [
     ["messaging", "conversations", "list"],
     ["messaging", "conversations", "transferOptions"],
+    ["messaging", "routing", "failures"],
   ],
   pages: [
     ["pages", "get"],

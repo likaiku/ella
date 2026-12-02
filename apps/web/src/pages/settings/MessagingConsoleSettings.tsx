@@ -29,11 +29,12 @@ import {
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { QueryKey } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { providerLabel } from "../../lib/integrations/messaging";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
+import { MessagingRoutingFailures } from "./MessagingRoutingFailures";
 
 const HEALTH_LABEL = {
   healthy: "Healthy",
@@ -100,10 +101,17 @@ export function MessagingConsoleSettings() {
   const [agentId, setAgentId] = useState("");
   const [keyword, setKeyword] = useState("");
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
+  const [selectedConversationId, setSelectedConversationId] = useState<string>();
+  const conversationsRegion = useRef<HTMLElement>(null);
 
   const installationsRead = queries.messaging.installations.list.queryOptions();
   const routingRead = queries.messaging.routing.list.queryOptions();
-  const conversationsRead = queries.messaging.conversations.list.queryOptions();
+  const allConversationsRead = queries.messaging.conversations.list.queryOptions();
+  const conversationsRead = selectedConversationId
+    ? queries.messaging.conversations.list.queryOptions({
+        input: { conversationId: selectedConversationId },
+      })
+    : allConversationsRead;
   const statsRead = queries.messaging.stats.queryOptions();
   const botsQuery = useQuery(queries.bots.list.queryOptions());
   const installationsQuery = useQuery(installationsRead);
@@ -116,6 +124,7 @@ export function MessagingConsoleSettings() {
       installationsRead.queryKey,
       routingRead.queryKey,
       conversationsRead.queryKey,
+      ...(selectedConversationId ? [allConversationsRead.queryKey] : []),
       statsRead.queryKey,
     ],
     onSaved: (result) => {
@@ -319,122 +328,156 @@ export function MessagingConsoleSettings() {
         ) : null}
       </SettingsGroup>
 
-      <SettingsGroup title={<Trans>Conversations</Trans>}>
-        {stats ? (
-          <p className="px-4 py-3 text-body-sm text-muted-foreground">
-            <Trans>
-              Last {stats.windowDays} days: {stats.inbound} received, {stats.outbound} replies
-            </Trans>
-            {stats.averageResponseSeconds === null ? null : (
-              <span className="block">{t`average reply ${stats.averageResponseSeconds}s`}</span>
-            )}
-          </p>
-        ) : null}
-        {conversationRow.length === 0 ? (
-          <p className="px-4 py-3 text-body-sm text-muted-foreground">
-            <Trans>No conversations yet.</Trans>
-          </p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {conversationRow.map(({ conversation, status, lastMessageAt }) => (
-              <li
-                key={conversation.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-body text-foreground"
+      <MessagingRoutingFailures
+        onOpenConversation={(conversationId) => {
+          setReplyTo(null);
+          setSelectedConversationId(conversationId);
+          conversationsRegion.current?.focus();
+        }}
+      />
+      <section ref={conversationsRegion} tabIndex={-1} aria-label={t`Conversations`}>
+        <SettingsGroup
+          data-testid="messaging-conversations"
+          title={
+            selectedConversationId ? <Trans>Conversation</Trans> : <Trans>Conversations</Trans>
+          }
+          action={
+            selectedConversationId ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelectedConversationId(undefined)}
               >
-                <span className="min-w-0 truncate">
-                  {conversation.name ?? t`Conversation`}
-                  <span className="flex flex-wrap gap-x-2 text-label text-muted-foreground">
-                    <span>{providerLabel(conversation.provider)}</span>
-                    <span>{conversation.botName}</span>
-                    <span>{status}</span>
-                    {lastMessageAt ? <span>{lastMessageAt}</span> : null}
+                <Trans>All conversations</Trans>
+              </Button>
+            ) : null
+          }
+        >
+          {stats && !selectedConversationId ? (
+            <p className="px-4 py-3 text-body-sm text-muted-foreground">
+              <Trans>
+                Last {stats.windowDays} days: {stats.inbound} received, {stats.outbound} replies
+              </Trans>
+              {stats.averageResponseSeconds === null ? null : (
+                <span className="block">{t`average reply ${stats.averageResponseSeconds}s`}</span>
+              )}
+            </p>
+          ) : null}
+          {selectedConversationId && conversationsQuery.isPending ? (
+            <p className="px-4 py-3 text-body-sm text-muted-foreground">
+              <Trans>Loading…</Trans>
+            </p>
+          ) : selectedConversationId &&
+            (conversationsQuery.isError || conversationRow.length === 0) ? (
+            <p role="alert" className="px-4 py-3 text-body-sm text-destructive">
+              <Trans>Conversation unavailable</Trans>
+            </p>
+          ) : conversationRow.length === 0 ? (
+            <p className="px-4 py-3 text-body-sm text-muted-foreground">
+              <Trans>No conversations yet.</Trans>
+            </p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {conversationRow.map(({ conversation, status, lastMessageAt }) => (
+                <li
+                  key={conversation.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-body text-foreground"
+                >
+                  <span className="min-w-0 truncate">
+                    {conversation.name ?? t`Conversation`}
+                    <span className="flex flex-wrap gap-x-2 text-label text-muted-foreground">
+                      <span>{providerLabel(conversation.provider)}</span>
+                      <span>{conversation.botName}</span>
+                      <span>{status}</span>
+                      {lastMessageAt ? <span>{lastMessageAt}</span> : null}
+                    </span>
                   </span>
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  {conversation.canTransfer ? (
-                    <ConversationTransferMenu
-                      conversationId={conversation.id}
-                      listKey={conversationsRead.queryKey}
-                    />
-                  ) : null}
-                  {conversation.canReply ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() =>
-                        setReplyTo(replyTo?.id === conversation.id ? null : conversation)
-                      }
-                    >
-                      {replyTo?.id === conversation.id ? (
-                        <Trans>Cancel</Trans>
-                      ) : (
-                        <Trans>Reply</Trans>
-                      )}
-                    </Button>
-                  ) : null}
-                  {conversation.takeoverStatus === "human_active" ? (
-                    conversation.canRelease !== false ? (
+                  <div className="flex flex-wrap gap-2">
+                    {conversation.canTransfer ? (
+                      <ConversationTransferMenu
+                        conversationId={conversation.id}
+                        listKey={conversationsRead.queryKey}
+                      />
+                    ) : null}
+                    {conversation.canReply ? (
                       <Button
                         size="sm"
                         variant="secondary"
-                        disabled={action.pending}
                         onClick={() =>
-                          action.run((rpc) =>
-                            rpc.messaging.conversations.release({
-                              conversationId: conversation.id,
-                            }),
-                          )
+                          setReplyTo(replyTo?.id === conversation.id ? null : conversation)
                         }
                       >
-                        <Trans>Release</Trans>
+                        {replyTo?.id === conversation.id ? (
+                          <Trans>Cancel</Trans>
+                        ) : (
+                          <Trans>Reply</Trans>
+                        )}
                       </Button>
-                    ) : null
-                  ) : (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        disabled={conversation.takeoverStatus === "closed" || action.pending}
-                        render={<Button size="sm" variant="secondary" />}
-                      >
-                        <Trans>Take over</Trans>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-auto">
-                        <DropdownMenuGroup>
-                          <DropdownMenuLabel>
-                            <Trans>Takeover reason</Trans>
-                          </DropdownMenuLabel>
-                          {ConversationTakeoverReasonSchema.options.map((reasonCode) => (
-                            <DropdownMenuItem
-                              key={reasonCode}
-                              disabled={action.pending}
-                              onClick={() =>
-                                action.run((rpc) =>
-                                  rpc.messaging.conversations.takeover({
-                                    conversationId: conversation.id,
-                                    reasonCode,
-                                  }),
-                                )
-                              }
-                            >
-                              {conversationTakeoverReasonLabel(reasonCode)}
-                            </DropdownMenuItem>
-                          ))}
-                        </DropdownMenuGroup>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
-                </div>
-                {conversation.canReply && replyTo?.id === conversation.id ? (
-                  <ConversationReplyForm
-                    conversation={replyTo}
-                    listKey={conversationsRead.queryKey}
-                    onSent={() => setReplyTo(null)}
-                  />
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </SettingsGroup>
+                    ) : null}
+                    {conversation.takeoverStatus === "human_active" ? (
+                      conversation.canRelease !== false ? (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={action.pending}
+                          onClick={() =>
+                            action.run((rpc) =>
+                              rpc.messaging.conversations.release({
+                                conversationId: conversation.id,
+                              }),
+                            )
+                          }
+                        >
+                          <Trans>Release</Trans>
+                        </Button>
+                      ) : null
+                    ) : (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          disabled={conversation.takeoverStatus === "closed" || action.pending}
+                          render={<Button size="sm" variant="secondary" />}
+                        >
+                          <Trans>Take over</Trans>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-auto">
+                          <DropdownMenuGroup>
+                            <DropdownMenuLabel>
+                              <Trans>Takeover reason</Trans>
+                            </DropdownMenuLabel>
+                            {ConversationTakeoverReasonSchema.options.map((reasonCode) => (
+                              <DropdownMenuItem
+                                key={reasonCode}
+                                disabled={action.pending}
+                                onClick={() =>
+                                  action.run((rpc) =>
+                                    rpc.messaging.conversations.takeover({
+                                      conversationId: conversation.id,
+                                      reasonCode,
+                                    }),
+                                  )
+                                }
+                              >
+                                {conversationTakeoverReasonLabel(reasonCode)}
+                              </DropdownMenuItem>
+                            ))}
+                          </DropdownMenuGroup>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </div>
+                  {conversation.canReply && replyTo?.id === conversation.id ? (
+                    <ConversationReplyForm
+                      conversation={replyTo}
+                      listKey={conversationsRead.queryKey}
+                      onSent={() => setReplyTo(null)}
+                    />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </SettingsGroup>
+      </section>
     </div>
   );
 }

@@ -47,6 +47,8 @@ import {
   ChannelRoutingPolicySaveInputSchema,
   ChannelRoutingPolicySchema,
   ChannelRoutingPolicyVersionSchema,
+  InboundRoutingFailureListInputSchema,
+  InboundRoutingFailurePageSchema,
 } from "./messaging-routing.js";
 import {
   ConversationRefInputSchema,
@@ -331,6 +333,9 @@ export const integrationsRpc = {
     /** Versioned routing policies: which agent answers an inbound conversation. */
     routing: {
       list: oc.output(z.array(ChannelRoutingPolicySchema)),
+      failures: oc
+        .input(InboundRoutingFailureListInputSchema)
+        .output(InboundRoutingFailurePageSchema),
       /** Creates a policy when `policyId` is omitted; every change appends an immutable version. */
       save: oc.input(ChannelRoutingPolicySaveInputSchema).output(ChannelRoutingPolicySchema),
       /** Every version of a policy, newest first. Old versions are readable, never editable. */

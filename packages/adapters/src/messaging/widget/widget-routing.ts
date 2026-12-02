@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@ella/contracts";
+import type { InboundRoutingFailureReason, MessageBlock } from "@ella/contracts";
 import { WIDGET_CONNECTION_PROVIDER } from "@ella/contracts";
 import type { ChannelRoutingDecision } from "@ella/core";
 import {
@@ -22,7 +22,7 @@ export type WidgetMessageRoute = (
   | { kind: "message"; message: string }
   | { kind: "handoff" }
   | { kind: "ignored"; reason: "human_takeover" | "conversation_closed" }
-  | { kind: "failed"; reason: "routing_unmatched" | "routing_unavailable" }
+  | { kind: "failed"; reason: InboundRoutingFailureReason }
 ) & { policy?: PolicyRef };
 
 type WidgetRouteConnection = { id: string; botId: string; userId: string };

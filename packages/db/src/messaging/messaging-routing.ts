@@ -3,8 +3,10 @@ import type {
   ChannelRoutingPolicy,
   ChannelRoutingPolicySaveInput,
   ChannelRoutingPolicyVersion,
+  InboundRoutingFailureListInput,
+  InboundRoutingFailurePage,
 } from "@ella/contracts";
-import { ChannelRoutingRulesSchema } from "@ella/contracts";
+import { ChannelRoutingRulesSchema, InboundRoutingFailureReasonSchema } from "@ella/contracts";
 import { ClientError, evaluateAuthorization } from "@ella/core";
 import { resolveAuthorizationContext } from "../authorization/context.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
@@ -199,6 +201,7 @@ function samePolicy(row: PolicyRow, input: ChannelRoutingPolicySaveInput): boole
 
 export interface ChannelRoutingPolicies {
   list(actor: Actor): Promise<ChannelRoutingPolicy[]>;
+  failures(actor: Actor, input: InboundRoutingFailureListInput): Promise<InboundRoutingFailurePage>;
   save(actor: Actor, input: ChannelRoutingPolicySaveInput): Promise<ChannelRoutingPolicy>;
   history(actor: Actor, policyId: string): Promise<ChannelRoutingPolicyVersion[]>;
 }
@@ -218,6 +221,54 @@ export function createChannelRoutingPolicies(prisma: PrismaClient): ChannelRouti
         orderBy: [{ priority: "asc" }, { id: "asc" }],
       });
       return rows.map(toPolicy);
+    },
+
+    async failures(actor, { cursor, limit }) {
+      await requireRoutingAccess(prisma, actor, "conversation:read");
+      const scope = {
+        externalConversation: { spaceId: actor.spaceId },
+        status: "routing_failed",
+        engagementReason: { in: InboundRoutingFailureReasonSchema.options },
+      };
+      const after = cursor
+        ? await prisma.externalMessage.findFirst({
+            where: { ...scope, id: cursor },
+            select: { id: true, createdAt: true },
+          })
+        : null;
+      if (cursor && !after) return { items: [], nextCursor: null };
+      const rows = await prisma.externalMessage.findMany({
+        where: {
+          ...scope,
+          ...(after
+            ? {
+                OR: [
+                  { createdAt: { lt: after.createdAt } },
+                  { createdAt: after.createdAt, id: { lt: after.id } },
+                ],
+              }
+            : {}),
+        },
+        select: {
+          id: true,
+          engagementReason: true,
+          createdAt: true,
+          routingPolicyVersion: true,
+          externalConversation: { select: { id: true, displayName: true, provider: true } },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: limit + 1,
+      });
+      const items = rows.slice(0, limit).map((row) => ({
+        id: row.id,
+        conversationId: row.externalConversation.id,
+        conversationName: row.externalConversation.displayName,
+        provider: row.externalConversation.provider,
+        reason: InboundRoutingFailureReasonSchema.parse(row.engagementReason),
+        failedAt: row.createdAt.toISOString(),
+        policyVersion: row.routingPolicyVersion,
+      }));
+      return { items, nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null };
     },
 
     async save(actor, input) {

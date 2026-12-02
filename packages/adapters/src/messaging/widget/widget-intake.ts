@@ -13,6 +13,7 @@ import type { PrismaClient, ThreadEvents } from "@ella/db";
 import {
   ChangeLatch,
   lockConversation,
+  publishSpaceChange,
   runAsSystem,
   SendClaimLostError,
   SpaceDeletionInProgressError,
@@ -505,6 +506,7 @@ async function postMessage(
 
   let sent: Awaited<ReturnType<WidgetIntakeDeps["events"]["sendUserMessage"]>>;
   let route: WidgetMessageRoute;
+  let routingChanged = false;
   try {
     sent = await deps.events.sendUserMessage({
       spaceId: session.spaceId,
@@ -529,8 +531,8 @@ async function postMessage(
         });
         return route.kind === "agent" ? { botId: route.botId } : false;
       },
-      claim: (tx, sent) =>
-        recordWidgetRouting(tx, {
+      claim: async (tx, sent) => {
+        const saved = await recordWidgetRouting(tx, {
           ...sent,
           route,
           inboundId: recorded.id,
@@ -538,7 +540,10 @@ async function postMessage(
           threadId: opened.thread.id,
           defaultBotId: installation.botId,
           spaceId: session.spaceId,
-        }),
+        });
+        routingChanged = saved && (route.kind === "failed" || route.kind === "handoff");
+        return saved;
+      },
     });
   } catch (error) {
     // A concurrent delivery of the same message already started its run.
@@ -550,6 +555,8 @@ async function postMessage(
     }
     throw error;
   }
+  if (routingChanged)
+    await publishSpaceChange(deps.realtime, session.spaceId, "messagingConversations");
   if (sent.runId) await wakeRun(deps.jobs, sent.runId);
   return { duplicate: false };
 }

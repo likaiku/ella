@@ -177,4 +177,43 @@ describePostgres("channel routing policies (PostgreSQL)", () => {
       ),
     ).rejects.toMatchObject({ code: "ROUTING_FORBIDDEN" });
   });
+
+  it("does not expose a failure or its pagination cursor to another Space", async () => {
+    const conversation = await system.externalConversation.create({
+      data: {
+        provider: "web_widget",
+        workspaceId: "test-widget",
+        externalKey: randomUUID(),
+        conversationId: randomUUID(),
+        spaceId,
+        botId,
+        userId: ownerId,
+      },
+    });
+    const failure = await system.externalMessage.create({
+      data: {
+        externalConversationId: conversation.id,
+        providerEventId: randomUUID(),
+        senderId: "visitor",
+        senderName: "Website visitor",
+        content: "A private visitor message.",
+        status: "routing_failed",
+        engagementReason: "routing_unmatched",
+      },
+    });
+    const owner = actor(ownerId);
+    const page = await asActor(owner, () => service.failures(owner, { limit: 10 }));
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({ id: failure.id, conversationId: conversation.id });
+    expect(JSON.stringify(page)).not.toContain("A private visitor message.");
+    const outsider = actor(outsiderId, otherSpaceId);
+    for (const cursor of [undefined, failure.id]) {
+      await expect(
+        asActor(outsider, () => service.failures(outsider, { limit: 10, cursor })),
+      ).resolves.toEqual({
+        items: [],
+        nextCursor: null,
+      });
+    }
+  });
 });

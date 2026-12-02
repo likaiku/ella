@@ -28,6 +28,7 @@ const messaging = vi.hoisted(() => ({
     checkHealth: vi.fn(async () => ({})),
   },
   routing: {
+    failures: vi.fn(async () => ({ items: [], nextCursor: null })),
     list: vi.fn(async () => [
       {
         id: "policy-1",

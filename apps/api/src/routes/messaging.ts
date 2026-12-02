@@ -207,6 +207,9 @@ export function messagingRoutes(ctx: RouterContext) {
         messagingConsole.stats(context.actor),
       ),
       routing: {
+        failures: authed.messaging.routing.failures.handler(async ({ context, input }) =>
+          routingPolicies.failures(context.actor, input),
+        ),
         list: authed.messaging.routing.list.handler(async ({ context }) =>
           routingPolicies.list(context.actor),
         ),

@@ -241,6 +241,30 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("widget routing (PostgreSQL
           metadata: expect.objectContaining({ reason: "routing_unmatched" }),
         }),
       );
+      const queue = await rpc<{ items: unknown[]; nextCursor: string | null }>(
+        "messaging/routing/failures",
+        { limit: 1 },
+      );
+      expect(queue).toMatchObject({
+        items: [
+          {
+            id: failed.id,
+            conversationId: failed.externalConversationId,
+            provider: "web_widget",
+            reason: "routing_unmatched",
+            policyVersion: null,
+          },
+        ],
+        nextCursor: failed.id,
+      });
+      expect(JSON.stringify(queue)).not.toContain("Opening times?");
+      const older = await rpc<{ items: unknown[]; nextCursor: string | null }>(
+        "messaging/routing/failures",
+        { cursor: queue.nextCursor, limit: 1 },
+      );
+      expect(older.items).toHaveLength(1);
+      expect(older.items[0]).toMatchObject({ reason: "routing_unavailable" });
+      expect(older.nextCursor).toBeNull();
 
       await savePolicy(
         widget.connectionId,
