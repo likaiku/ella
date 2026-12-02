@@ -98,7 +98,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
         const owner = await signup("Support owner");
         const operator = await signup("Support operator");
         const { userId, spaceId } = await account(owner);
-        const { userId: operatorId } = await account(operator);
+        const { userId: operatorId, spaceId: operatorHome } = await account(operator);
         const { organizationId } = await db.space.findUniqueOrThrow({ where: { id: spaceId } });
         await db.member.create({
           data: {
@@ -161,6 +161,77 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
         });
         const conversationId = conversation.id;
         const threadId = conversation.thread!.id;
+        // These rows predate the takeover and deliberately share one provider delivery lane.
+        // The HTTP handler can cancel only the queued automatic reply from this conversation.
+        const queued = !installation
+          ? await (async () => {
+              const foreignBot = await createRepos(db).createBot(
+                {
+                  spaceId: operatorHome,
+                  userId: operatorId,
+                  email: "operator@example.test",
+                  isDeploymentOwner: false,
+                },
+                {
+                  name: "Other support bot",
+                  description: "",
+                  instructions: "",
+                  notifyOnFinish: false,
+                },
+              );
+              const [fromHere, fromElsewhere] = await Promise.all([
+                db.externalMessage.findFirstOrThrow({
+                  where: { externalConversationId: conversationId },
+                }),
+                db.externalMessage.create({
+                  data: {
+                    providerEventId: randomUUID(),
+                    senderId: "visitor-2",
+                    senderName: "Visitor",
+                    content: "A different workspace has the same route.",
+                    externalConversation: {
+                      create: {
+                        provider: "slack",
+                        workspaceId: randomUUID(),
+                        externalKey: "C-SUPPORT",
+                        conversationId: channel,
+                        spaceId: operatorHome,
+                        userId: operatorId,
+                        botId: foreignBot.id,
+                      },
+                    },
+                  },
+                }),
+              ]);
+              const outbox = {
+                kind: "team",
+                threadId: `${channel}:1700000000.000100`,
+                body: "Queued reply",
+              };
+              return db.messagingOutbound.createManyAndReturn({
+                data: [
+                  { ...outbox, idempotencyKey: `external-message:${fromHere.id}`, status: "retry" },
+                  {
+                    ...outbox,
+                    idempotencyKey: `external-message:${fromHere.id}:failure`,
+                    status: "sent",
+                    claimedAt: new Date(),
+                  },
+                  {
+                    ...outbox,
+                    idempotencyKey: `external-message:${fromElsewhere.id}`,
+                    status: "pending",
+                  },
+                  {
+                    ...outbox,
+                    idempotencyKey: `operator-reply:${randomUUID()}:0`,
+                    status: "pending",
+                  },
+                ],
+                select: { id: true, status: true },
+              });
+            })()
+          : [];
         const takeover = await request(
           operator,
           "messaging/conversations/takeover",
@@ -168,6 +239,17 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
           spaceId,
         );
         expect(takeover.status).toBe(200);
+        for (const entry of queued) {
+          expect(
+            await db.messagingOutbound.findUniqueOrThrow({ where: { id: entry.id } }),
+          ).toMatchObject({
+            status: entry.status === "retry" ? "cancelled" : entry.status,
+            providerHandle: null,
+          });
+        }
+        await db.messagingOutbound.deleteMany({
+          where: { id: { in: queued.map(({ id }) => id) } },
+        });
         const replyProcedure = "messaging/conversations/reply";
         const reply = {
           conversationId,

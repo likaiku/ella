@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { MessagingInstallRefusedError } from "@ella/adapter-kit";
 import {
+  cancelQueuedTeamReplies,
   createFailedDeliveries,
   createWidgetConnections,
   resolveMessagingThreadId,
@@ -53,6 +54,7 @@ export function messagingRoutes(ctx: RouterContext) {
         }
       : undefined,
     async prepareTakeover(tx, actor, conversation) {
+      if (delivery) await cancelQueuedTeamReplies(tx, conversation, deps.jobs);
       const thread = await tx.thread.findFirst({
         where: { externalConversationId: conversation.id, spaceId: actor.spaceId },
         select: { id: true },

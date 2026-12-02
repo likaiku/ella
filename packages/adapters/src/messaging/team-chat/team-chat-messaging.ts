@@ -56,12 +56,13 @@ export function resolveMessagingThreadId(
 ): string {
   if (!replyThreadId) return conversationId;
   if (conversationId.endsWith(`:${replyThreadId}`)) return conversationId;
-  const parts = conversationId.split(":");
+  return `${teamChatRoomAddress(conversationId)}:${replyThreadId}`;
+}
+
+export function teamChatRoomAddress(conversationId: string): string {
+  const [provider, channel] = conversationId.split(":", 2);
   // provider:channel[:existingTs] → provider:channel:replyThreadId
-  if (parts.length >= 2 && parts[0] && parts[1]) {
-    return `${parts[0]}:${parts[1]}:${replyThreadId}`;
-  }
-  return `${conversationId}:${replyThreadId}`;
+  return provider && channel ? `${provider}:${channel}` : conversationId;
 }
 
 export const TEAM_CHAT_THREAD_HISTORY_LIMIT = 50;

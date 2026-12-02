@@ -16,7 +16,6 @@ import {
 import type { MessageBlock } from "@ella/contracts";
 import {
   botMessageHopExhausted,
-  botMessageMaxHops,
   chatAppAskText,
   chatAppTakeoverText,
   nextBotMessageHop,
@@ -55,6 +54,13 @@ import { loadBotMessageContext } from "./bot-messages.js";
 import { MessagingSendError } from "./chat-sdk-surface.js";
 import { splitOutboundBody } from "./messaging-platforms.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
+import {
+  DELEGATED_TEAM_REPLY_KEY,
+  DIRECT_TEAM_REPLY_KEY,
+  findExternalOrigin,
+  TEAM_CHAT_ORIGIN,
+  WAITING_MESSAGING_SEND as WAITING,
+} from "./team-chat/team-chat-outbox.js";
 
 const SteeringDeliveryProof = z.object({ externalSafe: z.boolean().optional() });
 
@@ -112,8 +118,6 @@ const DM_CAP_RECHECK_MS = 15 * 60_000;
 const STALLED_OUTBOUND_MS = 5 * 60_000;
 const SWEEP_BATCH = 100;
 
-/** Statuses of a message waiting for a send. */
-const WAITING = ["pending", "retry"];
 const TERMINAL_RUN = ["completed", "failed", "cancelled"];
 
 /**
@@ -159,11 +163,6 @@ const LANE_ROW = {
   sourceMessageId: true,
   createdAt: true,
   updatedAt: true,
-} as const;
-
-const TEAM_CHAT_ORIGIN = {
-  replyThreadId: true,
-  externalConversation: { select: { id: true, spaceId: true, conversationId: true } },
 } as const;
 
 export interface MessagingDeliveryDeps {
@@ -1303,8 +1302,8 @@ export class MessagingDelivery {
           {
             idempotencyKey:
               run.status === "completed"
-                ? `external-message:${message.id}`
-                : `external-message:${message.id}:failure`,
+                ? `${DIRECT_TEAM_REPLY_KEY}${message.id}`
+                : `${DIRECT_TEAM_REPLY_KEY}${message.id}:failure`,
             kind: "team",
             threadId: lane.threadId,
             body,
@@ -1330,7 +1329,8 @@ export class MessagingDelivery {
     },
     externalOrigin?: Prisma.ExternalMessageGetPayload<{ select: typeof TEAM_CHAT_ORIGIN }>,
   ): Promise<OutboundLane | undefined> {
-    const origin = externalOrigin ?? (await this.findExternalOrigin(run.sourceMessageId));
+    const origin =
+      externalOrigin ?? (await findExternalOrigin(this.deps.prisma, run.sourceMessageId));
     if (!origin) return undefined;
     const reply =
       run.status === "completed"
@@ -1358,7 +1358,7 @@ export class MessagingDelivery {
         const conversation = await lockConversation(tx, id, spaceId);
         if (!(await claimPreviousReleaseRelay(tx, run.id))) return false;
         const outbound = {
-          idempotencyKey: `team-chat-run:${run.id}`,
+          idempotencyKey: `${DELEGATED_TEAM_REPLY_KEY}${run.id}`,
           kind: "team",
           threadId: lane.threadId,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
@@ -1375,33 +1375,6 @@ export class MessagingDelivery {
       }, THREAD_LOCK_TRANSACTION_OPTIONS),
     );
     return recorded ? lane : undefined;
-  }
-
-  private async findExternalOrigin(sourceMessageId: string | null) {
-    const { prisma } = this.deps;
-    let current: string | null = sourceMessageId;
-    const visited = new Set<string>();
-    const maxHops = botMessageMaxHops();
-    for (let depth = 0; current && depth <= maxHops; depth += 1) {
-      const source = await prisma.message.findUnique({
-        where: { id: current },
-        select: { replyTo: { select: { runId: true } } },
-      });
-      const parentRunId = source?.replyTo?.runId;
-      if (!parentRunId || visited.has(parentRunId)) return null;
-      visited.add(parentRunId);
-      const external = await prisma.externalMessage.findUnique({
-        where: { runId: parentRunId },
-        select: TEAM_CHAT_ORIGIN,
-      });
-      if (external) return external;
-      const parent = await prisma.run.findUnique({
-        where: { id: parentRunId },
-        select: { sourceMessageId: true },
-      });
-      current = parent?.sourceMessageId ?? null;
-    }
-    return null;
   }
 }
 
