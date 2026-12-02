@@ -629,7 +629,7 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     );
   }, 20_000);
 
-  function holdRunCleanup(botId: string, action: "timeout" | "cancel") {
+  function holdRunCleanup(botId: string, action: "timeout" | "cancel", trigger = "workflow") {
     const releaseCleanup = deferred<void>();
     const db = asSystem(handles.prisma);
     const publish = realtime.publish.bind(realtime);
@@ -642,7 +642,7 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
             where: {
               action,
               cleanupCompletedAt: null,
-              run: { botId, trigger: "workflow" },
+              run: { botId, trigger },
             },
             select: { id: true, run: { select: { threadId: true } } },
           });
@@ -743,6 +743,98 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
       scripted.mockRestore();
     }
   }, 20_000);
+
+  it("drops a late Tool result and settles its deadline after Run cleanup", async () => {
+    const owner = await signup();
+    const botId = await publishBot(owner, "Tool deadline runner");
+    const draft = await rpc<{ id: string }>(owner, "workflows/create", {
+      name: "List files within a deadline",
+      definition: {
+        schemaVersion: 1,
+        nodes: [
+          {
+            nodeKey: "list",
+            type: "tool",
+            timeoutMs: 2_500,
+            config: { botId, toolName: "list_files" },
+          },
+          { nodeKey: "end", type: "end", config: {} },
+        ],
+        edges: [{ source: "list", target: "end" }],
+      },
+    });
+    const { versionId } = await rpc<{ versionId: string }>(owner, "workflows/publish", {
+      definitionId: draft.id,
+    });
+    const releaseTool = deferred<void>();
+    const listFiles = handles.sandbox.listFiles.bind(handles.sandbox);
+    const provider = vi
+      .spyOn(handles.sandbox, "listFiles")
+      .mockImplementation(async (computer, path, context) => {
+        if (context.botId === botId) await releaseTool.promise;
+        return listFiles(computer, path, context);
+      });
+    const cleanup = holdRunCleanup(botId, "timeout", "workflow_tool");
+    const db = asSystem(handles.prisma);
+    try {
+      const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", {
+        versionId,
+      });
+      await vi.waitFor(
+        () => {
+          const call = provider.mock.calls.find(([, , context]) => context.botId === botId);
+          expect(call?.[2].signal.aborted).toBe(true);
+        },
+        { timeout: 7_000, interval: 50 },
+      );
+      releaseTool.resolve();
+      const { id: runId } = await db.run.findFirstOrThrow({
+        where: { botId, trigger: "workflow_tool" },
+      });
+      await vi.waitFor(
+        async () => {
+          expect(
+            await db.run.findUnique({ where: { id: runId }, select: { status: true } }),
+          ).toEqual({ status: "failed" });
+        },
+        { timeout: 5_000, interval: 50 },
+      );
+      const control = await cleanup.wait();
+      expect(control).toMatchObject({ runId, cleanupCompletedAt: null });
+      expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
+        status: "running",
+      });
+      const node = await db.workflowNodeExecution.findFirstOrThrow({
+        where: { workflowExecutionId: executionId, nodeKey: "list" },
+        select: { id: true, status: true, output: true },
+      });
+      expect(node).toMatchObject({ status: "RUNNING", output: null });
+      cleanup.release();
+      await vi.waitFor(
+        async () => {
+          expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
+            status: "failed",
+          });
+        },
+        { timeout: 6_000, interval: 50 },
+      );
+      expect(
+        await db.workflowNodeExecution.findUniqueOrThrow({ where: { id: node.id } }),
+      ).toMatchObject({
+        status: "TIMED_OUT",
+        output: null,
+      });
+      expect(
+        await db.runControlRequest.findUniqueOrThrow({ where: { id: control.id } }),
+      ).toMatchObject({
+        cleanupCompletedAt: expect.any(Date),
+      });
+    } finally {
+      releaseTool.resolve();
+      cleanup.restore();
+      provider.mockRestore();
+    }
+  }, 24_000);
 
   it.each([
     {
