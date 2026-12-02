@@ -92,7 +92,7 @@ export const DATAVIZ_CSS = `
 .rk-tip-swatch{flex:none;width:7px;height:7px;border-radius:50%}
 .rk-crosshair{stroke:var(--rk-line);stroke-width:1;shape-rendering:crispEdges}
 .rk-focus-ring:focus-visible{outline:2px solid var(--ring);outline-offset:4px;border-radius:6px}
-.rk-chart [data-dim]{opacity:.45;transition:opacity .14s}
+
 @media (max-width:720px){
 .rk-matrix-plot{height:14rem}
 }

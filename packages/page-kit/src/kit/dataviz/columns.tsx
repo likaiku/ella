@@ -1,4 +1,11 @@
 import type { ReactNode } from "react";
+import { useId } from "react";
+import {
+  BeuiColumn,
+  BeuiColumnGroup,
+  BeuiColumnValue,
+  useBeuiChartMotion,
+} from "../chart-motion.js";
 import { useWords } from "../labels.js";
 import type { Formatter } from "./shared.js";
 import {
@@ -20,24 +27,6 @@ import {
 } from "./shared.js";
 import { EmptyChart } from "./status.js";
 
-/** A rounded-top column path; `round` is the corner radius, `flat` keeps the bottom square. */
-function columnPath(
-  x: number,
-  top: number,
-  width: number,
-  bottom: number,
-  round: number,
-  flat = true,
-) {
-  const r = Math.max(0, Math.min(round, width / 2, (bottom - top) / 2));
-  const b = flat ? 0 : r;
-  return (
-    `M${x + r} ${top}H${x + width - r}A${r} ${r} 0 0 1 ${x + width} ${top + r}` +
-    `V${bottom - b}A${b} ${b} 0 0 1 ${x + width - b} ${bottom}H${x + b}` +
-    `A${b} ${b} 0 0 1 ${x} ${bottom - b}V${top + r}A${r} ${r} 0 0 1 ${x + r} ${top}Z`
-  );
-}
-
 type ColumnPoint = { label?: ReactNode; value: number; display?: ReactNode };
 
 /** Vertical columns with their value on top; the largest is inked and the rest recede. */
@@ -50,6 +39,8 @@ export function Columns({
 }) {
   const words = useWords();
   const { ref, width } = useWidth(560);
+  const motion = useBeuiChartMotion(ref);
+  const clipId = useId();
   const shown = (Array.isArray(points) ? points : []).filter((point) => finite(point?.value));
   const count = Math.max(1, shown.length);
   // Dense plots must leave enough room for each column and its matching pointer slot.
@@ -60,7 +51,12 @@ export function Columns({
       ? Math.min(shown.length - 1, Math.max(0, Math.floor(x / (slot + gap))))
       : null,
   );
-  if (shown.length === 0) return <EmptyChart />;
+  if (shown.length === 0)
+    return (
+      <div ref={motion.ref}>
+        <EmptyChart />
+      </div>
+    );
   const values = shown.map((point) => point.value);
   const max = Math.max(0, ...values);
   const chosen = emphasis === undefined ? values.indexOf(max) : emphasis;
@@ -74,7 +70,7 @@ export function Columns({
   const heightOf = (v: number) => (max > 0 && v > 0 ? (v / max) * tallest : 0);
   const active = hover.active;
   return (
-    <div className="rk-chart rk-frame" ref={ref}>
+    <div className="rk-chart rk-frame" ref={motion.ref}>
       <div className="rk-plot">
         <svg
           role="img"
@@ -89,6 +85,11 @@ export function Columns({
               shown.map((point) => `${text(point.label)}: ${text(point.display ?? point.value)}`),
             )}
           </title>
+          <defs>
+            <clipPath id={clipId}>
+              <rect x={0} y={-16} width={width} height={baseline + 16} />
+            </clipPath>
+          </defs>
           {max === 0 && values.every((value) => value === 0) ? (
             // Nothing rises, so the baseline and a note keep the chart from reading as broken.
             <>
@@ -102,42 +103,51 @@ export function Columns({
             const inked = chosen === "none" || chosen === index;
             const height = heightOf(point.value);
             const top = baseline - height;
+            const delay = motion.entering ? Math.min(index * 0.035, 0.4) : 0;
             return (
-              <g
+              <BeuiColumnGroup
                 key={index}
-                data-emphasis={inked || undefined}
-                data-dim={active !== null && active !== index ? true : undefined}
+                x={center(index)}
+                dimmed={active !== null && active !== index}
+                reduced={motion.reduced}
+                clipPath={clipId}
+                emphasis={inked}
               >
-                {height > 0 ? (
-                  <path
-                    className="rk-column"
-                    d={columnPath(center(index) - column / 2, top, column, baseline, 6)}
-                    style={{
-                      fill: inked ? "var(--rk-c1)" : "var(--rk-rest)",
-                    }}
-                  />
-                ) : null}
+                <BeuiColumn
+                  x={-column / 2}
+                  width={column}
+                  top={top}
+                  bottom={baseline}
+                  baseline={baseline}
+                  radius={6}
+                  color={inked ? "var(--rk-c1)" : "var(--rk-rest)"}
+                  revealed={motion.revealed}
+                  reduced={motion.reduced}
+                  delay={delay}
+                  shown={height > 0}
+                />
                 {valueRoom || inked ? (
-                  <text
-                    className="rk-column-value"
-                    x={center(index)}
-                    y={top - 6}
-                    textAnchor="middle"
+                  <BeuiColumnValue
+                    top={top}
+                    baseline={baseline}
+                    revealed={motion.revealed}
+                    reduced={motion.reduced}
+                    delay={delay}
                   >
                     {point.display ?? point.value}
-                  </text>
+                  </BeuiColumnValue>
                 ) : null}
                 {labelled.has(index) ? (
                   <text
                     className="rk-tick rk-column-label"
-                    x={center(index)}
+                    x={0}
                     y={PLOT.height - 4}
                     textAnchor="middle"
                   >
                     {point.label}
                   </text>
                 ) : null}
-              </g>
+              </BeuiColumnGroup>
             );
           })}
         </svg>
@@ -189,6 +199,8 @@ export function ColumnSeries({
 }) {
   const words = useWords();
   const { ref, width } = useWidth(560);
+  const motion = useBeuiChartMotion(ref);
+  const clipId = useId();
   const rows = (Array.isArray(series) ? series : []).filter(
     (item) => item && Array.isArray(item.values),
   );
@@ -217,7 +229,12 @@ export function ColumnSeries({
   const hover = useActive(count, (x) =>
     x < left || x > right ? null : Math.min(count - 1, Math.floor((x - left) / slot)),
   );
-  if (rows.length === 0 || count === 0 || !totals.some((total) => total > 0)) return <EmptyChart />;
+  if (rows.length === 0 || count === 0 || !totals.some((total) => total > 0))
+    return (
+      <div ref={motion.ref}>
+        <EmptyChart />
+      </div>
+    );
   const top = PLOT.top;
   const baseline = PLOT.height - PLOT.bottom;
   const y = (v: number) =>
@@ -241,7 +258,7 @@ export function ColumnSeries({
     ),
   );
   return (
-    <div className="rk-chart rk-frame" ref={ref}>
+    <div className="rk-chart rk-frame" ref={motion.ref}>
       {legend !== false && rows.length > 1 ? (
         <SeriesLegend
           items={rows.map((item, index) => ({
@@ -261,50 +278,69 @@ export function ColumnSeries({
           {...hover.props}
         >
           <title>{description}</title>
+          <defs>
+            <clipPath id={clipId}>
+              <rect x={0} y={-16} width={width} height={baseline + 16} />
+            </clipPath>
+          </defs>
           <ValueGrid ticks={scale.ticks} y={y} left={left} right={right} label={label} />
           {Array.from({ length: count }, (_, index) => {
-            const start = left + index * slot + (slot - group) / 2;
+            const start = -(group / 2);
+            const topSeries = stacked
+              ? rows.reduce(
+                  (top, item, seriesIndex) => (value(item, index) > 0 ? seriesIndex : top),
+                  -1,
+                )
+              : -1;
             let sum = 0;
+            const delay = motion.entering ? Math.min(index * 0.035, 0.4) : 0;
             return (
-              <g key={index} data-dim={active !== null && active !== index ? true : undefined}>
+              <BeuiColumnGroup
+                key={index}
+                x={left + index * slot + slot / 2}
+                dimmed={active !== null && active !== index}
+                reduced={motion.reduced}
+                clipPath={clipId}
+              >
                 {rows.map((item, seriesIndex) => {
                   const v = value(item, index);
-                  if (v <= 0) return null;
-                  const style = {
-                    fill: seriesColor(seriesIndex),
-                  };
+                  let top = baseline;
+                  let bottom = baseline;
+                  let x = start + seriesIndex * (bar + gap);
+                  let radius = 6;
                   if (stacked) {
-                    const bottom = y(sum) - (sum > 0 ? gap : 0);
+                    bottom = y(sum) - (sum > 0 ? gap : 0);
                     sum += v;
-                    const topEdge = y(sum);
-                    if (bottom - topEdge < 0.5) return null;
-                    return (
-                      <path
-                        key={seriesIndex}
-                        d={columnPath(start, topEdge, bar, bottom, 2, bottom >= baseline)}
-                        style={style}
-                      />
-                    );
+                    top = y(sum);
+                    x = start;
+                    radius = seriesIndex === topSeries ? 2 : 0;
+                  } else {
+                    top = y(v);
                   }
+                  const shown = v > 0 && (!stacked || bottom - top >= 0.5);
                   return (
-                    <path
+                    <BeuiColumn
                       key={seriesIndex}
-                      d={columnPath(start + seriesIndex * (bar + gap), y(v), bar, baseline, 6)}
-                      style={style}
+                      x={x}
+                      width={bar}
+                      top={top}
+                      bottom={bottom}
+                      baseline={baseline}
+                      radius={radius}
+                      color={seriesColor(seriesIndex)}
+                      revealed={motion.revealed}
+                      reduced={motion.reduced}
+                      delay={delay}
+                      shown={shown}
                     />
                   );
                 })}
                 {labelled.has(index) ? (
-                  <text
-                    className="rk-tick"
-                    x={left + index * slot + slot / 2}
-                    y={PLOT.height - 4}
-                    textAnchor="middle"
-                  >
+                  <text className="rk-tick" x={0} y={PLOT.height - 4} textAnchor="middle">
                     {names[index]}
                   </text>
                 ) : null}
-              </g>
+              </BeuiColumnGroup>
             );
           })}
           {referenceValue !== undefined ? (

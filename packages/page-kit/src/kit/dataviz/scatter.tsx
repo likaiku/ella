@@ -1,3 +1,4 @@
+import { beuiMotion } from "@ella/ui-web/beui/motion";
 import type { ReactNode } from "react";
 import { useWords } from "../labels.js";
 import type { Formatter } from "./shared.js";
@@ -187,7 +188,7 @@ export function Scatter({
           {order.map((index) => {
             const p = shown[index]!;
             return (
-              <circle
+              <beuiMotion.circle
                 key={index}
                 className="rk-dot"
                 cx={px(p.x)}
@@ -195,6 +196,9 @@ export function Scatter({
                 r={radius(p) + (active === index ? 1.5 : 0)}
                 data-dim={active !== null && active !== index ? true : undefined}
                 style={{ fill: colorOf(p) }}
+                initial={false}
+                animate={{ opacity: active !== null && active !== index ? 0.45 : 1 }}
+                transition={{ duration: 0.14 }}
               />
             );
           })}

@@ -1,6 +1,6 @@
-import { beuiMotion } from "@ella/ui-web/beui/motion";
 import type { CSSProperties, ReactNode } from "react";
-import { Fragment } from "react";
+import { Fragment, useId } from "react";
+import { BeuiChartClip, BeuiChartDot, BeuiChartPath, useBeuiChartMotion } from "./chart-motion.js";
 import type { Formatter, LegendItem } from "./dataviz.js";
 import {
   axisGutter,
@@ -112,6 +112,8 @@ export function LineChart({
 }) {
   const words = useWords();
   const { ref, width } = useWidth(560);
+  const motion = useBeuiChartMotion(ref);
+  const clipId = useId();
   const base = (Array.isArray(points) ? points : []).filter(
     (point) => point && typeof point === "object",
   );
@@ -159,7 +161,12 @@ export function LineChart({
           Math.max(0, Math.round(((px - left) / Math.max(1, right - left)) * (count - 1))),
         ),
   );
-  if (all.length === 0) return <EmptyChart />;
+  if (all.length === 0)
+    return (
+      <div ref={motion.ref}>
+        <EmptyChart />
+      </div>
+    );
   const multi = series.length > 1;
   const zero = y(Math.max(scale.low, Math.min(scale.high, 0)));
   const primary = series[0]!.values;
@@ -199,7 +206,7 @@ export function LineChart({
     )
     .join(". ");
   return (
-    <div className="rk-chart rk-frame" ref={ref}>
+    <div className="rk-chart rk-frame" ref={motion.ref}>
       {legend !== false && keyItems.length > 0 ? <SeriesLegend items={keyItems} /> : null}
       <div className="rk-plot">
         <svg
@@ -211,6 +218,15 @@ export function LineChart({
           {...hover.props}
         >
           <title>{description}</title>
+          <defs>
+            <BeuiChartClip
+              id={clipId}
+              width={width}
+              height={height}
+              revealed={motion.revealed}
+              reduced={motion.reduced}
+            />
+          </defs>
           <ValueGrid ticks={scale.ticks} y={y} left={left} right={right} label={label} />
           {shownLabels.map((index) =>
             tickLabels[index] ? (
@@ -233,45 +249,64 @@ export function LineChart({
               </text>
             ) : null,
           )}
-          {area ? <path className="rk-line-area" d={area} /> : null}
-          {comparison ? (
-            <path className="rk-line-secondary" d={linePath(comparison.values, x, y)} />
-          ) : null}
-          {series.map((s, index) => (
-            <g key={index} style={{ "--rk-series": seriesColor(index) } as CSSProperties}>
-              <beuiMotion.path
-                className="rk-line rk-draw"
-                pathLength={1}
-                d={linePath(s.values, x, y)}
-                style={{ strokeDasharray: 1, strokeDashoffset: 1 }}
-                animate={{ strokeDashoffset: 0 }}
-                transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+          <g clipPath={`url(#${clipId})`}>
+            {area ? (
+              <BeuiChartPath
+                className="rk-line-area"
+                d={area}
+                reduced={motion.reduced}
+                snapKey={width}
               />
-              {s.values.map((v, i) => {
-                // A point with no neighbour draws no line, so it gets a dot; one alone, its value.
-                const alone = !finite(s.values[i - 1]) && !finite(s.values[i + 1]);
-                if (!finite(v) || !(multi || alone)) return null;
-                const only = alone && series.length === 1 && s.values.filter(finite).length === 1;
-                return (
-                  <Fragment key={i}>
-                    <circle className="rk-line-dot" cx={x(i)} cy={y(v)} r={alone ? 3.5 : 2.5} />
-                    {only ? (
-                      <text
-                        className="rk-line-value"
+            ) : null}
+            {comparison ? (
+              <BeuiChartPath
+                className="rk-line-secondary"
+                d={linePath(comparison.values, x, y)}
+                reduced={motion.reduced}
+                snapKey={width}
+              />
+            ) : null}
+            {series.map((s, index) => (
+              <g key={index} style={{ "--rk-series": seriesColor(index) } as CSSProperties}>
+                <BeuiChartPath
+                  className="rk-line rk-draw"
+                  d={linePath(s.values, x, y)}
+                  reduced={motion.reduced}
+                  snapKey={width}
+                />
+                {s.values.map((v, i) => {
+                  // A point with no neighbour draws no line, so it gets a dot; one alone, its value.
+                  const alone = !finite(s.values[i - 1]) && !finite(s.values[i + 1]);
+                  if (!finite(v) || !(multi || alone)) return null;
+                  const only = alone && series.length === 1 && s.values.filter(finite).length === 1;
+                  return (
+                    <Fragment key={i}>
+                      <BeuiChartDot
+                        className="rk-line-dot"
                         x={x(i)}
-                        y={y(v) - 10}
-                        textAnchor={
-                          x(i) > right - 40 ? "end" : x(i) < left + 40 ? "start" : "middle"
-                        }
-                      >
-                        {label(v)}
-                      </text>
-                    ) : null}
-                  </Fragment>
-                );
-              })}
-            </g>
-          ))}
+                        y={y(v)}
+                        r={alone ? 3.5 : 2.5}
+                        reduced={motion.reduced}
+                        snapKey={width}
+                      />
+                      {only ? (
+                        <text
+                          className="rk-line-value"
+                          x={x(i)}
+                          y={y(v) - 10}
+                          textAnchor={
+                            x(i) > right - 40 ? "end" : x(i) < left + 40 ? "start" : "middle"
+                          }
+                        >
+                          {label(v)}
+                        </text>
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
+              </g>
+            ))}
+          </g>
           {marks.map((note, index) => {
             if (note.at === "zero") {
               return (

@@ -1,4 +1,11 @@
+import { BeuiCollapsibleIndicator } from "@ella/ui-web/beui/feedback";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@ella/ui-web/components/ui/collapsible";
 import type { CSSProperties } from "react";
+import { useState } from "react";
 import type { Words } from "./labels.js";
 import { useWords } from "./labels.js";
 
@@ -59,6 +66,31 @@ function Chip({ event }: { event: MonthEvent }) {
     <li className="rk-cal-chip" data-kind={kindOf(event)} title={name}>
       <span>{name}</span>
     </li>
+  );
+}
+
+function MoreEvents({ events, count }: { events: MonthEvent[]; count: number }) {
+  const [open, setOpen] = useState(false);
+  const words = useWords();
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger className="rk-cal-more">
+        <BeuiCollapsibleIndicator open={open}>
+          <svg width="12" height="12" viewBox="-2 -2 16 16" aria-hidden="true">
+            <path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+        </BeuiCollapsibleIndicator>
+        +{count}
+        <span className="rk-cal-more-word"> {words.t("more", { count })}</span>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul className="rk-cal-chips">
+          {events.map((event, index) => (
+            <Chip key={index} event={event} />
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -128,20 +160,7 @@ export function MonthView({
                             ))}
                             {rest.length ? (
                               <li>
-                                <details>
-                                  <summary className="rk-cal-more">
-                                    +{rest.length}
-                                    <span className="rk-cal-more-word">
-                                      {" "}
-                                      {words.t("more", { count: rest.length })}
-                                    </span>
-                                  </summary>
-                                  <ul className="rk-cal-chips">
-                                    {rest.map((event, index) => (
-                                      <Chip key={index} event={event} />
-                                    ))}
-                                  </ul>
-                                </details>
+                                <MoreEvents events={rest} count={rest.length} />
                               </li>
                             ) : null}
                           </ul>
@@ -425,7 +444,7 @@ export const CALENDAR_CSS = `
 .rk-cal-chip[data-kind="selected"],.rk-cal-event[data-kind="selected"]{background:var(--rk-c1);color:var(--rk-on-c1)}
 .rk-cal-event[data-kind="selected"] .rk-cal-event-time{opacity:1}
 .rk-cal-chip[data-kind="free"],.rk-cal-event[data-kind="free"]{background:color-mix(in srgb,var(--foreground) 3%,transparent);color:var(--rk-secondary);outline:1px dashed var(--rk-line);outline-offset:-1px}
-.rk-cal-more{padding:1px 7px;border:1px solid var(--rk-line);color:var(--rk-secondary)}
+.rk-cal-more{display:inline-flex;align-items:center;gap:2px;padding:1px 7px;border:1px solid var(--rk-line);background:transparent;color:var(--rk-secondary)}
 .rk-cal-timed{padding-top:12px}
 .rk-cal-heads{display:grid;grid-template-columns:repeat(7,minmax(64px,1fr));margin-left:60px;padding-bottom:6px}
 .rk-cal-head{display:flex;align-items:center;gap:2px;padding-left:6px;font-size:12px;line-height:16px;color:var(--rk-secondary);white-space:nowrap}

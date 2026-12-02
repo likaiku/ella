@@ -386,12 +386,13 @@ describe("calendar", () => {
     expect(all("tbody tr")).toHaveLength(6);
     expect(q('[aria-current="date"]')!.textContent).toBe("12");
     expect(q(".rk-cal-more")!.textContent).toBe("+2 more");
-    const more = q<HTMLDetailsElement>("details")!;
-    expect(more.textContent).toContain("DinnerReview");
-    // A native disclosure, so keyboard and touch open it without page script.
-    expect(more.querySelector("summary")).not.toBeNull();
-    more.setAttribute("open", "");
-    expect(more.open).toBe(true);
+    expect(q(".rk-cal-more")!.getAttribute("data-slot")).toBe("collapsible-trigger");
+    const more = q<HTMLButtonElement>(".rk-cal-more")!;
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    act(() => more.click());
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(q('.rk-cal-day [data-slot="collapsible-content"]')).not.toBeNull();
+    expect(more.closest(".rk-cal-day")!.textContent).toContain("DinnerReview");
     expect(all(".rk-cal-chip").map((chip) => chip.dataset.kind ?? "")).toEqual([
       "selected",
       "",

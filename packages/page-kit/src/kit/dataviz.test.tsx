@@ -198,10 +198,9 @@ describe("charts", () => {
         ]}
       />,
     );
-    const widths = [...dense.querySelectorAll("path[d^='M']")].flatMap((path) => {
-      const match = /^M(-?[\d.]+) [-\d.]+H(-?[\d.]+)/.exec(path.getAttribute("d")!);
-      return match ? [Number(match[2]) - Number(match[1])] : [];
-    });
+    const widths = [...dense.querySelectorAll("rect.rk-column")].map((bar) =>
+      Number(bar.getAttribute("width")),
+    );
     expect(widths.length).toBeGreaterThan(0);
     expect(widths.filter((width) => width < -1e-9)).toEqual([]);
   });
@@ -512,7 +511,7 @@ describe("line chart", () => {
     expect(mount(<LineChart points={[]} />).textContent).toBe("No data");
   });
 
-  it("measures its box again after going empty and coming back, and lets go on unmount", () => {
+  it("keeps its measured box through empty states, and lets go on unmount", () => {
     const observe = vi.fn();
     const disconnect = vi.fn();
     vi.stubGlobal(
@@ -532,10 +531,10 @@ describe("line chart", () => {
     const root = createRoot(container);
     for (const data of [[], [10, 20], [], [20, 30]])
       act(() => root.render(<LineChart points={data.map((value) => ({ value }))} />));
-    expect(observe).toHaveBeenCalledTimes(2);
+    expect(observe).toHaveBeenCalledTimes(1);
     expect(container.querySelector("svg")?.getAttribute("viewBox")).toContain("300");
     act(() => root.unmount());
-    expect(disconnect).toHaveBeenCalledTimes(2);
+    expect(disconnect).toHaveBeenCalledTimes(1);
   });
 });
 

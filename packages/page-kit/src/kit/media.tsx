@@ -1,5 +1,6 @@
 import { pageKitPalette } from "@ella/ui-tokens";
 import { BeuiFade } from "@ella/ui-web/beui/feedback";
+import { beuiMotion } from "@ella/ui-web/beui/motion";
 import { Button as UiButton } from "@ella/ui-web/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@ella/ui-web/components/ui/dialog";
 import type { CSSProperties, ReactNode } from "react";
@@ -675,15 +676,20 @@ export function ProductRows({ items }: { items?: ProductItem[] }) {
         return (
           <li key={index}>
             {href ? (
-              <a
+              <beuiMotion.a
                 className="rk-product-row"
                 href={href}
                 title={text(item.title)}
                 rel="noopener noreferrer"
                 onClick={openViaHost}
+                initial={false}
+                whileHover={{
+                  backgroundColor: "color-mix(in srgb, var(--foreground) 4%, transparent)",
+                }}
+                transition={{ duration: 0.14 }}
               >
                 {inner}
-              </a>
+              </beuiMotion.a>
             ) : (
               <div className="rk-product-row">{inner}</div>
             )}
@@ -944,8 +950,7 @@ export const MEDIA_CSS = `
 .rk-rating-detail{display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:18px;color:var(--rk-secondary)}
 .rk-product-rows{margin:0;padding:0;list-style:none;overflow:hidden;border:1px solid color-mix(in srgb,var(--foreground) 5%,transparent);border-radius:22px;background:var(--rk-surface);box-shadow:var(--rk-card-shadow)}
 .rk-product-rows li+li .rk-product-row{border-top:1px solid color-mix(in srgb,var(--foreground) 10%,transparent);background-clip:padding-box}
-.rk-product-row{display:flex;align-items:center;gap:12px;padding:12px 14px;color:inherit;text-decoration:none;transition:background-color .14s}
-a.rk-product-row:hover{background:color-mix(in srgb,var(--foreground) 4%,transparent)}
+.rk-product-row{display:flex;align-items:center;gap:12px;padding:12px 14px;color:inherit;text-decoration:none}
 a.rk-product-row:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
 .rk-product-row>.rk-card-text{flex:1}
 .rk-product-thumb{flex:none;width:56px;height:56px}

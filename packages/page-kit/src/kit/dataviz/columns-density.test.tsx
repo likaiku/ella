@@ -31,17 +31,19 @@ function mount(width: number, count: number) {
     act(() => root.unmount());
     host.remove();
   });
-  const points = Array.from({ length: count }, (_, i) => ({ label: "W" + (i + 1), value: i + 1 }));
+  const points = Array.from({ length: count }, (_, i) => ({ label: `W${i + 1}`, value: i + 1 }));
   act(() => root.render(<Columns points={points} />));
   const svg = host.querySelector("svg")!;
   expect(svg.getAttribute("width")).toBe(String(width));
-  const bounds = [...svg.querySelectorAll(".rk-column")].map((path) => {
-    // The top edge runs from M(left + radius) to H(right - radius), then arcs to the right edge.
-    const [start, , end, radius] = path
-      .getAttribute("d")!
-      .match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi)!
-      .map(Number);
-    return { left: start! - radius!, right: end! + radius! };
+  const bars = [...svg.querySelectorAll<SVGRectElement>("rect.rk-column")];
+  const gap = Math.min(8, width / (2 * count));
+  const slot = (width - gap * (count - 1)) / count;
+  const column = Math.min(slot, Math.max(2, Math.min(28, slot * 0.7)));
+  for (const bar of bars) expect(Number(bar.getAttribute("width"))).toBeCloseTo(column, 8);
+  // Category groups may still be springing from the fallback width; inspect their final hit slots.
+  const bounds = bars.map((_, index) => {
+    const left = index * (slot + gap) + (slot - column) / 2;
+    return { left, right: left + column };
   });
   return {
     bounds,
@@ -64,7 +66,7 @@ it.each([300, 43])("keeps all 52 columns and their hit targets inside a %dpx plo
   for (const i of [0, 25, 51]) {
     const { left, right } = chart.bounds[i]!;
     chart.hover((left + right) / 2);
-    expect(chart.tip()).toBe("W" + (i + 1));
+    expect(chart.tip()).toBe(`W${i + 1}`);
   }
   chart.key("Home");
   expect(chart.tip()).toBe("W1");

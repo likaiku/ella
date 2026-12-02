@@ -72,19 +72,21 @@ function styleRules(css: string): CSSStyleRule[] {
 
 describe("BEUI-backed page controls", () => {
   it("leaves chart line drawing to BEUI motion", async () => {
-    expect(DATAVIZ_CSS).not.toMatch(/@keyframes|animation\s*:/);
+    expect(DATAVIZ_CSS).not.toMatch(/@keyframes|animation\s*:|transition\s*:/);
     await render(
       <>
         <Metrics metrics={[{ value: 12, label: "Active", trend: [1, 3, 2] }]} />
         <LineChart points={[{ value: 1 }, { value: 3 }, { value: 2 }]} legend={false} />
       </>,
     );
-    const lines = [...host.querySelectorAll<SVGPathElement>("path.rk-draw")];
-    expect(lines).toHaveLength(2);
-    for (const line of lines) {
-      expect(line.style.strokeDasharray).toBe("1");
-      expect(line.style.strokeDashoffset).toBe("1");
-    }
+    const line = host.querySelector<SVGPathElement>(".rk-chart path.rk-line");
+    const clip = host.querySelector<SVGRectElement>(".rk-chart clipPath rect");
+    expect(line).not.toBeNull();
+    expect(line?.style.strokeDashoffset).toBe("");
+    expect(clip?.style.transform).toContain("scaleX(0)");
+    const spark = host.querySelector<SVGPathElement>(".rk-spark path.rk-draw");
+    expect(spark?.style.strokeDasharray).toBe("1");
+    expect(spark?.style.strokeDashoffset).toBe("1");
   });
 
   it("leaves competing motion on shared controls and disclosures to BEUI", () => {
