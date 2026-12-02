@@ -16,7 +16,7 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { Check } from "lucide-react";
 import type { ComponentType } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { useEventListener } from "../../lib/use-event-listener";
 import { isApplePlatform } from "./shell-shortcuts";
@@ -62,6 +62,7 @@ export function CommandPalette({
   onSearchChange?: (search: string) => void;
 }) {
   const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => onSearchChange?.(search), [search, onSearchChange]);
   const [modKey, setModKey] = useState("⌘");
 
@@ -104,6 +105,7 @@ export function CommandPalette({
           <CommandItem
             key={page.id}
             value={`page:${page.id}`}
+            data-testid={`command-palette-page-${page.id}`}
             onSelect={() => {
               onOpenChange(false);
               onSelectPage(page);
@@ -144,13 +146,17 @@ export function CommandPalette({
       title={t`Command menu`}
       description={t`Search bots, actions, and settings`}
       className="sm:max-w-xl"
+      initialFocus={searchRef}
     >
       <Command
+        query={search}
+        onQueryChange={setSearch}
         shouldFilter={false}
         className="rounded-xl! bg-popover"
         data-testid="command-palette"
       >
         <CommandInput
+          ref={searchRef}
           value={search}
           onValueChange={setSearch}
           placeholder={t`Search`}

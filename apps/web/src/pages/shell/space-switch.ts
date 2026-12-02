@@ -1,3 +1,4 @@
+import { beuiStartViewTransition } from "@ella/ui-web/beui/motion";
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { NavigateFunction, NavigateOptions, To } from "react-router-dom";
@@ -36,22 +37,17 @@ export function useSpaceEpoch(): number {
  * nothing flashes empty. `commit` runs after the old screen is captured, so the
  * old shell keeps talking to its own space until then.
  */
-export function remountShellForSpace(commit: () => boolean): void {
+export async function remountShellForSpace(commit: () => boolean): Promise<void> {
   const remount = () => {
     if (!commit()) return false;
     epoch += 1;
     for (const listener of listeners) listener();
     return true;
   };
-  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  if (typeof document.startViewTransition !== "function" || reducedMotion) {
-    remount();
-    return;
-  }
   const root = document.documentElement;
   activeTransitions += 1;
   root.classList.add(SWITCHING_CLASS);
-  const transition = document.startViewTransition(async () => {
+  const transition = await beuiStartViewTransition(async () => {
     let resolveReady = () => {};
     const ready = new Promise<void>((resolve) => {
       resolveReady = resolve;
@@ -70,8 +66,8 @@ export function remountShellForSpace(commit: () => boolean): void {
     if (activeTransitions === 0) root.classList.remove(SWITCHING_CLASS);
   };
   // Skipped or interrupted transitions (a hidden tab) reject; release without an unhandled rejection.
-  transition.ready.catch(() => {});
-  void transition.finished.then(release, release);
+  void transition?.ready.catch(() => {});
+  void transition?.finished.then(release, release);
 }
 
 /** Called by the shell once its bots and conversation are on screen. */

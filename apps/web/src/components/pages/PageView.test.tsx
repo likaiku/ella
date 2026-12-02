@@ -58,6 +58,11 @@ it("uses shared controls for the close action and keeps title editing refs and k
   await view.render(props);
   const close = document.querySelector<HTMLButtonElement>('[aria-label="Close page"]')!;
   const title = document.querySelector<HTMLButtonElement>('[title="Rename"]')!;
+  const page = document.querySelector<HTMLElement>('[data-testid="page-view"]')!;
+  expect(page.dataset.beui).toBe("surface");
+  expect(page.className).not.toMatch(
+    /(?:data-open:(?:duration|zoom|slide)|data-closed:(?:duration|zoom|slide)|duration-|ease-)/,
+  );
   expect(close.dataset.beui).toBe("button");
   expect(title.dataset.beui).toBe("button");
   await act(async () => title.click());
