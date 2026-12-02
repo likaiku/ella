@@ -359,6 +359,46 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     expect((await row(received.externalMessageId)).status).toBe("delivered");
   });
 
+  it("keeps a finished run's reply out of team chat when a person takes over before delivery", async () => {
+    const received = await bridge().receive(
+      message({
+        conversationKey: `channel:handoff-${randomUUID()}`,
+        replyThreadId: "1700.2",
+      }),
+    );
+    const recorded = await row(received.externalMessageId);
+    expect(recorded.runId).not.toBeNull();
+    const runId = recorded.runId!;
+    await reply(received.threadId, runId, "Reply held back after handoff.");
+    await system.run.update({ where: { id: runId }, data: { status: "completed" } });
+
+    const actor = {
+      spaceId: identity.spaceId,
+      userId: identity.userId,
+      email: address,
+      isDeploymentOwner: false,
+    };
+    const takeover = createConversationTakeover(system);
+    await takeover.takeover(actor, recorded.externalConversationId);
+    const { delivery, sent } = replies();
+    await delivery().deliverRun(runId);
+    expect(sent).toEqual([]);
+    expect(await row(recorded.id)).toMatchObject({
+      status: "ignored",
+      engagementReason: "human_takeover",
+      runId,
+    });
+
+    await takeover.release(actor, recorded.externalConversationId);
+    await delivery().deliverRun(runId);
+    expect(sent).toEqual([]);
+    expect(
+      await system.messagingOutbound.count({
+        where: { idempotencyKey: `external-message:${recorded.id}` },
+      }),
+    ).toBe(0);
+  });
+
   it("relays a delegated reply once, past the previous release's marker and its deferred drop", async () => {
     const received = await runAsSystem("teamchat delegation", () =>
       bridge().receive(message({ replyThreadId: "1800.1" })),

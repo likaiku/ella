@@ -21,6 +21,7 @@ import {
   chatAppTakeoverText,
   nextBotMessageHop,
   pageLinksAsTitles,
+  takeoverPausesAgent,
   teamChatResponseText,
 } from "@ella/core";
 import type { DatabaseOutage, Prisma, PrismaClient, ThreadEvents } from "@ella/db";
@@ -34,6 +35,7 @@ import {
   databaseOutage,
   isDatabaseUnavailable,
   JsonColumnMismatchError,
+  lockConversation,
   messagingIdentityUsesOrganizationTools,
   readJsonColumn,
   readMessageBlocks,
@@ -42,6 +44,7 @@ import {
   SpaceDeletionInProgressError,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { z } from "zod";
@@ -1253,7 +1256,7 @@ export class MessagingDelivery {
       id: string;
       kind: string;
       replyThreadId: string | null;
-      externalConversation: { conversationId: string };
+      externalConversation: { id: string; spaceId: string; conversationId: string };
     };
   }): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
@@ -1279,26 +1282,36 @@ export class MessagingDelivery {
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Ella for details.`;
-    const recorded = await this.deps.prisma.$transaction(async (tx) => {
-      const claimed = await tx.externalMessage.updateMany({
-        where: { id: message.id, status: "running" },
-        data: { status: "delivered" },
-      });
-      if (claimed.count !== 1 || !body) return false;
-      await this.recordIn(tx, lane, [
-        {
-          idempotencyKey:
-            run.status === "completed"
-              ? `external-message:${message.id}`
-              : `external-message:${message.id}:failure`,
-          kind: "team",
-          threadId: lane.threadId,
-          body,
-          sourceMessageId: reply?.id ?? run.sourceMessageId,
-        },
-      ]);
-      return true;
-    });
+    const recorded = await withTransactionRetry(() =>
+      this.deps.prisma.$transaction(async (tx) => {
+        const conversation = await lockConversation(
+          tx,
+          message.externalConversation.id,
+          message.externalConversation.spaceId,
+        );
+        const paused = takeoverPausesAgent(conversation);
+        const claimed = await tx.externalMessage.updateMany({
+          where: { id: message.id, status: "running" },
+          data: paused
+            ? { status: "ignored", engagementReason: "human_takeover" }
+            : { status: "delivered" },
+        });
+        if (claimed.count !== 1 || paused || !body) return false;
+        await this.recordIn(tx, lane, [
+          {
+            idempotencyKey:
+              run.status === "completed"
+                ? `external-message:${message.id}`
+                : `external-message:${message.id}:failure`,
+            kind: "team",
+            threadId: lane.threadId,
+            body,
+            sourceMessageId: reply?.id ?? run.sourceMessageId,
+          },
+        ]);
+        return true;
+      }, THREAD_LOCK_TRANSACTION_OPTIONS),
+    );
     return recorded ? lane : undefined;
   }
 

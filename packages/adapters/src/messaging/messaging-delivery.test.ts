@@ -161,7 +161,13 @@ function createWorld() {
       kind: string;
       status: string;
       replyThreadId: string | null;
-      externalConversation: { conversationId: string };
+      externalConversation: {
+        id: string;
+        spaceId: string;
+        conversationId: string;
+        takeoverStatus: string;
+        takeoverExpiresAt: Date | null;
+      };
     }>,
     channels: [{ id: "ch-1", provider: "sendblue", threadId: "sendblue:grp-1", name: "Family" }],
     channelMembers: [
@@ -184,6 +190,14 @@ function createWorld() {
 }
 
 type World = ReturnType<typeof createWorld>;
+
+const teamConversation = {
+  id: "team-conversation-1",
+  spaceId: "space-1",
+  conversationId: "slack:C1",
+  takeoverStatus: "bot_active",
+  takeoverExpiresAt: null,
+};
 
 function compare(a: unknown, b: unknown): number {
   if (a instanceof Date && b instanceof Date) return a.getTime() - b.getTime();
@@ -461,6 +475,12 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
         return { count };
       }),
     },
+    $queryRawUnsafe: vi.fn(async (_sql: string, id: string, spaceId: string) =>
+      world.externalMessages
+        .map((message) => message.externalConversation)
+        .filter((conversation) => conversation.id === id && conversation.spaceId === spaceId)
+        .slice(0, 1),
+    ),
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join("?");
       // The previous release's relay marker; a run without the key models the dropped column.
@@ -1903,7 +1923,7 @@ describe("deliverRun for team chat", () => {
       kind: input.kind ?? "direct",
       status: input.messageStatus ?? "running",
       replyThreadId: "1700.1",
-      externalConversation: { conversationId: "slack:C1" },
+      externalConversation: teamConversation,
     });
   }
 
@@ -2022,7 +2042,7 @@ describe("delegated team-chat replies", () => {
       kind: "direct",
       status: "delivered",
       replyThreadId: "1700.1",
-      externalConversation: { conversationId: "slack:C1" },
+      externalConversation: teamConversation,
     });
     addRun(world, {
       id: "run-b",
@@ -2762,7 +2782,7 @@ describe("replies the previous release delivered", () => {
       kind: "direct",
       status: "delivered",
       replyThreadId: null,
-      externalConversation: { conversationId: "slack:C1" },
+      externalConversation: teamConversation,
     });
     addRun(t.world, {
       id: "run-b",
