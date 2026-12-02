@@ -161,6 +161,11 @@ const LANE_ROW = {
   updatedAt: true,
 } as const;
 
+const TEAM_CHAT_ORIGIN = {
+  replyThreadId: true,
+  externalConversation: { select: { id: true, spaceId: true, conversationId: true } },
+} as const;
+
 export interface MessagingDeliveryDeps {
   prisma: PrismaClient;
   messaging: MessagingSurface;
@@ -336,10 +341,7 @@ export class MessagingDelivery {
             if (terminal) {
               const external = await this.deps.prisma.externalMessage.findUnique({
                 where: { runId: origin.id },
-                select: {
-                  replyThreadId: true,
-                  externalConversation: { select: { conversationId: true } },
-                },
+                select: TEAM_CHAT_ORIGIN,
               });
               if (external) {
                 const lane = await this.recordDelegatedReply(run, external);
@@ -1326,10 +1328,7 @@ export class MessagingDelivery {
       sourceMessageId: string | null;
       bot: { name: string };
     },
-    externalOrigin?: {
-      replyThreadId: string | null;
-      externalConversation: { conversationId: string };
-    },
+    externalOrigin?: Prisma.ExternalMessageGetPayload<{ select: typeof TEAM_CHAT_ORIGIN }>,
   ): Promise<OutboundLane | undefined> {
     const origin = externalOrigin ?? (await this.findExternalOrigin(run.sourceMessageId));
     if (!origin) return undefined;
@@ -1353,19 +1352,28 @@ export class MessagingDelivery {
         origin.replyThreadId,
       ),
     };
-    const recorded = await this.deps.prisma.$transaction(async (tx) => {
-      if (!(await claimPreviousReleaseRelay(tx, run.id))) return false;
-      await this.recordIn(tx, lane, [
-        {
+    const recorded = await withTransactionRetry(() =>
+      this.deps.prisma.$transaction(async (tx) => {
+        const { id, spaceId } = origin.externalConversation;
+        const conversation = await lockConversation(tx, id, spaceId);
+        if (!(await claimPreviousReleaseRelay(tx, run.id))) return false;
+        const outbound = {
           idempotencyKey: `team-chat-run:${run.id}`,
           kind: "team",
           threadId: lane.threadId,
-          body,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
-        },
-      ]);
-      return true;
-    });
+        };
+        if (takeoverPausesAgent(conversation)) {
+          // Preserve the decision across a worker retry after the person releases the chat.
+          await tx.messagingOutbound.createMany({
+            data: { ...outbound, body: "", status: "cancelled" },
+            skipDuplicates: true,
+          });
+          return false;
+        }
+        return (await this.recordIn(tx, lane, [{ ...outbound, body }])).length > 0;
+      }, THREAD_LOCK_TRANSACTION_OPTIONS),
+    );
     return recorded ? lane : undefined;
   }
 
@@ -1384,7 +1392,7 @@ export class MessagingDelivery {
       visited.add(parentRunId);
       const external = await prisma.externalMessage.findUnique({
         where: { runId: parentRunId },
-        select: { replyThreadId: true, externalConversation: { select: { conversationId: true } } },
+        select: TEAM_CHAT_ORIGIN,
       });
       if (external) return external;
       const parent = await prisma.run.findUnique({

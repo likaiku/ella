@@ -7,7 +7,7 @@ import type {
   MessagingSurface,
   TeamChatInboundMessage,
 } from "@ella/adapter-kit";
-import { teamChatEngageJobKey } from "@ella/adapter-kit";
+import { messagingSendJobKey, teamChatEngageJobKey } from "@ella/adapter-kit";
 import { GraphileJobPublisher, MessagingDelivery, TeamChat } from "@ella/adapters";
 import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
@@ -403,7 +403,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     const received = await runAsSystem("teamchat delegation", () =>
       bridge().receive(message({ replyThreadId: "1800.1" })),
     );
-    const { runId } = await row(received.externalMessageId);
+    const { runId, externalConversationId } = await row(received.externalMessageId);
     const asked = await reply(received.threadId, runId!, "Asking the research bot.");
     const delegated = async (text: string) => {
       const source = await system.message.create({
@@ -493,6 +493,26 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     await delivery().deliverRun(byPrevious);
     await delivery().deliverRun(afterDrop);
     await delivery().deliverRun(afterDrop);
+    expect(sent.map((post) => post.body)).toEqual(["Not posted yet.", "Ended after the drop."]);
+
+    const heldReply = await delegated("A delegated reply during the handoff.");
+    const actor = {
+      spaceId: identity.spaceId,
+      userId: identity.userId,
+      email: address,
+      isDeploymentOwner: false,
+    };
+    const takeover = createConversationTakeover(system);
+    await takeover.takeover(actor, externalConversationId);
+    await delivery().deliverRun(heldReply);
+    expect(sent.map((post) => post.body)).toEqual(["Not posted yet.", "Ended after the drop."]);
+    const suppressed = await system.messagingOutbound.findUniqueOrThrow({
+      where: { idempotencyKey: `team-chat-run:${heldReply}` },
+    });
+    expect(suppressed).toMatchObject({ status: "cancelled", body: "", providerHandle: null });
+    expect(await job(messagingSendJobKey(suppressed.id))).toBeUndefined();
+    await takeover.release(actor, externalConversationId);
+    await delivery().deliverRun(heldReply);
     expect(sent.map((post) => post.body)).toEqual(["Not posted yet.", "Ended after the drop."]);
   });
 
