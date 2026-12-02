@@ -336,7 +336,7 @@ describeMessaging("messaging surface journeys", () => {
 
       const clean = await receive(`media-clean-${stamp}`, cleanCaption, cleanUrl);
       await waitForDatabase(() =>
-        prisma.steeringMessage.findUnique({ where: { messageId: clean.id } }),
+        prisma.steeringMessage.findFirst({ where: { messageId: clean.id } }),
       );
       finishRejected.resolve();
       const stored = await prisma.artifact.findMany({
