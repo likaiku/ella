@@ -118,6 +118,29 @@ test("messaging settings show linked chat apps, channels, connections, and team 
       }),
     }),
   );
+  await page.route("**/rpc/messaging/conversations/list", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        json: {
+          conversations: [
+            {
+              id: "widget-chat-1",
+              provider: "web_widget",
+              name: "Website visitor",
+              botId: "bot-1",
+              botName: "Chief",
+              takeoverStatus: "human_active",
+              takeoverExpiresAt: null,
+              lastMessageAt: "2026-11-01T12:00:00.000Z",
+              canReply: true,
+              lastMessagePreview: "Can I return this item?",
+            },
+          ],
+        },
+      }),
+    }),
+  );
 
   await page.route("**/rpc/externalConversations/updatePolicy", (route) =>
     route.fulfill({
@@ -221,6 +244,14 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await expect(deliveries).toBeVisible();
   await expect(messagingSettings.getByRole("button", { name: "Retry" })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "messaging-unconfirmed-delivery");
+  const consoleButton = messagingSettings.getByRole("button", { name: "Open", exact: true });
+  await consoleButton.click();
+  await messagingSettings.getByRole("button", { name: "Reply", exact: true }).click();
+  const replyBox = messagingSettings.getByRole("textbox", { name: "Reply to visitor" });
+  await expect(replyBox).toBeVisible();
+  await replyBox.fill("I can help you with the return.");
+  await captureScreenshot(page, testInfo, "messaging-operator-reply");
+  await messagingSettings.getByRole("button", { name: "Hide", exact: true }).click();
   // A connected row keeps its actions in one menu.
   await messagingSettings.getByRole("button", { name: "Options for WhatsApp" }).click();
   await expect(page.getByRole("menuitem", { name: "Unlink", exact: true })).toBeVisible();

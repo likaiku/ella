@@ -87,6 +87,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
             key: "support-operator",
             name: "Support operator",
             permissions: [
+              { key: "conversation:read", scope: "space" },
               { key: "conversation:takeover", scope: "space" },
               { key: "conversation:release", scope: "space" },
             ],
@@ -229,6 +230,26 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
         expect(
           await db.run.count({ where: { sourceMessageId: pausedMessage.threadMessageId } }),
         ).toBe(0);
+        const listProcedure = "messaging/conversations/list";
+        const operated = await rpc<{ conversations: unknown[] }>(
+          operator,
+          listProcedure,
+          {},
+          spaceId,
+        );
+        expect(operated.conversations).toContainEqual(
+          expect.objectContaining({
+            id: conversationId,
+            canReply: true,
+            lastMessagePreview: visitorMessage,
+          }),
+        );
+        const bystander = await rpc<{
+          conversations: Array<{ id: string; canReply?: boolean; lastMessagePreview?: string }>;
+        }>(owner, listProcedure, {}, spaceId);
+        const readOnly = bystander.conversations.find(({ id }) => id === conversationId);
+        expect(readOnly?.canReply).toBe(false);
+        expect(readOnly?.lastMessagePreview).toBeUndefined();
 
         const replyProcedure = "messaging/conversations/reply";
         const reply = {

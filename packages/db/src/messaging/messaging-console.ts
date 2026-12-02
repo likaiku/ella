@@ -1,11 +1,19 @@
 import type { Actor, MessagingConversationList, MessagingStats } from "@ella/contracts";
-import { ClientError, evaluateAuthorization, isConversationTakeoverStatus } from "@ella/core";
+import { WIDGET_CONNECTION_PROVIDER } from "@ella/contracts";
+import {
+  ClientError,
+  evaluateAuthorization,
+  isConversationTakeoverStatus,
+  takeoverPausesAgent,
+  truncatePlainText,
+} from "@ella/core";
 import { resolveAuthorizationContext } from "../authorization/context.js";
 import type { PrismaClient } from "../database/client.js";
 
 const WINDOW_DAYS = 7;
 const RESPONSE_SAMPLE_MESSAGES = 500;
 const CONVERSATION_PAGE_SIZE = 50;
+const REPLY_PREVIEW_CHARS = 240;
 
 /**
  * The console reads behind the hand-over workbench and the week's message stats. Both require
@@ -13,7 +21,7 @@ const CONVERSATION_PAGE_SIZE = 50;
  * row is scoped by the caller's Space and lists names, not platform addresses.
  */
 export function createMessagingConsole(prisma: PrismaClient) {
-  async function requireRead(actor: Actor): Promise<void> {
+  async function requireRead(actor: Actor) {
     const space = await prisma.space.findUnique({
       where: { id: actor.spaceId },
       select: { organizationId: true },
@@ -44,12 +52,13 @@ export function createMessagingConsole(prisma: PrismaClient) {
         "CONVERSATION_FORBIDDEN",
       );
     }
+    return { subject, organizationId: space.organizationId };
   }
 
   return {
     requireRead,
     async list(actor: Actor): Promise<MessagingConversationList> {
-      await requireRead(actor);
+      const { subject, organizationId } = await requireRead(actor);
       const rows = await prisma.externalConversation.findMany({
         where: { spaceId: actor.spaceId },
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -60,24 +69,49 @@ export function createMessagingConsole(prisma: PrismaClient) {
           displayName: true,
           botId: true,
           takeoverStatus: true,
+          takeoverUserId: true,
           takeoverExpiresAt: true,
           bot: { select: { name: true } },
-          messages: { select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 },
+          messages: {
+            select: { createdAt: true, content: true },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+          },
         },
       });
       return {
-        conversations: rows.map((row) => ({
-          id: row.id,
-          provider: row.provider,
-          name: row.displayName,
-          botId: row.botId,
-          botName: row.bot.name,
-          takeoverStatus: isConversationTakeoverStatus(row.takeoverStatus)
-            ? row.takeoverStatus
-            : "bot_active",
-          takeoverExpiresAt: row.takeoverExpiresAt?.toISOString() ?? null,
-          lastMessageAt: row.messages[0]?.createdAt.toISOString() ?? null,
-        })),
+        conversations: rows.map((row) => {
+          const canReply =
+            row.provider === WIDGET_CONNECTION_PROVIDER &&
+            row.takeoverUserId === actor.userId &&
+            takeoverPausesAgent(row) &&
+            evaluateAuthorization(subject, {
+              action: "conversation:takeover",
+              resource: {
+                type: "conversation",
+                id: row.id,
+                organizationId,
+                spaceId: actor.spaceId,
+              },
+            }).allowed;
+          const latest = row.messages[0];
+          return {
+            id: row.id,
+            provider: row.provider,
+            name: row.displayName,
+            botId: row.botId,
+            botName: row.bot.name,
+            takeoverStatus: isConversationTakeoverStatus(row.takeoverStatus)
+              ? row.takeoverStatus
+              : "bot_active",
+            takeoverExpiresAt: row.takeoverExpiresAt?.toISOString() ?? null,
+            lastMessageAt: latest?.createdAt.toISOString() ?? null,
+            canReply,
+            ...(canReply && latest
+              ? { lastMessagePreview: truncatePlainText(latest.content, REPLY_PREVIEW_CHARS) }
+              : {}),
+          };
+        }),
       };
     },
 

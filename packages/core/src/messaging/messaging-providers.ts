@@ -1,3 +1,5 @@
+import { WIDGET_CONNECTION_PROVIDER } from "@ella/contracts";
+
 const PROVIDER_NAMES: Record<string, string> = {
   sendblue: "iMessage",
   slack: "Slack",
@@ -6,6 +8,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   lark: "Feishu",
   photon: "iMessage (Photon)",
   teams: "Microsoft Teams",
+  [WIDGET_CONNECTION_PROVIDER]: "Web chat",
 };
 
 /** User-facing name of a messaging provider (falls back to the raw id). */

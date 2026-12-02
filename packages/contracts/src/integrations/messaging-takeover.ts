@@ -50,6 +50,8 @@ export const MessagingConversationSummarySchema = z.object({
   takeoverStatus: ConversationTakeoverStatusSchema,
   takeoverExpiresAt: z.string().nullable(),
   lastMessageAt: z.string().nullable(),
+  canReply: z.boolean().optional(),
+  lastMessagePreview: z.string().optional(),
 });
 export type MessagingConversationSummary = z.infer<typeof MessagingConversationSummarySchema>;
 

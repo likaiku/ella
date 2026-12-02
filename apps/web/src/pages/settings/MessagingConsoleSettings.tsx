@@ -1,10 +1,13 @@
 import type {
   ChannelRoutingPolicy,
+  ConversationReplyInput,
   MessagingConversationSummary,
   MessagingInstallationSummary,
 } from "@ella/contracts";
-import { Button, Field, FieldGroup, FieldLabel, Input, OptionSelect } from "@ella/ui-web";
+import { WIDGET_MESSAGE_MAX_CHARS } from "@ella/contracts";
+import { Button, Field, FieldGroup, FieldLabel, Input, OptionSelect, Textarea } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { QueryKey } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
@@ -71,6 +74,7 @@ export function MessagingConsoleSettings() {
   const [priority, setPriority] = useState("0");
   const [agentId, setAgentId] = useState("");
   const [keyword, setKeyword] = useState("");
+  const [replyTo, setReplyTo] = useState<string | null>(null);
 
   const installationsRead = queries.messaging.installations.list.queryOptions();
   const routingRead = queries.messaging.routing.list.queryOptions();
@@ -321,38 +325,119 @@ export function MessagingConsoleSettings() {
                     {lastMessageAt ? <span>{lastMessageAt}</span> : null}
                   </span>
                 </span>
-                {conversation.takeoverStatus === "human_active" ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={action.pending}
-                    onClick={() =>
-                      action.run((rpc) =>
-                        rpc.messaging.conversations.release({ conversationId: conversation.id }),
-                      )
-                    }
-                  >
-                    <Trans>Release</Trans>
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={conversation.takeoverStatus === "closed" || action.pending}
-                    onClick={() =>
-                      action.run((rpc) =>
-                        rpc.messaging.conversations.takeover({ conversationId: conversation.id }),
-                      )
-                    }
-                  >
-                    <Trans>Take over</Trans>
-                  </Button>
-                )}
+                <span className="flex shrink-0 gap-2">
+                  {conversation.canReply ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        setReplyTo(replyTo === conversation.id ? null : conversation.id)
+                      }
+                    >
+                      {replyTo === conversation.id ? <Trans>Cancel</Trans> : <Trans>Reply</Trans>}
+                    </Button>
+                  ) : null}
+                  {conversation.takeoverStatus === "human_active" ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={action.pending}
+                      onClick={() =>
+                        action.run((rpc) =>
+                          rpc.messaging.conversations.release({ conversationId: conversation.id }),
+                        )
+                      }
+                    >
+                      <Trans>Release</Trans>
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={conversation.takeoverStatus === "closed" || action.pending}
+                      onClick={() =>
+                        action.run((rpc) =>
+                          rpc.messaging.conversations.takeover({ conversationId: conversation.id }),
+                        )
+                      }
+                    >
+                      <Trans>Take over</Trans>
+                    </Button>
+                  )}
+                </span>
+                {conversation.canReply && replyTo === conversation.id ? (
+                  <WidgetReplyForm
+                    conversation={conversation}
+                    listKey={conversationsRead.queryKey}
+                    onSent={() => setReplyTo(null)}
+                  />
+                ) : null}
               </li>
             ))}
           </ul>
         )}
       </SettingsGroup>
     </div>
+  );
+}
+
+function WidgetReplyForm({
+  conversation,
+  listKey,
+  onSent,
+}: {
+  conversation: MessagingConversationSummary;
+  listKey: QueryKey;
+  onSent: () => void;
+}) {
+  const inputId = useId();
+  const [draft, setDraft] = useState(() => ({ content: "", clientNonce: crypto.randomUUID() }));
+  const send = useSave<ConversationReplyInput>({
+    save: (input, rpc) => rpc.messaging.conversations.reply(input),
+    stale: [listKey],
+    onSaved: onSent,
+  });
+  const content = draft.content.trim();
+
+  return (
+    <form
+      className="w-full space-y-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (content)
+          send.run({ conversationId: conversation.id, content, clientNonce: draft.clientNonce });
+      }}
+    >
+      {conversation.lastMessagePreview ? (
+        <blockquote className="border-l border-border pl-3 text-body-sm text-muted-foreground">
+          {conversation.lastMessagePreview}
+        </blockquote>
+      ) : null}
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor={inputId}>
+            <Trans>Reply to visitor</Trans>
+          </FieldLabel>
+          <Textarea
+            id={inputId}
+            rows={3}
+            maxLength={WIDGET_MESSAGE_MAX_CHARS}
+            value={draft.content}
+            disabled={send.pending}
+            onChange={(event) =>
+              setDraft({ content: event.target.value, clientNonce: crypto.randomUUID() })
+            }
+          />
+        </Field>
+      </FieldGroup>
+      {send.error ? (
+        <p role="alert" className="text-body-sm text-destructive">
+          <Trans>Couldn't send reply</Trans>
+        </p>
+      ) : null}
+      <Button size="sm" type="submit" disabled={!content || send.pending}>
+        <Trans>Send reply</Trans>
+      </Button>
+    </form>
   );
 }

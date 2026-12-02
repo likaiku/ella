@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { MessagingConversationList } from "@ella/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -40,22 +41,25 @@ const messaging = vi.hoisted(() => ({
     save: vi.fn(async () => ({})),
   },
   conversations: {
-    list: vi.fn(async () => ({
-      conversations: [
-        {
-          id: "conversation-1",
-          provider: "slack",
-          name: "Support",
-          botId: "bot-1",
-          botName: "Chief",
-          takeoverStatus: "waiting_human",
-          takeoverExpiresAt: null,
-          lastMessageAt: null,
-        },
-      ],
-    })),
+    list: vi.fn(
+      async (): Promise<MessagingConversationList> => ({
+        conversations: [
+          {
+            id: "conversation-1",
+            provider: "slack",
+            name: "Support",
+            botId: "bot-1",
+            botName: "Chief",
+            takeoverStatus: "waiting_human",
+            takeoverExpiresAt: null,
+            lastMessageAt: null,
+          },
+        ],
+      }),
+    ),
     takeover: vi.fn(async () => ({})),
     release: vi.fn(async () => ({})),
+    reply: vi.fn(async () => ({ messageId: "operator-message" })),
   },
   stats: vi.fn(async () => ({
     windowDays: 7,
@@ -90,8 +94,8 @@ vi.mock("@ella/ui-web", async (importOriginal) => {
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     ...(await importOriginal<typeof import("@ella/ui-web")>()),
-    Button: ({ children, onClick, disabled }: ComponentProps<"button">) => (
-      <button type="button" disabled={disabled} onClick={onClick}>
+    Button: ({ children, onClick, disabled, type = "button" }: ComponentProps<"button">) => (
+      <button type={type} disabled={disabled} onClick={onClick}>
         {children}
       </button>
     ),
@@ -123,6 +127,49 @@ function click(label: string) {
   if (!button) throw new Error(`no ${label} button`);
   return button;
 }
+
+it("lets the current Widget operator send a reply from the conversation row", async () => {
+  const { conversations } = await messaging.conversations.list();
+  messaging.conversations.list.mockResolvedValueOnce({
+    conversations: [
+      {
+        ...conversations[0]!,
+        provider: "web_widget",
+        takeoverStatus: "human_active",
+        canReply: true,
+        lastMessagePreview: "When can I return it?",
+      },
+    ],
+  });
+  await render();
+  await act(async () => click("Reply").click());
+  expect(container.textContent).toContain("Web chat");
+  expect(container.textContent).toContain("When can I return it?");
+
+  const input = container.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      input,
+      "Tomorrow works.",
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  messaging.conversations.reply.mockRejectedValueOnce(new Error("Connection interrupted"));
+  await act(async () => click("Send reply").click());
+  expect(container.textContent).toContain("Couldn't send reply");
+  await act(async () => click("Send reply").click());
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+
+  expect(messaging.conversations.reply).toHaveBeenCalledWith({
+    conversationId: "conversation-1",
+    clientNonce: expect.any(String),
+    content: "Tomorrow works.",
+  });
+  expect(messaging.conversations.reply.mock.calls[1]).toEqual(
+    messaging.conversations.reply.mock.calls[0],
+  );
+  expect(container.querySelector("textarea")).toBeNull();
+});
 
 beforeEach(() => {
   vi.useFakeTimers();
