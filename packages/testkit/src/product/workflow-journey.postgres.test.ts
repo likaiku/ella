@@ -266,4 +266,47 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     });
     expect(refused.output).toBeNull();
   }, 20_000);
+
+  it("finishes a workflow when an expression rejects its input", async () => {
+    const owner = await signup();
+    const draft = await rpc<{ id: string }>(owner, "workflows/create", {
+      name: "Check order total",
+      definition: {
+        schemaVersion: 1,
+        nodes: [
+          {
+            nodeKey: "check",
+            type: "condition",
+            config: { when: { op: "gt", path: "total", value: 10 } },
+          },
+          { nodeKey: "end", type: "end", config: {} },
+        ],
+        edges: [{ source: "check", target: "end" }],
+      },
+    });
+    const { versionId } = await rpc<{ versionId: string }>(owner, "workflows/publish", {
+      definitionId: draft.id,
+    });
+    const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", {
+      versionId,
+      input: { total: "unknown" },
+    });
+    await vi.waitFor(
+      async () => {
+        expect(await rpc(owner, "workflows/execution", { executionId })).toMatchObject({
+          status: "failed",
+        });
+      },
+      { timeout: 6_000, interval: 50 },
+    );
+    expect(await rpc(owner, "workflows/nodes", { executionId })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          nodeKey: "check",
+          status: "failed",
+          errorCode: "workflow.expression.type",
+        }),
+      ]),
+    );
+  }, 12_000);
 });

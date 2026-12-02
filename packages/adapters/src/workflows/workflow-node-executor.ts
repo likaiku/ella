@@ -284,29 +284,41 @@ export async function executeWorkflowNode(
             : { table: "workflow_node_executions", column: "input", id: row.id },
           "reject",
         );
-        if (workflowNodeTypeIs(nodeDef.type, "condition")) {
-          const matched = evaluateWorkflowCondition(nodeDef.config.when as never, nodeInput);
-          const skipKeys = nodesToSkipAfterCondition(definition, row.nodeKey, matched);
-          if (skipKeys.length > 0) {
-            await tx.workflowNodeExecution.updateMany({
-              where: {
-                workflowExecutionId: row.workflowExecutionId,
-                spaceId: input.spaceId,
-                nodeKey: { in: skipKeys },
-                status: { in: ["PENDING", "pending"] },
-              },
-              data: nodeStatusWrite("skipped"),
+        let status: "succeeded" | "failed" = "succeeded";
+        try {
+          if (workflowNodeTypeIs(nodeDef.type, "condition")) {
+            const matched = evaluateWorkflowCondition(nodeDef.config.when as never, nodeInput);
+            const skipKeys = nodesToSkipAfterCondition(definition, row.nodeKey, matched);
+            if (skipKeys.length > 0) {
+              await tx.workflowNodeExecution.updateMany({
+                where: {
+                  workflowExecutionId: row.workflowExecutionId,
+                  spaceId: input.spaceId,
+                  nodeKey: { in: skipKeys },
+                  status: { in: ["PENDING", "pending"] },
+                },
+                data: nodeStatusWrite("skipped"),
+              });
+            }
+            await tx.workflowNodeExecution.update({
+              where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
+              data: { output: { matched } },
+            });
+          } else {
+            const output = applyWorkflowTransform(nodeDef.config.set as never, nodeInput);
+            await tx.workflowNodeExecution.update({
+              where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
+              data: { output },
             });
           }
+        } catch (error) {
+          if (!(error instanceof WorkflowExecutionError) || error.kind !== "BAD_REQUEST") {
+            throw error;
+          }
+          status = "failed";
           await tx.workflowNodeExecution.update({
             where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
-            data: { output: { matched } },
-          });
-        } else {
-          const output = applyWorkflowTransform(nodeDef.config.set as never, nodeInput);
-          await tx.workflowNodeExecution.update({
-            where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
-            data: { output },
+            data: { error: workflowNodeErrorJson(error.code) },
           });
         }
         await finishNodeAttempt(tx, {
@@ -314,7 +326,7 @@ export async function executeWorkflowNode(
           nodeExecutionId: row.id,
           ordinal: input.ordinal,
           from: running,
-          to: "succeeded",
+          to: status,
         });
         const transitionKey = await nextWorkflowScheduleTransitionKey(
           tx,
