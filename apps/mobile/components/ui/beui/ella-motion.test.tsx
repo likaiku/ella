@@ -6,7 +6,9 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  animateMotion,
   MotionView,
+  stopMotion,
   useMotionClock,
   useMotionStyle,
   useMotionTransition,
@@ -26,7 +28,11 @@ vi.mock("react-native-reanimated", () => {
   const view = ({ children }: { children?: ReactNode }) => createElement("div", null, children);
   return {
     default: { View: view, createAnimatedComponent: () => view },
-    Easing: { linear: (value: unknown) => value },
+    Easing: {
+      linear: (value: unknown) => value,
+      out: (value: unknown) => value,
+      cubic: (value: unknown) => value,
+    },
     ReduceMotion: { System: "system", Never: "never" },
     FadeIn: {
       duration: () => ({
@@ -46,8 +52,13 @@ vi.mock("react-native-reanimated", () => {
     useDerivedValue: <T,>(sample: () => T) => useRef(new Shared(sample())).current,
     useSharedValue: <T,>(value: T) => useRef(new Shared(value)).current,
     useReducedMotion: () => motion.reduced,
-    withTiming: (to: unknown, options?: { duration?: number; reduceMotion?: string }) => {
+    withTiming: (
+      to: unknown,
+      options?: { duration?: number; reduceMotion?: string },
+      complete?: (finished: boolean) => void,
+    ) => {
       motion.timings.push({ to, duration: options?.duration, reduceMotion: options?.reduceMotion });
+      complete?.(true);
       return to;
     },
     withSpring: (to: unknown) => {
@@ -88,6 +99,19 @@ function render(node: ReactNode) {
 }
 
 describe("canonical BEUI motion", () => {
+  it("reports whether a motion completed before changing visible state", () => {
+    const complete = vi.fn();
+    let value: ReturnType<typeof useMotionValue<number>>;
+    function Probe() {
+      value = useMotionValue(0);
+      animateMotion(value, -80, "timing", { duration: 180, onComplete: complete });
+      return null;
+    }
+    render(<Probe />);
+    expect(motion.timings.at(-1)).toMatchObject({ to: -80, duration: 180, reduceMotion: "system" });
+    expect(complete).toHaveBeenCalledWith(true);
+    expect(() => stopMotion(value)).not.toThrow();
+  });
   it("keeps a split pane and divider centered on the same resizable value", () => {
     let paneStyle: unknown;
     let handleStyle: unknown;

@@ -93,7 +93,15 @@ vi.mock("react-native-gesture-handler", () => {
 vi.mock("react-native-reanimated", () => ({
   default: { View: ({ children }: { children: ReactNode }) => children },
   useSharedValue: <T,>(initial: T) => useState(() => ({ value: initial }))[0],
+  useDerivedValue: <T,>(derived: () => T) => useState(() => ({ value: derived() }))[0],
   cancelAnimation: () => {},
+  useReducedMotion: () => false,
+  Easing: { out: (easing: unknown) => easing, cubic: "cubic", linear: "linear" },
+  ReduceMotion: { System: "system" },
+  withRepeat: (value: unknown) => value,
+  withSpring: (value: unknown) => value,
+  FadeIn: { duration: () => ({ reduceMotion: () => ({}) }) },
+  FadeOut: { duration: () => ({ reduceMotion: () => ({}) }) },
   withTiming: (target: number, _config: undefined, done?: (finished: boolean) => void) => {
     done?.(true);
     return target;

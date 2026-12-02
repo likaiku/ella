@@ -12,20 +12,21 @@ import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useId, useState } from "react";
 import type { ColorValue } from "react-native";
-import { I18nManager, PlatformColor, Pressable, StyleSheet, View } from "react-native";
+import { I18nManager, PlatformColor, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import type { SharedValue } from "react-native-reanimated";
-import Animated, {
-  cancelAnimation,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import type { InboxRowAction, inboxRowActions } from "../../lib/inbox/inbox-swipe";
 import { INBOX_ROW_ACTIONS } from "../../lib/inbox/inbox-swipe";
 import { hapticSelection } from "../../lib/native/haptics";
 import { useMobileTokens } from "../../lib/native/native";
+import type { MotionValue } from "../ui/beui/ella-motion";
+import {
+  animateMotion,
+  BEUIAnimated,
+  stopMotion,
+  useMotionStyle,
+  useMotionValue,
+} from "../ui/beui/ella-motion";
 import { InboxSwipeContext } from "./inbox-swipe-context";
 
 const ACTION_DIAMETER = 50;
@@ -57,12 +58,12 @@ export function InboxSwipeContent({
   const tokens = useMobileTokens();
   const activeSwipe = useContext(InboxSwipeContext);
   const id = useId();
-  const width = useSharedValue(0);
-  const offset = useSharedValue(0);
-  const resting = useSharedValue(0);
-  const dragStart = useSharedValue(0);
-  const dragging = useSharedValue(false);
-  const armed = useSharedValue(false);
+  const width = useMotionValue(0);
+  const offset = useMotionValue(0);
+  const resting = useMotionValue(0);
+  const dragStart = useMotionValue(0);
+  const dragging = useMotionValue(false);
+  const armed = useMotionValue(false);
   const [showActions, setShowActions] = useState(false);
   const [open, setOpen] = useState(false);
   const trailingWidth = LEADING_WIDTH + (actions.trailing.length - 1) * ACTION_STEP;
@@ -77,8 +78,10 @@ export function InboxSwipeContent({
 
   function settleOffset(target: number) {
     "worklet";
-    offset.value = withTiming(target, undefined, (finished) => {
-      if (finished && target === 0) scheduleOnRN(setShowActions, false);
+    offset.value = animateMotion(offset, target, "timing", {
+      onComplete: (finished) => {
+        if (finished && target === 0) scheduleOnRN(setShowActions, false);
+      },
     });
   }
 
@@ -118,7 +121,7 @@ export function InboxSwipeContent({
       scheduleOnRN(closeOtherSwipe);
     })
     .onStart(() => {
-      cancelAnimation(offset);
+      stopMotion(offset);
       dragStart.value = offset.value;
       dragging.value = true;
       armed.value = false;
@@ -161,7 +164,7 @@ export function InboxSwipeContent({
       settleOffset(target);
       scheduleOnRN(setOpen, target !== 0);
     });
-  const foreground = useAnimatedStyle(() => ({
+  const foreground = useMotionStyle(() => ({
     transform: [{ translateX: offset.value * DIRECTION }],
   }));
 
@@ -205,17 +208,17 @@ export function InboxSwipeContent({
             ))}
           </View>
         ) : null}
-        <Animated.View style={[{ backgroundColor: tokens.background }, foreground]}>
+        <BEUIAnimated.View style={[{ backgroundColor: tokens.background }, foreground]}>
           {children}
           {open ? (
-            <Pressable
+            <BEUIAnimated.View
               style={StyleSheet.absoluteFill}
               accessible={false}
               accessibilityElementsHidden
-              onPress={close}
+              onTouchEnd={close}
             />
           ) : null}
-        </Animated.View>
+        </BEUIAnimated.View>
       </View>
     </GestureDetector>
   );
@@ -234,8 +237,8 @@ function SwipeActionButton({
   action: InboxRowAction;
   label: string;
   fill: ColorValue;
-  offset: SharedValue<number>;
-  armed: SharedValue<boolean>;
+  offset: MotionValue<number>;
+  armed: MotionValue<boolean>;
   edge: "start" | "end";
   index: number;
   onPress: () => void;
@@ -248,7 +251,7 @@ function SwipeActionButton({
   const direction = edge === "start" ? 1 : -1;
   const position = index * ACTION_STEP;
   const restingCenter = ACTION_INSET + ACTION_DIAMETER / 2;
-  const revealStyle = useAnimatedStyle(() => {
+  const revealStyle = useMotionStyle(() => {
     // Start each circle inside the uncovered space, then grow it to the resting size.
     const exposed = Math.max(0, direction * offset.value - position);
     const reveal = Math.max(0, exposed - ACTION_REVEAL_START);
@@ -266,7 +269,7 @@ function SwipeActionButton({
 
   return (
     <View pointerEvents="box-none" style={[styles.actionSlot, { [edge]: position + ACTION_INSET }]}>
-      <Animated.View style={[styles.action, revealStyle]}>
+      <BEUIAnimated.View style={[styles.action, revealStyle]}>
         <Host style={StyleSheet.absoluteFill} ignoreSafeArea="all">
           <Button onPress={onPress} modifiers={[buttonStyle("plain"), accessibilityLabel(label)]}>
             <ZStack
@@ -283,7 +286,7 @@ function SwipeActionButton({
             </ZStack>
           </Button>
         </Host>
-      </Animated.View>
+      </BEUIAnimated.View>
     </View>
   );
 }

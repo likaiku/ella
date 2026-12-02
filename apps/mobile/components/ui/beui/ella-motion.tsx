@@ -55,6 +55,7 @@ export function animateMotion<T extends AnimatableValue>(
     duration?: number;
     easing?: (value: number) => number;
     spring?: { duration?: number; dampingRatio?: number };
+    onComplete?: (finished: boolean) => void;
   } = {},
 ) {
   "worklet";
@@ -63,11 +64,15 @@ export function animateMotion<T extends AnimatableValue>(
         ...options.spring,
         reduceMotion: ReduceMotion.System,
       })
-    : withTiming(to, {
-        duration: options.duration ?? 220,
-        easing: options.easing ?? Easing.out(Easing.cubic),
-        reduceMotion: ReduceMotion.System,
-      });
+    : withTiming(
+        to,
+        {
+          duration: options.duration ?? 220,
+          easing: options.easing ?? Easing.out(Easing.cubic),
+          reduceMotion: ReduceMotion.System,
+        },
+        (finished) => options.onComplete?.(finished === true),
+      );
 }
 
 /** A continuously advancing UI-thread clock which preserves its phase across pauses. */
