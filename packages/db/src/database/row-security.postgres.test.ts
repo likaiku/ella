@@ -30,6 +30,7 @@ type Tenant = {
   spaceId: string;
   userId: string;
   botId: string;
+  draftId: string;
   secretId: string;
   personalSecretId: string;
 };
@@ -129,6 +130,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
     userId: `rls-user-${name}-${suffix}`,
     spaceId: `rls-space-${name}-${suffix}`,
     botId: `rls-bot-${name}-${suffix}`,
+    draftId: `rls-draft-${name}-${suffix}`,
     threadId: `rls-thread-${name}-${suffix}`,
     documentId: `rls-doc-${name}-${suffix}`,
     secretId: `rls-secret-${name}-${suffix}`,
@@ -154,6 +156,32 @@ describePostgres("row-level security (PostgreSQL)", () => {
       await o.space.create({ data: { id: t.spaceId, organizationId, name: t.name } });
       await o.bot.create({
         data: { id: t.botId, spaceId: t.spaceId, userId: t.userId, name: t.name, color: "#000" },
+      });
+      await o.botDraft.create({
+        data: {
+          id: t.draftId,
+          spaceId: t.spaceId,
+          botId: t.botId,
+          configSchemaVersion: "1",
+          config: { schemaVersion: 1 },
+          configDigest: `digest-${t.name}`,
+          compatibilityReport:
+            t.name === "a"
+              ? {
+                  status: "requires_review",
+                  issues: [
+                    {
+                      code: "legacy_review",
+                      path: ["model"],
+                      message: "Review required",
+                      severity: "review",
+                    },
+                  ],
+                }
+              : { status: "ok", issues: [] },
+          createdByUserId: t.userId,
+          updatedByUserId: t.userId,
+        },
       });
       await o.thread.create({
         data: { id: t.threadId, spaceId: t.spaceId, userId: t.userId, botId: t.botId },
@@ -297,6 +325,10 @@ describePostgres("row-level security (PostgreSQL)", () => {
         where: { spaceId: { in: tenants.map((t) => t.spaceId) } },
         select: { spaceId: true },
       }),
+      db.botDraft.findMany({
+        where: { id: { in: tenants.map((t) => t.draftId) } },
+        select: { id: true },
+      }),
       db.secret.findMany({
         where: { userId: { in: tenants.map((t) => t.userId) } },
         select: { id: true },
@@ -306,13 +338,24 @@ describePostgres("row-level security (PostgreSQL)", () => {
         select: { userId: true },
       }),
     ]).then(
-      ([threads, messages, events, documents, revisions, artifacts, secrets, credentials]) => ({
+      ([
+        threads,
+        messages,
+        events,
+        documents,
+        revisions,
+        artifacts,
+        drafts,
+        secrets,
+        credentials,
+      ]) => ({
         threads: threads.map((row) => row.id),
         messages: messages.map((row) => row.threadId),
         events: events.map((row) => row.threadId),
         documents: documents.map((row) => row.id),
         revisions: revisions.map((row) => row.documentId),
         artifacts: artifacts.map((row) => row.spaceId),
+        drafts: drafts.map((row) => row.id),
         secrets: secrets.map((row) => row.id).sort(),
         credentials: credentials.map((row) => row.userId),
       }),
@@ -1071,6 +1114,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
       documents: [],
       revisions: [],
       artifacts: [],
+      drafts: [],
       secrets: [],
       credentials: [],
     });
@@ -1093,12 +1137,16 @@ describePostgres("row-level security (PostgreSQL)", () => {
       documents: [a.documentId],
       revisions: [a.documentId],
       artifacts: [a.spaceId],
+      drafts: [a.draftId],
       secrets: [a.personalSecretId, a.secretId, `${a.secretId}-write`].sort(),
       credentials: [a.userId],
     });
     // Another tenant's ids are invisible even when asked for directly.
     expect(
       await runAsTenant(b, () => db.thread.findUnique({ where: { id: a.threadId } })),
+    ).toBeNull();
+    expect(
+      await runAsTenant(b, () => db.botDraft.findUnique({ where: { id: a.draftId } })),
     ).toBeNull();
     expect(
       await runAsTenant(b, () =>
@@ -1110,6 +1158,137 @@ describePostgres("row-level security (PostgreSQL)", () => {
         db.message.create({ data: { threadId: a.threadId, seq: 51, role: "user", blocks: [] } }),
       ),
     ).rejects.toThrow(/row-level security/);
+  });
+
+  it("persists bot draft compatibility reports and defaults", async () => {
+    const draft = await runAsTenant(a, () =>
+      db.botDraft.findUniqueOrThrow({
+        where: { id: a.draftId },
+        select: {
+          configSchemaVersion: true,
+          config: true,
+          configDigest: true,
+          baseRevisionId: true,
+          revisionCounter: true,
+          status: true,
+          compatibilityReport: true,
+        },
+      }),
+    );
+    expect(draft).toEqual({
+      configSchemaVersion: "1",
+      config: { schemaVersion: 1 },
+      configDigest: "digest-a",
+      baseRevisionId: null,
+      revisionCounter: 1,
+      status: "ACTIVE",
+      compatibilityReport: {
+        status: "requires_review",
+        issues: [
+          {
+            code: "legacy_review",
+            path: ["model"],
+            message: "Review required",
+            severity: "review",
+          },
+        ],
+      },
+    });
+  });
+
+  it("enforces one draft per bot and valid persisted draft state", async () => {
+    await expect(
+      runAsTenant(a, () =>
+        db.botDraft.create({
+          data: {
+            id: `${a.draftId}-duplicate`,
+            spaceId: a.spaceId,
+            botId: a.botId,
+            configSchemaVersion: "1",
+            config: { schemaVersion: 1 },
+            configDigest: "duplicate",
+            compatibilityReport: { status: "blocked", issues: [] },
+            createdByUserId: a.userId,
+            updatedByUserId: a.userId,
+          },
+        }),
+      ),
+    ).rejects.toThrow(/unique constraint/i);
+    await expect(
+      runAsTenant(a, () =>
+        db.botDraft.update({ where: { id: a.draftId }, data: { status: "UNKNOWN" } }),
+      ),
+    ).rejects.toThrow(/check constraint/i);
+    await expect(
+      runAsTenant(a, () =>
+        db.botDraft.update({ where: { id: a.draftId }, data: { revisionCounter: 0 } }),
+      ),
+    ).rejects.toThrow(/check constraint/i);
+    expect(
+      await runAsTenant(a, () =>
+        db.botDraft.findUniqueOrThrow({
+          where: { id: a.draftId },
+          select: { status: true, revisionCounter: true },
+        }),
+      ),
+    ).toEqual({ status: "ACTIVE", revisionCounter: 1 });
+  });
+
+  it("blocks cross-space draft writes and forged bot space ids", async () => {
+    const emptyBotIds = { a: `${a.botId}-empty`, b: `${b.botId}-empty` };
+    for (const [tenant, botId] of [
+      [a, emptyBotIds.a],
+      [b, emptyBotIds.b],
+    ] as const) {
+      await owner.prisma.bot.create({
+        data: {
+          id: botId,
+          spaceId: tenant.spaceId,
+          userId: tenant.userId,
+          name: "empty",
+          color: "#000",
+        },
+      });
+    }
+    const data = (id: string, spaceId: string, botId: string) => ({
+      id,
+      spaceId,
+      botId,
+      configSchemaVersion: "1",
+      config: { schemaVersion: 1 },
+      configDigest: id,
+      compatibilityReport: { status: "ok", issues: [] },
+      createdByUserId: a.userId,
+      updatedByUserId: a.userId,
+    });
+    await expect(
+      runAsTenant(b, () =>
+        db.botDraft.create({ data: data(`${a.draftId}-cross-create`, a.spaceId, emptyBotIds.a) }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      db.botDraft.create({ data: data(`${a.draftId}-no-context`, a.spaceId, emptyBotIds.a) }),
+    ).rejects.toThrow(/row-level security/);
+    expect(
+      await runAsTenant(b, () =>
+        db.botDraft.updateMany({ where: { id: a.draftId }, data: { configDigest: "stolen" } }),
+      ),
+    ).toEqual({ count: 0 });
+    await expect(
+      runAsTenant(a, () =>
+        db.botDraft.create({ data: data(`${a.draftId}-forged`, a.spaceId, emptyBotIds.b) }),
+      ),
+    ).rejects.toThrow(/foreign key constraint/i);
+    expect(
+      await runAsSystem("row-level security test", async () => ({
+        drafts: await db.botDraft.count({ where: { botId: { in: Object.values(emptyBotIds) } } }),
+        original: await db.botDraft.findUniqueOrThrow({
+          where: { id: a.draftId },
+          select: { configDigest: true },
+        }),
+      })),
+    ).toEqual({ drafts: 0, original: { configDigest: "digest-a" } });
+    drainUnscopedDatabaseAccess();
   });
 
   it("applies the same rules to secrets, skills, voice credentials and trusted link sites", async () => {
@@ -1233,6 +1412,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
   it("lets an explicit system context work across tenants", async () => {
     const all = await runAsSystem("row-level security test", visible);
     expect(all.threads.sort()).toEqual(threadIds().sort());
+    expect(all.drafts.sort()).toEqual(tenants.map((t) => t.draftId).sort());
     expect(all.secrets).toHaveLength(6);
   });
 

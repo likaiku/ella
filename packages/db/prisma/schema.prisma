@@ -1191,6 +1191,9 @@ model Bot {
   children          Bot[]             @relation("BotChildren")
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
+  publishedRevisionId String?
+  publishedAt       DateTime?
+  publishedRevision BotRevision?      @relation("BotPublishedRevision", fields: [publishedRevisionId, id, spaceId], references: [id, botId, spaceId], onDelete: Restrict)
   thread            Thread?           @relation("BotThread")
   helperThreads     Thread[]          @relation("BotHelperThreads")
   computerId        String?
@@ -1223,6 +1226,9 @@ model Bot {
   mcpServers        BotMcpServer[]
   vaultCredentials  VaultCredentialBot[]
   agentImports      AgentImport[]
+  draft             BotDraft?
+  revisions         BotRevision[]     @relation("BotRevisions")
+  revisionOperations BotRevisionOperation[]
   groupMembers      ChatGroupMember[]
   botSecrets BotSecret[]
   assignedTickets   Ticket[]          @relation("TicketAssigneeBot")
@@ -1236,14 +1242,85 @@ model Bot {
   emailAddress      BotEmailAddress?
   emailMessages     BotEmailMessage[]
 
+  @@unique([id, spaceId])
+  @@unique([publishedRevisionId, id, spaceId])
   @@unique([spaceId, spawnKey])
   @@index([spaceId, userId, archivedAt, pinned, updatedAt])
   @@index([sectionId])
   @@index([computerId])
   @@index([parentBotId])
+  @@index([publishedRevisionId])
   @@map("bots")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+}
+
+model BotDraft {
+  id                  String   @id @default(cuid())
+  spaceId             String
+  botId               String
+  bot                 Bot      @relation(fields: [botId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  configSchemaVersion String
+  config              Json
+  configDigest        String
+  baseRevisionId      String?
+  baseRevision        BotRevision? @relation("BotDraftBaseRevision", fields: [baseRevisionId, botId, spaceId], references: [id, botId, spaceId], onDelete: Restrict)
+  revisionCounter     Int      @default(1)
+  status              String   @default("ACTIVE")
+  compatibilityReport Json
+  createdByUserId     String
+  updatedByUserId     String
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([botId])
+  @@unique([botId, spaceId])
+  @@index([spaceId, status])
+  @@map("bot_drafts")
+}
+
+model BotRevision {
+  id                  String    @id @default(cuid())
+  spaceId             String
+  botId               String
+  bot                 Bot       @relation("BotRevisions", fields: [botId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  revisionNumber      Int
+  configSchemaVersion String
+  config              Json
+  configDigest        String
+  dependencyDigest    String?
+  displaySnapshot     Json?
+  changeSummary       String?
+  sourceDraftId       String?
+  compatibilityReport Json
+  createdByUserId     String
+  createdAt           DateTime  @default(now())
+  publishedAt         DateTime?
+  status              String    @default("PUBLISHED")
+  publishedBot        Bot?      @relation("BotPublishedRevision")
+  basedDrafts         BotDraft[] @relation("BotDraftBaseRevision")
+
+  @@unique([botId, revisionNumber])
+  @@unique([id, botId, spaceId])
+  @@index([spaceId, createdAt])
+  @@map("bot_revisions")
+}
+
+model BotRevisionOperation {
+  id             String   @id @default(cuid())
+  spaceId        String
+  botId          String
+  bot            Bot      @relation(fields: [botId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  actorUserId    String
+  action         String
+  idempotencyKey String
+  requestHash    String
+  result         Json
+  createdAt      DateTime @default(now())
+
+  @@unique([spaceId, botId, actorUserId, action, idempotencyKey], map: "bot_revision_operations_idempotency_key")
+  @@index([spaceId, createdAt])
+  @@map("bot_revision_operations")
 }
 
 model BotSection {
@@ -3608,4 +3685,176 @@ model MeetingCalendarBooking {
   @@id([connectionId, eventId])
   @@index([sessionId])
   @@map("meeting_calendar_bookings")
+}
+
+model WorkflowDefinition {
+  id              String   @id @default(cuid())
+  spaceId         String
+  userId          String
+  name            String
+  description     String   @default("")
+  draftDefinition Json
+  draftDigest     String
+  status          String   @default("ACTIVE")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  versions    WorkflowVersion[]
+  executions  WorkflowExecution[]
+
+  @@unique([id, spaceId])
+  @@index([spaceId, userId])
+  @@index([spaceId, status])
+  @@map("workflow_definitions")
+}
+
+model WorkflowVersion {
+  id                    String   @id @default(cuid())
+  spaceId               String
+  workflowDefinitionId  String
+  workflowDefinition    WorkflowDefinition @relation(fields: [workflowDefinitionId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  versionNumber         Int
+  schemaVersion         Int
+  definition            Json
+  definitionDigest      String
+  status                String   @default("PUBLISHED")
+  createdByUserId       String
+  createdAt             DateTime @default(now())
+  publishedAt           DateTime?
+
+  executions WorkflowExecution[]
+
+  @@unique([id, spaceId])
+  @@unique([workflowDefinitionId, versionNumber])
+  @@unique([id, workflowDefinitionId, spaceId])
+  @@index([spaceId, workflowDefinitionId, createdAt])
+  @@map("workflow_versions")
+}
+
+model WorkflowExecution {
+  id                   String   @id @default(cuid())
+  spaceId              String
+  workflowDefinitionId String
+  workflowVersionId    String
+  status               String   @default("PENDING")
+  input                Json?
+  output               Json?
+  error                Json?
+  startedByUserId      String
+  startedAt            DateTime? @default(now())
+  finishedAt           DateTime?
+  nextRunAt            DateTime?
+  timeoutAt            DateTime?
+  idempotencyKey       String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  workflowDefinition WorkflowDefinition  @relation(fields: [workflowDefinitionId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  workflowVersion    WorkflowVersion     @relation(fields: [workflowVersionId, spaceId], references: [id, spaceId], onDelete: Restrict)
+  nodeExecutions     WorkflowNodeExecution[]
+  approvals          WorkflowApproval[]
+  events             WorkflowExecutionEvent[]
+
+  @@unique([id, spaceId])
+  @@index([spaceId, status, nextRunAt])
+  @@index([workflowDefinitionId, spaceId])
+  @@map("workflow_executions")
+}
+
+model WorkflowNodeExecution {
+  id                   String   @id @default(cuid())
+  spaceId              String
+  workflowExecutionId  String
+  nodeKey              String
+  nodeType             String
+  status               String   @default("PENDING")
+  input                Json?
+  output               Json?
+  error                Json?
+  currentOrdinal       Int?
+  startedAt            DateTime?
+  finishedAt           DateTime?
+  timeoutAt            DateTime?
+  nextRunAt            DateTime?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  workflowExecution WorkflowExecution @relation(fields: [workflowExecutionId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  attempts          WorkflowNodeAttempt[]
+  approvals         WorkflowApproval[]
+
+  @@unique([id, spaceId])
+  @@unique([workflowExecutionId, nodeKey])
+  @@index([workflowExecutionId, spaceId])
+  @@index([spaceId, status])
+  @@map("workflow_node_executions")
+}
+
+model WorkflowNodeAttempt {
+  id               String   @id @default(cuid())
+  spaceId          String
+  nodeExecutionId  String
+  ordinal          Int
+  status           String
+  startedAt        DateTime
+  finishedAt       DateTime?
+  output           Json?
+  error            Json?
+  workerId         String?
+  createdAt        DateTime @default(now())
+
+  nodeExecution WorkflowNodeExecution @relation(fields: [nodeExecutionId, spaceId], references: [id, spaceId], onDelete: Cascade)
+
+  @@unique([nodeExecutionId, ordinal])
+  @@index([nodeExecutionId, spaceId])
+  @@map("workflow_node_attempts")
+}
+
+model WorkflowApproval {
+  id                   String   @id @default(cuid())
+  spaceId              String
+  workflowExecutionId  String
+  nodeExecutionId      String?
+  approvalObject       Json?
+  summary              String?
+  riskLevel            String
+  approverUserId       String?
+  approverGroupId      String?
+  status               String   @default("PENDING")
+  requestedAt          DateTime @default(now())
+  expiresAt            DateTime?
+  decidedAt            DateTime?
+  decidedByUserId      String?
+  decisionNote         String?
+  idempotencyKey       String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  workflowExecution WorkflowExecution    @relation(fields: [workflowExecutionId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  nodeExecution     WorkflowNodeExecution? @relation(fields: [nodeExecutionId, spaceId], references: [id, spaceId], onDelete: SetNull)
+
+  @@unique([id, spaceId])
+  @@index([spaceId, status, expiresAt])
+  @@index([workflowExecutionId, spaceId])
+  @@map("workflow_approvals")
+}
+
+model WorkflowExecutionEvent {
+  id                   String   @id @default(cuid())
+  spaceId              String
+  workflowExecutionId  String
+  seq                  Int
+  eventType            String
+  payload              Json?
+  nodeKey              String?
+  actorUserId          String?
+  traceId              String?
+  createdAt            DateTime @default(now())
+
+  workflowExecution WorkflowExecution @relation(fields: [workflowExecutionId, spaceId], references: [id, spaceId], onDelete: Cascade)
+
+  @@unique([workflowExecutionId, seq])
+  @@index([workflowExecutionId, spaceId, seq])
+  @@index([spaceId, createdAt])
+  @@map("workflow_execution_events")
 }

@@ -153,6 +153,9 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "CapabilityInstallSpace",
   "AgentImport",
   "Bot",
+  "BotDraft",
+  "BotRevision",
+  "BotRevisionOperation",
   "Run",
   "RunControlRequest",
   "Task",
@@ -210,6 +213,13 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "PageRevisionRequest",
   "DeliveryHandoff",
   "DeliveryFinding",
+  "WorkflowDefinition",
+  "WorkflowVersion",
+  "WorkflowExecution",
+  "WorkflowNodeExecution",
+  "WorkflowNodeAttempt",
+  "WorkflowApproval",
+  "WorkflowExecutionEvent",
 ]);
 
 /**
