@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { stableJsonValue } from "../node/approval-effect-key.js";
+import { stableJsonValue } from "./approval-effect-key.js";
 
 export function botRevisionDependencyDigest(parts: {
   baseDigest?: string | null;

@@ -15,7 +15,7 @@ import {
   validateAgentBehaviorConfigResources,
 } from "@ella/contracts";
 import { renderBusinessProfilePrompt } from "@ella/core";
-import { publishingAsBusinessAgent } from "@ella/core/bots/bot-revision-dependency";
+import { publishingAsBusinessAgent } from "@ella/core/node/bot-revision-dependency";
 import { readStoredBusinessProfileVersionProfile } from "../business/business-profile-version.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { JsonColumnMismatchError } from "../database/json-column.js";
