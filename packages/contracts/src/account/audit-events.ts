@@ -8,6 +8,7 @@ export const AUDIT_OUTCOMES = ["success", "failure", "denied"] as const;
 
 /** A non-tenant storage marker so the previous release can still forward platform events. */
 export const PLATFORM_AUDIT_ORGANIZATION_ID = "platform";
+export const MESSAGING_REPLAY_AUDIT_ACTION = "messaging.inbound.replay_blocked";
 
 export const AuditOutcomeSchema = z.enum(AUDIT_OUTCOMES);
 export type AuditOutcome = z.infer<typeof AuditOutcomeSchema>;

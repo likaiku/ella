@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MessagingTeamChatEmulator } from "@ella/adapters";
+import { InMemoryRealtimeFanout, MessagingTeamChatEmulator } from "@ella/adapters";
 import type { ChannelRoutingPolicy, ChannelRoutingRule } from "@ella/contracts";
 import { createRepos } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
@@ -19,6 +19,8 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
       const { createApp } = await import("@ella/api/app");
       const defaultBotId = randomUUID();
       const emulator = new MessagingTeamChatEmulator({ provider: "slack" });
+      const realtime = new InMemoryRealtimeFanout();
+      const publish = vi.spyOn(realtime, "publish");
       const { app, prisma, stop } = await createApp({
         databaseUrl: process.env.DATABASE_URL!,
         dataDir,
@@ -32,6 +34,7 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
         sandboxProvider: "fake",
         wakeupDriver: "graphile",
         messaging: emulator,
+        realtime,
         teamChatBotId: defaultBotId,
       });
       const db = asSystem(prisma);
@@ -149,7 +152,14 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
         expect(
           await save([{ kind: "default_agent", botId: defaultBotId, enabled: true }], first.id),
         ).toMatchObject({ version: 2 });
+        publish.mockClear();
         await emulator.emitInbound({ ...inbound, handle: event.handle });
+        await vi.waitFor(() =>
+          expect(publish).toHaveBeenCalledWith(
+            `space-changes:${spaceId}`,
+            "messagingConversations",
+          ),
+        );
         const auditFilter = { action: "messaging.inbound.replay_blocked", spaceId };
         const { events } = await rpc<{ events: unknown[] }>("audit/events", auditFilter);
         expect(events).toEqual([

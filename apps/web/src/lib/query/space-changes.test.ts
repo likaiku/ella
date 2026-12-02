@@ -46,8 +46,9 @@ it("refreshes messaging conversation reads without invalidating unrelated messag
   const recipients = key("messaging", "conversations", "transferOptions");
   const failures = key("messaging", "routing", "failures");
   const stats = key("messaging", "stats");
+  const replays = key("audit", "events");
   const routing = key("messaging", "routing", "list");
-  for (const queryKey of [conversations, recipients, failures, stats, routing])
+  for (const queryKey of [conversations, recipients, failures, stats, replays, routing])
     client.setQueryData(queryKey, []);
 
   await spaceChanged("messagingConversations", client);
@@ -55,6 +56,7 @@ it("refreshes messaging conversation reads without invalidating unrelated messag
   expect(client.getQueryState(recipients)?.isInvalidated).toBe(true);
   expect(client.getQueryState(failures)?.isInvalidated).toBe(true);
   expect(client.getQueryState(stats)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(replays)?.isInvalidated).toBe(true);
   expect(client.getQueryState(routing)?.isInvalidated).toBe(false);
 });
 

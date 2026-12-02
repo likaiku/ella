@@ -11,13 +11,13 @@ import {
   teamChatAttachmentNonce,
 } from "@ella/adapters";
 import { ATTACHMENT_MAX_COUNT } from "@ella/contracts";
-import type { Prisma, PrismaClient } from "@ella/db";
-import { isUniqueViolation, recordAuditEvent } from "@ella/db";
+import type { Prisma, PrismaClient, ThreadEvents } from "@ella/db";
+import { isUniqueViolation } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { storeInboundAttachments } from "./inbound-attachments.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
-import { messagingInboundReplayAudit } from "./messaging-replay.js";
+import { recordMessagingInboundReplay } from "./messaging-replay.js";
 
 export interface TeamChatBridgeDeps {
   prisma: PrismaClient;
@@ -30,6 +30,7 @@ export interface TeamChatBridgeDeps {
   workspaceId?: string;
   isAvailable?: () => Promise<boolean>;
   acknowledge?: MessagingReceipts["acknowledge"];
+  publishSpaceChange?: ThreadEvents["publishSpaceChange"];
 }
 
 type TargetBot = { id: string; spaceId: string; userId: string };
@@ -78,7 +79,11 @@ export class TeamChatBridge {
         : "received";
     const { recorded, replayed } = await this.record(conversation, message, status);
     if (replayed) {
-      await recordAuditEvent(messagingInboundReplayAudit(conversation.spaceId, this.providerId));
+      await recordMessagingInboundReplay(
+        conversation.spaceId,
+        this.providerId,
+        this.deps.publishSpaceChange,
+      );
     }
     if (message.kind !== "ambient") {
       const externalMessageId = recorded.id;

@@ -29,12 +29,14 @@ import {
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { QueryKey } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { providerLabel } from "../../lib/integrations/messaging";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { MessagingRoutingFailures } from "./MessagingRoutingFailures";
+import { MessagingWebhookReplays, useMessagingWebhookReplays } from "./MessagingWebhookReplays";
 
 const HEALTH_LABEL = {
   healthy: "Healthy",
@@ -102,7 +104,11 @@ export function MessagingConsoleSettings() {
   const [keyword, setKeyword] = useState("");
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
   const [selectedConversationId, setSelectedConversationId] = useState<string>();
+  const [replaysOpen, setReplaysOpen] = useState(false);
   const conversationsRegion = useRef<HTMLElement>(null);
+
+  const replays = useMessagingWebhookReplays();
+  const hasReplays = !replays.isError && Boolean(replays.data?.pages[0]?.events.length);
 
   const installationsRead = queries.messaging.installations.list.queryOptions();
   const routingRead = queries.messaging.routing.list.queryOptions();
@@ -152,7 +158,10 @@ export function MessagingConsoleSettings() {
     [conversations],
   );
 
-  if (!showTraining && !stats) return null;
+  if (replaysOpen) {
+    return <MessagingWebhookReplays replays={replays} onBack={() => setReplaysOpen(false)} />;
+  }
+  if (!showTraining && !stats && !hasReplays) return null;
 
   return (
     <div className="space-y-6">
@@ -478,6 +487,22 @@ export function MessagingConsoleSettings() {
           )}
         </SettingsGroup>
       </section>
+      {hasReplays ? (
+        <SettingsGroup>
+          <Button
+            variant="ghost"
+            size="lg"
+            className="w-full justify-between gap-4 rounded-xl px-4 text-start"
+            onClick={() => setReplaysOpen(true)}
+          >
+            <Trans>Webhook replays</Trans>
+            <ChevronRight
+              aria-hidden="true"
+              className="size-4 text-muted-foreground rtl:rotate-180"
+            />
+          </Button>
+        </SettingsGroup>
+      ) : null}
     </div>
   );
 }

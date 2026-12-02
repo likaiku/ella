@@ -35,6 +35,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["workflows", "pendingApprovals"],
   ],
   messagingConversations: [
+    ["audit", "events"],
     ["messaging", "conversations", "list"],
     ["messaging", "conversations", "transferOptions"],
     ["messaging", "routing", "failures"],

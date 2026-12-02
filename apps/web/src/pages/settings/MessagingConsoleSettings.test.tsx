@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { MessagingConversationList } from "@ella/contracts";
+import type { AuditEvent, AuditEventPage, MessagingConversationList } from "@ella/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -72,13 +72,18 @@ const messaging = vi.hoisted(() => ({
 
 const api = vi.hoisted(() => ({
   messaging,
+  audit: {
+    events: vi.fn(
+      async (_input: unknown): Promise<AuditEventPage> => ({ events: [], nextCursor: null }),
+    ),
+  },
   bots: { list: vi.fn(async () => [{ id: "bot-1", name: "Chief" }]) },
 }));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: api,
   rpcForSpace: () => api,
   createSpaceRpc: () => api,
-  selectedSpaceId: () => null,
+  selectedSpaceId: () => "space-1",
 }));
 vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
@@ -246,6 +251,64 @@ it("opens the console with channels, routing, conversations and the week's stats
   expect(text).toContain("Waiting for a person");
   expect(text).toContain("12 received, 8 replies");
   expect(text).toContain("average reply 42s");
+  expect(text).not.toContain("Webhook replays");
+});
+
+it("opens approved webhook replay records from the current Space and pages them there", async () => {
+  const event: AuditEvent = {
+    id: "replay-1",
+    createdAt: "2026-11-01T12:00:00.000Z",
+    organizationId: "organization-1",
+    scope: "organization",
+    spaceId: "space-1",
+    spaceName: "Support",
+    actorType: "system",
+    actorId: null,
+    actorLabel: null,
+    action: "messaging.inbound.replay_blocked",
+    targetType: null,
+    targetId: null,
+    targetLabel: null,
+    outcome: "denied",
+    runId: null,
+    threadId: null,
+    ip: null,
+    userAgent: null,
+    metadata: { provider: "slack", eventId: "external-secret-id" },
+  };
+  api.audit.events.mockResolvedValueOnce({ events: [event], nextCursor: event.id });
+  api.audit.events.mockResolvedValueOnce({
+    events: [
+      { ...event, id: "replay-2", metadata: { provider: "telegram" } },
+      { ...event, id: "replay-3", metadata: { provider: "unknown-internal-channel" } },
+    ],
+    nextCursor: null,
+  });
+  await render();
+  expect(api.audit.events.mock.calls[0]?.[0]).toMatchObject({
+    spaceId: "space-1",
+    action: "messaging.inbound.replay_blocked",
+  });
+  expect(container.querySelector('[data-testid="messaging-webhook-replays"]')).toBeNull();
+
+  await act(async () => click("Webhook replays").click());
+  const log = container.querySelector('[data-testid="messaging-webhook-replays"]')!;
+  expect(log.textContent).toContain("Slack");
+  expect(log.textContent).not.toContain("external-secret-id");
+  expect(log.textContent).not.toContain("messaging.inbound.replay_blocked");
+  await act(async () => click("Load more").click());
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(api.audit.events.mock.calls[1]?.[0]).toMatchObject({
+    cursor: event.id,
+    spaceId: "space-1",
+    action: "messaging.inbound.replay_blocked",
+  });
+  expect(log.textContent).toContain("Telegram");
+  expect(log.textContent).toContain("Channel");
+  expect(log.textContent).not.toContain("unknown-internal-channel");
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Back"]')?.click());
+  expect(container.querySelector('[data-testid="messaging-webhook-replays"]')).toBeNull();
+  expect(container.textContent).toContain("Conversations");
 });
 
 it("takes a conversation over after the operator chooses a reason", async () => {
