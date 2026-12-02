@@ -49,6 +49,7 @@ import type { Prisma } from "@ella/db";
 import {
   botProfileLabelsChanged,
   commitBotUpdate,
+  createBotRevisionService,
   IsolationError,
   isRecordNotFound,
   recordSecurityEvent,
@@ -342,6 +343,7 @@ export async function enqueueBotIntroRun(deps: RouterDeps, actor: Actor, bot: Bo
 export function botsRoutes(ctx: RouterContext) {
   const { deps, repos, botModelValidation, removeBot, agentImportServices, groupRepos, authed } =
     ctx;
+  const botRevisions = createBotRevisionService(deps.prisma);
   return {
     bots: {
       list: authed.bots.list.handler(async ({ context }) => repos.listBots(context.actor)),
@@ -671,6 +673,34 @@ export function botsRoutes(ctx: RouterContext) {
         });
         return { secret };
       }),
+      draft: {
+        initialize: authed.bots.draft.initialize.handler(({ context, input }) =>
+          botRevisions.initializeDraft(context.actor, input),
+        ),
+        get: authed.bots.draft.get.handler(({ context, input }) =>
+          botRevisions.getDraft(context.actor, input),
+        ),
+        update: authed.bots.draft.update.handler(({ context, input }) =>
+          botRevisions.updateDraft(context.actor, input),
+        ),
+        reset: authed.bots.draft.reset.handler(({ context, input }) =>
+          botRevisions.resetDraft(context.actor, input),
+        ),
+      },
+      revisions: {
+        list: authed.bots.revisions.list.handler(({ context, input }) =>
+          botRevisions.listRevisions(context.actor, input),
+        ),
+        get: authed.bots.revisions.get.handler(({ context, input }) =>
+          botRevisions.getRevision(context.actor, input),
+        ),
+      },
+      publish: authed.bots.publish.handler(({ context, input }) =>
+        botRevisions.publish(context.actor, input),
+      ),
+      rollback: authed.bots.rollback.handler(({ context, input }) =>
+        botRevisions.rollback(context.actor, input),
+      ),
     },
     groups: {
       create: authed.groups.create.handler(async ({ context, input }) =>
