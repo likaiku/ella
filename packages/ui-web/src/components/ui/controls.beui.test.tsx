@@ -119,6 +119,52 @@ it("springs the switch thumb without replacing controlled switch behavior", asyn
   expect(thumb).not.toBeNull();
 });
 
+it("stretches a pressed switch thumb toward its destination", async () => {
+  await act(async () =>
+    root.render(<Switch checked onCheckedChange={vi.fn()} aria-label="Notify" />),
+  );
+  const control = container.querySelector<HTMLButtonElement>('[role="switch"]')!;
+  const thumb = control.querySelector<HTMLElement>("[data-beui-switch-thumb]")!;
+  await act(async () => {
+    thumb.dispatchEvent(new TestPointerEvent("pointerdown", { bubbles: true }));
+  });
+  const stretch = thumb.firstElementChild as HTMLElement | null;
+  expect(stretch?.className).toContain("ml-1");
+  await vi.waitFor(() => expect(thumb.style.transform).toContain("scale(0.9)"));
+  await act(async () => {
+    thumb.dispatchEvent(new TestPointerEvent("pointerup", { bubbles: true }));
+  });
+  expect(thumb.firstElementChild?.className).not.toContain("ml-1");
+});
+
+it("shakes a disabled switch thumb after a press", async () => {
+  await act(async () =>
+    root.render(<Switch disabled onCheckedChange={vi.fn()} aria-label="Notify" />),
+  );
+  const control = container.querySelector<HTMLButtonElement>('[role="switch"]')!;
+  expect(control.disabled).toBe(true);
+  const thumb = control.querySelector<HTMLElement>("[data-beui-switch-thumb]")!;
+  const offsets: number[] = [];
+  const observer = new MutationObserver(() => {
+    const value = thumb.style.transform.match(/translateX\(([-\d.]+)px\)/);
+    if (value) offsets.push(Math.abs(Number(value[1])));
+  });
+  observer.observe(thumb, { attributes: true, attributeFilter: ["style"] });
+  try {
+    await act(async () => {
+      thumb.dispatchEvent(new TestPointerEvent("pointerdown", { bubbles: true }));
+    });
+    await vi.waitFor(
+      () => expect(offsets.some((offset) => offset > 0.5 && offset < 3)).toBe(true),
+      {
+        timeout: 1500,
+      },
+    );
+  } finally {
+    observer.disconnect();
+  }
+});
+
 it("retains radio keyboard selection and uses a shared-layout BEUI indicator", async () => {
   await act(async () => {
     root.render(

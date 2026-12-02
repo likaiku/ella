@@ -10,7 +10,7 @@ import {
   useSpring,
 } from "motion/react";
 import type { ComponentPropsWithRef, ReactElement, ReactNode, Ref, RefAttributes } from "react";
-import { createElement } from "react";
+import { createElement, useSyncExternalStore } from "react";
 
 type BeuiTag = keyof HTMLElementTagNameMap | keyof SVGElementTagNameMap;
 type ElementForTag<Tag extends BeuiTag> = Tag extends keyof HTMLElementTagNameMap
@@ -109,7 +109,9 @@ export function createBeuiMotion(tag: BeuiTag): unknown {
 }
 
 export const beuiMotion = {
+  a: createBeuiMotion("a"),
   button: createBeuiMotion("button"),
+  circle: createBeuiMotion("circle"),
   div: createBeuiMotion("div"),
   g: createBeuiMotion("g"),
   path: createBeuiMotion("path"),
@@ -117,6 +119,36 @@ export const beuiMotion = {
   span: createBeuiMotion("span"),
   svg: createBeuiMotion("svg"),
 };
+
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+function subscribeReducedMotion(onChange: () => void) {
+  const media = window.matchMedia?.(REDUCED_MOTION_QUERY);
+  if (!media?.addEventListener) return () => {};
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+function reducedMotionSnapshot() {
+  return window.matchMedia?.(REDUCED_MOTION_QUERY).matches ?? false;
+}
+
+export function useBeuiReducedMotion() {
+  const configured = useReducedMotionConfig();
+  const system = useSyncExternalStore(subscribeReducedMotion, reducedMotionSnapshot, () => false);
+  return configured || system;
+}
+
+export async function beuiStartViewTransition(update: () => void | Promise<void>) {
+  if (
+    typeof document.startViewTransition !== "function" ||
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  ) {
+    await update();
+    return;
+  }
+  return document.startViewTransition(update);
+}
 
 export {
   AnimatePresence,

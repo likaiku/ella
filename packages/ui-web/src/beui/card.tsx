@@ -1,9 +1,9 @@
-import { animate, isDragActive, useMotionValue, useReducedMotionConfig } from "motion/react";
+import { animate, isDragActive, useMotionValue } from "motion/react";
 import type { ComponentPropsWithRef } from "react";
 import { useEffect, useRef } from "react";
 import { cn } from "../lib/utils.js";
 import { SPRING_PRESS } from "./ease.js";
-import { beuiMotion } from "./motion.js";
+import { beuiMotion, useBeuiReducedMotion } from "./motion.js";
 
 export type BeuiCardVariant = "outlined" | "muted";
 export type BeuiCardSize = "default" | "compact";
@@ -32,7 +32,7 @@ export function BeuiCard({
   onPointerDown,
   ...props
 }: BeuiCardProps) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   // Motion's whileTap adds an unnamed tab stop. Drive the scale ourselves so
   // the real control inside the card remains the only keyboard target.
   const scale = useMotionValue(1);

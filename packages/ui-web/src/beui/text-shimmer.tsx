@@ -22,7 +22,7 @@ export interface TextShimmerProps {
 export function TextShimmer({
   children,
   as: Component = "span",
-  duration = 1.4,
+  duration = 2.5,
   className,
 }: TextShimmerProps) {
   return (

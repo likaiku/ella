@@ -205,6 +205,69 @@ it("blinks the OTP fake caret through BEUI Motion", async () => {
   await vi.waitFor(() => expect(caret.style.opacity).toBe("0"), { timeout: 2_000 });
 });
 
+it("keeps OTP slots fixed while editing and uses BEUI digit, caret and feedback motion", async () => {
+  const changed = vi.fn();
+  await act(async () =>
+    root.render(
+      <MotionConfig reducedMotion="always">
+        <InputOTP
+          aria-label="Verification code"
+          maxLength={4}
+          value="1"
+          onChange={changed}
+          status="error"
+          errorMessage="Try another code"
+        >
+          <InputOTPGroup>
+            {[0, 1, 2, 3].map((index) => (
+              <InputOTPSlot key={index} index={index} />
+            ))}
+          </InputOTPGroup>
+        </InputOTP>
+      </MotionConfig>,
+    ),
+  );
+  const input = container.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!;
+  const first = container.querySelector<HTMLElement>('[data-slot="input-otp-slot"]')!;
+  expect(first.textContent).toBe("1");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(container.textContent).toContain("Try another code");
+  expect(first.querySelector("[data-beui-otp-digit]")).not.toBeNull();
+  await act(async () => {
+    input.focus();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }));
+  });
+  expect(changed).toHaveBeenLastCalledWith("12");
+  expect(first.textContent).toBe("1");
+  expect(container.querySelectorAll('[data-slot="input-otp-slot"]')[1]?.textContent).toBe("2");
+  await act(async () => {
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { getData: () => "" } });
+    input.dispatchEvent(paste);
+  });
+  expect(changed).toHaveBeenCalledTimes(1);
+});
+
+it("draws BEUI success feedback and respects reduced motion", async () => {
+  await act(async () =>
+    root.render(
+      <MotionConfig reducedMotion="always">
+        <InputOTP aria-label="Verification code" maxLength={2} value="12" status="success">
+          <InputOTPGroup>
+            <InputOTPSlot index={0} />
+            <InputOTPSlot index={1} />
+          </InputOTPGroup>
+        </InputOTP>
+      </MotionConfig>,
+    ),
+  );
+  const mark = container.querySelector("[data-beui-otp-success]");
+  expect(mark).not.toBeNull();
+  expect(mark?.getAttribute("aria-hidden")).toBe("true");
+  const path = mark?.querySelector("path");
+  expect(path?.style.opacity).toBe("1");
+});
+
 it("keeps Base UI toggle pressed state without CSS motion", async () => {
   await act(async () => root.render(<Toggle aria-label="Bold">Bold</Toggle>));
   const toggle = container.querySelector<HTMLButtonElement>('[data-slot="toggle"]')!;

@@ -6,6 +6,7 @@
   "exports": {
     "./chat-background": "./src/chat-background/chat-background.ts",
     "./chat-particles": "./src/chat-background/particles.ts",
+    "./chat-particle-canvas": "./src/beui/chat-particle-canvas.tsx",
     "./default-chat-background.png": "./src/chat-background/default-chat-background.png",
     "./hooks": "./src/hooks.ts",
     "./mermaid": "./src/mermaid.ts",

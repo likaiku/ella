@@ -1,10 +1,10 @@
-import { motion, useReducedMotionConfig } from "motion/react";
+import { motion } from "motion/react";
 import type { PointerEvent, ReactNode } from "react";
 import { forwardRef, useCallback, useRef, useState } from "react";
 import { cn } from "../lib/utils.js";
 import { EASE_OUT, SPRING_PRESS } from "./ease.js";
 import type { BeuiMotionProps } from "./motion.js";
-import { beuiMotion } from "./motion.js";
+import { beuiMotion, useBeuiReducedMotion } from "./motion.js";
 import { useHoverCapable } from "./use-hover-capable.js";
 
 export interface BeuiButtonProps extends Omit<BeuiMotionProps<"button">, "children"> {
@@ -30,7 +30,7 @@ export const BeuiButton = forwardRef<HTMLButtonElement, BeuiButtonProps>(functio
   },
   ref,
 ) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   const canHover = useHoverCapable();
   const [ripples, setRipples] = useState<Ripple[]>([]);
   const nextId = useRef(0);

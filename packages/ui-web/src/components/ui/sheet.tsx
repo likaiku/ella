@@ -57,7 +57,7 @@ function SheetContent({
         render={
           render ??
           ((renderProps, state) => (
-            <BeuiSurface {...renderProps} side={side} distance={40} drawer active={state.open} />
+            <BeuiSurface {...renderProps} side={side} drawer active={state.open} />
           ))
         }
         className={cn(

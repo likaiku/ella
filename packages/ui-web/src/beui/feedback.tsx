@@ -1,21 +1,14 @@
-import { motion, useReducedMotionConfig } from "motion/react";
+import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../lib/utils.js";
-import {
-  EASE_DRAWER,
-  EASE_IN_OUT,
-  EASE_OUT,
-  SPRING_LAYOUT,
-  SPRING_PANEL,
-  SPRING_SWAP,
-} from "./ease.js";
+import { EASE_IN_OUT, EASE_OUT, SPRING_LAYOUT, SPRING_PANEL, SPRING_SWAP } from "./ease.js";
 import type { BeuiMotionProps } from "./motion.js";
-import { beuiMotion } from "./motion.js";
+import { beuiMotion, useBeuiReducedMotion } from "./motion.js";
 
 /** BEUI-style opacity pulse, used when product status must remain readable. */
 export function BeuiPulse({ className, children, ...props }: BeuiMotionProps<"span">) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <beuiMotion.span
       data-beui="pulse"
@@ -31,7 +24,7 @@ export function BeuiPulse({ className, children, ...props }: BeuiMotionProps<"sp
 
 /** BEUI's opacity pulse on a block surface, used by loading placeholders. */
 export function BeuiSkeletonPulse({ className, children, ...props }: BeuiMotionProps<"div">) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <beuiMotion.div
       data-beui="pulse"
@@ -52,7 +45,7 @@ export function BeuiProgressIndicator({
   children,
   ...props
 }: BeuiMotionProps<"div"> & { progress: number | null }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   const determinate = progress !== null;
   return (
     <beuiMotion.div
@@ -79,7 +72,7 @@ export function BeuiProgressIndicator({
 
 /** BEUI check-mark entrance with a path draw and spring. */
 export function BeuiSuccessMark({ className, ...props }: BeuiMotionProps<"span">) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <beuiMotion.span
       data-beui="success-mark"
@@ -122,7 +115,7 @@ export function BeuiFadeUp({
   delay = 0.1,
   ...props
 }: BeuiMotionProps<"span"> & { delay?: number }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <beuiMotion.span
       data-beui="fade-up"
@@ -152,32 +145,43 @@ export function BeuiSurface({
   distance?: number;
   drawer?: boolean;
 }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   const offset = reduce
     ? 0
-    : side === "top"
-      ? -distance
-      : side === "bottom"
-        ? distance
-        : side === "left" || side === "inline-start"
-          ? -distance
+    : drawer
+      ? side === "bottom"
+        ? "calc(100% + 16px)"
+        : side === "top"
+          ? "calc(-100% - 16px)"
           : side === "right" || side === "inline-end"
-            ? distance
-            : 0;
+            ? "calc(100% + 16px)"
+            : side === "left" || side === "inline-start"
+              ? "calc(-100% - 16px)"
+              : 0
+      : side === "top"
+        ? -distance
+        : side === "bottom"
+          ? distance
+          : side === "left" || side === "inline-start"
+            ? -distance
+            : side === "right" || side === "inline-end"
+              ? distance
+              : 0;
   const axis =
     side === "left" || side === "right" || side === "inline-start" || side === "inline-end"
       ? "x"
       : "y";
-  const resting = reduce ? {} : { x: 0, y: 0, scale: 1 };
   return (
     <beuiMotion.div
       data-beui="surface"
       className={className}
-      initial={false}
-      animate={active ? resting : { [axis]: offset, scale: reduce ? 1 : 0.98 }}
-      transition={
-        reduce ? { duration: 0 } : drawer ? { duration: 0.24, ease: EASE_DRAWER } : SPRING_PANEL
+      initial={{ opacity: 0, [axis]: offset, scale: reduce ? 1 : 0.98 }}
+      animate={
+        active
+          ? { opacity: 1, [axis]: 0, scale: 1 }
+          : { opacity: 0, [axis]: offset, scale: reduce ? 1 : 0.98 }
       }
+      transition={reduce ? { duration: 0 } : SPRING_PANEL}
       {...props}
     >
       {children}
@@ -189,10 +193,11 @@ export function BeuiSurface({
 export function BeuiCollapsiblePanel({
   open,
   className,
+  style,
   children,
   ...props
 }: BeuiMotionProps<"div"> & { open: boolean }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   const innerRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
   useLayoutEffect(() => {
@@ -209,9 +214,10 @@ export function BeuiCollapsiblePanel({
       {...props}
       data-beui="collapsible-panel"
       className={cn("overflow-clip [overflow-clip-margin:4px]", className)}
+      style={{ ...style, height: open ? height || "auto" : 1, originY: 0 }}
       initial={false}
-      animate={{ height: open ? height || "auto" : 1 }}
-      transition={reduce ? { duration: 0 } : SPRING_LAYOUT}
+      layout={!reduce}
+      transition={{ layout: SPRING_LAYOUT }}
     >
       <beuiMotion.div
         ref={innerRef}
@@ -220,10 +226,11 @@ export function BeuiCollapsiblePanel({
         className="flow-root"
         style={{ originY: 0 }}
         initial={false}
-        animate={reduce ? { opacity: open ? 1 : 0 } : { opacity: open ? 1 : 0, y: open ? 0 : -4 }}
+        layout={!reduce}
+        animate={{ opacity: open ? 1 : 0 }}
         transition={{
           opacity: { duration: reduce ? 0 : open ? 0.18 : 0.12, ease: EASE_OUT },
-          y: reduce ? { duration: 0 } : SPRING_LAYOUT,
+          layout: SPRING_LAYOUT,
         }}
       >
         {children}
@@ -239,7 +246,7 @@ export function BeuiCollapsibleIndicator({
   children,
   ...props
 }: BeuiMotionProps<"span"> & { open: boolean }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <beuiMotion.span
       {...props}
@@ -261,12 +268,12 @@ export function BeuiFade({
   active = true,
   ...props
 }: BeuiMotionProps<"div"> & { children?: ReactNode; active?: boolean }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <beuiMotion.div
       data-beui="fade"
       className={className}
-      initial={false}
+      initial={{ opacity: 0 }}
       animate={{ opacity: active ? 1 : 0 }}
       transition={{ duration: reduce ? 0 : 0.2, ease: EASE_OUT }}
       {...props}
@@ -287,7 +294,7 @@ export function BeuiVisibilityFade({
   style,
   ...props
 }: BeuiMotionProps<"div"> & { children?: ReactNode }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <beuiMotion.div
       {...props}

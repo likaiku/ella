@@ -1,0 +1,42 @@
+.rk-space-switching [data-space-switch="sidebar"] {
+  view-transition-name: rk-space-sidebar;
+}
+.rk-space-switching [data-space-switch="main"] {
+  view-transition-name: rk-space-main;
+}
+::view-transition-group(root),
+::view-transition-group(rk-space-sidebar),
+::view-transition-group(rk-space-main) {
+  animation-duration: 0s;
+}
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-old(rk-space-sidebar),
+::view-transition-new(rk-space-sidebar) {
+  animation-duration: 120ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+::view-transition-old(rk-space-main) {
+  animation: rk-space-out 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+::view-transition-new(rk-space-main) {
+  animation: rk-space-in 220ms cubic-bezier(0.16, 1, 0.3, 1) 60ms both;
+}
+@keyframes rk-space-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes rk-space-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html::view-transition-group(*),
+  html::view-transition-old(*),
+  html::view-transition-new(*) {
+    animation: none;
+  }
+}

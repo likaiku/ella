@@ -7,24 +7,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@ella/ui-web/components/ui/dialog";
-import { InputGroup, InputGroupAddon } from "@ella/ui-web/components/ui/input-group";
 
 import { cn } from "@ella/ui-web/lib/utils";
-import { Command as CommandPrimitive } from "cmdk";
-import { CheckIcon, SearchIcon } from "lucide-react";
 import type * as React from "react";
+import {
+  BeuiCommand,
+  BeuiCommandEmpty,
+  BeuiCommandGroup,
+  BeuiCommandInput,
+  BeuiCommandItem,
+  BeuiCommandList,
+  BeuiCommandSeparator,
+} from "../../beui/command-combobox.js";
 
-function Command({ className, ...props }: React.ComponentProps<typeof CommandPrimitive>) {
-  return (
-    <CommandPrimitive
-      data-slot="command"
-      className={cn(
-        "flex size-full flex-col overflow-hidden rounded-xl! bg-popover p-1 text-popover-foreground",
-        className,
-      )}
-      {...props}
-    />
-  );
+function Command({ className, ...props }: React.ComponentProps<typeof BeuiCommand>) {
+  return <BeuiCommand className={cn("rounded-xl! p-1", className)} {...props} />;
 }
 
 function CommandDialog({
@@ -33,6 +30,7 @@ function CommandDialog({
   children,
   className,
   showCloseButton = false,
+  initialFocus,
   ...props
 }: Omit<React.ComponentProps<typeof Dialog>, "children"> & {
   title?: string;
@@ -40,12 +38,14 @@ function CommandDialog({
   className?: string;
   showCloseButton?: boolean;
   children: React.ReactNode;
+  initialFocus?: React.ComponentProps<typeof DialogContent>["initialFocus"];
 }) {
   return (
     <Dialog {...props}>
       <DialogContent
         className={cn("top-1/3 translate-y-0 gap-0 overflow-hidden rounded-xl! p-0", className)}
         showCloseButton={showCloseButton}
+        initialFocus={initialFocus}
       >
         <DialogHeader className="sr-only">
           <DialogTitle>{title}</DialogTitle>
@@ -57,35 +57,11 @@ function CommandDialog({
   );
 }
 
-function CommandInput({
-  className,
-  ...props
-}: React.ComponentProps<typeof CommandPrimitive.Input>) {
+function CommandInput({ className, ...props }: React.ComponentProps<typeof BeuiCommandInput>) {
   return (
-    <div data-slot="command-input-wrapper" className="p-1 pb-0">
-      <InputGroup className="rounded-lg! border-input/30! bg-input/30 shadow-none! ring-0! *:data-[slot=input-group-addon]:pl-2!">
-        <CommandPrimitive.Input
-          data-slot="input-group-control"
-          className={cn(
-            "w-full text-body outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
-            className,
-          )}
-          {...props}
-        />
-        <InputGroupAddon>
-          <SearchIcon className="size-4 shrink-0 opacity-50" />
-        </InputGroupAddon>
-      </InputGroup>
-    </div>
-  );
-}
-
-function CommandList({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.List>) {
-  return (
-    <CommandPrimitive.List
-      data-slot="command-list"
+    <BeuiCommandInput
       className={cn(
-        "no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none",
+        "w-full text-body outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
       {...props}
@@ -93,65 +69,37 @@ function CommandList({ className, ...props }: React.ComponentProps<typeof Comman
   );
 }
 
-function CommandEmpty({
-  className,
-  ...props
-}: React.ComponentProps<typeof CommandPrimitive.Empty>) {
-  return (
-    <CommandPrimitive.Empty
-      data-slot="command-empty"
-      className={cn("py-6 text-center text-body", className)}
-      {...props}
-    />
-  );
+function CommandList({ className, ...props }: React.ComponentProps<typeof BeuiCommandList>) {
+  return <BeuiCommandList className={cn("no-scrollbar", className)} {...props} />;
 }
 
-function CommandGroup({
-  className,
-  ...props
-}: React.ComponentProps<typeof CommandPrimitive.Group>) {
-  return (
-    <CommandPrimitive.Group
-      data-slot="command-group"
-      className={cn(
-        "overflow-hidden p-1 text-foreground **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-label **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground",
-        className,
-      )}
-      {...props}
-    />
-  );
+function CommandEmpty({ className, ...props }: React.ComponentProps<typeof BeuiCommandEmpty>) {
+  return <BeuiCommandEmpty className={className} {...props} />;
+}
+
+function CommandGroup({ className, ...props }: React.ComponentProps<typeof BeuiCommandGroup>) {
+  return <BeuiCommandGroup className={className} {...props} />;
 }
 
 function CommandSeparator({
   className,
   ...props
-}: React.ComponentProps<typeof CommandPrimitive.Separator>) {
-  return (
-    <CommandPrimitive.Separator
-      data-slot="command-separator"
-      className={cn("-mx-1 h-px bg-border", className)}
-      {...props}
-    />
-  );
+}: React.ComponentProps<typeof BeuiCommandSeparator>) {
+  return <BeuiCommandSeparator className={className} {...props} />;
 }
 
 function CommandItem({
   className,
   children,
   ...props
-}: React.ComponentProps<typeof CommandPrimitive.Item>) {
+}: React.ComponentProps<typeof BeuiCommandItem>) {
   return (
-    <CommandPrimitive.Item
-      data-slot="command-item"
-      className={cn(
-        "group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-body outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg! data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-accent data-selected:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-accent-foreground",
-        className,
-      )}
+    <BeuiCommandItem
+      className={cn("in-data-[slot=dialog-content]:rounded-xl!", className)}
       {...props}
     >
       {children}
-      <CheckIcon className="ml-auto opacity-0 group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100" />
-    </CommandPrimitive.Item>
+    </BeuiCommandItem>
   );
 }
 
@@ -159,10 +107,7 @@ function CommandShortcut({ className, ...props }: React.ComponentProps<"span">) 
   return (
     <span
       data-slot="command-shortcut"
-      className={cn(
-        "ml-auto text-label tracking-widest text-muted-foreground group-data-selected/command-item:text-accent-foreground",
-        className,
-      )}
+      className={cn("ml-auto text-label tracking-widest text-muted-foreground", className)}
       {...props}
     />
   );

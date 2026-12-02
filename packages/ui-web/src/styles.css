@@ -1,6 +1,7 @@
 @import "tw-animate-css";
 @import "./shadcn.css";
 @import "@ella/ui-tokens/css";
+@import "@ella/ui-web/beui/view-transition.css";
 
 @source "./**/*.{ts,tsx}";
 
@@ -136,24 +137,5 @@
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
-  }
-}
-
-/* Native <details> fold-outs slide open and closed instead of snapping. */
-@media (prefers-reduced-motion: no-preference) {
-  :root {
-    interpolate-size: allow-keywords;
-  }
-  details::details-content {
-    block-size: 0;
-    overflow: clip;
-    /* Keep focus rings of full-width controls visible. */
-    overflow-clip-margin: 4px;
-    transition:
-      block-size 150ms cubic-bezier(0.16, 1, 0.3, 1),
-      content-visibility 150ms allow-discrete;
-  }
-  details[open]::details-content {
-    block-size: auto;
   }
 }

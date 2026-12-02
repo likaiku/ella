@@ -1,9 +1,9 @@
-import { motion, useReducedMotionConfig } from "motion/react";
+import { motion } from "motion/react";
 import { forwardRef } from "react";
 import { cn } from "../lib/utils.js";
 import { EASE_IN_OUT } from "./ease.js";
 import type { BeuiMotionProps } from "./motion.js";
-import { beuiMotion } from "./motion.js";
+import { beuiMotion, useBeuiReducedMotion } from "./motion.js";
 
 const REDUCED = {
   animate: { opacity: [1, 0.4, 1] },
@@ -18,7 +18,7 @@ export const BeuiLoaderSpinner = forwardRef<
   const numericSize = size;
   const stroke = Math.max(2, numericSize * 0.09);
   const radius = (numericSize - stroke) / 2;
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <beuiMotion.svg
       ref={ref}
@@ -63,7 +63,7 @@ export function BeuiLoaderDotMatrix({
   speed?: number;
   className?: string;
 }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   const n = 3;
   const gap = size * 0.14;
   const dot = (size - gap * (n - 1)) / n;
@@ -71,7 +71,8 @@ export function BeuiLoaderDotMatrix({
     <span
       data-loader="dot-matrix"
       aria-hidden="true"
-      className={cn("grid shrink-0 grid-cols-3 gap-[2px]", className)}
+      className={cn("grid shrink-0", className)}
+      style={{ gap, gridTemplateColumns: `repeat(${n}, ${dot}px)` }}
     >
       {Array.from({ length: n * n }, (_, index) => {
         const x = index % n;

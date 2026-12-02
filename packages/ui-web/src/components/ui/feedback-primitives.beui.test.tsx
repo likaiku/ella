@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 
 import { MotionConfig } from "motion/react";
-import { act, isValidElement } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Progress } from "./progress";
 import { Skeleton } from "./skeleton";
-import { Toaster } from "./sonner";
-import { Spinner } from "./spinner";
+import { Toaster, toast } from "./sonner";
 import { Stepper } from "./stepper";
 
 let container: HTMLDivElement;
@@ -77,10 +76,14 @@ it("uses the BEUI pulse for skeletons without a transform", async () => {
   expect(skeleton.style.transform).toBe("");
 });
 
-it("uses the BEUI spinner for a loading toast", () => {
-  const toaster = Toaster({});
-  const loading = toaster.props.icons?.loading;
-  expect(isValidElement(loading) && loading.type === Spinner).toBe(true);
+it("uses the BEUI spinner for a loading toast", async () => {
+  await act(async () => root.render(<Toaster />));
+  await act(async () => {
+    toast.loading("Working", { id: "loading-toast", duration: Number.POSITIVE_INFINITY });
+  });
+  const item = document.querySelector('[data-beui="toast-item"][data-status="loading"]');
+  expect(item?.querySelector('[data-slot="spinner"]')).not.toBeNull();
+  await act(async () => toast.dismiss("loading-toast"));
 });
 
 it("selects a completed step through the BEUI button without changing its accessible name", async () => {

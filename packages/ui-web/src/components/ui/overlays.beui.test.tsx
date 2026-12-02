@@ -119,7 +119,7 @@ it("keeps menu, select and tooltip surfaces on BEUI without CSS transitions", as
   }
 });
 
-it("keeps an opening popover at rest after its Base UI starting phase", async () => {
+it("mounts an opening popover with BEUI entrance state from its Base UI open state", async () => {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: vi.fn((query: string) => ({
@@ -165,7 +165,12 @@ it("keeps an opening popover at rest after its Base UI starting phase", async ()
   });
   const popup = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!;
   expect(popup.getAttribute("data-open")).not.toBeNull();
-  expect(popup.style.transform).not.toContain("6px");
+  expect(popup.getAttribute("data-beui")).toBe("surface");
+  expect(Number.isFinite(Number(popup.style.opacity))).toBe(true);
+  expect(popup.style.transform).not.toBe("none");
+  expect(popup.style.transform).toContain("scale(");
+  expect(popup.style.transform).not.toContain("translateY(0px)");
+  expect(popup.style.transform).not.toContain("scale(1)");
 });
 
 it("starts a sheet opening from its BaseUI open state instead of its transition status", async () => {
@@ -213,7 +218,12 @@ it("starts a sheet opening from its BaseUI open state instead of its transition 
   const popup = document.querySelector<HTMLElement>('[data-slot="sheet-content"]')!;
   expect(popup.getAttribute("data-open")).not.toBeNull();
   expect(popup.getAttribute("data-beui")).toBe("surface");
-  expect(popup.style.transform).not.toContain("40px");
+  expect(popup.style.opacity).not.toBe("");
+  expect(Number(popup.style.opacity)).toBeLessThanOrEqual(0.5);
+  expect(popup.style.transform).not.toBe("none");
+  expect(popup.style.transform).toContain("scale(");
+  expect(popup.style.transform).not.toContain("translateY(0px)");
+  expect(popup.style.transform).not.toContain("scale(1)");
 });
 
 it("keeps sheet height and BaseUI dismissal without motion in reduced-motion mode", async () => {

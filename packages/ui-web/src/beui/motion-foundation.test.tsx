@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Button } from "../components/ui/button.js";
 import { Card } from "../components/ui/card.js";
 import { Spinner } from "../components/ui/spinner.js";
+import { beuiStartViewTransition } from "./motion.js";
 
 // React registers animation event listeners when react-dom is imported, before test hooks run.
 const { TestAnimationEvent, originalAnimationEvent, hadAnimationEvent } = vi.hoisted(() => {
@@ -70,6 +71,75 @@ afterAll(() => {
   } else {
     Reflect.deleteProperty(globalThis, "AnimationEvent");
   }
+});
+
+it("honors the system reduced-motion preference without a MotionConfig", async () => {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: vi.fn((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  });
+  await act(async () => {
+    root.render(<Spinner />);
+  });
+  const spinner = container.querySelector<SVGSVGElement>('[data-slot="spinner"]')!;
+  await vi.waitFor(() => expect(spinner.style.opacity).not.toBe(""));
+  expect(spinner.style.transform).toBe("");
+});
+
+it("updates BEUI motion when the system reduced-motion preference changes", async () => {
+  let reduced = false;
+  let change: (() => void) | undefined;
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: vi.fn((query: string) => ({
+      matches: query.includes("prefers-reduced-motion") && reduced,
+      media: query,
+      addEventListener: vi.fn((type: string, listener: () => void) => {
+        if (type === "change" && query.includes("prefers-reduced-motion")) change = listener;
+      }),
+      removeEventListener: vi.fn(),
+    })),
+  });
+  await act(async () => {
+    root.render(<Spinner />);
+  });
+  const spinner = container.querySelector<SVGSVGElement>('[data-slot="spinner"]')!;
+  await vi.waitFor(() => expect(spinner.style.transform).toContain("rotate"));
+  await act(async () => {
+    reduced = true;
+    change?.();
+  });
+  await vi.waitFor(() => expect(spinner.style.opacity).not.toBe(""));
+});
+
+it("runs view-transition updates immediately when reduced motion is requested", async () => {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: vi.fn(() => ({ matches: true })),
+  });
+  const start = vi.fn();
+  Object.defineProperty(document, "startViewTransition", { configurable: true, value: start });
+  const update = vi.fn(async () => {});
+  await beuiStartViewTransition(update);
+  expect(update).toHaveBeenCalledOnce();
+  expect(start).not.toHaveBeenCalled();
+  Reflect.deleteProperty(document, "startViewTransition");
+});
+
+it("delegates animated view transitions to the BEUI adapter", async () => {
+  const transition = { ready: Promise.resolve(), finished: Promise.resolve() };
+  const start = vi.fn((_update: () => void | Promise<void>) => transition);
+  Object.defineProperty(document, "startViewTransition", { configurable: true, value: start });
+  const update = vi.fn(async () => {});
+  expect(await beuiStartViewTransition(update)).toBe(transition);
+  expect(start).toHaveBeenCalledOnce();
+  expect(start.mock.calls[0]![0]).toBe(update);
+  Reflect.deleteProperty(document, "startViewTransition");
 });
 
 it("springs an Ella button down on a primary pointer press without taking keyboard focus", async () => {

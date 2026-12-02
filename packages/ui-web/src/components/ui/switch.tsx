@@ -41,6 +41,7 @@ function Switch({
           <BeuiSwitchThumb
             {...renderProps}
             checked={state.checked}
+            disabled={props.disabled}
             size={size}
             className="data-unchecked:shadow-xs group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 dark:data-checked:bg-primary-foreground dark:data-unchecked:bg-foreground"
           />

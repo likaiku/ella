@@ -1,13 +1,14 @@
-import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
-import type { ComponentProps, ReactNode } from "react";
+import { AnimatePresence, animate, motion, useMotionValue } from "motion/react";
+import type { ComponentProps, PointerEvent, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "../lib/utils.js";
 import { BeuiButton } from "./button.js";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWITCH } from "./ease.js";
-import { beuiMotion } from "./motion.js";
+import { beuiMotion, useBeuiReducedMotion } from "./motion.js";
 
 /** BEUI checkbox.tsx's SVG mark and path draw, without its replacement root. */
 export function BeuiCheckMark({ indeterminate = false }: { indeterminate?: boolean }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <AnimatePresence initial={false}>
       <motion.svg
@@ -45,23 +46,77 @@ export function BeuiCheckMark({ indeterminate = false }: { indeterminate?: boole
 /** BEUI switch.tsx's heavy thumb spring; Base UI still owns checked state. */
 export function BeuiSwitchThumb({
   checked,
+  disabled = false,
   size = "default",
   className,
+  style,
+  onPointerDown,
+  onPointerUp,
+  onPointerLeave,
   ...props
 }: ComponentProps<typeof beuiMotion.span> & {
   checked: boolean;
+  disabled?: boolean;
   size?: "sm" | "default";
 }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
+  const x = useMotionValue(checked ? (size === "sm" ? 10 : 14) : 0);
+  const thumbRef = useRef<HTMLSpanElement>(null);
+  const [isPressed, setIsPressed] = useState(false);
+  const squish = !disabled && isPressed && !reduce;
+
+  useEffect(() => {
+    if (disabled && isPressed && !reduce && thumbRef.current) {
+      const playback = animate(
+        thumbRef.current,
+        { x: [0, -2, 2, -1, 0] },
+        {
+          delay: 0.2,
+          duration: 0.6,
+        },
+      );
+      return () => playback.stop();
+    }
+    const playback = animate(
+      x,
+      checked ? (size === "sm" ? 10 : 14) : 0,
+      reduce ? { duration: 0 } : SPRING_SWITCH,
+    );
+    return () => playback.stop();
+  }, [checked, disabled, isPressed, reduce, size, x]);
+
   return (
     <beuiMotion.span
       {...props}
+      ref={thumbRef}
       data-beui-switch-thumb=""
-      className={cn("pointer-events-none block rounded-full bg-background ring-0", className)}
+      className={cn(
+        "pointer-events-none block rounded-full bg-background ring-0",
+        disabled && "pointer-events-auto",
+        className,
+      )}
       initial={false}
-      animate={{ x: checked ? (size === "sm" ? 10 : 14) : 0 }}
+      style={{ ...style, x }}
+      animate={{ scale: squish ? 0.9 : 1 }}
       transition={reduce ? { duration: 0 } : SPRING_SWITCH}
-    />
+      onPointerDown={(event: PointerEvent<HTMLSpanElement>) => {
+        onPointerDown?.(event);
+        setIsPressed(true);
+      }}
+      onPointerUp={(event: PointerEvent<HTMLSpanElement>) => {
+        onPointerUp?.(event);
+        setIsPressed(false);
+      }}
+      onPointerLeave={(event: PointerEvent<HTMLSpanElement>) => {
+        onPointerLeave?.(event);
+        setIsPressed(false);
+      }}
+    >
+      <span
+        aria-hidden="true"
+        className={cn("block size-full", squish && (checked ? "ml-1" : "mr-1"))}
+      />
+    </beuiMotion.span>
   );
 }
 
@@ -71,7 +126,7 @@ export function BeuiOtpCaret({
   style,
   ...props
 }: ComponentProps<typeof beuiMotion.span>) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <beuiMotion.span
       {...props}
@@ -94,7 +149,7 @@ export function BeuiRadioIndicator({
   className,
   ...props
 }: ComponentProps<typeof beuiMotion.span> & { layoutId: string }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <beuiMotion.span
       {...props}
@@ -107,19 +162,23 @@ export function BeuiRadioIndicator({
 }
 
 /** BEUI tabs.tsx's shared-layout active pill, kept behind the tab's label. */
+const SPRING_TABS = { type: "spring", stiffness: 245, damping: 36, mass: 1.2 } as const;
+
 export function BeuiTabIndicator({
   layoutId,
   variant = "default",
   className,
-}: {
+  ...props
+}: ComponentProps<typeof beuiMotion.span> & {
   layoutId: string;
   variant?: "default" | "line";
-  className?: string;
 }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <beuiMotion.span
+      {...props}
       data-beui-tabs-indicator=""
+      layout
       layoutId={layoutId}
       aria-hidden="true"
       className={cn(
@@ -129,7 +188,7 @@ export function BeuiTabIndicator({
           : "inset-0 rounded-md border border-input bg-background shadow-sm dark:bg-input/30",
         className,
       )}
-      transition={reduce ? { duration: 0 } : SPRING_LAYOUT}
+      transition={reduce ? { duration: 0 } : SPRING_TABS}
     />
   );
 }
@@ -162,7 +221,7 @@ export function BeuiTabPanel({
   children,
   ...props
 }: ComponentProps<typeof beuiMotion.div> & { hidden: boolean }) {
-  const reduce = useReducedMotionConfig() ?? false;
+  const reduce = useBeuiReducedMotion();
   return (
     <beuiMotion.div
       {...props}
