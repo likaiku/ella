@@ -16,7 +16,10 @@ import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import { resolveAuthorizationContext } from "../authorization/context.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
-import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
+import {
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
+} from "../database/transaction-retry.js";
 import { loadSpaceContentKeys } from "../encryption/content-encryption.js";
 import { appendEventInTransaction } from "../threads/events.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "../threads/messages.js";
@@ -209,6 +212,12 @@ export interface ConversationTakeoverOptions {
   ) => Promise<boolean>;
   /** Defaults to appending an audit event in the caller's transaction. */
   audit?: Audit;
+  /** Records channel-specific work in the takeover transaction and returns its post-commit step. */
+  prepareTakeover?: (
+    tx: Prisma.TransactionClient,
+    actor: Actor,
+    conversation: TakeoverConversation,
+  ) => Promise<(() => Promise<void>) | undefined>;
   now?: () => Date;
 }
 
@@ -261,7 +270,7 @@ export function createConversationTakeover(
 
   return {
     async takeover(actor, conversationId) {
-      return prisma.$transaction(async (tx) => {
+      const commit = async (tx: Prisma.TransactionClient) => {
         const row = await lockConversation(tx, conversationId, actor.spaceId);
         await requirePermission(tx, actor, row, "conversation:takeover");
         const at = now();
@@ -297,12 +306,14 @@ export function createConversationTakeover(
               "CONVERSATION_CHANGED",
             );
           }
-          return conversationTakeoverDto({
-            ...current,
-            takeoverUserId: actor.userId,
-            takeoverStartedAt: current.takeoverStartedAt ?? at,
-            takeoverExpiresAt: new Date(at.getTime() + CONVERSATION_TAKEOVER_TTL_MS),
-          });
+          return {
+            state: conversationTakeoverDto({
+              ...current,
+              takeoverUserId: actor.userId,
+              takeoverStartedAt: current.takeoverStartedAt ?? at,
+              takeoverExpiresAt: new Date(at.getTime() + CONVERSATION_TAKEOVER_TTL_MS),
+            }),
+          };
         }
         if (!TAKEOVER_FROM.has(current.takeoverStatus)) {
           throw new ConversationTakeoverError(
@@ -342,14 +353,23 @@ export function createConversationTakeover(
             toUserId: actor.userId,
           },
         });
-        return conversationTakeoverDto({
-          ...current,
-          takeoverStatus: "human_active",
-          takeoverUserId: actor.userId,
-          takeoverStartedAt: at,
-          takeoverExpiresAt: expiresAt,
-        });
-      });
+        const afterCommit = await options.prepareTakeover?.(tx, actor, current);
+        return {
+          state: conversationTakeoverDto({
+            ...current,
+            takeoverStatus: "human_active",
+            takeoverUserId: actor.userId,
+            takeoverStartedAt: at,
+            takeoverExpiresAt: expiresAt,
+          }),
+          afterCommit,
+        };
+      };
+      const { state, afterCommit } = await withTransactionRetry(() =>
+        prisma.$transaction(commit, THREAD_LOCK_TRANSACTION_OPTIONS),
+      );
+      await afterCommit?.();
+      return state;
     },
 
     async reply(actor, input) {

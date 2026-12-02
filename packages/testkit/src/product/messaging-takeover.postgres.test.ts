@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { ScriptedAgentRuntime } from "@ella/adapters";
+import { deferred } from "@ella/core/test-async";
 import { createPool } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../index.js";
@@ -31,6 +33,23 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
       });
       const db = asSystem(prisma);
       const pool = createPool(process.env.DATABASE_MIGRATION_URL!);
+      const openingQuestion = "Can I return this item?";
+      const oldAgentReply = "The agent already had a reply ready.";
+      const started = deferred<string>();
+      const finish = deferred();
+      const run = ScriptedAgentRuntime.prototype.run;
+      const runtime = vi
+        .spyOn(ScriptedAgentRuntime.prototype, "run")
+        .mockImplementation(async function* (this: ScriptedAgentRuntime, request, context) {
+          if (!request.prompt.includes(openingQuestion)) {
+            yield* run.call(this, request, context);
+            return;
+          }
+          started.resolve(request.runId);
+          await finish.promise;
+          yield { type: "text", text: oldAgentReply };
+          yield { type: "done", text: oldAgentReply };
+        });
       try {
         async function signup(label: string) {
           const response = await app.request("/api/auth/sign-up/email", {
@@ -142,7 +161,8 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
           return page.replies;
         }
 
-        await sendVisitorMessage("Can I return this item?");
+        await sendVisitorMessage(openingQuestion);
+        const existingRunId = await started.promise;
         const conversation = await db.externalConversation.findFirstOrThrow({
           where: { spaceId, botId },
           select: { id: true, thread: { select: { id: true } } },
@@ -211,6 +231,19 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
         expect(
           await rpc(operator, "messaging/conversations/takeover", { conversationId }, spaceId),
         ).toMatchObject({ status: "human_active", takeoverUserId: userId });
+        finish.resolve();
+        await vi.waitFor(async () => {
+          const existingRun = await db.run.findUniqueOrThrow({ where: { id: existingRunId } });
+          expect(existingRun.status).toBe("cancelled");
+        });
+        expect(
+          await db.runControlRequest.count({
+            where: { runId: existingRunId, actorId: userId, action: "cancel" },
+          }),
+        ).toBe(1);
+        expect((await visitorReplies()).some((message) => message.text === oldAgentReply)).toBe(
+          false,
+        );
         const visitorMessage = "I am waiting for support.";
         const visitorNonce = randomUUID();
         await sendVisitorMessage(visitorMessage, visitorNonce);
@@ -322,6 +355,8 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
           { action: "messaging.conversation.takeover", actorId: userId },
         ]);
       } finally {
+        finish.resolve();
+        runtime.mockRestore();
         await stop();
         await pool.end();
         await rm(dataDir, { recursive: true, force: true });

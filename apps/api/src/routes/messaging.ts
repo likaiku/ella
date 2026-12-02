@@ -1,5 +1,6 @@
 import { MessagingInstallRefusedError } from "@ella/adapter-kit";
 import { createFailedDeliveries, createWidgetConnections, wakeRun } from "@ella/adapters";
+import { WIDGET_CONNECTION_PROVIDER } from "@ella/contracts";
 import { ClientError, displayName } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import {
@@ -15,6 +16,7 @@ import {
 } from "@ella/db";
 import { bestEffort } from "@ella/logging";
 import { ORPCError } from "@orpc/server";
+import { cancelThreadRuns, finishThreadStop } from "../threads/thread-stop.js";
 import type { RouterContext } from "./context.js";
 
 export function messagingRoutes(ctx: RouterContext) {
@@ -22,7 +24,28 @@ export function messagingRoutes(ctx: RouterContext) {
   // A widget is a channel of its own: it needs no configured chat platform and holds no credential.
   const widgetConnections = createWidgetConnections({ prisma: deps.prisma });
   const routingPolicies = createChannelRoutingPolicies(deps.prisma);
-  const conversationTakeover = createConversationTakeover(deps.prisma);
+  const conversationTakeover = createConversationTakeover(deps.prisma, {
+    async prepareTakeover(tx, actor, conversation) {
+      if (conversation.provider !== WIDGET_CONNECTION_PROVIDER) return;
+      const thread = await tx.thread.findFirst({
+        where: { externalConversationId: conversation.id, spaceId: actor.spaceId },
+        select: { id: true },
+      });
+      if (!thread) return;
+      const stopped = await cancelThreadRuns(actor, {
+        kind: "bot",
+        threadId: thread.id,
+        botId: conversation.botId,
+      })(tx);
+      if (!stopped.runIds.length) return;
+      return async () => {
+        await bestEffort(
+          "finish cancelling runs after Widget takeover",
+          finishThreadStop(deps, actor, stopped),
+        );
+      };
+    },
+  });
   const messagingConsole = createMessagingConsole(deps.prisma);
   // A send again starts in this process after the retry and its backup are recorded.
   const failedDeliveries = () => {
