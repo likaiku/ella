@@ -8,12 +8,11 @@ import type {
   TeamChatSendRequest,
   TeamChatSendResult,
 } from "@ella/adapter-kit";
+import { inboundTextWithUnavailableMedia } from "../intake/settle-inbound.js";
 
 /** Map a Chat SDK inbound message into a team-chat event, or null if empty. */
 export function toTeamChatInbound(event: MessagingInboundMessage): TeamChatInboundMessage | null {
-  const mediaUrl = event.attachments?.length ? "" : event.mediaUrl?.trim();
-  const mediaLine = mediaUrl ? `\n${mediaUrl}` : "";
-  const content = `${event.content}${mediaLine}`.trim();
+  const content = inboundTextWithUnavailableMedia(event).trim();
   if (!content && !event.attachments?.length) return null;
 
   const kind: TeamChatMessageKind = event.isDirect

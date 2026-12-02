@@ -104,6 +104,10 @@ describeMessaging("messaging surface journeys", () => {
 
   beforeAll(async () => {
     const { createApp } = await import("@ella/api/app");
+    const scanner = `export default { async scan({ bytes }) {
+      return { clean: new TextDecoder().decode(bytes) !== "Rejected test file" };
+    } }`;
+    vi.stubEnv("ELLA_ATTACHMENT_SCANNER", `data:text/javascript,${encodeURIComponent(scanner)}`);
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
       dataDir,
@@ -113,7 +117,7 @@ describeMessaging("messaging surface journeys", () => {
       // below covers the default (linking-only) posture explicitly.
       messagingOpenSignup: true,
       messaging,
-    });
+    }).finally(() => vi.unstubAllEnvs());
     app = handles.app;
     stop = handles.stop;
     prisma = asSystem(handles.prisma);
@@ -235,6 +239,83 @@ describeMessaging("messaging surface journeys", () => {
     expect(emulator.sent.filter((send) => send.kind === "dm" && send.to === sender)).toHaveLength(
       1,
     );
+  });
+
+  it("scans downloaded attachments and keeps their links out of messages and prompts", async () => {
+    const owner = uniqueNumber();
+    const identity = await dmAndWaitForReply(owner, "Hello", `media-link-owner-${stamp}`);
+    const thread = await prisma.thread.findFirstOrThrow({ where: { botId: identity.botId } });
+    const prompts = new Map<string, string>();
+    const rejectedUrl = "https://cdn.example.test/rejected-attachment.txt";
+    const cleanUrl = "https://cdn.example.test/clean-attachment.txt";
+    const fetch = globalThis.fetch;
+    const media = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === rejectedUrl) return Promise.resolve(new Response("Rejected test file"));
+      if (url === cleanUrl) return Promise.resolve(new Response("Clean test file"));
+      return fetch(input, init);
+    });
+    const scripted = ScriptedAgentRuntime.prototype.run;
+    const runtime = vi.spyOn(ScriptedAgentRuntime.prototype, "run").mockImplementation(function (
+      this: ScriptedAgentRuntime,
+      request,
+      context,
+    ) {
+      prompts.set(request.runId, request.prompt);
+      return scripted.call(this, request, context);
+    });
+    try {
+      const caption = "Please review the attached photo.";
+      const receive = async (handle: string, mediaUrl: string) => {
+        const response = await app.request(
+          emulator.buildInboundRequest({ fromNumber: owner, content: caption, handle, mediaUrl }),
+        );
+        expect(response.status).toBe(200);
+        const message = await waitForDatabase(async () =>
+          prisma.message.findUnique({
+            where: {
+              threadId_clientNonce: {
+                threadId: thread.id,
+                clientNonce: `messaging:sendblue:${handle}`,
+              },
+            },
+          }),
+        );
+        const run = await waitForDatabase(async () =>
+          prisma.run.findFirst({ where: { sourceMessageId: message.id } }),
+        );
+        await vi.waitFor(() => expect(prompts.get(run.id)).toBeDefined());
+        expect(JSON.stringify(message.blocks)).not.toContain(mediaUrl);
+        expect(prompts.get(run.id)).not.toContain(mediaUrl);
+        return { message, prompt: prompts.get(run.id) };
+      };
+      const rejected = await receive(`media-rejected-${stamp}`, rejectedUrl);
+      const body = `${caption}\n[file: rejected-attachment.txt (unavailable: failed scan)]`;
+      expect(rejected.message.blocks).toEqual([{ kind: "text", text: body }]);
+      expect(rejected.prompt).toContain(body);
+
+      const clean = await receive(`media-clean-${stamp}`, cleanUrl);
+      const stored = await prisma.artifact.findMany({
+        where: {
+          botId: identity.botId,
+          name: { in: ["rejected-attachment.txt", "clean-attachment.txt"] },
+        },
+        select: { id: true, name: true },
+      });
+      expect(stored).toEqual([{ id: expect.any(String), name: "clean-attachment.txt" }]);
+      expect(clean.message.blocks).toEqual([
+        { kind: "text", text: caption },
+        expect.objectContaining({
+          kind: "file",
+          name: "clean-attachment.txt",
+          artifactId: stored[0]?.id,
+        }),
+      ]);
+      expect(clean.prompt).toContain(caption);
+    } finally {
+      media.mockRestore();
+      runtime.mockRestore();
+    }
   });
 
   it("answers a text sent while an app turn is working back in the chat it came from", async () => {

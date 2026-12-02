@@ -14,6 +14,7 @@ import type { MessagingDelivery, OutboundLane } from "@ella/adapters";
 import {
   filesNotReceivedReply,
   inboundArrivalTime,
+  inboundTextWithUnavailableMedia,
   MESSAGING_DM_OUTBOUND_CAP,
   messagingAttachmentClientNonce,
   messagingMessageClientNonce,
@@ -369,10 +370,8 @@ async function prepareDirectEvent(
   behind: boolean,
   arrival: Arrival,
 ): Promise<DirectSettle | null> {
-  // Media that only the provider can download (Telegram file_id fetches) rides
-  // along in event.attachments; CDN media keeps riding along as text.
   const attachments = event.attachments ?? [];
-  const text = [event.content, event.mediaUrl].filter(Boolean).join("\n");
+  const text = inboundTextWithUnavailableMedia(event);
 
   const where = { provider_address: { provider: event.provider, address: event.from } } as const;
   const existing = await deps.prisma.messagingIdentity.findUnique({ where });
@@ -430,7 +429,7 @@ async function prepareDirectEvent(
     if (await tryRedeemLinkCode(deps, event)) return null;
     if (!deps.openSignup || event.installationSpaceId) return null;
     // Media-only delivery is for linked identities; retain text-based signup.
-    if (!text) return null;
+    if (!event.content) return null;
   }
 
   let ids: ProvisionedMessagingIdentity;
@@ -501,14 +500,13 @@ async function prepareDirectEvent(
     const receivedAt = arrival.receivedAt;
     const job = { provider: event.provider, handle: event.handle, identityId };
     // The Space and bot it was sent to; the job drops it if the sender re-linked meanwhile.
-    // The job keeps what the person wrote, sealed, and never the media link that rides along. It
-    // names every file, those past the cap too, so it can say what became of each.
+    // The job seals the message body and names every file, including those past the cap.
     const payload: SettlePayload = {
       ...job,
       spaceId: ids.spaceId,
       botId: ids.botId,
       receivedAt,
-      text: await sealSettleText(deps.prisma, ids.spaceId, job, event.content),
+      text: await sealSettleText(deps.prisma, ids.spaceId, job, text),
       attachments: attachments
         .slice(0, MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS)
         .map(({ name, mimeType, size }) => ({
@@ -1030,8 +1028,7 @@ export async function wakeMessageRoutines(
     from: event.from,
     fromLabel: event.fromLabel,
     channelName: event.channelName,
-    content: event.content,
-    mediaUrl: event.mediaUrl,
+    content: inboundTextWithUnavailableMedia(event),
     ...(options?.unavailable?.length ? { unavailable: options.unavailable } : {}),
     ...(event.attachments?.length
       ? {

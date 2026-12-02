@@ -1,4 +1,9 @@
-import type { BackgroundJobPayloads, JobPublisher, JobQueueOrder } from "@ella/adapter-kit";
+import type {
+  BackgroundJobPayloads,
+  JobPublisher,
+  JobQueueOrder,
+  MessagingInboundMessage,
+} from "@ella/adapter-kit";
 import { messagingInboundSettleJobKey, messagingInboundSettleQueue } from "@ella/adapter-kit";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
@@ -52,6 +57,16 @@ export function messagingAttachmentClientNonce(
  */
 export function unavailableFileLine(name: string, reason?: string): string {
   return `[file: ${sanitizeMessagingLabel(name)} (unavailable${reason ? `: ${reason}` : ""})]`;
+}
+
+/** Attachment links are transport metadata. Only fetched files and refusal notices reach the bot. */
+export function inboundTextWithUnavailableMedia(
+  event: Pick<MessagingInboundMessage, "content" | "attachments" | "mediaUrl">,
+): string {
+  if (event.attachments?.length || !event.mediaUrl?.trim()) return event.content;
+  return [event.content, unavailableFileLine("attachment", "not received")]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /**

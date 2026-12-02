@@ -558,7 +558,7 @@ describe("ChatSdkMessagingSurface inbound", () => {
   });
 
   it.each([false, true])(
-    "keeps URL-only files beside fetchable files (first: %s)",
+    "reports files without a download beside fetchable files (first: %s)",
     async (first) => {
       const { surface, events } = createSurface();
       const files = [
@@ -577,7 +577,7 @@ describe("ChatSdkMessagingSurface inbound", () => {
       const event = events[0];
       if (event?.type !== "message") throw new Error("expected a message");
       expect(toTeamChatInbound(event)).toMatchObject({
-        content: "see files\nhttps://cdn.example.test/public.png",
+        content: "see files\n[file: public.png (unavailable: not received)]",
         attachments: [{ name: "private.png", fetch: expect.any(Function) }],
       });
     },

@@ -23,6 +23,7 @@ import { bestEffort, getLogger } from "@ella/logging";
 import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
 import { getLarkTextParts } from "../providers/messaging/lark/text-parts.js";
+import { unavailableFileLine } from "./intake/settle-inbound.js";
 
 /** Link destinations, omitting platforms that cannot currently verify one. */
 export function messagingAddresses(
@@ -233,7 +234,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
             message.attachments = fetched.attachments;
           } catch {
             // Missing scopes, deleted files, or unavailable history must not
-            // prevent the mention text and original file URLs from arriving.
+            // prevent the mention text and unavailable file notices from arriving.
             getLogger().warn(
               "Slack mention attachment hydration failed; delivering original message",
             );
@@ -594,7 +595,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         ...(attachments.length
           ? message.attachments
               .filter((file) => !file.fetchData && file.url)
-              .map((file) => file.url)
+              .map((file) => unavailableFileLine(file.name ?? "attachment", "not received"))
           : []),
       ]
         .filter(Boolean)
