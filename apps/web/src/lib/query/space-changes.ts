@@ -6,9 +6,11 @@ import type { RpcClient } from "./rpc";
 
 type ReadChangeKind = Exclude<SpaceChangeKind, "computerUpdates">;
 /** A procedure as its query key ends, typed so a renamed procedure fails to compile here. */
-type Procedure = {
-  [Router in keyof RpcClient & string]: readonly [Router, keyof RpcClient[Router] & string];
-}[keyof RpcClient & string];
+type Procedure =
+  | {
+      [Router in keyof RpcClient & string]: readonly [Router, keyof RpcClient[Router] & string];
+    }[keyof RpcClient & string]
+  | readonly ["messaging", "conversations", keyof RpcClient["messaging"]["conversations"] & string];
 
 const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   runs: [
@@ -31,6 +33,10 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["workflows", "nodes"],
     ["workflows", "pendingApprovals"],
   ],
+  messagingConversations: [
+    ["messaging", "conversations", "list"],
+    ["messaging", "conversations", "transferOptions"],
+  ],
   pages: [
     ["pages", "get"],
     ["pages", "list"],
@@ -47,10 +53,12 @@ export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
 
 /** Reads again what the server says may have changed; only screens showing it refetch. */
 export function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
-  const procedures = READS[kind].map((procedure) => procedure.join("."));
   const filters: QueryFilters = {
     predicate: ({ queryKey: [path] }) =>
-      Array.isArray(path) && procedures.includes(path.slice(-2).join(".")),
+      Array.isArray(path) &&
+      READS[kind].some((procedure) =>
+        procedure.every((part, index) => path.at(index - procedure.length) === part),
+      ),
   };
   return refreshQueriesAfterSignal(client, filters);
 }

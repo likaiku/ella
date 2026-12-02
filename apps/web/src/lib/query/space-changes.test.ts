@@ -40,6 +40,19 @@ it("knows which frames are read changes", () => {
   expect(isReadChangeKind("toString")).toBe(false);
 });
 
+it("refreshes messaging conversation reads without invalidating unrelated messaging settings", async () => {
+  const client = new QueryClient();
+  const conversations = key("messaging", "conversations", "list");
+  const recipients = key("messaging", "conversations", "transferOptions");
+  const routing = key("messaging", "routing", "list");
+  for (const queryKey of [conversations, recipients, routing]) client.setQueryData(queryKey, []);
+
+  await spaceChanged("messagingConversations", client);
+  expect(client.getQueryState(conversations)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(recipients)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(routing)?.isInvalidated).toBe(false);
+});
+
 it("refreshes open workflow reads when a catch-up signal arrives", async () => {
   const client = new QueryClient();
   const queryKey = key("workflows", "pendingApprovals");

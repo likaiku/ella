@@ -1130,6 +1130,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["messaging/conversations/release"],
       ["messaging/conversations/reply"],
       ["messaging/conversations/takeover"],
+      ["messaging/conversations/transfer"],
+      ["messaging/conversations/transferOptions"],
       ["messaging/deliveries/list"],
       ["messaging/deliveries/resend"],
       ["messaging/installations/checkHealth"],

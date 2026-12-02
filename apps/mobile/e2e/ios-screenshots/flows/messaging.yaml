@@ -38,3 +38,8 @@ name: Messaging
     visible: "Answered by a person"
     timeout: 15000
 - takeScreenshot: 04-team-conversation-takeover
+- tapOn: "^Transfer$"
+- extendedWaitUntil:
+    visible: "^No eligible people$"
+    timeout: 15000
+- takeScreenshot: 05-team-conversation-transfer

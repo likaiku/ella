@@ -38,6 +38,18 @@ export const ConversationTakeoverInputSchema = ConversationRefInputSchema.extend
   reasonCode: ConversationTakeoverReasonSchema.optional(),
 });
 
+export const ConversationTransferInputSchema = ConversationRefInputSchema.extend({
+  expectedTakeoverUserId: Id,
+  recipientUserId: Id,
+});
+export type ConversationTransferInput = z.infer<typeof ConversationTransferInputSchema>;
+
+export const ConversationTransferOptionsSchema = z.object({
+  expectedTakeoverUserId: Id,
+  recipients: z.array(z.object({ userId: Id, name: z.string() })),
+});
+export type ConversationTransferOptions = z.infer<typeof ConversationTransferOptionsSchema>;
+
 export const ConversationReplyInputSchema = ConversationRefInputSchema.extend({
   clientNonce: z.uuid(),
   content: z.string().trim().min(1).max(WIDGET_MESSAGE_MAX_CHARS),
@@ -63,6 +75,7 @@ export const MessagingConversationSummarySchema = z.object({
   takeoverExpiresAt: z.string().nullable(),
   lastMessageAt: z.string().nullable(),
   canTakeOver: z.boolean().optional(),
+  canTransfer: z.boolean().optional(),
   canRelease: z.boolean().optional(),
   canReply: z.boolean().optional(),
   lastMessagePreview: z.string().optional(),

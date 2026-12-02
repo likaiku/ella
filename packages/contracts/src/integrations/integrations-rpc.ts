@@ -54,6 +54,8 @@ import {
   ConversationReplyInputSchema,
   ConversationTakeoverInputSchema,
   ConversationTakeoverSchema,
+  ConversationTransferInputSchema,
+  ConversationTransferOptionsSchema,
   MessagingConversationListSchema,
   MessagingStatsSchema,
 } from "./messaging-takeover.js";
@@ -315,6 +317,10 @@ export const integrationsRpc = {
         .input(ConversationRefInputSchema.partial().optional())
         .output(MessagingConversationListSchema),
       takeover: oc.input(ConversationTakeoverInputSchema).output(ConversationTakeoverSchema),
+      transferOptions: oc
+        .input(ConversationRefInputSchema)
+        .output(ConversationTransferOptionsSchema),
+      transfer: oc.input(ConversationTransferInputSchema).output(ConversationTakeoverSchema),
       reply: oc.input(ConversationReplyInputSchema).output(z.object({ messageId: Id })),
       /** Hands the conversation back to the bot; the summary opens its resumed turn. */
       release: oc.input(ConversationReleaseInputSchema).output(ConversationTakeoverSchema),

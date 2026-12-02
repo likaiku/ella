@@ -267,6 +267,117 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
             }),
           }),
         ]);
+
+        const transfer = "messaging/conversations/transfer";
+        const transferOptions = "messaging/conversations/transferOptions";
+        expect((await request(operator, transferOptions, { conversationId }, spaceId)).status).toBe(
+          403,
+        );
+        const transferToOwner = {
+          conversationId,
+          expectedTakeoverUserId: userId,
+          recipientUserId: ownerUserId,
+        };
+        expect((await request(operator, transfer, transferToOwner, spaceId)).status).toBe(403);
+        const otherSpace = await signup("Unrelated member");
+        const unrelated = await rpc<{ userId: string }>(otherSpace, "me", {});
+        expect(await rpc(owner, transferOptions, { conversationId }, spaceId)).toEqual({
+          expectedTakeoverUserId: userId,
+          recipients: [{ userId: ownerUserId, name: "Workspace owner" }],
+        });
+        const { takeoverExpiresAt } = await db.externalConversation.findUniqueOrThrow({
+          where: { id: conversationId },
+          select: { takeoverExpiresAt: true },
+        });
+        await db.externalConversation.update({
+          where: { id: conversationId },
+          data: { takeoverExpiresAt: new Date(0) },
+        });
+        expect((await request(owner, transfer, transferToOwner, spaceId)).status).toBe(409);
+        expect((await request(owner, transferOptions, { conversationId }, spaceId)).status).toBe(
+          409,
+        );
+        await db.externalConversation.update({
+          where: { id: conversationId },
+          data: { takeoverExpiresAt },
+        });
+        expect(
+          (
+            await request(
+              owner,
+              transfer,
+              { ...transferToOwner, recipientUserId: unrelated.userId },
+              spaceId,
+            )
+          ).status,
+        ).toBe(403);
+        expect(await readTakeover()).toEqual({
+          takeoverStatus: "human_active",
+          takeoverUserId: userId,
+        });
+
+        expect(await rpc(owner, transfer, transferToOwner, spaceId)).toMatchObject({
+          status: "human_active",
+          takeoverUserId: ownerUserId,
+        });
+        const formerHolder = await request(
+          operator,
+          "messaging/conversations/reply",
+          { conversationId, clientNonce: randomUUID(), content: "Reply from the former holder." },
+          spaceId,
+        );
+        expect(formerHolder.status).toBe(403);
+        expect(await readTakeover()).toEqual({
+          takeoverStatus: "human_active",
+          takeoverUserId: ownerUserId,
+        });
+        const transferAudit = await rpc<{ events: unknown[] }>(
+          owner,
+          "audit/events",
+          { action: "messaging.conversation.transfer", spaceId },
+          spaceId,
+        );
+        expect(transferAudit.events).toEqual([
+          expect.objectContaining({
+            actorId: ownerUserId,
+            targetId: conversationId,
+            metadata: expect.objectContaining({ fromUserId: userId, toUserId: ownerUserId }),
+          }),
+        ]);
+        const transferBack = {
+          conversationId,
+          expectedTakeoverUserId: ownerUserId,
+          recipientUserId: userId,
+        };
+        await revoke();
+        expect(await rpc(owner, transferOptions, { conversationId }, spaceId)).toEqual({
+          expectedTakeoverUserId: ownerUserId,
+          recipients: [],
+        });
+        expect((await request(owner, transfer, transferBack, spaceId)).status).toBe(403);
+        expect(await readTakeover()).toEqual({
+          takeoverStatus: "human_active",
+          takeoverUserId: ownerUserId,
+        });
+        await grant();
+        const competing = await Promise.all([
+          request(owner, transfer, transferBack, spaceId),
+          request(owner, transfer, transferBack, spaceId),
+        ]);
+        expect(competing.map(({ status }) => status).sort()).toEqual([200, 409]);
+        expect(await readTakeover()).toEqual({
+          takeoverStatus: "human_active",
+          takeoverUserId: userId,
+        });
+        expect(
+          await db.auditEvent.count({
+            where: {
+              action: "messaging.conversation.transfer",
+              spaceId,
+              targetId: conversationId,
+            },
+          }),
+        ).toBe(2);
         finish.resolve();
         await vi.waitFor(async () => {
           const existingRun = await db.run.findUniqueOrThrow({ where: { id: existingRunId } });
@@ -452,6 +563,8 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")(
           { action: "messaging.conversation.release", actorId: userId },
           { action: "messaging.conversation.reply", actorId: userId },
           { action: "messaging.conversation.takeover", actorId: userId },
+          { action: "messaging.conversation.transfer", actorId: ownerUserId },
+          { action: "messaging.conversation.transfer", actorId: ownerUserId },
         ]);
       } finally {
         finish.resolve();

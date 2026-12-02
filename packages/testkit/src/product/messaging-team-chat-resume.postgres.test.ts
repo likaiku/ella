@@ -376,6 +376,54 @@ describe.skipIf(process.env.VERIFY_DATABASE !== "1")("team chat release (Postgre
           expect(channelReply.status).toBe(200);
           expect(emulator.sent.at(-1)?.threadId).toBe(channel);
         }
+        const options = await request(
+          owner,
+          "messaging/conversations/transferOptions",
+          { conversationId },
+          spaceId,
+        );
+        expect(options.status).toBe(200);
+        expect(await options.json()).toMatchObject({
+          json: {
+            expectedTakeoverUserId: operatorId,
+            recipients: [{ userId, name: "Support owner" }],
+          },
+        });
+        const transfer = "messaging/conversations/transfer";
+        const toOwner = {
+          conversationId,
+          expectedTakeoverUserId: operatorId,
+          recipientUserId: userId,
+        };
+        if (installation) {
+          await db.messagingInstallation.update({
+            where: { id: installation.id },
+            data: { status: "disconnected" },
+          });
+          expect((await request(owner, transfer, toOwner, spaceId)).status).toBe(409);
+          expect(
+            await db.externalConversation.findUnique({ where: { id: conversationId } }),
+          ).toMatchObject({
+            takeoverUserId: operatorId,
+            takeoverStatus: "human_active",
+          });
+          await db.messagingInstallation.update({
+            where: { id: installation.id },
+            data: { status: "active" },
+          });
+        }
+        expect((await request(owner, transfer, toOwner, spaceId)).status).toBe(200);
+        expect(
+          (
+            await request(
+              owner,
+              transfer,
+              { conversationId, expectedTakeoverUserId: userId, recipientUserId: operatorId },
+              spaceId,
+            )
+          ).status,
+        ).toBe(200);
+
         const procedure = "messaging/conversations/release";
         const summary = "Keep this conversation with the current agent.";
         async function refused(input: { conversationId: string; summary?: string }) {

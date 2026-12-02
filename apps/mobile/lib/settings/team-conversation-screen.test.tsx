@@ -28,6 +28,7 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../api/roster-signals", () => ({ useSpaceChanges: () => undefined }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
@@ -44,6 +45,7 @@ vi.mock("../api/user-error", () => ({
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("expo-router", () => ({
+  useIsFocused: () => true,
   useNavigation: () => ({
     setOptions: (options: Record<string, unknown>) => Object.assign(navigation.options, options),
   }),
@@ -116,8 +118,8 @@ vi.mock("../../components/settings/settings-group", () => ({
       </div>
     ),
 }));
-vi.mock("../../components/ui/menu-picker", () => ({
-  MenuPickerMenu: ({
+vi.mock("../../components/ui/menu-picker", () => {
+  function Picker({
     label,
     choices,
     onChange,
@@ -127,17 +129,20 @@ vi.mock("../../components/ui/menu-picker", () => ({
     choices: { key: string; label: string }[];
     onChange: (key: string) => void;
     children?: ReactNode;
-  }) => (
-    <>
-      {children}
-      {choices.map((choice) => (
-        <button key={choice.key} type="button" onClick={() => onChange(choice.key)}>
-          {`${label}: ${choice.label}`}
-        </button>
-      ))}
-    </>
-  ),
-}));
+  }) {
+    return (
+      <>
+        {children}
+        {choices.map((choice) => (
+          <button key={choice.key} type="button" onClick={() => onChange(choice.key)}>
+            {`${label}: ${choice.label}`}
+          </button>
+        ))}
+      </>
+    );
+  }
+  return { MenuPickerMenu: Picker, MenuPicker: Picker };
+});
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -615,6 +620,60 @@ it("says so in an alert when the save fails, and lets Save be tapped again", asy
 
   expect(await save()).toBe(true);
   expect(held.saves()).toHaveLength(2);
+});
+
+it("transfers an active conversation after choosing and confirming an eligible teammate", async () => {
+  const common = vi.mocked(rpc).getMockImplementation() as (path: string) => Promise<unknown>;
+  vi.mocked(rpc).mockImplementation((async (path: string) => {
+    if (path === "messaging/conversations/list") {
+      return {
+        conversations: [
+          {
+            id: "room-1",
+            takeoverStatus: "human_active",
+            canTransfer: true,
+          },
+        ],
+      };
+    }
+    if (path === "messaging/conversations/transferOptions") {
+      return {
+        expectedTakeoverUserId: "current-operator",
+        recipients: [{ userId: "support-teammate", name: "Support teammate" }],
+      };
+    }
+    return common(path);
+  }) as never);
+  await render();
+  await settle();
+  expect(rpc).not.toHaveBeenCalledWith(
+    "messaging/conversations/transferOptions",
+    expect.anything(),
+    expect.anything(),
+  );
+  await click("Transfer");
+  await settle();
+  await click("Transfer to: Support teammate");
+  expect(alert.mock.lastCall?.[1]).toBe("Support teammate");
+  expect(rpc).not.toHaveBeenCalledWith(
+    "messaging/conversations/transfer",
+    expect.anything(),
+    expect.anything(),
+  );
+  const buttons = alert.mock.lastCall?.[2] as { text: string; onPress?: () => void }[];
+  const approve = buttons.find(({ text }) => text === "Transfer")?.onPress;
+  if (!approve) throw new Error("Missing transfer confirmation");
+  await act(async () => approve());
+  await settle();
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/conversations/transfer",
+    {
+      conversationId: "room-1",
+      expectedTakeoverUserId: "current-operator",
+      recipientUserId: "support-teammate",
+    },
+    pinned,
+  );
 });
 
 it.each([

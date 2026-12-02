@@ -148,5 +148,6 @@ export const SpaceChangeKind = z.enum([
   "pages",
   "nativeCalendar",
   "workflows",
+  "messagingConversations",
 ]);
 export type SpaceChangeKind = z.infer<typeof SpaceChangeKind>;

@@ -12,6 +12,7 @@ test("a team-chat operator takes over and replies to the message shown in the wo
   const original = "Can I return this item?";
   const content = "I can help you with the return.";
   let takeover = false;
+  let transferred = false;
   await page.route("**/rpc/messaging/status", (route) =>
     route.fulfill({
       json: { json: { enabled: true, providers: ["slack"], openSignup: false, identities: [] } },
@@ -32,10 +33,11 @@ test("a team-chat operator takes over and replies to the message shown in the wo
               takeoverExpiresAt: null,
               lastMessageAt: "2026-11-01T12:00:00.000Z",
               canTakeOver: !takeover,
+              canTransfer: takeover,
               canRelease: takeover,
-              canReply: takeover,
-              lastMessagePreview: takeover ? original : undefined,
-              replyToMessageId: takeover ? "test-inbound-message" : undefined,
+              canReply: takeover && !transferred,
+              lastMessagePreview: takeover && !transferred ? original : undefined,
+              replyToMessageId: takeover && !transferred ? "test-inbound-message" : undefined,
             },
           ],
         },
@@ -49,6 +51,20 @@ test("a team-chat operator takes over and replies to the message shown in the wo
   await page.route("**/rpc/messaging/conversations/reply", (route) =>
     route.fulfill({ json: { json: { messageId: "operator-reply" } } }),
   );
+  await page.route("**/rpc/messaging/conversations/transferOptions", (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          expectedTakeoverUserId: "support-operator",
+          recipients: [{ userId: "support-teammate", name: "Support teammate" }],
+        },
+      },
+    }),
+  );
+  await page.route("**/rpc/messaging/conversations/transfer", (route) => {
+    transferred = true;
+    return route.fulfill({ json: { json: { status: "human_active" } } });
+  });
 
   await signup(page, `team-reply-${Date.now()}@ella.test`, "password12", "Support Operator");
   await completeOnboarding(page);
@@ -84,4 +100,19 @@ test("a team-chat operator takes over and replies to the message shown in the wo
     },
   });
   await expect(reply).toBeHidden();
+
+  await conversation.getByRole("button", { name: "Transfer" }).click();
+  const teammate = page.getByRole("menuitem", { name: "Support teammate" });
+  await expect(teammate).toBeVisible();
+  await captureScreenshot(page, testInfo, "messaging-transfer");
+  const transfer = page.waitForRequest("**/rpc/messaging/conversations/transfer");
+  await teammate.click();
+  expect((await transfer).postDataJSON()).toMatchObject({
+    json: {
+      conversationId: "team-conversation",
+      expectedTakeoverUserId: "support-operator",
+      recipientUserId: "support-teammate",
+    },
+  });
+  await expect(conversation.getByRole("button", { name: "Reply", exact: true })).toBeHidden();
 });

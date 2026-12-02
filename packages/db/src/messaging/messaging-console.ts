@@ -144,6 +144,11 @@ export function createMessagingConsole(prisma: PrismaClient, teamRoutes?: TeamCh
               takeoverExpiresAt: row.takeoverExpiresAt?.toISOString() ?? null,
               lastMessageAt: latest?.createdAt.toISOString() ?? null,
               canTakeOver: canOperate && !held && row.takeoverStatus !== "closed",
+              canTransfer:
+                held &&
+                row.takeoverUserId !== null &&
+                evaluateAuthorization(subject, { action: "conversation:transfer", resource })
+                  .allowed,
               canRelease,
               canReply,
               ...(canReply && inbound

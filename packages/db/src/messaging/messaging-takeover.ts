@@ -1,8 +1,11 @@
 import type {
   Actor,
+  AuthorizationResource,
   ConversationReplyInput,
   ConversationTakeover,
   ConversationTakeoverReason,
+  ConversationTransferInput,
+  ConversationTransferOptions,
   MessageBlock,
 } from "@ella/contracts";
 import { WIDGET_CONNECTION_PROVIDER, WIDGET_OPERATOR_NONCE_PREFIX } from "@ella/contracts";
@@ -17,7 +20,7 @@ import type { AuditEventInput } from "../account/audit-events.js";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import { resolveAuthorizationContext } from "../authorization/context.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
-import { runAsSystemInTransaction } from "../database/row-security.js";
+import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
@@ -32,6 +35,7 @@ export const CONVERSATION_TAKEOVER_TTL_MS = 30 * 60 * 1000;
 export type ConversationPermission =
   | "conversation:read"
   | "conversation:takeover"
+  | "conversation:transfer"
   | "conversation:release"
   | "conversation:manage";
 
@@ -57,6 +61,8 @@ type TeamChatConversation = Pick<
 
 type Audit = (tx: Prisma.TransactionClient, input: AuditEventInput) => Promise<void>;
 
+const TRANSFER_RECIPIENT_PERMISSIONS = ["conversation:read", "conversation:takeover"] as const;
+
 export class ConversationTakeoverError extends ClientError {
   constructor(
     kind: "BAD_REQUEST" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT",
@@ -79,9 +85,10 @@ const LOCKED_COLUMNS = `
 /** The Space's own authorization policy, the default permission check. */
 async function authorizationPermits(
   tx: Prisma.TransactionClient,
-  actor: Actor,
+  userId: string,
   conversation: TakeoverConversation,
-  permission: ConversationPermission,
+  permissions: readonly ConversationPermission[],
+  channel?: AuthorizationResource,
 ): Promise<boolean> {
   const space = await tx.space.findUnique({
     where: { id: conversation.spaceId },
@@ -89,20 +96,22 @@ async function authorizationPermits(
   });
   if (!space) return false;
   const subject = await resolveAuthorizationContext(tx, {
-    userId: actor.userId,
+    userId,
     workspaceId: conversation.spaceId,
     organizationId: space.organizationId,
   });
   if (!subject) return false;
-  return evaluateAuthorization(subject, {
-    action: permission,
-    resource: {
-      type: "conversation",
-      id: conversation.id,
-      organizationId: space.organizationId,
-      spaceId: conversation.spaceId,
-    },
-  }).allowed;
+  const resource = {
+    type: "conversation" as const,
+    id: conversation.id,
+    organizationId: space.organizationId,
+    spaceId: conversation.spaceId,
+  };
+  return (
+    permissions.every((action) => evaluateAuthorization(subject, { action, resource }).allowed) &&
+    (!channel ||
+      evaluateAuthorization(subject, { action: "connection:use", resource: channel }).allowed)
+  );
 }
 
 export function conversationTakeoverDto(row: TakeoverConversation): ConversationTakeover {
@@ -255,6 +264,8 @@ export interface ConversationTakeoverService {
     conversationId: string,
     reasonCode?: ConversationTakeoverReason,
   ): Promise<ConversationTakeover>;
+  transfer(actor: Actor, input: ConversationTransferInput): Promise<ConversationTakeover>;
+  transferOptions(actor: Actor, conversationId: string): Promise<ConversationTransferOptions>;
   reply(
     actor: Actor,
     input: ConversationReplyInput,
@@ -292,13 +303,24 @@ export function createConversationTakeover(
   ): Promise<void> {
     const allowed = options.permits
       ? await options.permits(actor, conversation, permission)
-      : await authorizationPermits(tx, actor, conversation, permission);
+      : await authorizationPermits(tx, actor.userId, conversation, [permission]);
     if (allowed) return;
     throw new ConversationTakeoverError(
       "FORBIDDEN",
       "You cannot manage this conversation.",
       "CONVERSATION_FORBIDDEN",
     );
+  }
+
+  function currentHolder(conversation: TakeoverConversation, at: Date): string {
+    if (!takeoverPausesAgent(conversation, at) || conversation.takeoverUserId === null) {
+      throw new ConversationTakeoverError(
+        "CONFLICT",
+        "Only a conversation being answered by a person can be transferred.",
+        "CONVERSATION_NOT_TAKEN",
+      );
+    }
+    return conversation.takeoverUserId;
   }
 
   return {
@@ -404,6 +426,131 @@ export function createConversationTakeover(
       );
       await afterCommit?.();
       return state;
+    },
+
+    async transferOptions(actor, conversationId) {
+      const current = await prisma.externalConversation.findFirst({
+        where: { id: conversationId, spaceId: actor.spaceId },
+      });
+      if (!current) {
+        throw new ConversationTakeoverError(
+          "NOT_FOUND",
+          "Conversation not found.",
+          "CONVERSATION_NOT_FOUND",
+        );
+      }
+      await requirePermission(prisma, actor, current, "conversation:transfer");
+      const expectedTakeoverUserId = currentHolder(current, now());
+      const teamRoutes = options.teamChatResume;
+      const team = current.provider !== WIDGET_CONNECTION_PROVIDER;
+      const channel =
+        team && teamRoutes
+          ? await runAsSystem("list people for the authorized team-chat channel", () =>
+              teamReplyConnection(prisma, current, teamRoutes),
+            )
+          : null;
+      if (team && !channel) return { expectedTakeoverUserId, recipients: [] };
+      const members = await prisma.spaceMember.findMany({
+        where: {
+          spaceId: current.spaceId,
+          userId: { not: expectedTakeoverUserId },
+          member: { user: { deactivatedAt: null } },
+        },
+        select: { userId: true, member: { select: { user: { select: { name: true } } } } },
+        orderBy: [{ member: { user: { name: "asc" } } }, { userId: "asc" }],
+      });
+      const candidates = await Promise.all(
+        members.map(async ({ userId, member }) =>
+          (await authorizationPermits(
+            prisma,
+            userId,
+            current,
+            TRANSFER_RECIPIENT_PERMISSIONS,
+            channel?.resource,
+          ))
+            ? { userId, name: member.user.name }
+            : null,
+        ),
+      );
+      return {
+        expectedTakeoverUserId,
+        recipients: candidates.filter((member) => member !== null),
+      };
+    },
+
+    async transfer(actor, input) {
+      return withTransactionRetry(() =>
+        prisma.$transaction(async (tx) => {
+          const current = await lockConversation(tx, input.conversationId, actor.spaceId);
+          await requirePermission(tx, actor, current, "conversation:transfer");
+          const at = now();
+          const holder = currentHolder(current, at);
+          if (holder !== input.expectedTakeoverUserId) {
+            throw new ConversationTakeoverError(
+              "CONFLICT",
+              "Someone else is now answering this conversation.",
+              "CONVERSATION_CHANGED",
+            );
+          }
+          if (input.recipientUserId === holder) {
+            throw new ConversationTakeoverError("BAD_REQUEST", "Choose a different person.");
+          }
+          const team = current.provider !== WIDGET_CONNECTION_PROVIDER;
+          const teamRoutes = options.teamChatResume;
+          const channel =
+            team && teamRoutes
+              ? await runAsSystemInTransaction(tx, "check the authorized transfer channel", () =>
+                  teamReplyConnection(tx, current, teamRoutes),
+                )
+              : null;
+          if (team && !channel) {
+            throw new ConversationTakeoverError(
+              "CONFLICT",
+              "This chat is unavailable.",
+              "CONVERSATION_REPLY_UNAVAILABLE",
+            );
+          }
+          const recipient = await tx.user.findFirst({
+            where: { id: input.recipientUserId, deactivatedAt: null },
+            select: { id: true },
+          });
+          if (
+            !recipient ||
+            !(await authorizationPermits(
+              tx,
+              recipient.id,
+              current,
+              TRANSFER_RECIPIENT_PERMISSIONS,
+              channel?.resource,
+            ))
+          ) {
+            throw new ConversationTakeoverError(
+              "FORBIDDEN",
+              "This person cannot take over the conversation.",
+              "CONVERSATION_RECIPIENT_FORBIDDEN",
+            );
+          }
+          const changed = {
+            takeoverUserId: recipient.id,
+            takeoverStartedAt: at,
+            takeoverExpiresAt: new Date(at.getTime() + CONVERSATION_TAKEOVER_TTL_MS),
+          };
+          await tx.externalConversation.update({ where: { id: current.id }, data: changed });
+          await audit(tx, {
+            action: "messaging.conversation.transfer",
+            actor: { type: "user", id: actor.userId },
+            spaceId: current.spaceId,
+            target: { type: "external_conversation", id: current.id },
+            metadata: {
+              fromUserId: holder,
+              toUserId: recipient.id,
+              fromStatus: current.takeoverStatus,
+              toStatus: current.takeoverStatus,
+            },
+          });
+          return conversationTakeoverDto({ ...current, ...changed });
+        }, THREAD_LOCK_TRANSACTION_OPTIONS),
+      );
     },
 
     async reply(actor, input) {

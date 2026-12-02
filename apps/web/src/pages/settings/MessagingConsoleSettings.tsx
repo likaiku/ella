@@ -1,6 +1,7 @@
 import type {
   ChannelRoutingPolicy,
   ConversationReplyInput,
+  ConversationTransferInput,
   MessagingConversationSummary,
   MessagingInstallationSummary,
 } from "@ella/contracts";
@@ -349,7 +350,13 @@ export function MessagingConsoleSettings() {
                     {lastMessageAt ? <span>{lastMessageAt}</span> : null}
                   </span>
                 </span>
-                <span className="flex shrink-0 gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {conversation.canTransfer ? (
+                    <ConversationTransferMenu
+                      conversationId={conversation.id}
+                      listKey={conversationsRead.queryKey}
+                    />
+                  ) : null}
                   {conversation.canReply ? (
                     <Button
                       size="sm"
@@ -366,18 +373,22 @@ export function MessagingConsoleSettings() {
                     </Button>
                   ) : null}
                   {conversation.takeoverStatus === "human_active" ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={action.pending}
-                      onClick={() =>
-                        action.run((rpc) =>
-                          rpc.messaging.conversations.release({ conversationId: conversation.id }),
-                        )
-                      }
-                    >
-                      <Trans>Release</Trans>
-                    </Button>
+                    conversation.canRelease !== false ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={action.pending}
+                        onClick={() =>
+                          action.run((rpc) =>
+                            rpc.messaging.conversations.release({
+                              conversationId: conversation.id,
+                            }),
+                          )
+                        }
+                      >
+                        <Trans>Release</Trans>
+                      </Button>
+                    ) : null
                   ) : (
                     <DropdownMenu>
                       <DropdownMenuTrigger
@@ -411,7 +422,7 @@ export function MessagingConsoleSettings() {
                       </DropdownMenuContent>
                     </DropdownMenu>
                   )}
-                </span>
+                </div>
                 {conversation.canReply && replyTo?.id === conversation.id ? (
                   <ConversationReplyForm
                     conversation={replyTo}
@@ -425,6 +436,79 @@ export function MessagingConsoleSettings() {
         )}
       </SettingsGroup>
     </div>
+  );
+}
+
+function ConversationTransferMenu({
+  conversationId,
+  listKey,
+}: {
+  conversationId: string;
+  listKey: QueryKey;
+}) {
+  const [open, setOpen] = useState(false);
+  const queries = useSpaceQueries();
+  const read = queries.messaging.conversations.transferOptions.queryOptions({
+    input: { conversationId },
+    enabled: open,
+  });
+  const options = useQuery(read);
+  const transfer = useSave({
+    save: (input: Omit<ConversationTransferInput, "conversationId">, rpc) =>
+      rpc.messaging.conversations.transfer({ conversationId, ...input }),
+    stale: [listKey, read.queryKey],
+    onFailed: () => void options.refetch(),
+  });
+  const available = options.isError ? undefined : options.data;
+  return (
+    <>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
+        <DropdownMenuTrigger
+          disabled={transfer.pending}
+          render={<Button size="sm" variant="secondary" />}
+        >
+          <Trans>Transfer</Trans>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto max-w-56">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>
+              <Trans>Transfer to</Trans>
+            </DropdownMenuLabel>
+            {available?.recipients.map(({ userId, name }) => (
+              <DropdownMenuItem
+                key={userId}
+                onClick={() =>
+                  transfer.run({
+                    expectedTakeoverUserId: available.expectedTakeoverUserId,
+                    recipientUserId: userId,
+                  })
+                }
+              >
+                {name}
+              </DropdownMenuItem>
+            ))}
+            {options.isError ? (
+              <DropdownMenuItem disabled>
+                <Trans>Couldn't load people</Trans>
+              </DropdownMenuItem>
+            ) : options.isPending ? (
+              <DropdownMenuItem disabled>
+                <Trans>Loading…</Trans>
+              </DropdownMenuItem>
+            ) : available?.recipients.length === 0 ? (
+              <DropdownMenuItem disabled>
+                <Trans>No eligible people</Trans>
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {transfer.error ? (
+        <p role="alert" className="self-center text-label text-destructive">
+          <Trans>Couldn't transfer</Trans>
+        </p>
+      ) : null}
+    </>
   );
 }
 
