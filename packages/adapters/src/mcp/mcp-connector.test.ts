@@ -240,12 +240,18 @@ describe("MCP connector session cache", () => {
       ]);
       const refusal = await execute();
       expect(refusal).toMatchObject([
-        { type: "error", message: expect.stringContaining("rate limit") },
+        {
+          type: "error",
+          message: expect.stringContaining("rate limit"),
+          failure: { code: "RATE_LIMITED", retryable: true, retryAfterMs: 120_000 },
+        },
       ]);
       expect(JSON.stringify(refusal)).not.toContain("untrusted fixture response");
       const requests = fetch.mock.calls.length;
       clock.mockReturnValue(now + 60_000);
-      expect(await execute()).toMatchObject([{ type: "error" }]);
+      expect(await execute()).toMatchObject([
+        { type: "error", failure: { code: "RATE_LIMITED", retryAfterMs: 60_000 } },
+      ]);
       clock.mockReturnValue(now + 110_000);
       expect(await connector.discoverTools(secondUser as never)).toEqual(unavailableOnly());
       expect(await connector.probe(SERVER as never, secondUser)).toMatchObject({ status: "error" });

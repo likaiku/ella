@@ -4,6 +4,7 @@ import { appendEventInTransaction, createDb, runAsSystem, runAsTenant } from "@e
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
 import { createToolCall } from "./run-tool-call.js";
+import { connectorTool } from "./run-tools-integrations.js";
 
 vi.mock("@ella/db", async (importOriginal) => {
   const db = await importOriginal<typeof Db>();
@@ -100,9 +101,9 @@ postgres("tool completion durability (PostgreSQL)", () => {
     vi.mocked(appendEventInTransaction).mockClear();
   });
 
-  function context() {
+  function context(connector?: Pick<NonNullable<RunContext["deps"]["connector"]>, "execute">) {
     return {
-      deps: { prisma, events: { append: vi.fn() }, secrets: [] },
+      deps: { prisma, events: { append: vi.fn() }, secrets: [], connector },
       run,
       runId: run.id,
       bot: { id: run.botId, name: "Tool tester" },
@@ -110,8 +111,13 @@ postgres("tool completion durability (PostgreSQL)", () => {
     } as unknown as RunContext;
   }
 
-  function tool(effect: { id: string } | undefined, executionId: string, name = "read_file") {
-    return createToolCall(context(), {
+  function tool(
+    effect: { id: string } | undefined,
+    executionId: string,
+    name = "read_file",
+    ctx = context(),
+  ) {
+    return createToolCall(ctx, {
       name,
       args: { path: "notes.md" },
       executionId,
@@ -198,6 +204,47 @@ postgres("tool completion durability (PostgreSQL)", () => {
       expect(audit.outcome).toBe(succeeded ? "success" : "failure");
     },
   );
+
+  it("persists a connector's unknown outcome and refuses to claim the write again", async () => {
+    const effect = await fixture(() =>
+      prisma.externalEffect.create({
+        data: {
+          spaceId: run.spaceId,
+          runId: run.id,
+          kind: "write_record",
+          idempotencyKey: `${id}-connector-write`,
+          status: "executing",
+          request: {},
+        },
+      }),
+    );
+    const failure = {
+      code: "UNKNOWN_OUTCOME",
+      message: "The service may have applied the change.",
+      retryable: false,
+    } as const;
+    const execute = vi.fn(async function* () {
+      yield { type: "error", message: failure.message, failure } as const;
+    });
+    const ctx = context({ execute });
+    const call = tool(effect, "connector-write", "write_record", ctx);
+    call.claimedEffect = true;
+
+    const result = { error: failure.message, uncertain: true, failure };
+    await expect(runAsTenant(run, () => connectorTool(ctx, call))).resolves.toEqual(result);
+    const settled = await fixture(() =>
+      prisma.externalEffect.findUniqueOrThrow({ where: { id: effect.id } }),
+    );
+    expect(settled).toMatchObject({ status: "uncertain", result });
+    const duplicate = tool(settled, "connector-write-again", "write_record", ctx);
+    await expect(
+      runAsTenant(run, () => duplicate.claimOrReturn("intended")),
+    ).resolves.toMatchObject({
+      uncertain: true,
+    });
+    expect(duplicate.claimedEffect).toBe(false);
+    expect(execute).toHaveBeenCalledOnce();
+  });
 
   it.each([
     [{ ok: true }, "tool.completed", "succeeded"],

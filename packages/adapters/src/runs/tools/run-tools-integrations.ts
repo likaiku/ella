@@ -45,6 +45,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
   const { name, args, effectKey, connectorCall } = call;
   if (deps.connector) {
     let result: unknown = { error: `unknown tool ${name}` };
+    let uncertain = false;
     // Background work posts no cards, so it does not fetch the app either.
     const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
     for await (const event of deps.connector.execute(
@@ -57,6 +58,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
       }
       if (event.type === "result") {
         result = event.data;
+        uncertain = false;
         const logIds = collectLogIds(event.data);
         for (const logId of logIds) {
           await deps.events.append({
@@ -70,7 +72,12 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
         }
       }
       if (event.type === "error") {
-        result = { error: event.message };
+        uncertain = event.failure?.code === "UNKNOWN_OUTCOME";
+        result = {
+          error: event.message,
+          ...(event.failure ? { failure: event.failure } : {}),
+          ...(uncertain ? { uncertain: true } : {}),
+        };
         for (const logId of event.logIds ?? []) {
           await deps.events.append({
             spaceId: run.spaceId,
@@ -83,7 +90,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
         }
       }
     }
-    return call.finish(result);
+    return uncertain ? call.finish(result, "uncertain") : call.finish(result);
   }
   return call.finish({ error: `unknown tool ${name}` });
 }

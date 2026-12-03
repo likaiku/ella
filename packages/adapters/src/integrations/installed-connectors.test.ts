@@ -46,6 +46,93 @@ describe("MCP source presets", () => {
 });
 
 describe("OpenAPI connector import", () => {
+  async function executeInstalledApi(fetch: typeof globalThis.fetch, method: "GET" | "POST") {
+    const install = {
+      id: "api-failure",
+      kind: "api",
+      name: "Example API",
+      source: "https://api.example.test/v1",
+      secretId: null,
+      config: {
+        auth: { type: "none" },
+        operations: [{ id: "operation", method, path: "/items" }],
+      },
+    };
+    const provider = new InstalledConnectorProvider(
+      { capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) } } as never,
+      {} as never,
+      { fetch, resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }] },
+    );
+    const events = [];
+    for await (const event of provider.execute(
+      {
+        tool: "operation",
+        args: {},
+        executionId: "api-failure",
+        route: { connectorId: "installed", resourceId: install.id, toolName: "operation" },
+      },
+      { spaceId: "space-1", userId: "user-1", signal: new AbortController().signal } as never,
+    )) {
+      events.push(event);
+    }
+    return events;
+  }
+
+  it.each([
+    [400, "VALIDATION_FAILED", false],
+    [401, "AUTH_EXPIRED", false],
+    [403, "PERMISSION_DENIED", false],
+    [404, "RESOURCE_NOT_FOUND", false],
+    [408, "TIMEOUT", true],
+    [409, "CONFLICT", false],
+    [418, "UNKNOWN", false],
+    [429, "RATE_LIMITED", true],
+    [503, "UPSTREAM_UNAVAILABLE", true],
+  ])(
+    "normalizes HTTP %i without consuming the upstream error body",
+    async (status, code, retryable) => {
+      const cancel = vi.fn();
+      const upstream = new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"token":"fixture-value-from-provider"}'));
+            controller.close();
+          },
+          cancel,
+        }),
+        { status, headers: status === 429 ? { "Retry-After": "120" } : undefined },
+      );
+      const fetch = vi.fn(async () => upstream);
+      const events = await executeInstalledApi(fetch, "GET");
+      expect(events).toMatchObject([
+        {
+          type: "error",
+          failure: {
+            code,
+            status,
+            retryable,
+            ...(status === 429 ? { retryAfterMs: 120_000 } : {}),
+          },
+        },
+      ]);
+      expect(JSON.stringify(events)).not.toContain("fixture-value-from-provider");
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(fetch).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("keeps a write that may have reached the service out of automatic retries", async () => {
+    const fetch = vi.fn(async () => {
+      throw new DOMException("untrusted upstream timeout details", "TimeoutError");
+    });
+    const events = await executeInstalledApi(fetch, "POST");
+    expect(events).toMatchObject([
+      { type: "error", failure: { code: "UNKNOWN_OUTCOME", retryable: false } },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("untrusted upstream timeout details");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("refuses a call approved for an older install configuration", async () => {
     const install = {
       id: "api-1",

@@ -2,6 +2,7 @@ import { ConnectionSetupError } from "@ella/contracts";
 import { z } from "zod";
 import type { RemoteTransportDependencies, RemoteUrlPolicy } from "../mcp/remote-mcp.js";
 import { assertSafeRemoteUrl, createSafeRemoteFetch } from "../mcp/remote-mcp.js";
+import { requireConnectorResponse } from "./connector-failure.js";
 import {
   AuthSchema,
   applyCredential,
@@ -305,19 +306,20 @@ export async function executeGraphqlOperation(
 
   const safeFetch = createSafeRemoteFetch(remote.fetch, remote.resolveHostname, remote);
   try {
-    const response = await safeFetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ query: document, variables, operationName: opName }),
-      signal: combineSignals(signal, AbortSignal.timeout(30_000)),
-    });
+    const response = await requireConnectorResponse(
+      safeFetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ query: document, variables, operationName: opName }),
+        signal: combineSignals(signal, AbortSignal.timeout(30_000)),
+      }),
+      signal,
+      operation.operationType === "mutation",
+    );
     const { text, truncated: validationTruncated } = await readBoundedText(
       response,
       MAX_GRAPHQL_VALIDATION_BYTES,
     );
-    if (!response.ok) {
-      throw new Error(`GraphQL request returned HTTP ${response.status}`);
-    }
     if (validationTruncated) {
       throw new Error("GraphQL response exceeded the validation limit");
     }

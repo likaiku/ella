@@ -41,6 +41,7 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
+import { connectorFailureFromError } from "../integrations/connector-failure.js";
 import {
   combineSignals,
   redactConnectorPayload,
@@ -898,7 +899,13 @@ export class McpConnector implements ConnectorProvider {
       // evicting the key then would close the fresh one.
       const replaced = used !== undefined && this.sessions.get(sessionKey)?.session !== used;
       if (!replaced && !keepsMcpSession(used, error, context.signal)) await this.evict(sessionKey);
-      yield { type: "error", message: sanitizeConnectorError(error, secrets) };
+      yield {
+        type: "error",
+        message: sanitizeConnectorError(error, secrets),
+        ...(error instanceof McpHttpRateLimitError
+          ? { failure: connectorFailureFromError(error, false) }
+          : {}),
+      };
     }
   }
 

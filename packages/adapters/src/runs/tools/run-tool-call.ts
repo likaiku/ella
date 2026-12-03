@@ -82,7 +82,7 @@ export interface ToolCall {
   /** Store the result on the effect; false when it could not be stored. */
   readonly persistEffectResult: (result: unknown) => Promise<boolean>;
   /** Store the result and return it, or an uncertain-effect result when storing failed. */
-  readonly finish: (result: unknown) => Promise<unknown>;
+  readonly finish: (result: unknown, outcome?: "uncertain") => Promise<unknown>;
   /** Record a thrown handler without claiming that its external effect succeeded. */
   readonly fail: (error: unknown) => Promise<boolean>;
   /** Claim the effect to execute it, or return what an earlier attempt already settled. */
@@ -231,11 +231,13 @@ export function createToolCall(
         ? persistTerminal(uncertainEffectResult(name, args), "uncertain", failure)
         : persistTerminal(failure, "completed");
     },
-    finish: async (result) => {
+    finish: async (result, outcome) => {
       try {
-        return (await call.persistEffectResult(result))
-          ? result
-          : uncertainEffectResult(name, args);
+        const written =
+          outcome === "uncertain" && call.claimedEffect
+            ? await persistTerminal(result, "uncertain")
+            : await call.persistEffectResult(result);
+        return written ? result : uncertainEffectResult(name, args);
       } catch (error) {
         getLogger().warn("tool terminal persistence unavailable", {
           tool: name,

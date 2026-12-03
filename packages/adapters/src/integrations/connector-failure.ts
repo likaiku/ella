@@ -1,0 +1,117 @@
+import type { ConnectorFailure } from "@ella/adapter-kit";
+import { cancelResponseBody, parseRetryAfter } from "@ella/core";
+import { McpHttpRateLimitError } from "../mcp/mcp-http-rate-limit.js";
+import { RemoteRequestSentError } from "../mcp/remote-mcp.js";
+
+const expired = {
+  code: "AUTH_EXPIRED",
+  message: "The connection needs to sign in again.",
+  retryable: false,
+} as const;
+const missing = {
+  code: "RESOURCE_NOT_FOUND",
+  message: "The service could not find the resource.",
+  retryable: false,
+} as const;
+const invalid = {
+  code: "VALIDATION_FAILED",
+  message: "The service rejected the request parameters.",
+  retryable: false,
+} as const;
+const unavailable = {
+  code: "UPSTREAM_UNAVAILABLE",
+  message: "The service is currently unavailable.",
+  retryable: true,
+} as const;
+const timeout = {
+  code: "TIMEOUT",
+  message: "The service did not answer in time.",
+  retryable: true,
+} as const;
+const unknownOutcome = {
+  code: "UNKNOWN_OUTCOME",
+  message: "The service may have applied the change. Verify the outcome before trying again.",
+  retryable: false,
+} as const;
+const unknown = {
+  code: "UNKNOWN",
+  message: "The integration request failed.",
+  retryable: false,
+} as const;
+
+const byStatus: Readonly<Partial<Record<number, ConnectorFailure>>> = {
+  400: invalid,
+  401: expired,
+  403: { code: "PERMISSION_DENIED", message: "The service denied the request.", retryable: false },
+  404: missing,
+  405: invalid,
+  408: timeout,
+  409: {
+    code: "CONFLICT",
+    message: "The request conflicts with the current service state.",
+    retryable: false,
+  },
+  410: missing,
+  413: invalid,
+  415: invalid,
+  422: invalid,
+  429: { code: "RATE_LIMITED", message: "The service is rate limiting requests.", retryable: true },
+  504: timeout,
+};
+
+export function connectorFailureFromStatus(
+  status: number,
+  headers?: Headers,
+  canWrite = false,
+): ConnectorFailure {
+  const failure =
+    canWrite && (status === 408 || status >= 500)
+      ? unknownOutcome
+      : (byStatus[status] ?? (status >= 500 ? unavailable : unknown));
+  const retryAfterMs = failure.retryable ? parseRetryAfter(headers?.get("Retry-After")) : undefined;
+  return { ...failure, status, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
+}
+
+export function connectorFailureFromError(error: unknown, canWrite: boolean): ConnectorFailure {
+  if (error instanceof McpHttpRateLimitError) {
+    return {
+      ...connectorFailureFromStatus(429),
+      retryAfterMs: Math.max(error.retryAt - Date.now(), 0),
+    };
+  }
+  if (error instanceof RemoteRequestSentError) {
+    if (canWrite) return unknownOutcome;
+    return error.cause instanceof Error && error.cause.name === "TimeoutError"
+      ? timeout
+      : unavailable;
+  }
+  return error instanceof Error && error.name === "TimeoutError" ? timeout : unknown;
+}
+
+export class ConnectorRequestError extends Error {
+  constructor(readonly failure: ConnectorFailure) {
+    super(
+      failure.status === undefined ? failure.message : `HTTP ${failure.status}: ${failure.message}`,
+    );
+    this.name = "ConnectorRequestError";
+  }
+}
+
+/** Reject HTTP failures before the body can be included in a tool result. */
+export async function requireConnectorResponse(
+  request: Promise<Response>,
+  signal: AbortSignal,
+  canWrite: boolean,
+): Promise<Response> {
+  const response = await request.catch((error: unknown) => {
+    signal.throwIfAborted();
+    const failure = connectorFailureFromError(error, canWrite);
+    if (failure.code === "UNKNOWN") throw error;
+    throw new ConnectorRequestError(failure);
+  });
+  if (response.ok) return response;
+  cancelResponseBody(response);
+  throw new ConnectorRequestError(
+    connectorFailureFromStatus(response.status, response.headers, canWrite),
+  );
+}

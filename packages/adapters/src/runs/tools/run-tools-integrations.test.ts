@@ -55,6 +55,31 @@ const app = {
   csp: { resourceDomains: ["https://cdn.weather.example"] },
 };
 
+it("passes a connector's retry information through to the tool result", async () => {
+  const failure = {
+    code: "RATE_LIMITED",
+    message: "The service is rate limiting requests.",
+    retryable: true,
+    status: 429,
+    retryAfterMs: 60_000,
+  } as const;
+  const { ctx, call } = setup([{ type: "error", message: failure.message, failure }]);
+  expect(await connectorTool(ctx, call)).toEqual({ error: failure.message, failure });
+});
+
+it("passes a connector's unknown write outcome to terminal settlement", async () => {
+  const failure = {
+    code: "UNKNOWN_OUTCOME",
+    message: "The service may have applied the change.",
+    retryable: false,
+  } as const;
+  const { ctx, call } = setup([{ type: "error", message: failure.message, failure }]);
+  const finish = vi.spyOn(call, "finish");
+  const result = { error: failure.message, failure, uncertain: true };
+  expect(await connectorTool(ctx, call)).toEqual(result);
+  expect(finish).toHaveBeenCalledExactlyOnceWith(result, "uncertain");
+});
+
 describe("connector tool with an MCP app", () => {
   beforeEach(() => {
     publishMessage.mockClear();

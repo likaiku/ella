@@ -13,6 +13,7 @@ import type {
   ToolQuestionAnswer,
   VoiceAccountErrorCode,
 } from "@ella/contracts";
+import type { ConnectorFailure } from "./connector-errors.js";
 import type { ChannelMessageDirection, ChannelMessageType } from "./messaging-channel-contract.js";
 import type {
   SandboxPolicy,
@@ -427,7 +428,7 @@ export type ConnectorEvent =
   | { type: "result"; data: unknown }
   /** Follows the call's `result` when its tool has an app. */
   | { type: "app"; app: ConnectorApp }
-  | { type: "error"; message: string; logIds?: string[] };
+  | { type: "error"; message: string; failure?: ConnectorFailure; logIds?: string[] };
 
 export interface ConnectorCapabilities {
   discover: boolean;

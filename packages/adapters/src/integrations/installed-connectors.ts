@@ -46,6 +46,7 @@ import {
   SELECTED_SCHEMA_MAX_BYTES,
 } from "../tools/lazy-tool-catalog.js";
 import { isAdvertisedTool } from "../tools/tool-advertisement.js";
+import { ConnectorRequestError, requireConnectorResponse } from "./connector-failure.js";
 import {
   AuthSchema,
   applyCredential,
@@ -507,6 +508,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       yield {
         type: "error",
         message: sanitizeConnectorError(error, credential ? [credential] : []),
+        ...(error instanceof ConnectorRequestError ? { failure: error.failure } : {}),
       };
     }
   }
@@ -1220,26 +1222,22 @@ async function executeApiOperation(
   applyCredential(url, headers, config.auth, credential);
   const safeFetch = createSafeRemoteFetch(remote.fetch, remote.resolveHostname, remote);
   try {
-    const response = await safeFetch(url, {
-      method: operation.method,
-      headers,
-      body,
-      signal: combineSignals(signal, AbortSignal.timeout(30_000)),
-    });
+    const response = await requireConnectorResponse(
+      safeFetch(url, {
+        method: operation.method,
+        headers,
+        body,
+        signal: combineSignals(signal, AbortSignal.timeout(30_000)),
+      }),
+      signal,
+      operation.method !== "GET",
+    );
     const { text, truncated } = await readBoundedText(response, 1_000_000);
     let data: unknown = text;
     try {
       data = text ? JSON.parse(text) : null;
     } catch {
       // Keep non-JSON API responses as bounded text.
-    }
-    if (!response.ok) {
-      return {
-        error: true,
-        status: response.status,
-        data,
-        ...(truncated ? { truncated: true } : {}),
-      };
     }
     return { status: response.status, data, ...(truncated ? { truncated: true } : {}) };
   } finally {

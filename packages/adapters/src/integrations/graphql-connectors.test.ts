@@ -858,9 +858,31 @@ describe("GraphQL execution failures", () => {
       async () => new Response("nope", { status: 502, headers: { "content-type": "text/plain" } }),
     );
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: "error" });
+    expect(events[0]).toMatchObject({
+      type: "error",
+      failure: { code: "UPSTREAM_UNAVAILABLE", status: 502, retryable: true },
+    });
     expect(events[0]).not.toMatchObject({ type: "result" });
     expect(String((events[0] as { message?: string }).message)).toMatch(/HTTP 502/);
+  });
+
+  it("preserves a GraphQL Retry-After date without returning the upstream body", async () => {
+    const now = Date.UTC(2026, 11, 3);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const events = await executeGraphqlProvider(async () =>
+        Response.json(
+          { details: "untrusted credential details" },
+          { status: 429, headers: { "Retry-After": new Date(now + 60_000).toUTCString() } },
+        ),
+      );
+      expect(events).toMatchObject([
+        { type: "error", failure: { code: "RATE_LIMITED", retryAfterMs: 60_000 } },
+      ]);
+      expect(JSON.stringify(events)).not.toContain("untrusted credential details");
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it.each([
