@@ -6,7 +6,9 @@ import {
   ExpoPushProvider,
   FakeComposioClient,
   McpConnector,
+  PostgresRealtimeFanout,
   PrismaPushTokenStore,
+  recordMcpServerHealth,
 } from "@ella/adapters";
 import type { createApp } from "@ella/api/app";
 import type { appContract, BusinessMetrics, Space, SpaceNavigation } from "@ella/contracts";
@@ -122,24 +124,34 @@ describeWithDatabase("API authorization and resource isolation", () => {
         enabled: true,
       }),
     );
-    const probe = vi.spyOn(McpConnector.prototype, "probe").mockResolvedValue({
-      status: "ok",
-      toolCount: 1,
+    const probe = vi.spyOn(McpConnector.prototype, "probe").mockImplementation(async (target) => {
+      const result = { status: "ok", toolCount: 1 } as const;
+      await recordMcpServerHealth(handles.prisma, target.id, result, target.revision);
+      return result;
     });
     const procedure = "organizations/integrations/probe";
     const input = { organizationId, integrationId };
+    const publish = vi.spyOn(PostgresRealtimeFanout.prototype, "publish");
     try {
       expect((await raw(app, member, procedure, input, otherSpace)).status).toBe(403);
       expect((await raw(app, member, procedure, input, spaceId)).status).toBe(403);
       expect(probe).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalledWith(`organization-changes:${userId}`, "");
 
-      expect(await rpc(app, owner, procedure, input, spaceId)).toMatchObject({ integrationId });
+      expect(await rpc(app, owner, procedure, input, spaceId)).toMatchObject({
+        integrationId,
+        mcpHealth: { status: "ok", toolCount: 1 },
+      });
       expect(probe).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: server.id }), {
         userId,
         spaceId,
       });
+      await vi.waitFor(() =>
+        expect(publish).toHaveBeenCalledWith(`organization-changes:${userId}`, ""),
+      );
     } finally {
       probe.mockRestore();
+      publish.mockRestore();
     }
   });
 
