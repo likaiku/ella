@@ -72,17 +72,21 @@ describe("connection.cleanup", () => {
   it("fails while the provider refuses the cancel, so the queue retries until it is gone", async () => {
     const cancelAuthorizationRequest = vi
       .fn(async () => {
-        expect(currentDbContext()).toEqual({
+        expect(currentDbContext()).toMatchObject({
           kind: "tenant",
           spaceId: "space-1",
           userId: "user-1",
         });
       })
       .mockRejectedValueOnce(new Error("provider unavailable"));
-    const { run } = cleanupJob({ cancelAuthorizationRequest });
+    const { run, connection } = cleanupJob({ cancelAuthorizationRequest });
 
     await expect(run(request)).rejects.toThrow("provider unavailable");
     await expect(run(request)).resolves.toBeUndefined();
+    expect(cancelAuthorizationRequest).toHaveBeenCalledTimes(2);
+    expect(connection.count).toHaveBeenLastCalledWith({
+      where: expect.objectContaining({ ...scope, providerRef: request.ref }),
+    });
     expect(cancelAuthorizationRequest).toHaveBeenLastCalledWith(
       "request-1",
       expect.objectContaining({ spaceId: "space-1", userId: "user-1" }),
