@@ -10,6 +10,20 @@ it("stands in for a server whose tools could not be listed, with the reason", ()
       'The MCP server "Mail" is assigned to you but is unavailable right now, so none of its tools can be used. Reason: auth failed. Tell the user it failed to start rather than saying it is not assigned. Calling this tool returns the same error.',
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     readOnly: true,
+    manifest: {
+      manifestVersion: 1,
+      provenance: {
+        source: "mcp",
+        serverId: "server-1",
+        toolName: "__ella_unavailable",
+        annotations: {},
+      },
+      risk: "L4",
+      effect: "unknown",
+      destinations: [],
+      secretRequirements: [],
+      sandboxRequirements: [],
+    },
     route: {
       connectorId: "mcp",
       resourceId: "server-1",

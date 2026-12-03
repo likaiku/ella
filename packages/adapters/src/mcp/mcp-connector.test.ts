@@ -1962,7 +1962,7 @@ describe("MCP connector session cache", () => {
         context,
       ),
     ).resolves.toMatchObject({
-      tool: { name: "mcp__demo__tool_29", readOnly: undefined },
+      tool: { name: "mcp__demo__tool_29", readOnly: false, manifest: { effect: "unknown" } },
       call: {
         tool: "mcp__demo__tool_29",
         args: { value: "ok" },
@@ -2559,7 +2559,7 @@ describe("MCP connector session cache", () => {
           findFirst: vi.fn(async () => {
             const secretId = current;
             if (rotatesAgain && current === "new") current = "latest";
-            return { secretId };
+            return { secretId, integrationId: null };
           }),
         },
         // Cleanup of the superseded row is asynchronous; both rows can still be read.
@@ -4265,7 +4265,13 @@ it("preserves explicit MCP read-only annotations for unattended consumers", asyn
       botId: "bot-1",
       signal: new AbortController().signal,
     });
-    expect(tools.map((tool) => tool.readOnly)).toEqual([true, false, undefined]);
+    expect(tools.map((tool) => tool.readOnly)).toEqual([true, false, false]);
+    expect(tools.map((tool) => tool.manifest)).toMatchObject([
+      { effect: "unknown", provenance: { annotations: { readOnlyHint: true } } },
+      { effect: "unknown", provenance: { annotations: { readOnlyHint: false } } },
+      { effect: "unknown", provenance: { annotations: {} } },
+    ]);
+    expect(tools[2]?.manifest).not.toHaveProperty("provenance.annotations.readOnlyHint");
   } finally {
     await connector.close();
   }
