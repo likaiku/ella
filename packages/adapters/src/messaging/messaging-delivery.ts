@@ -18,7 +18,6 @@ import type { MessageBlock, MessagingDeliveryFailureCode } from "@ella/contracts
 import { TAKEOVER_RELEASE_NONCE_PREFIX } from "@ella/contracts";
 import {
   botMessageHopExhausted,
-  botMessageMaxHops,
   chatAppAskText,
   chatAppTakeoverText,
   nextBotMessageHop,
@@ -69,6 +68,13 @@ import { loadBotMessageContext } from "./bot-messages.js";
 import { MessagingSendError } from "./chat-sdk-surface.js";
 import { splitOutboundBody } from "./messaging-platforms.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
+import {
+  DELEGATED_TEAM_REPLY_KEY,
+  DIRECT_TEAM_REPLY_KEY,
+  findExternalOrigin,
+  TEAM_CHAT_ORIGIN,
+  WAITING_MESSAGING_SEND as WAITING,
+} from "./team-chat/team-chat-outbox.js";
 
 const SteeringDeliveryProof = z.object({ externalSafe: z.boolean().optional() });
 
@@ -126,8 +132,6 @@ const DM_CAP_RECHECK_MS = 15 * 60_000;
 const STALLED_OUTBOUND_MS = 5 * 60_000;
 const SWEEP_BATCH = 100;
 
-/** Statuses of a message waiting for a send. */
-const WAITING = ["pending", "retry"];
 const TERMINAL_RUN = ["completed", "failed", "cancelled"];
 
 /**
@@ -378,10 +382,7 @@ export class MessagingDelivery {
             if (terminal) {
               const external = await this.deps.prisma.externalMessage.findUnique({
                 where: { runId: origin.id },
-                select: {
-                  replyThreadId: true,
-                  externalConversation: { select: CHAT_ROUTE_ORIGIN },
-                },
+                select: TEAM_CHAT_ORIGIN,
               });
               if (external) {
                 const conversation = external.externalConversation;
@@ -1511,8 +1512,8 @@ export class MessagingDelivery {
           {
             idempotencyKey:
               run.status === "completed"
-                ? `external-message:${message.id}`
-                : `external-message:${message.id}:failure`,
+                ? `${DIRECT_TEAM_REPLY_KEY}${message.id}`
+                : `${DIRECT_TEAM_REPLY_KEY}${message.id}:failure`,
             kind: "team",
             threadId: lane.threadId,
             body,
@@ -1536,12 +1537,10 @@ export class MessagingDelivery {
       sourceMessageId: string | null;
       bot: { name: string };
     },
-    externalOrigin?: {
-      replyThreadId: string | null;
-      externalConversation: { conversationId: string };
-    },
+    externalOrigin?: Prisma.ExternalMessageGetPayload<{ select: typeof TEAM_CHAT_ORIGIN }>,
   ): Promise<OutboundLane | undefined> {
-    const origin = externalOrigin ?? (await this.findExternalOrigin(run.sourceMessageId));
+    const origin =
+      externalOrigin ?? (await findExternalOrigin(this.deps.prisma, run.sourceMessageId));
     if (!origin) return undefined;
     const reply =
       run.status === "completed"
@@ -1563,56 +1562,29 @@ export class MessagingDelivery {
         origin.replyThreadId,
       ),
     };
-    const recorded = await this.deps.prisma.$transaction(async (tx) => {
-      if (!(await claimPreviousReleaseRelay(tx, run.id))) return false;
-      await this.recordIn(tx, lane, [
-        {
-          idempotencyKey: `team-chat-run:${run.id}`,
+    const recorded = await withTransactionRetry(() =>
+      this.deps.prisma.$transaction(async (tx) => {
+        const { id, spaceId } = origin.externalConversation;
+        const conversation = await lockConversation(tx, id, spaceId);
+        if (!(await claimPreviousReleaseRelay(tx, run.id))) return false;
+        const outbound = {
+          idempotencyKey: `${DELEGATED_TEAM_REPLY_KEY}${run.id}`,
           kind: "team",
           threadId: lane.threadId,
-          body,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
-        },
-      ]);
-      return true;
-    });
+        };
+        if (takeoverPausesAgent(conversation)) {
+          // Preserve the decision across a worker retry after the person releases the chat.
+          await tx.messagingOutbound.createMany({
+            data: { ...outbound, body: "", status: "cancelled" },
+            skipDuplicates: true,
+          });
+          return false;
+        }
+        return (await this.recordIn(tx, lane, [{ ...outbound, body }])).length > 0;
+      }, THREAD_LOCK_TRANSACTION_OPTIONS),
+    );
     return recorded ? lane : undefined;
-  }
-
-  private async findExternalOrigin(sourceMessageId: string | null) {
-    const { prisma } = this.deps;
-    let current: string | null = sourceMessageId;
-    const visited = new Set<string>();
-    const maxHops = botMessageMaxHops();
-    for (let depth = 0; current && depth <= maxHops; depth += 1) {
-      const source = await prisma.message.findUnique({
-        where: { id: current },
-        select: { replyTo: { select: { runId: true } } },
-      });
-      const parentRunId = source?.replyTo?.runId;
-      if (!parentRunId || visited.has(parentRunId)) return null;
-      visited.add(parentRunId);
-      const external = await prisma.externalMessage.findUnique({
-        where: { runId: parentRunId },
-        select: {
-          replyThreadId: true,
-          externalConversation: {
-            select: { conversationId: true, directIdentityId: true, groupMembershipId: true },
-          },
-        },
-      });
-      if (external)
-        return external.externalConversation.directIdentityId ||
-          external.externalConversation.groupMembershipId
-          ? null
-          : external;
-      const parent = await prisma.run.findUnique({
-        where: { id: parentRunId },
-        select: { sourceMessageId: true },
-      });
-      current = parent?.sourceMessageId ?? null;
-    }
-    return null;
   }
 }
 
