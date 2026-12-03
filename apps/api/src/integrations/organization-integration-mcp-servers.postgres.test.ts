@@ -9,6 +9,7 @@ import {
   runRuntimeEnvFromProcess,
 } from "@ella/adapters";
 import { resolveOrganizationIntegrationGrant } from "@ella/core";
+import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import {
   asSystem,
@@ -598,6 +599,124 @@ describe.skipIf(!enabled)("organization MCP sharing (PostgreSQL)", () => {
         asSystem(prisma).connectorRequestWindow.findUnique({ where: { key: orgKey } }),
       ).resolves.toMatchObject({ used: 2 });
     } finally {
+      await peer.prisma.$disconnect();
+      await peer.pool.end();
+    }
+  });
+
+  it("rejects excess concurrent operations on the same connection and resumes after release", async () => {
+    const owner = await workspace("personal");
+    const bot = await asSystem(prisma).bot.create({
+      data: {
+        spaceId: owner.spaceId,
+        userId: owner.userId,
+        name: "Quota fixture",
+        color: "#000000",
+      },
+    });
+    const createServer = (slug: string) =>
+      asSystem(prisma).mcpServer.create({
+        data: {
+          userId: owner.userId,
+          spaceId: owner.spaceId,
+          name: slug,
+          slug,
+          transport: "streamable-http",
+          allBots: true,
+          endpoint: `https://mcp.sharing.example.test/${slug}`,
+        },
+      });
+    const limited = await createServer("limited");
+    const independent = await createServer("independent");
+    const config = runRuntimeEnvFromProcess({
+      NODE_ENV: "test",
+      INTEGRATION_REQUEST_LIMITS: JSON.stringify({ maxConcurrentPerConnection: 2 }),
+    });
+    const bothStarted = deferred();
+    const release = deferred();
+    let limitedRequests = 0;
+    let independentRequests = 0;
+    const network = {
+      resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+      fetch: async (input: RequestInfo | URL) => {
+        const request = new Request(input);
+        if (new URL(request.url).pathname === "/limited") {
+          limitedRequests += 1;
+          if (limitedRequests === 2) bothStarted.resolve();
+          if (limitedRequests <= 2) await release.promise;
+        } else {
+          independentRequests += 1;
+        }
+        return new Response(null, { status: 503 });
+      },
+    };
+    const secrets = new EncryptedSecretStore("fixture-concurrency-encryption");
+    const peer = createDb(process.env.DATABASE_URL!);
+    const createConnector = (client: PrismaClient) =>
+      createConnectorRuntime(
+        config,
+        {
+          prisma: client,
+          secrets,
+          events: createThreadEvents(client),
+          jobs: new InMemoryJobQueue(),
+        },
+        { network },
+      ).mcp;
+    const connectors = [
+      createConnector(prisma),
+      createConnector(peer.prisma),
+      createConnector(peer.prisma),
+    ] as const;
+    const [first, second, third] = connectors;
+    const pending = [first, second].map((connector) =>
+      runAsTenant(owner, () => connector.probe(limited, owner)),
+    );
+    try {
+      await bothStarted.promise;
+      await expect(runAsTenant(owner, () => third.probe(limited, owner))).resolves.toMatchObject({
+        issue: "rate_limited",
+      });
+      const events = await runAsTenant(owner, async () => {
+        const observed = [];
+        for await (const event of third.execute(
+          {
+            tool: "mcp__limited__read",
+            args: {},
+            executionId: "mcp-fixture-busy-test",
+            route: { connectorId: "mcp", resourceId: limited.id, toolName: "read" },
+          },
+          {
+            ...owner,
+            botId: bot.id,
+            operationId: "mcp-fixture-busy-test",
+            traceId: "mcp-fixture-busy-test",
+            signal: new AbortController().signal,
+          },
+        ))
+          observed.push(event);
+        return observed;
+      });
+      expect(events).toMatchObject([
+        { type: "error", failure: { code: "RATE_LIMITED", retryable: true } },
+      ]);
+      expect(limitedRequests).toBe(2);
+      await expect(
+        runAsTenant(owner, () => third.probe(independent, owner)),
+      ).resolves.toMatchObject({ issue: "unavailable" });
+      expect(independentRequests).toBe(1);
+
+      release.resolve();
+      await Promise.all(pending);
+      await expect(runAsTenant(owner, () => third.probe(limited, owner))).resolves.toMatchObject({
+        issue: "unavailable",
+      });
+      expect(limitedRequests).toBe(3);
+    } finally {
+      release.resolve();
+      await Promise.allSettled(pending);
+      await Promise.all(connectors.map((connector) => connector.close()));
+      await secrets.close();
       await peer.prisma.$disconnect();
       await peer.pool.end();
     }

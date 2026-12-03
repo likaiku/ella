@@ -152,6 +152,7 @@ seconds. Omit any scope that does not need a quota.
 ```json
 {
   "connection": { "limit": 120, "windowSeconds": 60 },
+  "maxConcurrentPerConnection": 4,
   "organization": { "limit": 180, "windowSeconds": 60 },
   "providerGroups": [
     {
@@ -169,6 +170,11 @@ group only when they use the same upstream quota, and update the group if a conn
 different upstream account. Every request counts once against every configured scope it belongs to.
 An exhausted window stops the next request before it reaches the endpoint. Tool failures include
 a retry delay. Upstream HTTP 429 responses can still impose a wait when these quotas are unset.
+
+`maxConcurrentPerConnection` limits active MCP operations independently of the request windows.
+A tool, discovery, or probe on a busy connection returns immediately. An idle session does not
+occupy a slot. Completed operations release their slots, and the leases expire if a process stops
+renewing them. Omit this setting to run without a configured concurrency limit.
 
 ## Apps and connectors
 

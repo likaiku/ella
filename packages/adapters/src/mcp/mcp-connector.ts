@@ -69,6 +69,7 @@ import {
 import { isAdvertisedTool } from "../tools/tool-advertisement.js";
 import { mcpToolAppResourceUri, readMcpApp } from "./mcp-app.js";
 import { closeMcpResource } from "./mcp-close.js";
+import { McpConnectionBusyError, withMcpConnectionPermit } from "./mcp-concurrency.js";
 import { UNAVAILABLE_TOOL, unavailableTool } from "./mcp-connector.tool-definition.js";
 import { McpHttpRateLimitError, McpHttpRateLimits } from "./mcp-http-rate-limit.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
@@ -327,6 +328,7 @@ export type McpConnectorOptions = {
   network?: RemoteTransportDependencies;
   httpRateLimitStore?: ReturnType<typeof mcpHttpRateLimitStore>;
   httpRequestAdmission?: ReturnType<typeof createMcpRequestAdmission>;
+  maxConcurrentOperations?: number;
   /** Audit sink for failed discovery. Without it the log line stays the only trace. */
   events?: Pick<ThreadEvents, "append">;
   allowPrivateEndpoint?: boolean;
@@ -663,10 +665,10 @@ export class McpConnector implements ConnectorProvider {
         const listing = new AbortController();
         try {
           const listed = await withDeadline(
-            this.withSession(server, context, (session) => {
+            this.withSession(server, context, (session, signal) => {
               entry = this.sessions.get(key);
               return session.listTools({
-                signal: AbortSignal.any([context.signal, listing.signal]),
+                signal: AbortSignal.any([signal, listing.signal]),
                 refresh: idle || refresh(assignment.serverId, server.slug),
               });
             }),
@@ -713,6 +715,8 @@ export class McpConnector implements ConnectorProvider {
           const reason = this.installing.has(key)
             ? "it is still installing its package; its tools will be available on a later turn"
             : sanitizeConnectorError(error, secrets);
+          if (error instanceof McpConnectionBusyError)
+            return [unavailableTool(server, error.message)];
           // A single unavailable server must not hide tools from other connectors.
           // A cancelled run says nothing about the server.
           const expected = context.signal.aborted ? "unreachable" : expectedFailure(error);
@@ -923,13 +927,13 @@ export class McpConnector implements ConnectorProvider {
     let used: McpSession | undefined;
     try {
       const toolName = call.route.toolName;
-      const result = await this.withSession(assignment.server, context, async (session) => {
+      const result = await this.withSession(assignment.server, context, async (session, signal) => {
         used = session;
         material = this.sessions.get(sessionKey)?.material;
         launchSecrets = this.sessions.get(sessionKey)?.launchSecrets ?? [];
         await this.assertCurrentAssignment(resourceId, toolName, expectedRevision, context);
         return session.callTool(toolName, call.args, {
-          signal: context.signal,
+          signal,
           asker: {
             owner: context.runId ?? context.operationId,
             source: assignment.server.name,
@@ -944,9 +948,9 @@ export class McpConnector implements ConnectorProvider {
         call.withApp ? call.route.appResourceUri : undefined,
         result,
         (uri) =>
-          this.withSession(assignment.server, context, async (session) => {
+          this.withSession(assignment.server, context, async (session, signal) => {
             await this.assertCurrentAssignment(resourceId, toolName, expectedRevision, context);
-            return session.readResource(uri, { signal: context.signal });
+            return session.readResource(uri, { signal });
           }),
         secrets,
       );
@@ -958,11 +962,16 @@ export class McpConnector implements ConnectorProvider {
       // session state in place. A session another call already replaced stays replaced:
       // evicting the key then would close the fresh one.
       const replaced = used !== undefined && this.sessions.get(sessionKey)?.session !== used;
-      if (!replaced && !keepsMcpSession(used, error, context.signal)) await this.evict(sessionKey);
+      if (
+        !replaced &&
+        !(error instanceof McpConnectionBusyError) &&
+        !keepsMcpSession(used, error, context.signal)
+      )
+        await this.evict(sessionKey);
       yield {
         type: "error",
         message: sanitizeConnectorError(error, secrets),
-        ...(error instanceof McpHttpRateLimitError
+        ...(error instanceof McpHttpRateLimitError || error instanceof McpConnectionBusyError
           ? { failure: connectorFailureFromError(error, false) }
           : {}),
       };
@@ -1016,28 +1025,46 @@ export class McpConnector implements ConnectorProvider {
       let toolCount: number;
       if (shared) {
         toolCount = (
-          await this.withSession(server, context, (session) => {
+          await this.withSession(server, context, (session, signal) => {
             const material = this.sessions.get(key)?.material;
             secrets = [
               ...(material ? oauthMaterialSecrets(material) : []),
               ...(this.sessions.get(key)?.launchSecrets ?? []),
             ];
-            return session.listTools({ signal: context.signal, refresh: true });
+            return session.listTools({ signal, refresh: true });
           })
         ).tools.length;
       } else {
-        const connected = await this.connectSession(server, context, () => undefined);
-        secrets = [...oauthMaterialSecrets(connected.material), ...(connected.launchSecrets ?? [])];
-        try {
-          toolCount = (await connected.session.listTools({ signal: context.signal })).tools.length;
-        } finally {
-          await closeEntry(connected).catch(() => undefined);
-        }
+        toolCount = await withMcpConnectionPermit(
+          this.prisma,
+          server.id,
+          this.options.maxConcurrentOperations,
+          context.signal,
+          async (signal) => {
+            const connected = await this.connectSession(
+              server,
+              { ...context, signal },
+              () => undefined,
+            );
+            secrets = [
+              ...oauthMaterialSecrets(connected.material),
+              ...(connected.launchSecrets ?? []),
+            ];
+            try {
+              return (await connected.session.listTools({ signal })).tools.length;
+            } finally {
+              await closeEntry(connected).catch(() => undefined);
+            }
+          },
+        );
       }
       this.unavailable.delete(key);
       this.discoveryBackoff.delete(key);
       update = { status: "ok", message: null, toolCount };
     } catch (error) {
+      if (error instanceof McpConnectionBusyError) {
+        return { status: "error", message: error.message, issue: "rate_limited" };
+      }
       // Like discovery: a shared session that cannot list its tools is dropped.
       if (shared && !(error instanceof McpHttpRateLimitError))
         await this.evict(key).catch(() => undefined);
@@ -1198,10 +1225,24 @@ export class McpConnector implements ConnectorProvider {
         };
   }
 
-  private async withSession<T>(
+  private withSession<T>(
     server: McpServer,
     context: AdapterContext,
-    use: (session: McpSession) => Promise<T>,
+    use: (session: McpSession, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    return withMcpConnectionPermit(
+      this.prisma,
+      server.id,
+      this.options.maxConcurrentOperations,
+      context.signal,
+      (signal) => this.useSession(server, { ...context, signal }, use),
+    );
+  }
+
+  private async useSession<T>(
+    server: McpServer,
+    context: AdapterContext,
+    use: (session: McpSession, signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
     const sessionKey = this.sessionKey(server, context);
     let retriedRotation = false;
@@ -1249,7 +1290,7 @@ export class McpConnector implements ConnectorProvider {
       const entry = this.sessions.get(sessionKey);
       const tracked = entry?.session === session ? entry : undefined;
       try {
-        return await use(session);
+        return await use(session, context.signal);
       } catch (error) {
         context.signal.throwIfAborted();
         if (retriedSessionLoss || !isMcpSessionGoneError(error)) throw error;

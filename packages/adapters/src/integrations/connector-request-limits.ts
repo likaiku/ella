@@ -9,6 +9,7 @@ const quotaWindow = z.strictObject({ limit: positiveInt, windowSeconds: positive
 const limits = z.strictObject({
   organization: quotaWindow.optional(),
   connection: quotaWindow.optional(),
+  maxConcurrentPerConnection: positiveInt.optional(),
   providerGroups: z
     .array(quotaWindow.extend({ id: identifier, connectionIds: z.array(identifier).min(1) }))
     .default([]),
@@ -50,6 +51,7 @@ export function connectorRequestLimitsFromEnv(source: NodeJS.ProcessEnv) {
   return {
     organization: parsed.data.organization,
     connection: parsed.data.connection,
+    maxConcurrentPerConnection: parsed.data.maxConcurrentPerConnection,
     groupsByConnection,
   };
 }

@@ -196,6 +196,7 @@ export function createConnectorRuntime(
       ...env.mcpStdio,
       network,
       httpRateLimitStore: mcpHttpRateLimitStore(prisma),
+      maxConcurrentOperations: env.connectorRequestLimits?.maxConcurrentPerConnection,
       httpRequestAdmission: env.connectorRequestLimits
         ? createMcpRequestAdmission(prisma, env.connectorRequestLimits)
         : undefined,
