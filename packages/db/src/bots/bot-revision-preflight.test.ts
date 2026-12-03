@@ -1,7 +1,7 @@
 import type { AgentBehaviorConfigV1, AgentConfigCompatibilityReport } from "@ella/contracts";
 import { businessConnectorGrants, createDefaultAgentBehaviorConfig } from "@ella/contracts";
 import { resolveOrganizationIntegrationGrant } from "@ella/core";
-import { botRevisionDependencyDigest } from "@ella/core/bots/bot-revision-dependency";
+import { botRevisionDependencyDigest } from "@ella/core/node/bot-revision-dependency";
 import { businessProfileDigest } from "@ella/core/node/business-profile";
 import { describe, expect, it } from "vitest";
 import { availableInSpace } from "../spaces/availability.js";
