@@ -1,6 +1,6 @@
+import type { PageComment } from "@ella/contracts";
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { PageComment } from "@ella/contracts";
 import {
   activeBotId,
   captureScreenshot,
@@ -525,6 +525,7 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
   await expect(view).toBeHidden();
 
   // The panel's pages pin and delete a page after naming it.
+  await openBotPanel(page);
   const library = page.getByTestId("bot-pages");
   const more = library.getByRole("button", { name: "Actions for Signups dashboard" });
   await more.click();
