@@ -13,7 +13,7 @@ import { ConnectionSetupError } from "@ella/contracts";
 import { cancelResponseBody } from "@ella/core";
 import { stableJsonValue } from "@ella/core/node/approval-effect-key";
 import type { PrismaClient } from "@ella/db";
-import { availableInSpace, itemSecretIn } from "@ella/db";
+import { availableInSpace, itemSecretIn, LeaseLostError } from "@ella/db";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { readMcpApp } from "../mcp/mcp-app.js";
@@ -47,9 +47,16 @@ import {
 } from "../tools/lazy-tool-catalog.js";
 import { isAdvertisedTool } from "../tools/tool-advertisement.js";
 import {
+  ConnectorConnectionBusyError,
+  withConnectorConnectionPermit,
+} from "./connector-concurrency.js";
+import {
   ConnectorRequestError,
+  connectorFailureFromError,
+  connectorFailureFromStatus,
   readConnectorResponse,
   requireConnectorResponse,
+  UNKNOWN_CONNECTOR_OUTCOME,
 } from "./connector-failure.js";
 import {
   AuthSchema,
@@ -190,7 +197,10 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     private readonly remote: RemoteConnectorDependencies = {},
     /** Instance flag letting every user reach loopback / LAN endpoints. */
     private readonly allowPrivateEndpoint = false,
-    private readonly requestAdmission?: ReturnType<typeof createConnectorRequestAdmission>,
+    private readonly httpAdmission: {
+      request?: ReturnType<typeof createConnectorRequestAdmission>;
+      maxConcurrent?: number;
+    } = {},
   ) {}
 
   /** Decided per request from the install owner's current standing, so an install saved
@@ -474,45 +484,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
         if (app) yield { type: "app", app };
         return;
       }
-      const checkQuota = await this.requestAdmission?.(current);
-      const operationRemote: RemoteOperationPolicy = checkQuota
-        ? { ...remote, beforeSend: (_destination, signal) => checkQuota(signal) }
-        : remote;
-      if (install.kind === "graphql") {
-        const config = GraphqlConfigSchema.parse(install.config);
-        const operation = config.operations.find(
-          (candidate) => candidate.id === (call.route?.toolName ?? call.tool),
-        );
-        if (!operation) throw new Error("GraphQL operation is unavailable");
-        const result = await executeGraphqlOperation(
-          install.source,
-          config,
-          operation,
-          call.args,
-          credential,
-          context.signal,
-          operationRemote,
-        );
-        yield {
-          type: "result",
-          data: redactConnectorPayload(result, credential ? [credential] : []),
-        };
-        return;
-      }
-      const config = ApiConfigSchema.parse(install.config);
-      const operation = config.operations.find(
-        (candidate) => candidate.id === (call.route?.toolName ?? call.tool),
-      );
-      if (!operation) throw new Error("API operation is unavailable");
-      const result = await executeApiOperation(
-        install.source,
-        config,
-        operation,
-        call.args,
-        credential,
-        context.signal,
-        operationRemote,
-      );
+      const result = await this.executeHttp(install, call, credential, context.signal, remote);
       yield {
         type: "result",
         data: redactConnectorPayload(result, credential ? [credential] : []),
@@ -524,6 +496,83 @@ export class InstalledConnectorProvider implements ConnectorProvider {
         ...(error instanceof ConnectorRequestError ? { failure: error.failure } : {}),
       };
     }
+  }
+
+  private async executeHttp(
+    install: InstalledRow & { spaceId: string },
+    call: ConnectorCall,
+    credential: string | undefined,
+    signal: AbortSignal,
+    remote: RemoteRequestPolicy,
+  ): Promise<unknown> {
+    const reserve = await this.httpAdmission.request?.(install);
+    const operationId = call.route?.toolName ?? call.tool;
+    const execute = async (
+      canWrite: boolean,
+      operation: (signal: AbortSignal, remote: RemoteOperationPolicy) => Promise<unknown>,
+    ) => {
+      let mayHaveSentWrite = false;
+      const operationRemote: RemoteOperationPolicy =
+        reserve || (canWrite && this.httpAdmission.maxConcurrent !== undefined)
+          ? {
+              ...remote,
+              beforeSend: async (_destination, sendSignal) => {
+                await reserve?.(sendSignal);
+                sendSignal?.throwIfAborted();
+                mayHaveSentWrite = canWrite;
+              },
+            }
+          : remote;
+      try {
+        return await withConnectorConnectionPermit(
+          this.prisma,
+          "installed",
+          install.id,
+          this.httpAdmission.maxConcurrent,
+          signal,
+          (active) => operation(active, operationRemote),
+        );
+      } catch (error) {
+        if (error instanceof ConnectorConnectionBusyError)
+          throw new ConnectorRequestError(connectorFailureFromError(error, false));
+        if (error instanceof LeaseLostError)
+          throw new ConnectorRequestError(
+            mayHaveSentWrite ? UNKNOWN_CONNECTOR_OUTCOME : connectorFailureFromStatus(503),
+          );
+        throw error;
+      }
+    };
+
+    if (install.kind === "graphql") {
+      const config = GraphqlConfigSchema.parse(install.config);
+      const operation = config.operations.find((candidate) => candidate.id === operationId);
+      if (!operation) throw new Error("GraphQL operation is unavailable");
+      return execute(operation.operationType === "mutation", (active, options) =>
+        executeGraphqlOperation(
+          install.source,
+          config,
+          operation,
+          call.args,
+          credential,
+          active,
+          options,
+        ),
+      );
+    }
+    const config = ApiConfigSchema.parse(install.config);
+    const operation = config.operations.find((candidate) => candidate.id === operationId);
+    if (!operation) throw new Error("API operation is unavailable");
+    return execute(operation.method !== "GET", (active, options) =>
+      executeApiOperation(
+        install.source,
+        config,
+        operation,
+        call.args,
+        credential,
+        active,
+        options,
+      ),
+    );
   }
 
   private async loadCredential(

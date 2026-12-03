@@ -1,9 +1,9 @@
 import type { ConnectorFailure } from "@ella/adapter-kit";
 import { cancelResponseBody, parseRetryAfter } from "@ella/core";
 import { McpCircuitOpenError } from "../mcp/mcp-circuit-breaker.js";
-import { McpConnectionBusyError } from "../mcp/mcp-concurrency.js";
 import { MCP_REQUEST_QUOTA_EXHAUSTED, McpHttpRateLimitError } from "../mcp/mcp-http-rate-limit.js";
 import { RemoteRequestSentError } from "../mcp/remote-mcp.js";
+import { ConnectorConnectionBusyError } from "./connector-concurrency.js";
 import { readBoundedText } from "./connector-http.js";
 
 const expired = {
@@ -83,7 +83,7 @@ export function connectorFailureFromError(error: unknown, canWrite: boolean): Co
       retryAfterMs: Math.max(error.retryAt - Date.now(), 0),
     };
   }
-  if (error instanceof McpConnectionBusyError) {
+  if (error instanceof ConnectorConnectionBusyError) {
     return { ...connectorFailureFromStatus(429), message: error.message };
   }
   if (error instanceof McpHttpRateLimitError) {

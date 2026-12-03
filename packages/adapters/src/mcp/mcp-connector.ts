@@ -42,6 +42,10 @@ import {
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
 import {
+  ConnectorConnectionBusyError,
+  withConnectorConnectionPermit,
+} from "../integrations/connector-concurrency.js";
+import {
   connectorFailureFromError,
   connectorFailureFromStatus,
 } from "../integrations/connector-failure.js";
@@ -71,7 +75,6 @@ import { mcpToolAppResourceUri, readMcpApp } from "./mcp-app.js";
 import type { McpCircuitBreaker, McpCircuitErrorKind } from "./mcp-circuit-breaker.js";
 import { McpCircuitOpenError } from "./mcp-circuit-breaker.js";
 import { closeMcpResource } from "./mcp-close.js";
-import { McpConnectionBusyError, withMcpConnectionPermit } from "./mcp-concurrency.js";
 import { UNAVAILABLE_TOOL, unavailableTool } from "./mcp-connector.tool-definition.js";
 import { McpHttpRateLimitError, McpHttpRateLimits } from "./mcp-http-rate-limit.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
@@ -750,7 +753,7 @@ export class McpConnector implements ConnectorProvider {
           const reason = this.installing.has(key)
             ? "it is still installing its package; its tools will be available on a later turn"
             : sanitizeConnectorError(error, secrets);
-          if (error instanceof McpConnectionBusyError || error instanceof McpCircuitOpenError)
+          if (error instanceof ConnectorConnectionBusyError || error instanceof McpCircuitOpenError)
             return [unavailableTool(server, error.message)];
           // A single unavailable server must not hide tools from other connectors.
           // A cancelled run says nothing about the server.
@@ -1000,7 +1003,7 @@ export class McpConnector implements ConnectorProvider {
       const replaced = used !== undefined && this.sessions.get(sessionKey)?.session !== used;
       if (
         !replaced &&
-        !(error instanceof McpConnectionBusyError) &&
+        !(error instanceof ConnectorConnectionBusyError) &&
         !(error instanceof McpCircuitOpenError) &&
         !keepsMcpSession(used, error, context.signal)
       )
@@ -1009,7 +1012,7 @@ export class McpConnector implements ConnectorProvider {
         type: "error",
         message: sanitizeConnectorError(error, secrets),
         ...(error instanceof McpHttpRateLimitError ||
-        error instanceof McpConnectionBusyError ||
+        error instanceof ConnectorConnectionBusyError ||
         error instanceof McpCircuitOpenError
           ? { failure: connectorFailureFromError(error, false) }
           : {}),
@@ -1085,7 +1088,7 @@ export class McpConnector implements ConnectorProvider {
       this.discoveryBackoff.delete(key);
       update = { status: "ok", message: null, toolCount };
     } catch (error) {
-      if (error instanceof McpConnectionBusyError) {
+      if (error instanceof ConnectorConnectionBusyError) {
         return { status: "error", message: error.message, issue: "rate_limited" };
       }
       // Like discovery: a shared session that cannot list its tools is dropped.
@@ -1289,8 +1292,9 @@ export class McpConnector implements ConnectorProvider {
     operation: (active: AdapterContext) => Promise<T>,
     options: { isProbe?: boolean; didReach?: (result: T) => boolean } = {},
   ): Promise<T> {
-    return withMcpConnectionPermit(
+    return withConnectorConnectionPermit(
       this.prisma,
+      "mcp",
       server.id,
       this.options.maxConcurrentOperations,
       context.signal,

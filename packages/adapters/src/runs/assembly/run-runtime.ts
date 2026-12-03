@@ -233,9 +233,12 @@ export function createConnectorRuntime(
     secrets,
     network,
     env.mcpAllowPrivateEndpoint,
-    env.connectorRequestLimits
-      ? createConnectorRequestAdmission(prisma, env.connectorRequestLimits, "installed")
-      : undefined,
+    {
+      request: env.connectorRequestLimits
+        ? createConnectorRequestAdmission(prisma, env.connectorRequestLimits, "installed")
+        : undefined,
+      maxConcurrent: env.connectorRequestLimits?.maxConcurrentPerConnection,
+    },
   );
   const integrationSettings = new IntegrationProviderSettings(prisma, secrets, env.encryptionKey, {
     composio:

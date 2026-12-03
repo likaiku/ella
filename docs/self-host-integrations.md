@@ -173,10 +173,13 @@ different upstream account. Every request counts once against every configured s
 An exhausted window stops the next request before it reaches the endpoint. Tool failures include
 a retry delay. Upstream HTTP 429 responses can still impose a wait when these quotas are unset.
 
-`maxConcurrentPerConnection` limits active MCP operations independently of the request windows.
-A tool, discovery, or probe on a busy connection returns immediately. An idle session does not
-occupy a slot. Completed operations release their slots, and the leases expire if a process stops
-renewing them. Omit this setting to run without a configured concurrency limit.
+`maxConcurrentPerConnection` limits active operations per saved MCP connection or installed
+OpenAPI or GraphQL connector independently of the request windows. MCP tool calls, discovery and
+probes share the limit. An idle MCP session occupies no slot. Installed HTTP connectors hold
+their permit until the response has been read. An operation over the limit is refused before it
+reaches the upstream endpoint.
+Permits are released after the operation or expire if the process stops renewing them. Omit this
+setting to run without a configured concurrency limit.
 
 ### Circuit breaker
 
