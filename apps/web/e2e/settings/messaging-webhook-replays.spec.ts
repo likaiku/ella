@@ -48,7 +48,11 @@ test("a messaging operator opens the current Space's webhook replays", async ({
   const settings = await openUserSettings(page);
   await settings.getByTestId("settings-nav-messaging").click();
   const messaging = settings.getByTestId("messaging-settings");
+  const auditRead = page.waitForRequest("**/rpc/audit/events", { timeout: 15_000 });
   await messaging.getByRole("button", { name: "Open", exact: true }).click();
+  expect((await auditRead).postDataJSON()).toMatchObject({
+    json: { spaceId, action: "messaging.inbound.replay_blocked" },
+  });
   const log = messaging.getByTestId("messaging-webhook-replays");
   await expect(log).toHaveCount(0);
   await messaging.getByRole("button", { name: "Webhook replays" }).click();

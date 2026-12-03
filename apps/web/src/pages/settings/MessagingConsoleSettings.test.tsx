@@ -70,8 +70,10 @@ const messaging = vi.hoisted(() => ({
   })),
 }));
 
+const scope = vi.hoisted(() => ({ spaceId: "space-1" as string | null }));
 const api = vi.hoisted(() => ({
   messaging,
+  me: vi.fn(async () => ({ spaceId: "space-1" })),
   audit: {
     events: vi.fn(
       async (_input: unknown): Promise<AuditEventPage> => ({ events: [], nextCursor: null }),
@@ -83,7 +85,7 @@ vi.mock("../../lib/query/rpc", () => ({
   rpc: api,
   rpcForSpace: () => api,
   createSpaceRpc: () => api,
-  selectedSpaceId: () => "space-1",
+  selectedSpaceId: () => scope.spaceId,
 }));
 vi.mock("@lingui/react/macro", () => {
   const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
@@ -223,6 +225,7 @@ it("keeps a team-chat draft attached to the message shown when it opened", async
 });
 
 beforeEach(() => {
+  scope.spaceId = "space-1";
   vi.useFakeTimers();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement("div");
@@ -254,7 +257,11 @@ it("opens the console with channels, routing, conversations and the week's stats
   expect(text).not.toContain("Webhook replays");
 });
 
-it("opens approved webhook replay records from the current Space and pages them there", async () => {
+it.each([
+  ["an explicit Space", "space-1"],
+  ["the implicit Space", null],
+])("opens approved webhook replay records from %s and pages them there", async (_name, spaceId) => {
+  scope.spaceId = spaceId;
   const event: AuditEvent = {
     id: "replay-1",
     createdAt: "2026-11-01T12:00:00.000Z",
@@ -285,6 +292,11 @@ it("opens approved webhook replay records from the current Space and pages them 
     nextCursor: null,
   });
   await render();
+  await vi.waitFor(async () => {
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(container.textContent).toContain("Webhook replays");
+  });
+  expect(api.me).toHaveBeenCalledTimes(spaceId === null ? 1 : 0);
   expect(api.audit.events.mock.calls[0]?.[0]).toMatchObject({
     spaceId: "space-1",
     action: "messaging.inbound.replay_blocked",

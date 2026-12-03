@@ -59,6 +59,7 @@ const messaging = vi.hoisted(() => ({
 
 const api = vi.hoisted(() => ({
   messaging,
+  me: vi.fn(async () => ({ spaceId: "space-1" })),
   audit: { events: vi.fn(async () => ({ events: [], nextCursor: null })) },
   bots: { list: vi.fn(async () => [{ id: "bot-1", name: "Chief" }]) },
   spaces: { list: vi.fn(async () => ({ current: { externalConversations: [] } })) },

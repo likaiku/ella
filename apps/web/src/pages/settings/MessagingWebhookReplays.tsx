@@ -1,7 +1,7 @@
 import { MESSAGING_REPLAY_AUDIT_ACTION } from "@ella/contracts";
 import { Button } from "@ella/ui-web";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { providerLabel } from "../../lib/integrations/messaging";
@@ -11,8 +11,11 @@ import { useBoundSpaceId } from "../../lib/query/space-rpc";
 
 export function useMessagingWebhookReplays() {
   const boundSpaceId = useBoundSpaceId();
-  const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
+  const requestedSpaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
   const queries = useSpaceQueries();
+  // The default shell leaves the header unset. Ask the server which Space that selects.
+  const me = useQuery({ ...queries.me.queryOptions(), enabled: !requestedSpaceId }).data;
+  const spaceId = requestedSpaceId ?? me?.spaceId;
   return useInfiniteQuery({
     ...queries.audit.events.infiniteOptions({
       input: (cursor: string | null) => ({
