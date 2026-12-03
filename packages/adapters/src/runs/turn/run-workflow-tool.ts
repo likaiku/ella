@@ -3,6 +3,7 @@ import {
   readWorkflowToolPrompt,
   workflowToolExecutionId,
 } from "@ella/contracts";
+import { RunDeadlineExceededError } from "@ella/core";
 import { workflowJson, workflowNodeRunFromNonce } from "@ella/db";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -41,6 +42,11 @@ export async function runWorkflowToolAction(ctx: RunContext, model: ToolRunModel
   }
   // The run user is the initiator. applyTool also applies the selected bot's tool policy.
   const result = await applyTool(ctx, stored.toolName, stored.arguments, stored.executionId);
+  const deadline = ctx.context.signal.reason;
+  if (deadline instanceof RunDeadlineExceededError) {
+    await failRun(ctx, deadline, model);
+    return;
+  }
   const disposition = workflowToolResultDisposition(result);
   if (ctx.state.approval.pausePending || disposition === "pause") return;
   if (disposition === "fail") {

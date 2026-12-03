@@ -14,13 +14,16 @@ import {
 import {
   assertWorkflowExecutionTransition,
   assertWorkflowNodeExecutionTransition,
+  evaluateAuthorization,
   planWorkflowDelayWake,
   readyWorkflowNodeKeys,
   WorkflowExecutionError,
+  workflowApprovalActorHasGroup,
   workflowFailureStopsRun,
   workflowInFlightCount,
   workflowReadyWithinCap,
 } from "@ella/core";
+import { resolveAuthorizationContext } from "../authorization/context.js";
 import { readJsonColumn } from "../database/json-column.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import {
@@ -34,7 +37,9 @@ import {
   attemptStatusWrite,
   executionStatusWrite,
   isPublishedWorkflowVersion,
+  lockWorkflowExecution,
   nodeStatusWrite,
+  readApprovalRequestDigest,
   readApprovalStatus,
   readExecutionStatus,
   readNodeStatus,
@@ -42,6 +47,7 @@ import {
   storedApprovalStatusFilter,
   storedExecutionStatus,
   storedNodeStatus,
+  workflowApprovalRequestDigest,
   workflowNodeErrorJson,
   workflowNodeTypeIs,
 } from "./workflow-row.js";
@@ -302,6 +308,7 @@ export async function applyWorkflowSchedule(
     transitionKey: input.transitionKey,
   });
   await deps.prisma.$transaction(async (tx) => {
+    await lockWorkflowExecution(tx, input);
     if (await scheduleTransitionSeen(tx, input.executionId, input.spaceId, input.transitionKey)) {
       return;
     }
@@ -311,18 +318,34 @@ export async function applyWorkflowSchedule(
         id: true,
         spaceId: true,
         status: true,
+        startedByUserId: true,
+        input: true,
         workflowVersionId: true,
+        workflowDefinition: { select: { userId: true } },
         workflowVersion: { select: { definition: true, id: true, definitionDigest: true } },
         nodeExecutions: {
           select: {
             id: true,
             nodeKey: true,
             status: true,
+            input: true,
             nextRunAt: true,
             currentOrdinal: true,
           },
         },
-        approvals: { select: { id: true, status: true, expiresAt: true, nodeExecutionId: true } },
+        approvals: {
+          orderBy: { requestedAt: "asc" },
+          select: {
+            id: true,
+            status: true,
+            expiresAt: true,
+            nodeExecutionId: true,
+            approverGroupId: true,
+            approvalObject: true,
+            riskLevel: true,
+            decidedByUserId: true,
+          },
+        },
       },
     });
     if (!execution) {
@@ -334,6 +357,20 @@ export async function applyWorkflowSchedule(
       executionStatus === "failed" ||
       executionStatus === "cancelled"
     ) {
+      return;
+    }
+    if (executionStatus === "cancelling") {
+      if (
+        execution.nodeExecutions.some(
+          (node) => readNodeStatus(node.status, node.nextRunAt) === "running",
+        )
+      )
+        return;
+      const cancelled = assertWorkflowExecutionTransition(executionStatus, "cancelled");
+      await tx.workflowExecution.update({
+        where: { id_spaceId: { id: execution.id, spaceId: input.spaceId } },
+        data: executionStatusWrite(cancelled),
+      });
       return;
     }
     const definition = parseDefinition(
@@ -387,16 +424,89 @@ export async function applyWorkflowSchedule(
       });
       stateMap.set(row.nodeKey, finished);
     }
-    for (const approval of execution.approvals) {
+    const approvalsByNode = new Map(execution.approvals.map((row) => [row.nodeExecutionId, row]));
+    for (const node of execution.nodeExecutions) {
+      const approval = approvalsByNode.get(node.id);
+      if (!approval) continue;
+      const approvalStatus = readApprovalStatus(approval.status);
+      const nodeStatus = stateMap.get(node.nodeKey);
+      if (approvalStatus === "approved" && nodeStatus === "running") {
+        const space = await tx.space.findUnique({
+          where: { id: execution.spaceId },
+          select: { organizationId: true },
+        });
+        const [reviewer, starter] =
+          space && approval.decidedByUserId
+            ? await Promise.all(
+                [approval.decidedByUserId, execution.startedByUserId].map((userId) =>
+                  resolveAuthorizationContext(tx, {
+                    userId,
+                    workspaceId: execution.spaceId,
+                    organizationId: space.organizationId,
+                  }),
+                ),
+              )
+            : [null, null];
+        const allowed =
+          reviewer &&
+          starter &&
+          reviewer.userId !== execution.startedByUserId &&
+          workflowApprovalActorHasGroup(approval.approverGroupId, reviewer.roleIds) &&
+          evaluateAuthorization(reviewer, {
+            action: "approval:decide",
+            resource: {
+              type: "workflow",
+              id: approval.id,
+              organizationId: reviewer.organizationId,
+              spaceId: execution.spaceId,
+              ownerUserId: execution.startedByUserId,
+            },
+          }).allowed &&
+          evaluateAuthorization(starter, {
+            action: "workflow:run",
+            resource: {
+              type: "workflow",
+              id: execution.workflowVersionId,
+              organizationId: starter.organizationId,
+              spaceId: execution.spaceId,
+              ownerUserId: execution.workflowDefinition.userId,
+            },
+          }).allowed;
+        const currentDigest = workflowApprovalRequestDigest(approval, execution, node);
+        const storedDigest = readApprovalRequestDigest(approval.id, approval.approvalObject);
+        const errorCode = !allowed
+          ? "workflow.approval.forbidden"
+          : currentDigest !== storedDigest
+            ? "workflow.approval.stale"
+            : null;
+        const outcome = errorCode ? "failed" : "succeeded";
+        const finished = assertWorkflowNodeExecutionTransition(nodeStatus, outcome);
+        await tx.workflowNodeExecution.update({
+          where: { id_spaceId: { id: node.id, spaceId: input.spaceId } },
+          data: {
+            ...nodeStatusWrite(finished),
+            ...(errorCode ? { error: workflowNodeErrorJson(errorCode) } : {}),
+          },
+        });
+        await tx.workflowNodeAttempt.updateMany({
+          where: {
+            nodeExecutionId: node.id,
+            spaceId: input.spaceId,
+            ordinal: node.currentOrdinal ?? 1,
+          },
+          data: attemptStatusWrite(outcome),
+        });
+        stateMap.set(node.nodeKey, finished);
+        continue;
+      }
       if (
-        readApprovalStatus(approval.status) !== "pending" ||
+        approvalStatus !== "pending" ||
+        nodeStatus !== "waiting_approval" ||
         !approval.expiresAt ||
         approval.expiresAt > now
       ) {
         continue;
       }
-      const node = execution.nodeExecutions.find((row) => row.id === approval.nodeExecutionId);
-      if (!node || stateMap.get(node.nodeKey) !== "waiting_approval") continue;
       const expiredWrite = await tx.workflowApproval.updateMany({
         where: {
           id: approval.id,
@@ -413,6 +523,14 @@ export async function applyWorkflowSchedule(
           ...nodeStatusWrite(expired),
           error: workflowNodeErrorJson("workflow.approval.expired"),
         },
+      });
+      await tx.workflowNodeAttempt.updateMany({
+        where: {
+          nodeExecutionId: node.id,
+          spaceId: input.spaceId,
+          ordinal: node.currentOrdinal ?? 1,
+        },
+        data: attemptStatusWrite("failed"),
       });
       stateMap.set(node.nodeKey, expired);
     }

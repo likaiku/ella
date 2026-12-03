@@ -12,6 +12,7 @@ import { resolveAuthorizationContext } from "../authorization/context.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { nextWorkflowScheduleTransitionKey } from "./workflow-execution.js";
 import {
+  attemptStatusWrite,
   nodeStatusWrite,
   readApprovalRequestDigest,
   readApprovalStatus,
@@ -19,6 +20,7 @@ import {
   readNodeStatus,
   storedApprovalStatus,
   storedApprovalStatusFilter,
+  workflowApprovalRequestDigest,
 } from "./workflow-row.js";
 
 type ApprovalActorDb = Pick<
@@ -36,6 +38,7 @@ type ApprovalDb = Pick<
   | "$transaction"
   | "workflowApproval"
   | "workflowNodeExecution"
+  | "workflowNodeAttempt"
   | "workflowExecutionEvent"
   | "spaceMember"
 > &
@@ -106,8 +109,25 @@ export async function resumeWorkflowApproval(
         approverGroupId: true,
         approvalObject: true,
         workflowExecutionId: true,
-        workflowExecution: { select: { status: true, startedByUserId: true } },
-        nodeExecution: { select: { id: true, nodeKey: true, status: true, nextRunAt: true } },
+        workflowExecution: {
+          select: {
+            id: true,
+            status: true,
+            startedByUserId: true,
+            input: true,
+            workflowVersion: { select: { definitionDigest: true } },
+          },
+        },
+        nodeExecution: {
+          select: {
+            id: true,
+            nodeKey: true,
+            status: true,
+            nextRunAt: true,
+            currentOrdinal: true,
+            input: true,
+          },
+        },
       },
     });
     if (!approval) {
@@ -133,14 +153,18 @@ export async function resumeWorkflowApproval(
             userId: input.actorUserId,
           });
     const storedDigest = readApprovalRequestDigest(approval.id, approval.approvalObject);
+    const currentDigest = workflowApprovalRequestDigest(
+      approval,
+      approval.workflowExecution,
+      approval.nodeExecution,
+    );
     const plan = planWorkflowApprovalResume({
       actorUserId: input.actorUserId,
       claimedUserId: input.claimedUserId,
       actorIsMember: member !== null,
       approverGroupId,
       actorRoleIds,
-      // A missing digest must not match. Actor checks in the plan still run first.
-      storedDigest: storedDigest ?? `${input.presentedDigest}\u0000`,
+      storedDigest: storedDigest === currentDigest ? storedDigest : null,
       presentedDigest: input.presentedDigest,
       approvalStatus: readApprovalStatus(approval.status),
       nodeStatus: readNodeStatus(approval.nodeExecution.status, approval.nodeExecution.nextRunAt),
@@ -178,6 +202,16 @@ export async function resumeWorkflowApproval(
       where: { id_spaceId: { id: approval.nodeExecution.id, spaceId: input.spaceId } },
       data: nodeStatusWrite(plan.nodeStatus),
     });
+    if (plan.nodeStatus === "failed") {
+      await tx.workflowNodeAttempt.updateMany({
+        where: {
+          nodeExecutionId: approval.nodeExecution.id,
+          spaceId: input.spaceId,
+          ordinal: approval.nodeExecution.currentOrdinal ?? 1,
+        },
+        data: attemptStatusWrite("failed"),
+      });
+    }
     const max = await tx.workflowExecutionEvent.aggregate({
       where: { workflowExecutionId: approval.workflowExecutionId, spaceId: input.spaceId },
       _max: { seq: true },
@@ -199,17 +233,15 @@ export async function resumeWorkflowApproval(
         }),
       },
     });
-    if (plan.schedule) {
-      const transitionKey = await nextWorkflowScheduleTransitionKey(
-        tx,
-        approval.workflowExecutionId,
-        input.spaceId,
-      );
-      await deps.jobs.enqueueIn(
-        tx as JobTransaction,
-        workflowScheduleJob(approval.workflowExecutionId, transitionKey),
-      );
-    }
+    const transitionKey = await nextWorkflowScheduleTransitionKey(
+      tx,
+      approval.workflowExecutionId,
+      input.spaceId,
+    );
+    await deps.jobs.enqueueIn(
+      tx as JobTransaction,
+      workflowScheduleJob(approval.workflowExecutionId, transitionKey),
+    );
     return { decisionNote: comment.comment ?? null };
   });
 }

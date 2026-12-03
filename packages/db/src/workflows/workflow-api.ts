@@ -1,10 +1,6 @@
 import type { JobPublisher, JobTransaction } from "@ella/adapter-kit";
 import { workflowExecuteNodeJob } from "@ella/adapter-kit";
-import type {
-  AuthorizationPermissionKey,
-  AuthorizationSubject,
-  WorkflowNodeExecutionStatus,
-} from "@ella/contracts";
+import type { AuthorizationPermissionKey, AuthorizationSubject } from "@ella/contracts";
 import {
   parseWorkflowDefinition,
   readStoredWorkflowApprovalRisk,
@@ -12,21 +8,30 @@ import {
   WorkflowDefinitionValidationError,
 } from "@ella/contracts";
 import {
+  ACTIVE_RUN_STATUSES,
   assertWorkflowExecutionTransition,
   assertWorkflowNodeExecutionTransition,
   evaluateAuthorization,
+  WORKFLOW_AGENT_RUN_TRIGGER,
+  WORKFLOW_TOOL_RUN_TRIGGER,
   WorkflowExecutionError,
   workflowApprovalActorHasGroup,
 } from "@ella/core";
 import { workflowDefinitionDigest } from "@ella/core/node/workflow-definition";
 import { ZodError } from "zod";
+import {
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
+} from "../database/transaction-retry.js";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { resumeWorkflowApproval, workflowApproverRoleIds } from "./workflow-approval.js";
 import { workflowJson } from "./workflow-columns.js";
 import { createWorkflowExecution } from "./workflow-execution.js";
 import {
+  attemptStatusWrite,
   executionStatusWrite,
+  lockWorkflowExecution,
   nodeStatusWrite,
   readApprovalRequestDigest,
   readExecutionStatus,
@@ -34,6 +39,8 @@ import {
   readWorkflowNodeErrorCode,
   storedApprovalStatus,
   storedApprovalStatusFilter,
+  storedNodeStatusFilter,
+  workflowNodeRunNonce,
 } from "./workflow-row.js";
 
 type WorkflowApiDb = Pick<
@@ -212,55 +219,100 @@ export async function readWorkflowExecution(
   };
 }
 
-export async function cancelWorkflowExecution(
+export async function cancelWorkflowExecution<T>(
   prisma: WorkflowApiDb,
   input: { spaceId: string; executionId: string },
+  cancelRun: (tx: Prisma.TransactionClient, runId: string) => Promise<T>,
 ) {
-  return prisma.$transaction(async (tx) => {
-    const row = await readWorkflowExecution(tx, input);
-    const next = assertWorkflowExecutionTransition(row.status, "cancelled");
-    await tx.workflowExecution.update({
-      where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
-      data: executionStatusWrite(next),
-    });
-    const nodes = await tx.workflowNodeExecution.findMany({
-      where: { workflowExecutionId: row.id, spaceId: input.spaceId },
-      select: { id: true, status: true, nextRunAt: true },
-    });
-    for (const node of nodes) {
-      let current: WorkflowNodeExecutionStatus;
-      try {
-        current = readNodeStatus(node.status, node.nextRunAt);
-        assertWorkflowNodeExecutionTransition(current, "cancelled");
-      } catch (error) {
-        if (error instanceof WorkflowExecutionError && error.code === "workflow.node.transition") {
-          continue;
-        }
-        if (error instanceof WorkflowExecutionError && error.code === "workflow.status.unknown") {
-          continue;
-        }
-        throw error;
+  return withTransactionRetry(() =>
+    prisma.$transaction(async (tx) => {
+      await lockWorkflowExecution(tx, input);
+      const row = await readWorkflowExecution(tx, input);
+      const cancellations: T[] = [];
+      if (row.status === "cancelling") {
+        return { execution: row, cancellations };
       }
-      await tx.workflowNodeExecution.update({
-        where: { id_spaceId: { id: node.id, spaceId: input.spaceId } },
-        data: nodeStatusWrite("cancelled"),
+      const previouslyCancelled = row.status === "cancelled";
+      const nodes = await tx.workflowNodeExecution.findMany({
+        where: {
+          workflowExecutionId: row.id,
+          spaceId: input.spaceId,
+          status: {
+            in: storedNodeStatusFilter(
+              previouslyCancelled
+                ? ["cancelled"]
+                : [
+                    "pending",
+                    "ready",
+                    "queued",
+                    "running",
+                    "waiting_approval",
+                    "retry_wait",
+                    "failed",
+                    "blocked",
+                  ],
+            ),
+          },
+        },
+        select: { id: true, status: true, nextRunAt: true, currentOrdinal: true },
       });
-    }
-    await tx.workflowApproval.updateMany({
-      where: {
-        workflowExecutionId: row.id,
-        spaceId: input.spaceId,
-        status: { in: storedApprovalStatusFilter(["pending"]) },
-      },
-      data: { status: storedApprovalStatus("cancelled") },
-    });
-    return {
-      id: row.id,
-      workflowVersionId: row.workflowVersionId,
-      status: next,
-      definitionDigest: row.definitionDigest,
-    };
-  });
+      const nodesWithAttempts = nodes.filter(
+        (node) => previouslyCancelled || readNodeStatus(node.status, node.nextRunAt) === "running",
+      );
+      const linkedRuns = await tx.run.findMany({
+        where: {
+          spaceId: input.spaceId,
+          userId: row.startedByUserId,
+          trigger: { in: [WORKFLOW_AGENT_RUN_TRIGGER, WORKFLOW_TOOL_RUN_TRIGGER] },
+          clientNonce: {
+            in: nodesWithAttempts.map((node) =>
+              workflowNodeRunNonce(node.id, node.currentOrdinal ?? 1),
+            ),
+          },
+        },
+        select: { id: true, clientNonce: true, status: true },
+        orderBy: { id: "asc" },
+      });
+      const next = assertWorkflowExecutionTransition(
+        row.status,
+        !previouslyCancelled && linkedRuns.length ? "cancelling" : "cancelled",
+      );
+      for (const run of linkedRuns) {
+        if (ACTIVE_RUN_STATUSES.some((status) => status === run.status)) {
+          cancellations.push(await cancelRun(tx, run.id));
+        }
+      }
+      // Older workflow cancellations could leave linked Runs active after the execution closed.
+      if (previouslyCancelled) return { execution: row, cancellations };
+      await tx.workflowExecution.update({
+        where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
+        data: executionStatusWrite(next),
+      });
+      const linkedNonces = new Set(linkedRuns.map((run) => run.clientNonce));
+      const nodeIds = nodes
+        .filter(
+          (node) => !linkedNonces.has(workflowNodeRunNonce(node.id, node.currentOrdinal ?? 1)),
+        )
+        .map((node) => node.id);
+      await tx.workflowNodeExecution.updateMany({
+        where: { id: { in: nodeIds }, spaceId: input.spaceId },
+        data: { ...nodeStatusWrite("cancelled"), nextRunAt: null },
+      });
+      await tx.workflowNodeAttempt.updateMany({
+        where: { nodeExecutionId: { in: nodeIds }, spaceId: input.spaceId, finishedAt: null },
+        data: attemptStatusWrite("failed"),
+      });
+      await tx.workflowApproval.updateMany({
+        where: {
+          workflowExecutionId: row.id,
+          spaceId: input.spaceId,
+          status: { in: storedApprovalStatusFilter(["pending"]) },
+        },
+        data: { status: storedApprovalStatus("cancelled") },
+      });
+      return { execution: { ...row, status: next }, cancellations };
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
 }
 
 export async function startWorkflow(
@@ -513,6 +565,7 @@ export async function retryWorkflowNode(
   input: { spaceId: string; executionId: string; nodeExecutionId: string },
 ) {
   return deps.prisma.$transaction(async (tx) => {
+    await lockWorkflowExecution(tx, input);
     const node = await tx.workflowNodeExecution.findFirst({
       where: {
         id: input.nodeExecutionId,
@@ -528,6 +581,9 @@ export async function retryWorkflowNode(
     });
     if (!node) throw new WorkflowExecutionError("NOT_FOUND", "Workflow node was not found");
     const executionStatus = readExecutionStatus(node.workflowExecution.status);
+    if (executionStatus === "cancelling") {
+      throw new WorkflowExecutionError("CONFLICT", "Workflow execution is cancelling");
+    }
     if (
       executionStatus === "succeeded" ||
       executionStatus === "failed" ||
