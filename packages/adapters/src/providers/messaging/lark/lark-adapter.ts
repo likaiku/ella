@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { Readable } from "node:stream";
-import type * as LarkSdk from "@larksuiteoapi/node-sdk";
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@ella/contracts";
+import type * as LarkSdk from "@larksuiteoapi/node-sdk";
 import type {
   Adapter,
   AdapterPostableMessage,
@@ -313,7 +313,12 @@ function larkDedupeId(idempotencyKey: string): string {
 
 function checked<T extends { code?: number; msg?: string }>(result: T): T {
   if (result.code)
-    throw new Error(`Lark API error ${result.code}: ${result.msg ?? "Request failed"}`);
+    throw Object.assign(
+      new Error(`Lark API error ${result.code}: ${result.msg ?? "Request failed"}`),
+      {
+        code: result.code,
+      },
+    );
   return result;
 }
 function equal(a: string, b: string) {

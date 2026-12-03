@@ -2,6 +2,14 @@ import { defineMessagingPlatform } from "../../../messaging/messaging-platform-d
 import { LazyLarkAdapter } from "./lazy-adapter.js";
 import { Domain } from "./thread-id.js";
 
+const LARK_MESSAGE_IN_PROGRESS = 230049;
+
+function larkSendIsUnconfirmed(error: unknown): boolean {
+  // The SDK throws the HTTP error for non-2xx responses and returns the API envelope otherwise.
+  const failure = error as { code?: unknown; response?: { data?: { code?: unknown } } } | null;
+  return (failure?.response?.data?.code ?? failure?.code) === LARK_MESSAGE_IN_PROGRESS;
+}
+
 /** Unset or blank is Feishu. Any other value must be feishu or lark, or startup fails. */
 function larkDomain(setting: string | undefined): Domain {
   const value = setting?.trim().toLowerCase();
@@ -39,6 +47,7 @@ export const larkMessaging = defineMessagingPlatform({
       provider: "lark",
       capabilities: { direct: true, groups: false, receipt: null },
       adapter,
+      isUnconfirmedSendError: larkSendIsUnconfirmed,
       postOnce: (threadId, message, idempotencyKey) =>
         adapter.postMessage(threadId, message, idempotencyKey),
     };
