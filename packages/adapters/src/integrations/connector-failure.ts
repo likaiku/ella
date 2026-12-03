@@ -1,6 +1,6 @@
 import type { ConnectorFailure } from "@ella/adapter-kit";
 import { cancelResponseBody, parseRetryAfter } from "@ella/core";
-import { McpHttpRateLimitError } from "../mcp/mcp-http-rate-limit.js";
+import { MCP_REQUEST_QUOTA_EXHAUSTED, McpHttpRateLimitError } from "../mcp/mcp-http-rate-limit.js";
 import { RemoteRequestSentError } from "../mcp/remote-mcp.js";
 import { readBoundedText } from "./connector-http.js";
 
@@ -77,6 +77,7 @@ export function connectorFailureFromError(error: unknown, canWrite: boolean): Co
   if (error instanceof McpHttpRateLimitError) {
     return {
       ...connectorFailureFromStatus(429),
+      ...(error.source === "quota" ? { message: MCP_REQUEST_QUOTA_EXHAUSTED } : {}),
       retryAfterMs: Math.max(error.retryAt - Date.now(), 0),
     };
   }

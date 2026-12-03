@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
   authorizeOrganizationIntegrationTool,
+  createConnectorRuntime,
   EncryptedSecretStore,
+  InMemoryJobQueue,
   McpConnector,
   recordMcpServerHealth,
+  runRuntimeEnvFromProcess,
 } from "@ella/adapters";
 import { resolveOrganizationIntegrationGrant } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
@@ -16,6 +19,7 @@ import {
   createDb,
   createOrganizationIntegration,
   createOrganizationIntegrationGrant,
+  createThreadEvents,
   getOrganizationIntegrationHealth,
   integrationGrantsFor,
   listOrganizationIntegrationMcpServers,
@@ -23,6 +27,7 @@ import {
   publishOrganizationIntegration,
   removeOrganizationIntegrationGrant,
   removeOrganizationIntegrationMcpServer,
+  reserveConnectorRequest,
   revokeOrganizationIntegrationCredential,
   runAsSystem,
   runAsTenant,
@@ -470,6 +475,131 @@ describe.skipIf(!enabled)("organization MCP sharing (PostgreSQL)", () => {
     } finally {
       await peerDb.prisma.$disconnect();
       await peerDb.pool.end();
+    }
+  });
+
+  it("shares a configured provider request budget across independent runtimes", async () => {
+    const firstOwner = await workspace("personal");
+    const secondOwner = await workspace("personal");
+    const personalServer = (owner: Workspace, slug: string) =>
+      asSystem(prisma).mcpServer.create({
+        data: {
+          userId: owner.userId,
+          spaceId: owner.spaceId,
+          name: slug,
+          slug,
+          transport: "streamable-http",
+          endpoint: "https://mcp.sharing.example.test/rpc",
+        },
+      });
+    const first = await personalServer(firstOwner, "first");
+    const second = await personalServer(secondOwner, "second");
+    const independent = await personalServer(secondOwner, "independent");
+    const config = runRuntimeEnvFromProcess({
+      NODE_ENV: "test",
+      INTEGRATION_REQUEST_LIMITS: JSON.stringify({
+        providerGroups: [
+          {
+            id: "fixture-shared-account",
+            connectionIds: [first.id, second.id],
+            limit: 1,
+            windowSeconds: 60,
+          },
+        ],
+        organization: { limit: 1, windowSeconds: 60 },
+        connection: { limit: 2, windowSeconds: 60 },
+      }),
+    });
+    let requests = 0;
+    const network = {
+      resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+      fetch: async () => {
+        requests += 1;
+        return new Response(null, { status: 503 });
+      },
+    };
+    const secrets = new EncryptedSecretStore("fixture-quota-encryption");
+    const peer = createDb(process.env.DATABASE_URL!);
+    const runtime = (database: typeof db) =>
+      createConnectorRuntime(
+        config,
+        {
+          prisma: database.prisma,
+          secrets,
+          events: createThreadEvents(database.prisma),
+          jobs: new InMemoryJobQueue(),
+        },
+        { network },
+      );
+    const api = runtime(db);
+    const worker = runtime(peer);
+    try {
+      await expect(
+        runAsTenant(firstOwner, () => api.mcp.probe(first, firstOwner)),
+      ).resolves.toMatchObject({
+        issue: "unavailable",
+      });
+      expect(requests).toBe(1);
+      await expect(
+        runAsTenant(secondOwner, () => worker.mcp.probe(second, secondOwner)),
+      ).resolves.toMatchObject({
+        issue: "rate_limited",
+      });
+      expect(requests).toBe(1);
+      await expect(
+        runAsTenant(secondOwner, () => worker.mcp.probe(independent, secondOwner)),
+      ).resolves.toMatchObject({ issue: "unavailable" });
+      expect(requests).toBe(2);
+      await expect(
+        runAsTenant(secondOwner, () => worker.mcp.probe(independent, secondOwner)),
+      ).resolves.toMatchObject({ issue: "rate_limited" });
+      expect(requests).toBe(2);
+    } finally {
+      await Promise.all([api.mcp.close(), worker.mcp.close()]);
+      await secrets.close();
+      await peer.prisma.$disconnect();
+      await peer.pool.end();
+    }
+  });
+
+  it("reserves a connection quota once under concurrency and renews an expired window", async () => {
+    const owner = await workspace("personal");
+    const key = JSON.stringify(["connection", randomUUID()]);
+    const quota = { key, limit: 1, windowSeconds: 60 };
+    const orgKey = JSON.stringify(["organization", owner.organizationId]);
+    const organization = { key: orgKey, limit: 3, windowSeconds: 60 };
+    const peer = createDb(process.env.DATABASE_URL!);
+    try {
+      const results = await Promise.all([
+        runAsTenant(owner, () => reserveConnectorRequest(prisma, [quota, organization])),
+        runAsTenant(owner, () => reserveConnectorRequest(peer.prisma, [organization, quota])),
+      ]);
+      expect(results).toEqual(expect.arrayContaining([undefined, expect.any(Number)]));
+      const window = await asSystem(prisma).connectorRequestWindow.findUniqueOrThrow({
+        where: { key },
+      });
+      expect(window.used).toBe(1);
+      expect(results).toContain(window.expiresAt.getTime());
+      await expect(
+        asSystem(prisma).connectorRequestWindow.findUnique({ where: { key: orgKey } }),
+      ).resolves.toMatchObject({ used: 1 });
+      await expect(
+        runAsTenant(owner, () => prisma.connectorRequestWindow.findFirst({ where: { key } })),
+      ).resolves.toBeNull();
+
+      await asSystem(prisma).connectorRequestWindow.update({
+        where: { key },
+        data: { expiresAt: new Date(0) },
+      });
+      await expect(
+        runAsTenant(owner, () => reserveConnectorRequest(peer.prisma, [quota, organization])),
+      ).resolves.toBeUndefined();
+      await expect(
+        asSystem(prisma).connectorRequestWindow.findUnique({ where: { key: orgKey } }),
+      ).resolves.toMatchObject({ used: 2 });
+    } finally {
+      await peer.prisma.$disconnect();
+      await peer.pool.end();
     }
   });
 

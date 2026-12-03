@@ -37,6 +37,10 @@ import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js"
 import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
+import {
+  connectorRequestLimitsFromEnv,
+  createMcpRequestAdmission,
+} from "../../integrations/connector-request-limits.js";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
 import { IntegrationProviderSettings } from "../../integrations/integration-provider-settings.js";
@@ -101,6 +105,7 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues {
   mcpStdioAllowedCommands: string[];
   mcpStdio: ReturnType<typeof mcpStdioOptionsFromEnv>;
   mcpAllowPrivateEndpoint: boolean;
+  connectorRequestLimits?: ReturnType<typeof connectorRequestLimitsFromEnv>;
   /** The deployment's organization integration switch, read once for every run. */
   integrationHub: OrganizationIntegrationRelease;
   deploymentLabs: LabFeature[];
@@ -139,6 +144,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     mcpStdio: mcpStdioOptionsFromEnv(source),
     mcpAllowPrivateEndpoint: source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
     integrationHub: organizationIntegrationReleaseFromSource(source),
+    connectorRequestLimits: connectorRequestLimitsFromEnv(source),
     pipedreamClientId: source.PIPEDREAM_CLIENT_ID,
     pipedreamClientSecret: source.PIPEDREAM_CLIENT_SECRET,
     pipedreamProjectId: source.PIPEDREAM_PROJECT_ID,
@@ -190,6 +196,9 @@ export function createConnectorRuntime(
       ...env.mcpStdio,
       network,
       httpRateLimitStore: mcpHttpRateLimitStore(prisma),
+      httpRequestAdmission: env.connectorRequestLimits
+        ? createMcpRequestAdmission(prisma, env.connectorRequestLimits)
+        : undefined,
       events: deps.events,
       allowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
       integrationHub: env.integrationHub,

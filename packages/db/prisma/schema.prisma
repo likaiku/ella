@@ -2847,6 +2847,14 @@ model McpServerHttpCooldown {
   @@map("mcp_server_http_cooldowns")
 }
 
+model ConnectorRequestWindow {
+  key       String   @id
+  used      Int
+  expiresAt DateTime
+
+  @@map("connector_request_windows")
+}
+
 model McpOAuthSession {
   id              String    @id
   spaceId         String

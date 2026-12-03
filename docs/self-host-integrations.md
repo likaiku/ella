@@ -143,6 +143,33 @@ If a server shows its tools in **Settings** but a bot never uses them, run the
 [diagnostics report](./self-host.md#reporting-a-problem). Its **Assignment** column names any
 space or owner mismatch that keeps the server's tools from that bot.
 
+### Request quotas
+
+Set the same `INTEGRATION_REQUEST_LIMITS` JSON value on the API and worker to cap outgoing HTTP
+requests from saved remote MCP connections. Each rule specifies a request limit and a window in
+seconds. Omit any scope that does not need a quota.
+
+```json
+{
+  "connection": { "limit": 120, "windowSeconds": 60 },
+  "organization": { "limit": 180, "windowSeconds": 60 },
+  "providerGroups": [
+    {
+      "id": "shared-upstream-account",
+      "connectionIds": ["example-connection-a", "example-connection-b"],
+      "limit": 200,
+      "windowSeconds": 60
+    }
+  ]
+}
+```
+
+Each organization has its own budget for connections it owns. Put connection IDs in the same provider
+group only when they use the same upstream quota, and update the group if a connection moves to a
+different upstream account. Every request counts once against every configured scope it belongs to.
+An exhausted window stops the next request before it reaches the endpoint. Tool failures include
+a retry delay. Upstream HTTP 429 responses can still impose a wait when these quotas are unset.
+
 ## Apps and connectors
 
 Plugins use [Composio](https://composio.dev) when `COMPOSIO_API_KEY` is set. Pipedream is an

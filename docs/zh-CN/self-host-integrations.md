@@ -41,6 +41,10 @@ Ella 会在传入的 access token 快过期前刷新授权并重启进程，长�
 
 如果服务器在 **Settings** 中显示工具，但机器人从不使用，请运行[诊断报告](./self-host.md#报告问题)。其 **Assignment** 列会指出阻止该机器人使用工具的 Space 或拥有者不匹配。
 
+### 请求配额
+
+在 API 和 Worker 上设置相同的 `INTEGRATION_REQUEST_LIMITS` JSON，即可限制已保存的远程 MCP 连接发出的 HTTP 请求。每个连接所属的组织有自己的额度。部署者只将确实共享上游账户额度的连接放入同一 Provider 配额组。额度用尽会在发送前拒绝请求，并返回重试时间。可省略无需设置的层级。详见[配置示例](../self-host-integrations.md#request-quotas)。
+
 ## 应用与连接器
 
 设置 `COMPOSIO_API_KEY` 后，插件使用 [Composio](https://composio.dev)。Pipedream 是另一个托管连接器提供商：设置 `PIPEDREAM_CLIENT_ID`、`PIPEDREAM_CLIENT_SECRET`、`PIPEDREAM_PROJECT_ID` 和 `PIPEDREAM_ENVIRONMENT`（`development` 或 `production`），放在 API 和 worker 上。

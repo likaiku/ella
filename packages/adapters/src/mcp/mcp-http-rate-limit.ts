@@ -4,9 +4,19 @@ import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamable
 
 const DEFAULT_RETRY_AFTER_MS = 30_000;
 
+export const MCP_REQUEST_QUOTA_EXHAUSTED = "Connector request quota exhausted before sending.";
+
 export class McpHttpRateLimitError extends StreamableHTTPError {
-  constructor(readonly retryAt: number) {
-    super(429, "The MCP server returned a rate limit. Try again later.");
+  constructor(
+    readonly retryAt: number,
+    readonly source: "upstream" | "quota" = "upstream",
+  ) {
+    super(
+      429,
+      source === "quota"
+        ? MCP_REQUEST_QUOTA_EXHAUSTED
+        : "The MCP server returned a rate limit. Try again later.",
+    );
   }
 }
 

@@ -45,6 +45,7 @@ import {
   connectorFailureFromError,
   connectorFailureFromStatus,
 } from "../integrations/connector-failure.js";
+import type { createMcpRequestAdmission } from "../integrations/connector-request-limits.js";
 import {
   combineSignals,
   redactConnectorPayload,
@@ -325,6 +326,7 @@ export type McpConnectorOptions = {
   allowedCommands?: string[];
   network?: RemoteTransportDependencies;
   httpRateLimitStore?: ReturnType<typeof mcpHttpRateLimitStore>;
+  httpRequestAdmission?: ReturnType<typeof createMcpRequestAdmission>;
   /** Audit sink for failed discovery. Without it the log line stays the only trace. */
   events?: Pick<ThreadEvents, "append">;
   allowPrivateEndpoint?: boolean;
@@ -1634,6 +1636,7 @@ export class McpConnector implements ConnectorProvider {
           ...(material.headers ?? {}),
           ...(staticToken ? { Authorization: staticToken } : {}),
         };
+        const beforeEndpointSend = await this.options.httpRequestAdmission?.(server);
         const connect = () =>
           session.connectRemote({
             url,
@@ -1648,6 +1651,7 @@ export class McpConnector implements ConnectorProvider {
             fallbackToSse: false,
             authProvider,
             wrapEndpointFetch: (fetch, origin) => this.httpRateLimits.wrap(fetch, origin, server),
+            beforeEndpointSend,
             network: this.options.network,
             signal: context.signal,
           });

@@ -8,6 +8,7 @@ import type {
 import {
   apnsVoipConfig,
   autoReviewMinConfidence,
+  connectorRequestLimitsFromEnv,
   deploymentLabsFromEnv,
   liveModelCatalogEnabled,
   mcpStdioOptionsFromEnv,
@@ -180,6 +181,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   mcpStdio: ReturnType<typeof mcpStdioOptionsFromEnv>;
   /** Deployment-owner escape for remote MCP on RFC1918 / Docker-network hosts. */
   mcpAllowPrivateEndpoint: boolean;
+  connectorRequestLimits?: ReturnType<typeof connectorRequestLimitsFromEnv>;
   /** How much of the organization integration hub this deployment runs. */
   integrationHub: OrganizationIntegrationRelease;
   port: number;
@@ -398,6 +400,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     mcpStdio: mcpStdioOptionsFromEnv(source),
     mcpAllowPrivateEndpoint: source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
     integrationHub: organizationIntegrationReleaseFromSource(source),
+    connectorRequestLimits: connectorRequestLimitsFromEnv(source),
     port: Number(source.API_PORT ?? 3100),
     gitSha: optional(source.GIT_SHA) ?? optional(source.ELLA_GIT_SHA),
     minimumClientBuilds: parseMinimumClientBuilds(source.ELLA_MIN_CLIENT_BUILD),
