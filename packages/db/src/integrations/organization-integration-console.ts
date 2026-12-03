@@ -1,5 +1,6 @@
 import type {
   AuditEventPage,
+  ConnectionHealthStatus,
   OrganizationIntegrationAuditInput,
   OrganizationIntegrationCredentialStatus,
   OrganizationIntegrationDetail,
@@ -9,6 +10,7 @@ import type {
   OrganizationIntegrationWindow,
   OrganizationIntegrationWindowInput,
 } from "@ella/contracts";
+import { mcpServerHealthFromRow } from "@ella/contracts";
 import {
   effectiveOrganizationIntegrationCredentialStatus,
   organizationIntegrationExecutionSupported,
@@ -18,7 +20,9 @@ import {
 import { auditEventDto, recordAuditEventInTransaction } from "../account/audit-events.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { JsonObject, readJsonColumn } from "../database/json-column.js";
+import { runAsSystem } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import { readMcpRuntimeHealth } from "./mcp-server-health.js";
 import { organizationIntegrationCredentialDto } from "./organization-integration-credentials.js";
 import { organizationIntegrationGrantDto } from "./organization-integration-grants.js";
 import {
@@ -34,6 +38,7 @@ import {
 
 type ConsoleDb = Pick<
   PrismaClient,
+  | "$queryRaw"
   | "organization"
   | "organizationIntegrationResource"
   | "organizationIntegrationCredential"
@@ -128,23 +133,26 @@ async function readToolWindow(
   organizationId: string,
   hours: number,
 ): Promise<{ events: ToolWindowEvent[]; window: OrganizationIntegrationWindow }> {
-  const rows = await db.auditEvent.findMany({
-    where: {
-      organizationId,
-      action: { in: [...TOOL_ACTIONS] },
-      createdAt: { gte: new Date(Date.now() - hours * 3_600_000) },
-    },
-    select: {
-      id: true,
-      action: true,
-      outcome: true,
-      targetId: true,
-      targetLabel: true,
-      metadata: true,
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: WINDOW_EVENT_LIMIT + 1,
-  });
+  const rows = await runAsSystem("read organization integration usage from the audit log", () =>
+    db.auditEvent.findMany({
+      where: {
+        organizationId,
+        scope: "organization",
+        action: { in: [...TOOL_ACTIONS] },
+        createdAt: { gte: new Date(Date.now() - hours * 3_600_000) },
+      },
+      select: {
+        id: true,
+        action: true,
+        outcome: true,
+        targetId: true,
+        targetLabel: true,
+        metadata: true,
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: WINDOW_EVENT_LIMIT + 1,
+    }),
+  );
   const sampled = rows.length > WINDOW_EVENT_LIMIT;
   const events = rows.slice(0, WINDOW_EVENT_LIMIT).map(windowEvent);
   const calls = events.filter((event) => event.action !== "tool.denied");
@@ -190,6 +198,7 @@ export async function getOrganizationIntegrationDetail(
   db: ConsoleDb,
   actor: OrganizationIntegrationActor,
   input: { organizationId: string; id: string },
+  circuitEnabled = true,
 ): Promise<OrganizationIntegrationDetail> {
   await requireOrganizationIntegrationManager(db, actor);
   const row = await findResource(db, actor.organizationId, input.id);
@@ -213,16 +222,20 @@ export async function getOrganizationIntegrationDetail(
       },
       select: { userId: true, user: { select: { name: true } } },
     }),
-    db.auditEvent.findFirst({
-      where: {
-        organizationId: actor.organizationId,
-        targetId: { startsWith: organizationIntegrationToolPrefix(row.id) },
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { createdAt: true },
-    }),
+    runAsSystem("read the last organization integration call from the audit log", () =>
+      db.auditEvent.findFirst({
+        where: {
+          organizationId: actor.organizationId,
+          scope: "organization",
+          targetId: { startsWith: organizationIntegrationToolPrefix(row.id) },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { createdAt: true },
+      }),
+    ),
   ]);
   const names = new Map(members.map((member) => [member.userId, member.user.name]));
+  const health = await readMcpRuntimeHealth(db, server ? [server] : [], circuitEnabled);
   return {
     integration: organizationIntegrationResourceDto(row),
     createdByName: names.get(row.createdBy) ?? null,
@@ -235,6 +248,7 @@ export async function getOrganizationIntegrationDetail(
           actor.organizationId,
           String(server.integrationId),
           server.assignments.map(organizationIntegrationMcpAssignmentDto),
+          health.get(server.id),
         )
       : null,
     toolCount: server?.healthToolCount ?? null,
@@ -242,11 +256,28 @@ export async function getOrganizationIntegrationDetail(
   };
 }
 
+function connectionHealthCondition(
+  integration: ResourceRow,
+  server: { enabled: boolean } | undefined,
+  credentials: OrganizationIntegrationHealth["credentials"],
+  observed: ConnectionHealthStatus | undefined,
+): ConnectionHealthStatus {
+  if (integration.status === "disabled" || server?.enabled === false) return "unavailable";
+  if (integration.kind === "mcp" && !credentials.some(({ status }) => status === "active")) {
+    if (credentials.length && credentials.every(({ status }) => status === "revoked"))
+      return "revoked";
+    if (integration.status === "connected") return "auth_required";
+  }
+  if (integration.status === "error") return "degraded";
+  return observed ?? "unknown";
+}
+
 async function healthOf(
   db: ConsoleDb,
   actor: OrganizationIntegrationActor,
   rows: ResourceRow[],
   hours: number,
+  circuitEnabled = true,
 ): Promise<OrganizationIntegrationHealth[]> {
   const [credentials, servers, toolWindow] = await Promise.all([
     db.organizationIntegrationCredential.findMany({
@@ -256,8 +287,20 @@ async function healthOf(
     db.mcpServer.findMany({ where: { integration: { organizationId: actor.organizationId } } }),
     readToolWindow(db, actor.organizationId, hours),
   ]);
+  const health = await readMcpRuntimeHealth(db, servers, circuitEnabled);
+  const now = new Date();
   return rows.map((row) => {
     const server = servers.find((candidate) => candidate.integrationId === row.id);
+    const mcpHealth = server ? mcpServerHealthFromRow(server, health.get(server.id)) : null;
+    const connectionCredentials = credentialDtos(
+      credentials.filter((credential) => credential.integrationId === row.id),
+      now,
+    ).map(({ credentialType, status, version, expiresAt }) => ({
+      credentialType,
+      status,
+      version,
+      expiresAt,
+    }));
     const events = toolWindow.events.filter((event) => event.integrationId === row.id);
     const calls = events.filter((event) => event.action !== "tool.denied");
     const failed = calls.filter(
@@ -268,23 +311,14 @@ async function healthOf(
       name: row.name,
       kind: row.kind as OrganizationIntegrationHealth["kind"],
       status: row.status as OrganizationIntegrationHealth["status"],
-      credentials: credentialDtos(
-        credentials.filter((credential) => credential.integrationId === row.id),
-      ).map((credential) => ({
-        credentialType: credential.credentialType,
-        status: credential.status,
-        version: credential.version,
-        expiresAt: credential.expiresAt,
-      })),
-      mcpHealth: server
-        ? {
-            status: server.healthStatus as "unknown" | "installing" | "ok" | "error",
-            message: server.healthMessage,
-            code: null,
-            toolCount: server.healthToolCount,
-            checkedAt: server.healthCheckedAt?.toISOString() ?? null,
-          }
-        : null,
+      condition: connectionHealthCondition(
+        row,
+        server,
+        connectionCredentials,
+        mcpHealth?.condition,
+      ),
+      credentials: connectionCredentials,
+      mcpHealth,
       lastProbeAt: server?.healthCheckedAt?.toISOString() ?? null,
       toolCount: server?.healthToolCount ?? null,
       window: {
@@ -311,23 +345,25 @@ export async function listOrganizationIntegrationHealth(
   db: ConsoleDb,
   actor: OrganizationIntegrationActor,
   input: OrganizationIntegrationWindowInput,
+  circuitEnabled = true,
 ): Promise<OrganizationIntegrationHealth[]> {
   await requireOrganizationIntegrationManager(db, actor);
   const rows = await db.organizationIntegrationResource.findMany({
     where: { organizationId: actor.organizationId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  return healthOf(db, actor, rows, input.hours);
+  return healthOf(db, actor, rows, input.hours, circuitEnabled);
 }
 
 export async function getOrganizationIntegrationHealth(
   db: ConsoleDb,
   actor: OrganizationIntegrationActor,
   input: { organizationId: string; integrationId: string; hours: number },
+  circuitEnabled = true,
 ): Promise<OrganizationIntegrationHealth> {
   await requireOrganizationIntegrationManager(db, actor);
   const row = await findResource(db, actor.organizationId, input.integrationId);
-  const [health] = await healthOf(db, actor, [row], input.hours);
+  const [health] = await healthOf(db, actor, [row], input.hours, circuitEnabled);
   if (!health) throw new OrganizationIntegrationError("NOT_FOUND", "Integration not found");
   return health;
 }
@@ -523,37 +559,40 @@ export async function organizationIntegrationAudit(
   const integration = await findResource(db, actor.organizationId, input.integrationId);
   const scope: Prisma.AuditEventWhereInput = {
     organizationId: actor.organizationId,
+    scope: "organization",
     OR: [
       { targetId: integration.id },
       { targetId: { startsWith: organizationIntegrationToolPrefix(integration.id) } },
       { metadata: { path: ["integrationId"], equals: integration.id } },
     ],
   };
-  const after = input.cursor
-    ? await db.auditEvent.findFirst({
-        where: { id: input.cursor, organizationId: actor.organizationId },
-        select: { id: true, createdAt: true },
-      })
-    : null;
-  if (input.cursor && !after) return { events: [], nextCursor: null };
-  const rows = await db.auditEvent.findMany({
-    where: {
-      AND: [
-        scope,
-        ...(after
-          ? [
-              {
-                OR: [
-                  { createdAt: { lt: after.createdAt } },
-                  { createdAt: after.createdAt, id: { lt: after.id } },
-                ],
-              },
-            ]
-          : []),
-      ],
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: input.limit + 1,
+  const rows = await runAsSystem("read one organization integration's audit log", async () => {
+    const after = input.cursor
+      ? await db.auditEvent.findFirst({
+          where: { ...scope, id: input.cursor },
+          select: { id: true, createdAt: true },
+        })
+      : null;
+    if (input.cursor && !after) return [];
+    return db.auditEvent.findMany({
+      where: {
+        AND: [
+          scope,
+          ...(after
+            ? [
+                {
+                  OR: [
+                    { createdAt: { lt: after.createdAt } },
+                    { createdAt: after.createdAt, id: { lt: after.id } },
+                  ],
+                },
+              ]
+            : []),
+        ],
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: input.limit + 1,
+    });
   });
   const page = rows.slice(0, input.limit);
   return {

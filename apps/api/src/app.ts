@@ -759,6 +759,11 @@ async function buildAppWithResources(
     meetingMedia,
     pageRevisions,
     messaging,
+    staticTeamChatProviders:
+      legacyMessaging
+        ?.platforms()
+        .filter((platform) => platform.capabilities.groups)
+        .map((platform) => platform.provider) ?? [],
     messagingInstallations,
     messagingDelivery,
     teamChat,

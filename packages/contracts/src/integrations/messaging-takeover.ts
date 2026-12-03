@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
+import { WIDGET_MESSAGE_MAX_CHARS } from "./messaging.js";
 
 /** The conversation hand-over state machine. Only `human_active` pauses the bot. */
 export const ConversationTakeoverStatusSchema = z.enum([
@@ -22,12 +23,44 @@ export const ConversationTakeoverSchema = z.object({
 });
 export type ConversationTakeover = z.infer<typeof ConversationTakeoverSchema>;
 
-export const ConversationTakeoverInputSchema = z.object({
+export const ConversationRefInputSchema = z.object({
   conversationId: Id,
 });
 
-export const ConversationReleaseInputSchema = z.object({
-  conversationId: Id,
+export const ConversationTakeoverReasonSchema = z.enum([
+  "person_requested",
+  "bot_needs_help",
+  "operator_decision",
+]);
+export type ConversationTakeoverReason = z.infer<typeof ConversationTakeoverReasonSchema>;
+
+export const TAKEOVER_RELEASE_NONCE_PREFIX = "takeover-release:";
+
+export const ConversationTakeoverInputSchema = ConversationRefInputSchema.extend({
+  reasonCode: ConversationTakeoverReasonSchema.optional(),
+});
+
+export const ConversationTransferInputSchema = ConversationRefInputSchema.extend({
+  expectedTakeoverUserId: Id,
+  recipientUserId: Id,
+});
+export type ConversationTransferInput = z.infer<typeof ConversationTransferInputSchema>;
+
+export const ConversationTransferOptionsSchema = z.object({
+  expectedTakeoverUserId: Id,
+  recipients: z.array(z.object({ userId: Id, name: z.string() })),
+});
+export type ConversationTransferOptions = z.infer<typeof ConversationTransferOptionsSchema>;
+
+export const ConversationReplyInputSchema = ConversationRefInputSchema.extend({
+  clientNonce: z.uuid(),
+  content: z.string().trim().min(1).max(WIDGET_MESSAGE_MAX_CHARS),
+  /** Reuse the team-chat message shown when the operator opened the reply. */
+  replyToMessageId: Id.optional(),
+});
+export type ConversationReplyInput = z.infer<typeof ConversationReplyInputSchema>;
+
+export const ConversationReleaseInputSchema = ConversationRefInputSchema.extend({
   /** Handed to the agent as the opening context of its resumed turn. */
   summary: z.string().trim().min(1).max(4000).optional(),
 });
@@ -43,6 +76,12 @@ export const MessagingConversationSummarySchema = z.object({
   takeoverStatus: ConversationTakeoverStatusSchema,
   takeoverExpiresAt: z.string().nullable(),
   lastMessageAt: z.string().nullable(),
+  canTakeOver: z.boolean().optional(),
+  canTransfer: z.boolean().optional(),
+  canRelease: z.boolean().optional(),
+  canReply: z.boolean().optional(),
+  lastMessagePreview: z.string().optional(),
+  replyToMessageId: Id.optional(),
 });
 export type MessagingConversationSummary = z.infer<typeof MessagingConversationSummarySchema>;
 

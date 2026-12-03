@@ -17,6 +17,7 @@ import { useContext, useRef, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
+import { ConversationHandoff } from "../../components/settings/conversation-handoff";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { EllaInput } from "../../components/ui/beui/ella-input";
 import { LoadFailure } from "../../components/ui/load-failure";
@@ -126,6 +127,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
+      <ConversationHandoff conversationId={conversation.id} />
       <SettingsGroup>
         <MenuPickerMenu
           label={t`Replies to`}

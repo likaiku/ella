@@ -1,8 +1,8 @@
-import type { InferRouterInitialContext } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import type { Actor } from "@ella/contracts";
 import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
+import type { InferRouterInitialContext } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -340,6 +340,15 @@ async function call(
 }
 
 describe("messaging.status", () => {
+  it("keeps web chat settings reachable without a configured messaging provider", async () => {
+    const { handler, actor } = messagingDeps({ enabled: false, identity: null });
+    const response = await call(handler, actor, "messaging/status");
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      json: { enabled: true, identities: [] },
+    });
+  });
+
   it("reports enablement, providers, line addresses, and the caller's linked identities", async () => {
     const { handler, actor } = messagingDeps({ enabled: true });
     const response = await call(handler, actor, "messaging/status");

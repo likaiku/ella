@@ -1,4 +1,9 @@
-import type { BackgroundJobPayloads, JobPublisher, JobQueueOrder } from "@ella/adapter-kit";
+import type {
+  BackgroundJobPayloads,
+  JobPublisher,
+  JobQueueOrder,
+  MessagingInboundMessage,
+} from "@ella/adapter-kit";
 import { messagingInboundSettleJobKey, messagingInboundSettleQueue } from "@ella/adapter-kit";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
@@ -10,7 +15,6 @@ import {
   inferAttachmentMimeType,
   messageBlockForArtifact,
   promptTextForAttachments,
-  sanitizeMessagingLabel,
 } from "@ella/core";
 import type { ContentLocation, PrismaClient, ThreadEvents } from "@ella/db";
 import {
@@ -31,6 +35,8 @@ import {
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
 import type { MessagingDelivery, OutboundRow } from "../messaging-delivery.js";
+import { unavailableFileLine } from "./inbound-file-notice.js";
+import { sendDirectMessage } from "./managed-routing.js";
 
 /** The user message one inbound chat-app message becomes, so a second delivery of it is a no-op. */
 export function messagingMessageClientNonce(provider: string, handle: string): string {
@@ -46,12 +52,14 @@ export function messagingAttachmentClientNonce(
   return `messaging-attachment:${provider}:${handle}:${index}`;
 }
 
-/**
- * The line that stands in a message for a file the bot never got, saying why when the path knows.
- * The sender chose the name, so it is sanitized before it can reach a prompt.
- */
-export function unavailableFileLine(name: string, reason?: string): string {
-  return `[file: ${sanitizeMessagingLabel(name)} (unavailable${reason ? `: ${reason}` : ""})]`;
+/** Attachment links are transport metadata. Only fetched files and refusal notices reach the bot. */
+export function inboundTextWithUnavailableMedia(
+  event: Pick<MessagingInboundMessage, "content" | "attachments" | "mediaUrl">,
+): string {
+  if (event.attachments?.length || !event.mediaUrl?.trim()) return event.content;
+  return [event.content, unavailableFileLine("attachment", "not received")]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /**
@@ -204,9 +212,9 @@ export async function settleInboundMessage(deps: SettleDeps, payload: Payload): 
 
 type SettleDeps = {
   prisma: PrismaClient;
-  events: Pick<ThreadEvents, "sendUserMessage">;
+  events: Pick<ThreadEvents, "sendUserMessage" | "publishSpaceChange">;
   jobs: Pick<JobPublisher, "enqueue"> & Pick<JobQueueOrder, "releaseFollowersIn">;
-  delivery: Pick<MessagingDelivery, "record">;
+  delivery: Pick<MessagingDelivery, "record" | "recordIn" | "send">;
   /** The upload limit the direct path refuses larger files by. */
   maxUploadSizeBytes?: number;
 };
@@ -215,7 +223,16 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
   const { provider, handle } = payload;
   const identity = await deps.prisma.messagingIdentity.findUnique({
     where: { id: payload.identityId },
-    select: { id: true, userId: true, spaceId: true, botId: true, trustLevel: true },
+    select: {
+      id: true,
+      userId: true,
+      spaceId: true,
+      botId: true,
+      trustLevel: true,
+      provider: true,
+      installationId: true,
+      dmThreadId: true,
+    },
   });
   // Unlinked since, or the person was deactivated: nobody to deliver to.
   if (
@@ -291,21 +308,28 @@ async function settleMessage(deps: SettleDeps, payload: Payload): Promise<void> 
     const quiet = await stoppedSince(deps.prisma, identity.id, payload.receivedAt);
     const body = [text, ...missing].filter(Boolean).join("\n");
     try {
-      const sent = await deps.events.sendUserMessage({
-        spaceId: identity.spaceId,
-        threadId: thread.id,
-        botId: identity.botId,
-        userId: ownerUserId,
-        ...(messagingIdentityUsesOrganizationTools(identity) ? { authorUserId: ownerUserId } : {}),
-        blocks: [
-          ...(body ? [{ kind: "text" as const, text: body }] : []),
-          ...artifacts.map((artifact) => messageBlockForArtifact(artifact)),
-        ],
-        prompt: promptTextForAttachments(body, artifacts),
-        trigger: "messaging",
-        clientNonce: messagingMessageClientNonce(provider, handle),
-        // A stop sent after it: the message joins the chat and starts no turn.
-        ...(quiet ? { createRun: false } : {}),
+      const sent = await sendDirectMessage(deps, {
+        identity,
+        handle,
+        text,
+        receivedAt: new Date(payload.receivedAt),
+        quiet,
+        message: {
+          spaceId: identity.spaceId,
+          threadId: thread.id,
+          botId: identity.botId,
+          userId: ownerUserId,
+          ...(messagingIdentityUsesOrganizationTools(identity)
+            ? { authorUserId: ownerUserId }
+            : {}),
+          blocks: [
+            ...(body ? [{ kind: "text" as const, text: body }] : []),
+            ...artifacts.map((artifact) => messageBlockForArtifact(artifact)),
+          ],
+          prompt: promptTextForAttachments(body, artifacts),
+          trigger: "messaging",
+          clientNonce: messagingMessageClientNonce(provider, handle),
+        },
       });
       if (sent.runId && !quiet) await wakeRun(deps.jobs, sent.runId);
     } catch (error) {

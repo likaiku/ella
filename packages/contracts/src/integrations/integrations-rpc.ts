@@ -39,6 +39,7 @@ import {
   MessagingInstallationsStatusSchema,
   MessagingLinkedIdentitySchema,
   MessagingStatusSchema,
+  MessagingUnconfirmedDeliverySchema,
   WIDGET_MAX_ORIGINS,
   WidgetConnectionSchema,
 } from "./messaging.js";
@@ -46,11 +47,17 @@ import {
   ChannelRoutingPolicySaveInputSchema,
   ChannelRoutingPolicySchema,
   ChannelRoutingPolicyVersionSchema,
+  InboundRoutingFailureListInputSchema,
+  InboundRoutingFailurePageSchema,
 } from "./messaging-routing.js";
 import {
+  ConversationRefInputSchema,
   ConversationReleaseInputSchema,
+  ConversationReplyInputSchema,
   ConversationTakeoverInputSchema,
   ConversationTakeoverSchema,
+  ConversationTransferInputSchema,
+  ConversationTransferOptionsSchema,
   MessagingConversationListSchema,
   MessagingStatsSchema,
 } from "./messaging-takeover.js";
@@ -307,9 +314,16 @@ export const integrationsRpc = {
     },
     /** Conversation hand-over: a person answers while the bot stays silent. */
     conversations: {
-      /** The Space's latest conversations, for the hand-over workbench. */
-      list: oc.output(MessagingConversationListSchema),
+      /** The Space's latest conversations, or one conversation by ID. */
+      list: oc
+        .input(ConversationRefInputSchema.partial().optional())
+        .output(MessagingConversationListSchema),
       takeover: oc.input(ConversationTakeoverInputSchema).output(ConversationTakeoverSchema),
+      transferOptions: oc
+        .input(ConversationRefInputSchema)
+        .output(ConversationTransferOptionsSchema),
+      transfer: oc.input(ConversationTransferInputSchema).output(ConversationTakeoverSchema),
+      reply: oc.input(ConversationReplyInputSchema).output(z.object({ messageId: Id })),
       /** Hands the conversation back to the bot; the summary opens its resumed turn. */
       release: oc.input(ConversationReleaseInputSchema).output(ConversationTakeoverSchema),
     },
@@ -319,6 +333,9 @@ export const integrationsRpc = {
     /** Versioned routing policies: which agent answers an inbound conversation. */
     routing: {
       list: oc.output(z.array(ChannelRoutingPolicySchema)),
+      failures: oc
+        .input(InboundRoutingFailureListInputSchema)
+        .output(InboundRoutingFailurePageSchema),
       /** Creates a policy when `policyId` is omitted; every change appends an immutable version. */
       save: oc.input(ChannelRoutingPolicySaveInputSchema).output(ChannelRoutingPolicySchema),
       /** Every version of a policy, newest first. Old versions are readable, never editable. */
@@ -326,9 +343,14 @@ export const integrationsRpc = {
         .input(z.object({ policyId: Id }))
         .output(z.array(ChannelRoutingPolicyVersionSchema)),
     },
-    /** Chat replies that never reached their chat app, and sending one again. */
+    /** Failed and unconfirmed outbound messages. */
     deliveries: {
-      list: oc.output(z.object({ failed: z.array(MessagingFailedDeliverySchema) })),
+      list: oc.output(
+        z.object({
+          failed: z.array(MessagingFailedDeliverySchema),
+          unconfirmed: z.array(MessagingUnconfirmedDeliverySchema).optional(),
+        }),
+      ),
       /** Same row, same idempotency key: a retried delivery never posts twice. */
       resend: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
     },

@@ -29,6 +29,8 @@ import {
   createChatHistoryPruner,
   createRetentionPruner,
   createSecurityEventPruner,
+  installedHttpCooldownStore,
+  mcpHttpRateLimitStore,
   securityEventRetentionDays,
 } from "@ella/db";
 import { cliModelRuntime } from "../../cli-models/runtime.js";
@@ -36,11 +38,17 @@ import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js"
 import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
+import {
+  connectorRequestLimitsFromEnv,
+  createConnectorRequestAdmission,
+} from "../../integrations/connector-request-limits.js";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
 import { IntegrationProviderSettings } from "../../integrations/integration-provider-settings.js";
+import { McpCircuitBreaker } from "../../mcp/mcp-circuit-breaker.js";
 import { McpConnector, mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
 import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
+import { publishPersonalMcpHealth } from "../../mcp/mcp-server-health.js";
 import { reconcileMediaVideos } from "../../media/media-video-poll.js";
 import { createMessagingContextLoader } from "../../messaging/messaging-context.js";
 import { MessagingDelivery } from "../../messaging/messaging-delivery.js";
@@ -100,6 +108,7 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues {
   mcpStdioAllowedCommands: string[];
   mcpStdio: ReturnType<typeof mcpStdioOptionsFromEnv>;
   mcpAllowPrivateEndpoint: boolean;
+  connectorRequestLimits?: ReturnType<typeof connectorRequestLimitsFromEnv>;
   /** The deployment's organization integration switch, read once for every run. */
   integrationHub: OrganizationIntegrationRelease;
   deploymentLabs: LabFeature[];
@@ -138,6 +147,7 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     mcpStdio: mcpStdioOptionsFromEnv(source),
     mcpAllowPrivateEndpoint: source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
     integrationHub: organizationIntegrationReleaseFromSource(source),
+    connectorRequestLimits: connectorRequestLimitsFromEnv(source),
     pipedreamClientId: source.PIPEDREAM_CLIENT_ID,
     pipedreamClientSecret: source.PIPEDREAM_CLIENT_SECRET,
     pipedreamProjectId: source.PIPEDREAM_PROJECT_ID,
@@ -188,6 +198,27 @@ export function createConnectorRuntime(
       allowedCommands: env.mcpStdioAllowedCommands,
       ...env.mcpStdio,
       network,
+      httpRateLimitStore: mcpHttpRateLimitStore(prisma),
+      maxConcurrentOperations: env.connectorRequestLimits?.maxConcurrentPerConnection,
+      circuit: env.connectorRequestLimits?.circuitBreaker
+        ? new McpCircuitBreaker(
+            prisma,
+            env.connectorRequestLimits.circuitBreaker,
+            async (server) => {
+              if (!server.integrationId) return publishPersonalMcpHealth(deps.events, server);
+              if (!deps.events.publishOrganizationChange) return;
+              const integration = await prisma.organizationIntegrationResource.findFirst({
+                where: { id: server.integrationId },
+                select: { organizationId: true },
+              });
+              if (integration)
+                await deps.events.publishOrganizationChange(integration.organizationId);
+            },
+          )
+        : undefined,
+      httpRequestAdmission: env.connectorRequestLimits
+        ? createConnectorRequestAdmission(prisma, env.connectorRequestLimits, "mcp")
+        : undefined,
       events: deps.events,
       allowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
       integrationHub: env.integrationHub,
@@ -203,6 +234,13 @@ export function createConnectorRuntime(
     secrets,
     network,
     env.mcpAllowPrivateEndpoint,
+    {
+      request: env.connectorRequestLimits
+        ? createConnectorRequestAdmission(prisma, env.connectorRequestLimits, "installed")
+        : undefined,
+      maxConcurrent: env.connectorRequestLimits?.maxConcurrentPerConnection,
+      cooldown: installedHttpCooldownStore(prisma),
+    },
   );
   const integrationSettings = new IntegrationProviderSettings(prisma, secrets, env.encryptionKey, {
     composio:
@@ -294,11 +332,12 @@ export function createRunRuntime(
         artifacts: deps.artifacts,
       })
     : undefined;
-  const teamChat = messaging
+  const teamChat = messagingDelivery
     ? new TeamChat({
         prisma: deps.prisma,
         events: deps.events,
         jobs: deps.jobs,
+        delivery: messagingDelivery,
         isInstallationActive: isMessagingInstallationActive,
         judge: new ModelTeamChatEngagementJudge({
           prisma: deps.prisma,

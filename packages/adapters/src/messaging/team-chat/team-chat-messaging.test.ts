@@ -47,11 +47,11 @@ describe("toTeamChatInbound", () => {
     expect(mapped?.content).toBe("see this");
   });
 
-  it("appends mediaUrl to content", () => {
+  it("includes a notice for media that has no fetchable attachment", () => {
     const mapped = toTeamChatInbound(
       baseEvent({ content: "see this", mediaUrl: "https://cdn.example/a.png" }),
     );
-    expect(mapped?.content).toBe("see this\nhttps://cdn.example/a.png");
+    expect(mapped?.content).toBe("see this\n[file: attachment (unavailable: not received)]");
   });
 
   it("marks directs as direct", () => {

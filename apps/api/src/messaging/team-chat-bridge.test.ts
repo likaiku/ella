@@ -81,6 +81,7 @@ function matches(row: object, where: Where = {}): boolean {
   const record = row as Record<string, unknown>;
   return Object.entries(where).every(([key, condition]) => {
     if (key === "OR") return (condition as Where[]).some((branch) => matches(row, branch));
+    if (key === "AND") return (condition as Where[]).every((branch) => matches(row, branch));
     if (!(key in record) && key.includes("_")) return matches(row, condition as Where);
     const value = record[key];
     if (condition === null || typeof condition !== "object" || condition instanceof Date)
@@ -88,6 +89,8 @@ function matches(row: object, where: Where = {}): boolean {
     const operator = condition as Where;
     if ("in" in operator) return (operator.in as unknown[]).includes(value);
     if ("not" in operator) return !equal(value, operator.not);
+    if (typeof operator.startsWith === "string")
+      return typeof value === "string" && value.startsWith(operator.startsWith);
     return value !== null && typeof value === "object" && matches(value, operator);
   });
 }
@@ -889,11 +892,14 @@ describe("TeamChatBridge receipts", () => {
     });
     await expect(handled()).resolves.toBe(false);
     chat.outbound[0]!.providerHandle = "1700.2";
+    chat.outbound.push({ idempotencyKey: `external-message:${id}-other:1`, status: "retry" });
     await expect(handled()).resolves.toBe(true);
-    chat.outbound.push({ idempotencyKey: `external-message:${id}:failure`, status: "retry" });
+    chat.outbound.push({ idempotencyKey: `external-message:${id}:1`, status: "retry" });
     await expect(handled()).resolves.toBe(false);
     // An ambient run that chose silence records no reply.
     chat.outbound.length = 0;
+    await expect(handled()).resolves.toBe(true);
+    chat.change(id, { status: "routing_failed" });
     await expect(handled()).resolves.toBe(true);
     chat.change(id, { status: "ignored" });
     await expect(handled()).resolves.toBe(true);

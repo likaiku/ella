@@ -71,6 +71,29 @@ describe("notifications.subscribe space change signals", () => {
     }
   });
 
+  it("delivers MCP health signals on the signed-in account's topic", async () => {
+    const controller = new AbortController();
+    const topic = `mcp-health:${actor.userId}`;
+    const followSpaceChanges = vi.fn(async function* (scope: string) {
+      if (scope === actor.spaceId) yield "mcpHealth" as const;
+      if (scope === topic) {
+        yield "runs" as const;
+        yield "mcpHealth" as const;
+      }
+    });
+    const client = createRouterClient(
+      createRouter({ events: { followChatAlerts, followSpaceChanges } } as unknown as RouterDeps),
+      { context: { actor, signal: controller.signal } },
+    );
+    try {
+      const iterator = (await client.notifications.subscribe())[Symbol.asyncIterator]();
+      expect((await iterator.next()).value).toEqual({ type: "mcpHealth" });
+      expect(followSpaceChanges).toHaveBeenCalledWith(topic, expect.any(AbortSignal));
+    } finally {
+      controller.abort();
+    }
+  });
+
   it("ends the stream half a minute after space change signals fail", async () => {
     vi.useFakeTimers();
     const controller = new AbortController();

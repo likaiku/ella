@@ -13,6 +13,7 @@ import { queryClient } from "../query/query";
 
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
+  spaceChange: vi.fn(),
   marketplace: vi.fn(),
   push: vi.fn(),
   read: vi.fn(),
@@ -47,6 +48,9 @@ vi.mock("../api/api", () => ({
   }),
   rpc: (proc: string, ...args: unknown[]) =>
     proc === "marketplace/catalog" ? state.marketplace() : state.rpc(proc, ...args),
+}));
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: state.spaceChange,
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: state.authSession }));
@@ -858,6 +862,27 @@ it("shows registered MCP servers with connector initials and sentence case statu
   const matches = container.querySelectorAll('[data-testid="registered-mcp-server"]');
   expect([...matches].map((row) => row.textContent)).toEqual(["SSaved serverConnected"]);
   expect(container.textContent).not.toContain("No apps match your search.");
+});
+
+it("refreshes the open personal MCP list when health changes", async () => {
+  const fallback = state.rpc.getMockImplementation();
+  let status = "ok";
+  state.rpc.mockImplementation((proc: string) =>
+    proc === "mcp/servers/list"
+      ? Promise.resolve([{ id: "saved", name: "Saved server", enabled: true, health: { status } }])
+      : fallback?.(proc),
+  );
+  await render();
+  const displayed = () =>
+    container.querySelector('[data-testid="registered-mcp-server"]')?.textContent;
+  expect(displayed()).toContain("Connected");
+  const [kind, onChange] = state.spaceChange.mock.lastCall!;
+  expect(kind).toBe("mcpHealth");
+  status = "error";
+  state.rpc.mockClear();
+  await act(async () => onChange());
+  expect(displayed()).toContain("Not working");
+  expect(state.rpc.mock.calls).toEqual([["mcp/servers/list"]]);
 });
 
 const plugin = {

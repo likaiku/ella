@@ -1,14 +1,18 @@
+import type { JobPublisher } from "@ella/adapter-kit";
+import { messagingSendJob } from "@ella/adapter-kit";
 import type { MessagingFailedDelivery } from "@ella/contracts";
+import { MessagingDeliveryFailureCodeSchema } from "@ella/contracts";
 import { ClientError } from "@ella/core";
-import type { PrismaClient } from "@ella/db";
-import { runAsSystem } from "@ella/db";
+import type { Prisma, PrismaClient } from "@ella/db";
+import { recordAuditEventInTransaction, runAsSystem } from "@ella/db";
 import type { OutboundLane } from "./messaging-delivery.js";
+import { MESSAGING_SEND_BACKUP_MS } from "./messaging-delivery.js";
 
-/** How many failed deliveries one read returns. */
+/** How many deliveries one status list returns. */
 export const FAILED_DELIVERY_LIMIT = 20;
 
-/** How many of the newest failed rows one read looks at before it filters to the caller's Space. */
-const FAILED_DELIVERY_SCAN = 200;
+/** How many recent rows one status list scans before resolving which Space owns each. */
+const DELIVERY_SCAN = 200;
 
 /** Stored kinds as a reader sees them: a group intro is a group post, and lies about nothing else. */
 const KIND: Record<string, MessagingFailedDelivery["kind"]> = {
@@ -20,28 +24,41 @@ const KIND: Record<string, MessagingFailedDelivery["kind"]> = {
 
 export type FailedDeliveriesDeps = {
   prisma: PrismaClient;
+  jobs: Pick<JobPublisher, "enqueueIn">;
   /** Sends a conversation's queued rows now, in this process; its backup job is recorded as usual. */
   send: (lanes: OutboundLane[]) => Promise<void>;
 };
 
-type FailedRow = {
+type AuthorizeResend = (tx: Prisma.TransactionClient) => Promise<string>;
+
+type DeliveryRow = {
   id: string;
   kind: string;
   identityId: string | null;
   threadId: string | null;
+  sourceMessageId: string | null;
+  groupConversationId: string | null;
+  status: string;
+  deliveredAt: Date | null;
+  failureCode: string | null;
   updatedAt: Date;
 };
 
-const FAILED_ROW = {
+const DELIVERY_ROW = {
   id: true,
   kind: true,
   identityId: true,
   threadId: true,
+  sourceMessageId: true,
+  groupConversationId: true,
+  status: true,
+  deliveredAt: true,
+  failureCode: true,
   updatedAt: true,
 } as const;
 
 /**
- * Chat replies that could not be delivered, and sending one again. An outbound row belongs to no
+ * Failed and unconfirmed chat replies, and retrying known failures. An outbound row belongs to no
  * Space of its own: its conversation does, through the linked account or the thread it was posted
  * to, so every answer here resolves that conversation first and answers an unknown or other
  * Space's row as not found.
@@ -49,9 +66,23 @@ const FAILED_ROW = {
 export function createFailedDeliveries(deps: FailedDeliveriesDeps) {
   return {
     list: (input: { spaceId: string }): Promise<MessagingFailedDelivery[]> =>
-      runAsSystem("list chat replies that could not be delivered", () => list(deps, input.spaceId)),
-    resend: (input: { spaceId: string; id: string }): Promise<void> =>
-      runAsSystem("send a chat reply again", () => resend(deps, input)),
+      runAsSystem("list chat replies that could not be delivered", async () => {
+        const rows = await list(deps, input.spaceId, "failed");
+        return rows.map(({ id, kind, updatedAt, failureCode }) => ({
+          id,
+          kind,
+          failedAt: updatedAt,
+          failureCode,
+          canRetry: failureCode === "retry_exhausted",
+        }));
+      }),
+    listUnconfirmed: (input: { spaceId: string }) =>
+      runAsSystem("list unconfirmed chat replies", async () => {
+        const rows = await list(deps, input.spaceId, "unknown");
+        return rows.map(({ id, kind, updatedAt }) => ({ id, kind, updatedAt }));
+      }),
+    resend: (input: { spaceId: string; id: string }, authorize?: AuthorizeResend): Promise<void> =>
+      runAsSystem("send a chat reply again", () => resend(deps, input, authorize)),
   };
 }
 
@@ -61,68 +92,111 @@ function refusal(): ClientError {
   return new ClientError("NOT_FOUND", "Message not found.", "messaging_delivery_not_found");
 }
 
-async function list(
-  deps: FailedDeliveriesDeps,
-  spaceId: string,
-): Promise<MessagingFailedDelivery[]> {
+async function list(deps: FailedDeliveriesDeps, spaceId: string, status: "failed" | "unknown") {
   const rows = await deps.prisma.messagingOutbound.findMany({
-    where: { status: "failed" },
+    where: { status, deliveredAt: null },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    take: FAILED_DELIVERY_SCAN,
-    select: FAILED_ROW,
+    take: DELIVERY_SCAN,
+    select: DELIVERY_ROW,
   });
   const spaces = await spacesOf(deps.prisma, rows);
-  const failed: MessagingFailedDelivery[] = [];
+  const deliveries: Array<{
+    id: string;
+    kind: MessagingFailedDelivery["kind"];
+    updatedAt: string;
+    failureCode?: MessagingFailedDelivery["failureCode"];
+  }> = [];
   for (const row of rows) {
     const kind = KIND[row.kind];
     // A row this release does not know is left for the release that recorded it.
     if (!kind || spaces.get(row.id) !== spaceId) continue;
-    failed.push({ id: row.id, kind, failedAt: row.updatedAt.toISOString() });
-    if (failed.length === FAILED_DELIVERY_LIMIT) break;
+    deliveries.push({
+      id: row.id,
+      kind,
+      updatedAt: row.updatedAt.toISOString(),
+      failureCode: MessagingDeliveryFailureCodeSchema.safeParse(row.failureCode).data,
+    });
+    if (deliveries.length === FAILED_DELIVERY_LIMIT) break;
   }
-  return failed;
+  return deliveries;
 }
 
 async function resend(
   deps: FailedDeliveriesDeps,
   input: { spaceId: string; id: string },
+  authorize: AuthorizeResend | undefined,
 ): Promise<void> {
-  const row = await deps.prisma.messagingOutbound.findUnique({
-    where: { id: input.id },
-    select: FAILED_ROW,
+  const lane = await deps.prisma.$transaction(async (tx) => {
+    const operator = await authorize?.(tx);
+    const row = await tx.messagingOutbound.findUnique({
+      where: { id: input.id },
+      select: DELIVERY_ROW,
+    });
+    if (!row) throw refusal();
+    const spaces = await spacesOf(tx, [row]);
+    if (spaces.get(row.id) !== input.spaceId) throw refusal();
+    const target = laneOf(row);
+    if (!target) throw refusal();
+    if (row.status !== "failed" || row.deliveredAt !== null) return null;
+    if (row.failureCode !== "retry_exhausted") {
+      throw new ClientError(
+        "CONFLICT",
+        "This delivery cannot be retried.",
+        "messaging_delivery_not_retryable",
+      );
+    }
+    // Only a known failure goes back in line. Its previous handle belongs to the old attempt.
+    const reopened = await tx.messagingOutbound.updateMany({
+      where: {
+        id: row.id,
+        status: "failed",
+        deliveredAt: null,
+        failureCode: "retry_exhausted",
+      },
+      data: { status: "pending", claimedAt: null, providerHandle: null, failureCode: null },
+    });
+    if (reopened.count !== 1) return null;
+    await deps.jobs.enqueueIn(
+      tx,
+      messagingSendJob(row.id, new Date(Date.now() + MESSAGING_SEND_BACKUP_MS)),
+    );
+    if (operator) {
+      await recordAuditEventInTransaction(tx, {
+        action: "messaging.delivery.resend",
+        actor: { type: "user", id: operator },
+        spaceId: input.spaceId,
+        target: { type: "messaging_outbound", id: row.id },
+      });
+    }
+    return target;
   });
-  if (!row) throw refusal();
-  const spaces = await spacesOf(deps.prisma, [row]);
-  if (spaces.get(row.id) !== input.spaceId) throw refusal();
-  const lane = laneOf(row);
-  if (!lane) throw refusal();
-  // Already sent, queued or retrying: nothing to send again. Only a failed row goes back in line.
-  const reopened = await deps.prisma.messagingOutbound.updateMany({
-    where: { id: row.id, status: "failed" },
-    data: { status: "pending", claimedAt: null },
-  });
-  if (reopened.count !== 1) return;
-  await deps.send([lane]);
+  if (lane) await deps.send([lane]);
 }
 
-/** Each row's conversation Space: the linked account's, the group channel's, or the thread's. */
+/** Policy-routed group sends keep their Space after the transcript is pruned. */
 async function spacesOf(
-  prisma: PrismaClient,
-  rows: readonly FailedRow[],
+  prisma: Prisma.TransactionClient,
+  rows: readonly DeliveryRow[],
 ): Promise<Map<string, string>> {
   const identityIds = [...new Set(rows.flatMap((row) => (row.identityId ? [row.identityId] : [])))];
+  const sourceIds = [
+    ...new Set(rows.flatMap((row) => (row.sourceMessageId ? [row.sourceMessageId] : []))),
+  ];
   const threadIds = [...new Set(rows.flatMap((row) => (row.threadId ? [row.threadId] : [])))];
-  const [identities, channels, threads] = await Promise.all([
+  const groupConversationIds = [
+    ...new Set(rows.flatMap((row) => (row.groupConversationId ? [row.groupConversationId] : []))),
+  ];
+  const [identities, sources, threads, groupConversations] = await Promise.all([
     identityIds.length
       ? prisma.messagingIdentity.findMany({
           where: { id: { in: identityIds } },
           select: { id: true, spaceId: true },
         })
       : [],
-    threadIds.length
-      ? prisma.messagingChannel.findMany({
-          where: { threadId: { in: threadIds } },
-          select: { threadId: true, spaceId: true },
+    sourceIds.length
+      ? prisma.message.findMany({
+          where: { id: { in: sourceIds } },
+          select: { id: true, thread: { select: { spaceId: true } } },
         })
       : [],
     threadIds.length
@@ -131,14 +205,27 @@ async function spacesOf(
           select: { id: true, spaceId: true },
         })
       : [],
+    groupConversationIds.length
+      ? prisma.externalConversation.findMany({
+          where: { id: { in: groupConversationIds }, groupMembershipId: { not: null } },
+          select: { id: true, spaceId: true, conversationId: true },
+        })
+      : [],
   ]);
   const identitySpace = new Map(identities.map((row) => [row.id, row.spaceId]));
+  const sourceSpace = new Map(sources.map((row) => [row.id, row.thread.spaceId]));
   const threadSpace = new Map(threads.map((row) => [row.id, row.spaceId]));
-  for (const channel of channels) threadSpace.set(channel.threadId, channel.spaceId);
+  const groupConversation = new Map(groupConversations.map((row) => [row.id, row]));
   const spaces = new Map<string, string>();
   for (const row of rows) {
+    if (row.groupConversationId) {
+      const origin = groupConversation.get(row.groupConversationId);
+      if (origin && origin.conversationId === row.threadId) spaces.set(row.id, origin.spaceId);
+      continue;
+    }
     const spaceId =
       (row.identityId ? identitySpace.get(row.identityId) : undefined) ??
+      (row.sourceMessageId ? sourceSpace.get(row.sourceMessageId) : undefined) ??
       (row.threadId ? threadSpace.get(row.threadId) : undefined);
     if (spaceId) spaces.set(row.id, spaceId);
   }

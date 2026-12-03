@@ -122,6 +122,7 @@ export async function startMessagingRuntime({
           ? async () => Boolean(await messagingInstallations?.isActive(installation.id))
           : undefined,
         acknowledge: receipts.acknowledge,
+        publishSpaceChange: events.publishSpaceChange,
       });
       bridges.set(key, bridge);
     }
@@ -129,7 +130,7 @@ export async function startMessagingRuntime({
   };
   const handleInbound = async (event: MessagingInboundEvent) => {
     if (event.type !== "message") {
-      await applyMessagingOutboundStatus(prisma, event);
+      await applyMessagingOutboundStatus(prisma, event, jobs);
       return;
     }
     if (event.installationBotId && !event.isDirect) {

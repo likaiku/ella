@@ -26,8 +26,8 @@ const TERMINAL_NODE_SKIPPED: WorkflowNodeExecutionStatus = "skipped";
 const EXECUTION_TRANSITIONS: Record<WorkflowExecutionStatus, readonly WorkflowExecutionStatus[]> = {
   queued: ["running", "failed", "cancelled"],
   running: ["succeeded", "failed", "waiting_approval", "paused", "cancelling", "cancelled"],
-  waiting_approval: ["running", "failed", "cancelled"],
-  paused: ["running", "failed", "cancelled"],
+  waiting_approval: ["running", "failed", "cancelling", "cancelled"],
+  paused: ["running", "failed", "cancelling", "cancelled"],
   cancelling: ["cancelled", "failed"],
   succeeded: [],
   failed: [],

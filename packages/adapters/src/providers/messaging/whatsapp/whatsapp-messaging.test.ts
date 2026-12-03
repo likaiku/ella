@@ -104,6 +104,54 @@ describe("direct WhatsApp webhook launch boundary", () => {
     });
   });
 
+  it.each([
+    { body: "x".repeat(4097), attachment: undefined },
+    {
+      body: "Separate audio caption",
+      attachment: {
+        name: "sample.mp3",
+        mimeType: "audio/mpeg",
+        data: Uint8Array.of(1, 2, 3),
+      },
+    },
+  ])(
+    "does not use a single receipt to confirm a multipart send (%#)",
+    async ({ body, attachment }) => {
+      const posts: Record<string, unknown>[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url, init) => {
+          if (String(url).endsWith("/media")) return Response.json({ id: "media-fixture" });
+          if (init?.method !== "POST") return Response.json({ verified_name: "Test line" });
+          posts.push(JSON.parse(String(init.body)));
+          return Response.json({ messages: [{ id: `wamid.part-${posts.length}` }] });
+        }),
+      );
+      const messaging = surface();
+      await messaging.sendToThread(
+        {
+          threadId: "whatsapp:123:15550000001",
+          body,
+          attachment,
+          attempt: {
+            id: "attempt-fixture",
+            address: "15550000001",
+            claimedAt: new Date(),
+          },
+        },
+        {
+          operationId: "send",
+          traceId: "trace",
+          spaceId: "space-fixture",
+          userId: "user-fixture",
+          signal: new AbortController().signal,
+        },
+      );
+      expect(posts).toHaveLength(2);
+      expect(posts.every((post) => !("biz_opaque_callback_data" in post))).toBe(true);
+    },
+  );
+
   it("receives a signed direct message without making a network request", async () => {
     const network = vi.fn(() => {
       throw new Error("Unexpected network request");

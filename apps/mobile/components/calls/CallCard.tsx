@@ -318,15 +318,18 @@ function WaveBar({
   still: boolean;
   color: string;
 }) {
-  const style = useMotionStyle(() => ({
-    transform: [
-      {
-        scaleY: still
-          ? 0.35
-          : 0.55 + Math.abs(Math.sin(clock.value / (Math.PI * 2) + index * 0.8)) * 0.45,
-      },
-    ],
-  }));
+  const style = useMotionStyle(() => {
+    "worklet";
+    return {
+      transform: [
+        {
+          scaleY: still
+            ? 0.35
+            : 0.55 + Math.abs(Math.sin(clock.value / (Math.PI * 2) + index * 0.8)) * 0.45,
+        },
+      ],
+    };
+  });
   return (
     <BEUIAnimated.View
       style={[{ width: 3, height, borderRadius: 2, backgroundColor: color }, style]}

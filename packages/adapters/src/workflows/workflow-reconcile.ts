@@ -16,23 +16,19 @@ export function createWorkflowReconciler(deps: Deps): () => Promise<void> {
   return async () => {
     const queuedNodes = await deps.prisma.workflowNodeExecution.findMany({
       where: { status: { in: storedNodeStatusFilter(["queued"]) } },
-      select: { id: true },
+      select: { id: true, currentOrdinal: true },
       orderBy: { updatedAt: "asc" },
       take: RECONCILE_BATCH,
     });
     for (const node of queuedNodes) {
-      await deps.jobs.enqueue(workflowExecuteNodeJob(node.id, 1));
+      // The node records the ordinal when the worker starts it.
+      await deps.jobs.enqueue(workflowExecuteNodeJob(node.id, (node.currentOrdinal ?? 0) + 1));
     }
 
     const runningExecutions = await deps.prisma.workflowExecution.findMany({
       where: {
         status: {
-          in: storedExecutionStatusFilter([
-            "queued",
-            "running",
-            "waiting_approval",
-            "paused",
-          ]),
+          in: storedExecutionStatusFilter(["queued", "running", "waiting_approval", "paused"]),
         },
       },
       select: {

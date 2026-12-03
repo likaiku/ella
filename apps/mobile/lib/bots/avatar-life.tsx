@@ -146,7 +146,10 @@ export function useLife(
   const moving = clock !== "still";
   // The shared clock runs in milliseconds; avatar clips and schedules are authored in seconds.
   const milliseconds = useMotionClock(moving, LIFE_RUN_SECONDS * 1000);
-  const seconds = useMotionDerivedValue(() => milliseconds.value / 1000);
+  const seconds = useMotionDerivedValue(() => {
+    "worklet";
+    return milliseconds.value / 1000;
+  });
   const awake = useMotionValue(0);
   // Only the chat's activity mark turns into the typing dots. A still or lazy avatar keeps
   // its face, and a parked one (Reduce Motion) only blinks.
@@ -160,7 +163,10 @@ export function useLife(
   useEffect(() => {
     awake.value = animateMotion(awake, clock === "running" ? 1 : 0, "timing", {
       duration: AWAKE_MS,
-      easing: (value) => value * value * (3 - 2 * value),
+      easing: (value) => {
+        "worklet";
+        return value * value * (3 - 2 * value);
+      },
     }) as never;
   }, [clock, awake]);
   useEffect(() => {
@@ -222,7 +228,10 @@ export function usePoke(
     pokeProgress.value = 0;
     pokeProgress.value = animateMotion(pokeProgress, 1, "timing", {
       duration: AVATAR_POKE_SECONDS[kind] * 1000,
-      easing: (value) => value,
+      easing: (value) => {
+        "worklet";
+        return value;
+      },
     }) as never;
   };
 }

@@ -24,12 +24,10 @@ function fixture() {
       ]),
     },
     usageRecord: {
-      aggregate: vi
-        .fn()
-        .mockResolvedValue({
-          _sum: { totalTokens: 1000, costUsd: 1.25 },
-          _count: { _all: 2, totalTokens: 2, costUsd: 1 },
-        }),
+      aggregate: vi.fn().mockResolvedValue({
+        _sum: { totalTokens: 1000, costUsd: 1.25 },
+        _count: { _all: 2, totalTokens: 2, costUsd: 1 },
+      }),
     },
     workflowExecution: { count: vi.fn().mockResolvedValue(12) },
     organizationKnowledgeDocument: { count: vi.fn().mockResolvedValue(2) },

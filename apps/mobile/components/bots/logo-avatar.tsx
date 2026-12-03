@@ -78,21 +78,25 @@ export function LogoAvatar({
   const onScreen = useAvatarOnScreen();
   const canMove = size >= 24 && motion !== "static";
   const milliseconds = useLogoAvatarClock(canMove && onScreen && !reduced);
-  const frame = useMotionDerivedValue(() =>
-    logoAvatarFrame(activity, traits, milliseconds.value, reduced || !canMove),
-  );
+  const frame = useMotionDerivedValue(() => {
+    "worklet";
+    return logoAvatarFrame(activity, traits, milliseconds.value, reduced || !canMove);
+  });
   // SVG's native host consumes six-value matrices; no JS transform extraction per frame.
-  const body = useMotionSvgProps(() => ({
-    opacity: 1,
-    matrix: [
-      frame.value.bodyScale,
-      0,
-      0,
-      frame.value.bodyScale,
-      50 * (1 - frame.value.bodyScale),
-      frame.value.bodyY + 84 * (1 - frame.value.bodyScale),
-    ],
-  }));
+  const body = useMotionSvgProps(() => {
+    "worklet";
+    return {
+      opacity: 1,
+      matrix: [
+        frame.value.bodyScale,
+        0,
+        0,
+        frame.value.bodyScale,
+        50 * (1 - frame.value.bodyScale),
+        frame.value.bodyY + 84 * (1 - frame.value.bodyScale),
+      ],
+    };
+  });
   const eyeInk = logoAvatarEyeInk(traits.color, tokens);
   const eyes = LOGO_AVATAR_EYES;
   const eyeProps = (cx: number) => () => {
@@ -105,23 +109,26 @@ export function LogoAvatar({
   };
   const leftEye = useMotionSvgProps(eyeProps(eyes.leftCx));
   const rightEye = useMotionSvgProps(eyeProps(eyes.rightCx));
-  const page = useMotionSvgProps(() => ({
-    opacity: 1,
-    matrix: [1, 0, 0, 1, frame.value.pageX, frame.value.pageY],
-  }));
-  const keyLeft = useMotionSvgProps(() => ({
-    opacity: frame.value.keyLeft,
-    matrix: [1, 0, 0, 1, 0, frame.value.keyLeftY],
-  }));
-  const keyRight = useMotionSvgProps(() => ({
-    opacity: frame.value.keyRight,
-    matrix: [1, 0, 0, 1, 0, frame.value.keyRightY],
-  }));
-  const pointer = useMotionSvgProps(() => ({
-    opacity: 1,
-    matrix: [1, 0, 0, 1, frame.value.pointerX, frame.value.pointerY],
-  }));
-  const selection = useMotionSvgProps(() => ({ opacity: frame.value.selection }));
+  const page = useMotionSvgProps(() => {
+    "worklet";
+    return { opacity: 1, matrix: [1, 0, 0, 1, frame.value.pageX, frame.value.pageY] };
+  });
+  const keyLeft = useMotionSvgProps(() => {
+    "worklet";
+    return { opacity: frame.value.keyLeft, matrix: [1, 0, 0, 1, 0, frame.value.keyLeftY] };
+  });
+  const keyRight = useMotionSvgProps(() => {
+    "worklet";
+    return { opacity: frame.value.keyRight, matrix: [1, 0, 0, 1, 0, frame.value.keyRightY] };
+  });
+  const pointer = useMotionSvgProps(() => {
+    "worklet";
+    return { opacity: 1, matrix: [1, 0, 0, 1, frame.value.pointerX, frame.value.pointerY] };
+  });
+  const selection = useMotionSvgProps(() => {
+    "worklet";
+    return { opacity: frame.value.selection };
+  });
   const stroke = Math.max(2.4, 100 / Math.max(1, size));
   const compact = size <= 38;
   const artwork = (
@@ -418,6 +425,7 @@ function PokeableLogoAvatar({
   const pokeProgress = useMotionValue(1);
   const play = usePoke({ poke, pokeProgress }, enabled);
   const style = useMotionStyle(() => {
+    "worklet";
     const extra = poke.value ? avatarPokeFrame(poke.value, pokeProgress.value) : null;
     return {
       transform: [

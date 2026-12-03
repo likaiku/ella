@@ -13,6 +13,7 @@ import type {
   ToolQuestionAnswer,
   VoiceAccountErrorCode,
 } from "@ella/contracts";
+import type { ConnectorFailure } from "./connector-errors.js";
 import type { ChannelMessageDirection, ChannelMessageType } from "./messaging-channel-contract.js";
 import type {
   SandboxPolicy,
@@ -427,7 +428,7 @@ export type ConnectorEvent =
   | { type: "result"; data: unknown }
   /** Follows the call's `result` when its tool has an app. */
   | { type: "app"; app: ConnectorApp }
-  | { type: "error"; message: string; logIds?: string[] };
+  | { type: "error"; message: string; failure?: ConnectorFailure; logIds?: string[] };
 
 export interface ConnectorCapabilities {
   discover: boolean;
@@ -1320,6 +1321,8 @@ export interface MessagingCapabilities {
   receipt: MessagingReceipt | null;
   /** Sends image and file attachments. Absent means replies go out as text only. */
   files?: boolean;
+  /** Direct-message callbacks can identify an attempt before the provider returns a handle. */
+  correlatedStatus?: boolean;
 }
 
 /** One messaging platform behind the chat surface (sendblue, slack, …). */
@@ -1336,8 +1339,16 @@ export interface MessagingSendRequest {
   body: string;
   /** Stable key so retries of the same logical send can be deduped upstream. */
   idempotencyKey?: string;
+  /** Identifies one delivery attempt for platforms that can correlate a status callback. */
+  attempt?: MessagingDeliveryAttempt;
   /** A file to post as this message; only sent to platforms with the `files` capability. */
   attachment?: MessagingOutboundAttachment;
+}
+
+export interface MessagingDeliveryAttempt {
+  id: string;
+  claimedAt: Date;
+  address: string;
 }
 
 /** An outbound file, already read from the artifact store. */
@@ -1462,6 +1473,7 @@ export interface MessagingOutboundStatus {
   provider: string;
   handle: string;
   status: string;
+  attempt?: MessagingDeliveryAttempt;
 }
 
 export type MessagingInboundEvent = MessagingInboundMessage | MessagingOutboundStatus;

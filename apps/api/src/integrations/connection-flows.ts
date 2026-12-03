@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import type {
   AdapterContext,
   BackgroundJobPayloads,
@@ -26,6 +25,7 @@ import { ClientError, matchFeaturedConnectorId } from "@ella/core";
 import { normalizedHttpUrl } from "@ella/core/egress";
 import { IsolationError, ProviderTransactionBusyError, recordSecurityEvent } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
 import type { RouterDeps } from "../router.js";
 import { personalConnectionRead } from "./personal-connection.js";

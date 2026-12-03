@@ -30,13 +30,13 @@ import { ChatSdkMessagingSurface, MessagingSendError } from "./chat-sdk-surface.
 import { InstalledMessagingSurface } from "./installed-messaging-surface.js";
 import type { MessagingDeliveryDeps, OutboundLane, OutboundRow } from "./messaging-delivery.js";
 import {
-  applyMessagingOutboundStatus,
   MESSAGING_DM_OUTBOUND_CAP,
   MESSAGING_SEND_BACKUP_MS,
   MESSAGING_SEND_STALE_MS,
   MESSAGING_SEND_TIMEOUT_MS,
   MessagingDelivery,
 } from "./messaging-delivery.js";
+import { applyMessagingOutboundStatus } from "./messaging-outbound-status.js";
 import { messagingPlatformsFromEnv } from "./messaging-platforms.js";
 
 type Where = Record<string, unknown>;
@@ -50,6 +50,7 @@ type OutboundRecord = {
   body: string;
   status: string;
   providerHandle: string | null;
+  deliveredAt?: Date | null;
   claimedAt?: Date | null;
   sourceMessageId: string | null;
   createdAt: Date;
@@ -160,7 +161,14 @@ function createWorld() {
       kind: string;
       status: string;
       replyThreadId: string | null;
-      externalConversation: { conversationId: string };
+      externalConversation: {
+        id: string;
+        spaceId: string;
+        conversationId: string;
+        directIdentityId?: string;
+        takeoverStatus: string;
+        takeoverExpiresAt: Date | null;
+      };
     }>,
     channels: [{ id: "ch-1", provider: "sendblue", threadId: "sendblue:grp-1", name: "Family" }],
     channelMembers: [
@@ -183,6 +191,14 @@ function createWorld() {
 }
 
 type World = ReturnType<typeof createWorld>;
+
+const teamConversation = {
+  id: "team-conversation-1",
+  spaceId: "space-1",
+  conversationId: "slack:C1",
+  takeoverStatus: "bot_active",
+  takeoverExpiresAt: null,
+};
 
 function compare(a: unknown, b: unknown): number {
   if (a instanceof Date && b instanceof Date) return a.getTime() - b.getTime();
@@ -365,6 +381,9 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
       findUnique: vi.fn(async ({ where }: { where: Where }) =>
         copy(world.identities.find((identity) => matches(identity, where))),
       ),
+      updateMany: vi.fn(async ({ where, data }: { where: Where; data: Where }) =>
+        updateAll(world.identities, where, data),
+      ),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Where }) => {
         const identity = world.identities.find((candidate) => candidate.id === where.id)!;
         applyData(identity, data);
@@ -460,6 +479,12 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
         return { count };
       }),
     },
+    $queryRawUnsafe: vi.fn(async (_sql: string, id: string, spaceId: string) =>
+      world.externalMessages
+        .map((message) => message.externalConversation)
+        .filter((conversation) => conversation.id === id && conversation.spaceId === spaceId)
+        .slice(0, 1),
+    ),
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join("?");
       // The previous release's relay marker; a run without the key models the dropped column.
@@ -1485,6 +1510,22 @@ describe("connect invites", () => {
     expect(sendJobs(t)).toEqual([]);
   });
 
+  it("keeps an invite with an unconfirmed provider post out of the retry queue", async () => {
+    const t = pendingInvite();
+    t.sendToThread.mockRejectedValueOnce(
+      new MessagingSendError(new Error("Timed out"), {
+        permanent: false,
+        retryAfterMs: null,
+        outcomeUnknown: true,
+      }),
+    );
+    await t.delivery.record(dm, [invite]);
+
+    expect(t.sendToThread).toHaveBeenCalledOnce();
+    expect(statuses(t)).toEqual(["unknown"]);
+    expect(sendJobs(t)).toEqual([]);
+  });
+
   it("leaves an invite to its backup job when the database is down before the provider call", async () => {
     const t = pendingInvite();
     const query = t.prisma.$queryRaw.getMockImplementation()!;
@@ -1521,9 +1562,10 @@ describe("connect invites", () => {
 describe("applyMessagingOutboundStatus", () => {
   it("maps terminal provider statuses onto rows by handle", async () => {
     const t = setup();
-    seedRow(t.world, { id: "a", status: "sent", providerHandle: "h-1" });
-    seedRow(t.world, { id: "b", status: "sending", providerHandle: "h-2" });
-    seedRow(t.world, { id: "c", status: "sending", providerHandle: "h-3" });
+    const sent = { status: "sent", threadId: "sendblue:t-a", deliveredAt: null };
+    seedRow(t.world, { ...sent, id: "a", providerHandle: "h-1" });
+    seedRow(t.world, { ...sent, id: "b", providerHandle: "h-2" });
+    seedRow(t.world, { ...sent, id: "c", providerHandle: "h-3" });
     for (const [handle, status] of [
       ["h-1", "ERROR"],
       ["h-2", "DELIVERED"],
@@ -1537,7 +1579,11 @@ describe("applyMessagingOutboundStatus", () => {
       });
     }
 
-    expect(t.world.outbound.map((row) => row.status)).toEqual(["failed", "sent", "sending"]);
+    expect(t.world.outbound.map((row) => [row.status, row.deliveredAt])).toEqual([
+      ["failed", null],
+      ["sent", expect.any(Date)],
+      ["sent", null],
+    ]);
   });
 });
 
@@ -1881,7 +1927,7 @@ describe("deliverRun for team chat", () => {
       kind: input.kind ?? "direct",
       status: input.messageStatus ?? "running",
       replyThreadId: "1700.1",
-      externalConversation: { conversationId: "slack:C1" },
+      externalConversation: teamConversation,
     });
   }
 
@@ -2000,7 +2046,7 @@ describe("delegated team-chat replies", () => {
       kind: "direct",
       status: "delivered",
       replyThreadId: "1700.1",
-      externalConversation: { conversationId: "slack:C1" },
+      externalConversation: teamConversation,
     });
     addRun(world, {
       id: "run-b",
@@ -2069,6 +2115,18 @@ describe("delegated team-chat replies", () => {
     ]);
   });
 
+  it("keeps the team-chat relay out of a direct origin's outbox", async () => {
+    const t = setup();
+    delegationChain(t.world);
+    t.world.externalMessages[0]!.externalConversation = {
+      ...teamConversation,
+      conversationId: "sendblue:original-line",
+      directIdentityId: "mi-original",
+    };
+    await t.delivery.deliverRun("run-c");
+    expect(summary(t)).toEqual([["msg:c-msg", "mi-1", "Helper found three flights.", "sent"]]);
+  });
+
   it.each<[string, (world: World) => void]>([
     [
       "wrote nothing",
@@ -2132,7 +2190,7 @@ describe("a claimed send and its backup job", () => {
     expect(signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("leaves a call still running at its deadline to the backup job, which only resends once the claim is stale", async () => {
+  it("leaves a running call to its backup job to mark it unknown when the claim expires", async () => {
     vi.useFakeTimers();
     const t = setup();
     const [id] = await t.record(threadLane("t-a"), [post("t-a", "hung")]);
@@ -2150,12 +2208,12 @@ describe("a claimed send and its backup job", () => {
     t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_SEND_STALE_MS - 1);
     await t.delivery.sendJob(id!, attempt(1));
     expect({ sends: t.sendToThread.mock.calls.length, status: statuses(t) }).toEqual({
-      sends: 2,
-      status: ["sent"],
+      sends: 1,
+      status: ["unknown"],
     });
   });
 
-  it("holds the conversation behind its own stale claim until the backup job resends it", async () => {
+  it("holds the conversation until its backup job records the unknown outcome", async () => {
     const t = setup();
     const stale = new Date(Date.now() - MESSAGING_SEND_STALE_MS - 1_000);
     // This release claimed the first message, then its sender died.
@@ -2175,10 +2233,10 @@ describe("a claimed send and its backup job", () => {
 
     await t.delivery.sendJob("a-1", attempt(1));
     expect({ sends: bodies(t), status: statuses(t) }).toEqual({
-      sends: ["a-1", "a-2"],
-      status: ["sent", "sent"],
+      sends: ["a-2"],
+      status: ["unknown", "sent"],
     });
-    expect(t.world.outbound.map((row) => row.claimedAt)).toEqual([null, null]);
+    expect(t.world.outbound.map((row) => row.claimedAt)).toEqual([stale, null]);
   });
 
   it("gives its own stale claim whose job gave up a new job, never the previous release's", async () => {
@@ -2203,7 +2261,8 @@ describe("a claimed send and its backup job", () => {
     expect(sendJobs(t).map((job) => job.payload)).toEqual([{ outboundId: "ours" }]);
 
     await t.delivery.sendJob("ours", attempt(1));
-    expect(bodies(t)).toEqual(["ours"]);
+    expect(bodies(t)).toEqual([]);
+    expect(statuses(t)).toEqual(["unknown", "in-flight"]);
   });
 
   it("retries the bookkeeping of a message that went out instead of leaving it to be sent again", async () => {
@@ -2257,7 +2316,7 @@ describe("a claimed send and its backup job", () => {
     }).toEqual({ bodies: ["very slow", "after it"], handle: "late", jobs: [undefined, undefined] });
   });
 
-  it("leaves a late send's result alone once its backup job has taken the claim over", async () => {
+  it("settles an unknown delivery with the late receipt from the original call", async () => {
     vi.useFakeTimers();
     const t = setup();
     const [id] = await t.record(threadLane("t-a"), [post("t-a", "raced")]);
@@ -2266,16 +2325,15 @@ describe("a claimed send and its backup job", () => {
     const sending = t.delivery.send([threadLane("t-a")]);
     await vi.advanceTimersByTimeAsync(MESSAGING_SEND_STALE_MS);
     await sending;
-    // The claim went stale; the backup job takes it over and sends.
+    // The backup job records the unknown outcome after the claim expires.
     t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_SEND_STALE_MS - 1);
     await t.delivery.sendJob(id!, attempt(1));
     land.resolve({ handle: "first" });
     await vi.advanceTimersByTimeAsync(1_000);
 
-    // The backup job's handle stands; the late "first" result changes nothing.
     expect({ handle: t.world.outbound[0]!.providerHandle, sends: bodies(t) }).toEqual({
-      handle: "handle-1",
-      sends: ["raced", "raced"],
+      handle: "first",
+      sends: ["raced"],
     });
   });
 
@@ -2433,11 +2491,11 @@ describe("when a send fails", () => {
     expect(statuses(t)).toEqual(["in-flight"]);
     expect(backupJob(t, id!)!.availableAt!.getTime()).toBeGreaterThan(Date.now());
 
-    // When it fires, the claim is stale and the job takes over the abandoned send.
+    // When it fires, the provider outcome was never committed.
     t.world.outbound[0]!.updatedAt = new Date(Date.now() - MESSAGING_SEND_STALE_MS - 1);
     await t.delivery.sendJob(id!, attempt(1));
-    expect(bodies(t)).toEqual(["a-1", "a-1"]);
-    expect(statuses(t)).toEqual(["sent"]);
+    expect(bodies(t)).toEqual(["a-1"]);
+    expect(statuses(t)).toEqual(["unknown"]);
     expect(sendJobs(t)).toEqual([]);
   });
 
@@ -2740,7 +2798,7 @@ describe("replies the previous release delivered", () => {
       kind: "direct",
       status: "delivered",
       replyThreadId: null,
-      externalConversation: { conversationId: "slack:C1" },
+      externalConversation: teamConversation,
     });
     addRun(t.world, {
       id: "run-b",

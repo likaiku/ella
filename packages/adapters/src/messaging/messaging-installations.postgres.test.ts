@@ -5,11 +5,11 @@ import type { PrismaClient } from "@ella/db";
 import {
   asSystem,
   createDb,
+  externalMessagingRunFromOwner,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
   teamChatRunClientNonce,
-  teamChatRunFromOwner,
 } from "@ella/db";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -141,7 +141,7 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
       });
     const fromOwner = (eventId: string) =>
       runAsSystem("check team chat sender", () =>
-        teamChatRunFromOwner(prisma, {
+        externalMessagingRunFromOwner(prisma, {
           externalConversationId: conversation.id,
           sourceClientNonce: teamChatRunClientNonce("slack", eventId),
         }),
@@ -280,18 +280,22 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
     ).toBe(1);
   });
   it("refuses cross-tenant connection management and stops disabled installations", async () => {
-    const row = (await runAsTenant(actors[0]!, () => manager.list(actors[0]!)))[0]!;
+    const row = await asSystem(prisma).messagingInstallation.findUniqueOrThrow({
+      where: { provider_workspaceId: { provider: "slack", workspaceId: "T-TEST" } },
+    });
+    const owner = actors.find((actor) => actor.spaceId === row.spaceId)!;
+    const outsider = actors.find((actor) => actor.spaceId !== row.spaceId)!;
     const probe = vi.fn();
-    await expect(manager.setStatus(actors[1]!, row.id, "disabled")).rejects.toThrow("not found");
-    await expect(manager.checkHealth(actors[1]!, row.id, async () => probe())).rejects.toThrow(
+    await expect(manager.setStatus(outsider, row.id, "disabled")).rejects.toThrow("not found");
+    await expect(manager.checkHealth(outsider, row.id, async () => probe())).rejects.toThrow(
       "not found",
     );
     expect(probe).not.toHaveBeenCalled();
 
-    expect((await manager.setStatus(actors[0]!, row.id, "disabled")).status).toBe("disabled");
+    expect((await manager.setStatus(owner, row.id, "disabled")).status).toBe("disabled");
     expect(await manager.isActive(row.id)).toBe(false);
     expect(await manager.getById(row.id)).toBeNull();
-    expect((await manager.setStatus(actors[0]!, row.id, "active")).status).toBe("active");
+    expect((await manager.setStatus(owner, row.id, "active")).status).toBe("active");
     expect(await manager.isActive(row.id)).toBe(true);
   });
 

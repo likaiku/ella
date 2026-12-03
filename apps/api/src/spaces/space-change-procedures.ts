@@ -15,6 +15,7 @@ const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
   "workflows.cancel": ["workflows"],
   "workflows.retry": ["workflows"],
   "workflows.decide": ["workflows"],
+  "messaging.conversations.transfer": ["messagingConversations"],
   "routines.create": ["routines"],
   "routines.update": ["routines"],
   "routines.remove": ["routines"],

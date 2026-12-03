@@ -7,6 +7,7 @@ import {
   meetingCalendarScope,
   nativeCalendarScope,
   PushSessionEndedError,
+  personalMcpHealthScope,
   settleCallRequest,
   validateCreditOfferingChoice,
 } from "@ella/adapters";
@@ -319,12 +320,7 @@ export function accountRoutes(ctx: RouterContext) {
         const access = await auditLogAccess(deps.prisma, context.actor);
         if (!access) throw new ORPCError("FORBIDDEN");
         return runAsSystem("read the organization's audit log", () =>
-          listAuditEvents(
-            deps.prisma,
-            access.organizationId,
-            auditLogScope(access, input),
-            access,
-          ),
+          listAuditEvents(deps.prisma, access.organizationId, auditLogScope(access, input), access),
         );
       }),
     },
@@ -428,7 +424,7 @@ export function accountRoutes(ctx: RouterContext) {
         };
         const spaceChanges = async function* (
           signal: AbortSignal,
-          special?: "meetingCalendar" | "nativeCalendar" | "pages",
+          special?: "meetingCalendar" | "nativeCalendar" | "pages" | "mcpHealth",
         ): AsyncGenerator<{ spaceChange: SpaceChangeKind }> {
           if (!followSpaceChanges) return;
           let scope = spaceId;
@@ -440,6 +436,8 @@ export function accountRoutes(ctx: RouterContext) {
             scope = nativeCalendarScope({ spaceId, userId, sessionId: context.nativeSessionId });
           } else if (special === "pages") {
             scope = pageChangesScope(userId);
+          } else if (special === "mcpHealth") {
+            scope = personalMcpHealthScope(userId);
           }
           // The app re-reads what these cover only on signals, so a failure ends the stream and
           // the app reconnects and re-reads. Alerts keep flowing for a while first, so a lasting
@@ -451,7 +449,8 @@ export function accountRoutes(ctx: RouterContext) {
                   ? spaceChange === special
                   : spaceChange !== "meetingCalendar" &&
                     spaceChange !== "nativeCalendar" &&
-                    spaceChange !== "pages"
+                    spaceChange !== "pages" &&
+                    spaceChange !== "mcpHealth"
               )
                 yield { spaceChange };
             }
@@ -480,6 +479,7 @@ export function accountRoutes(ctx: RouterContext) {
             spaceChanges(signal, "meetingCalendar"),
             spaceChanges(signal, "nativeCalendar"),
             spaceChanges(signal, "pages"),
+            spaceChanges(signal, "mcpHealth"),
             organizationChanges(signal),
           ),
         );

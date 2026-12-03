@@ -440,6 +440,27 @@ describe("remote MCP URL policy", () => {
     expect(result).toEqual({ address: "203.0.113.10", family: 4 });
   });
 
+  it("dispatches before the next microtask when its preflight is synchronous", async () => {
+    const order: string[] = [];
+    const safeFetch = createSafeRemoteFetch(
+      async () => {
+        order.push("send");
+        return new Response(null, { status: 204 });
+      },
+      publicResolver,
+      {},
+      () => {
+        queueMicrotask(() => order.push("after preflight"));
+      },
+    );
+    try {
+      await safeFetch("https://connectors.example.test/mcp");
+      expect(order).toEqual(["send", "after preflight"]);
+    } finally {
+      await safeFetch.close();
+    }
+  });
+
   it("reports why a connection failed instead of a bare fetch failure", async () => {
     const cause = Object.assign(new Error("connect EHOSTUNREACH 100.64.1.2:443"), {
       code: "EHOSTUNREACH",

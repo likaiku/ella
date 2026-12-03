@@ -7,13 +7,22 @@ import type {
   MessagingSurface,
   TeamChatInboundMessage,
 } from "@ella/adapter-kit";
-import { teamChatEngageJobKey } from "@ella/adapter-kit";
-import { GraphileJobPublisher, MessagingDelivery, TeamChat } from "@ella/adapters";
+import { messagingSendJobKey, teamChatEngageJobKey } from "@ella/adapter-kit";
+import {
+  cancelQueuedTeamReplies,
+  GraphileJobPublisher,
+  MessagingDelivery,
+  TeamChat,
+} from "@ella/adapters";
+import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import {
   asSystem,
+  createChannelRoutingPolicies,
+  createConversationTakeover,
   createDb,
   createPool,
+  createRepos,
   provisionMessagingIdentity,
   runAsSystem,
   sendUserMessage as sendUserMessageTo,
@@ -163,6 +172,15 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     return { delivery, sent };
   }
 
+  function takeoverWithQueue() {
+    return createConversationTakeover(system, {
+      async prepareTakeover(tx, _actor, conversation) {
+        await cancelQueuedTeamReplies(tx, conversation, jobs);
+        return undefined;
+      },
+    });
+  }
+
   it("starts a mention's run in the process that receives it and removes its backup job", async () => {
     const received = await runAsSystem("teamchat mention", () => bridge().receive(message()));
     const recorded = await row(received.externalMessageId);
@@ -172,6 +190,122 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       transcript: Boolean(recorded.threadMessageId),
       backup: await job(teamChatEngageJobKey(recorded.id)),
     }).toEqual({ status: "running", continued: true, transcript: true, backup: undefined });
+  });
+
+  it("uses policies for the installed workspace that received the mention", async () => {
+    const { botId, spaceId, userId } = identity;
+    const actor = { spaceId, userId, email: address, isDeploymentOwner: false };
+    const specialist = await createRepos(system).createBot(actor, {
+      name: "Releases",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const install = () =>
+      system.messagingInstallation.create({
+        data: {
+          botId,
+          spaceId,
+          userId,
+          provider: "slack",
+          workspaceId: `test-workspace-${randomUUID()}`,
+          workspaceName: "Example workspace",
+          ciphertext: "fake-sealed-token",
+        },
+      });
+    const [connected, other] = await Promise.all([install(), install()]);
+    const policies = createChannelRoutingPolicies(system);
+    await policies.save(actor, {
+      connectionId: other.id,
+      priority: 0,
+      enabled: true,
+      rules: [{ kind: "fixed_agent", botId, enabled: true }],
+    });
+    const selected = await policies.save(actor, {
+      connectionId: connected.id,
+      priority: 1,
+      enabled: true,
+      rules: [{ kind: "fixed_agent", botId: specialist.id, enabled: true }],
+    });
+    const inbound = new TeamChatBridge({
+      prisma: system,
+      teamChat: teamChat(),
+      jobs,
+      providerId: connected.provider,
+      botId,
+      workspaceId: connected.workspaceId,
+    });
+    const received = await runAsSystem("installed channel mention", () =>
+      inbound.receive(
+        message({
+          workspaceId: connected.workspaceId,
+          conversationKey: `${connected.id}:slack:C-RELEASE`,
+          conversationId: `slack~${connected.id}:C-RELEASE`,
+          replyThreadId: "1700000000.000100",
+        }),
+      ),
+    );
+    const recorded = await system.externalMessage.findUniqueOrThrow({
+      where: { id: received.externalMessageId },
+      include: { run: true },
+    });
+    expect(recorded).toMatchObject({
+      routingPolicyId: selected.id,
+      routingPolicyVersion: 1,
+      run: { botId: specialist.id, userId, spaceId },
+    });
+  });
+
+  it("keeps the transcript when an operator takes over before a deferred message starts a run", async () => {
+    const beforeSend = deferred();
+    const canSend = deferred();
+    const chat = new TeamChat({
+      prisma: system,
+      jobs,
+      events: {
+        sendUserMessage: async (input) => {
+          if (input.createRun !== false) {
+            beforeSend.resolve();
+            await canSend.promise;
+          }
+          return events.sendUserMessage(input);
+        },
+      },
+    });
+    const opened = await bridge(chat).receive(
+      message({ conversationKey: `channel:handoff-${randomUUID()}` }),
+      { defer: true },
+    );
+    const initial = await row(opened.externalMessageId);
+    expect(initial.threadMessageId).toBeTruthy();
+    const pending = chat.engageJob(initial.id);
+    try {
+      await beforeSend.promise;
+      const takeover = createConversationTakeover(system);
+      expect(
+        await takeover.takeover(
+          {
+            spaceId: identity.spaceId,
+            userId: identity.userId,
+            email: address,
+            isDeploymentOwner: false,
+          },
+          initial.externalConversationId,
+        ),
+      ).toMatchObject({ status: "human_active" });
+    } finally {
+      canSend.resolve();
+      await pending;
+    }
+    expect(await row(initial.id)).toMatchObject({
+      status: "ignored",
+      engagementReason: "human_takeover",
+      threadMessageId: initial.threadMessageId,
+      runId: null,
+    });
+    expect(await system.message.count({ where: { threadId: opened.threadId } })).toBe(1);
+    expect(await system.run.count({ where: { threadId: opened.threadId } })).toBe(0);
+    expect(await job(teamChatEngageJobKey(initial.id))).toBeUndefined();
   });
 
   it("schedules the end of routine routing as a job that hands the message to the agent", async () => {
@@ -305,11 +439,97 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     expect((await row(received.externalMessageId)).status).toBe("delivered");
   });
 
+  it("keeps a finished run's reply out of team chat when a person takes over before delivery", async () => {
+    const received = await bridge().receive(
+      message({
+        conversationKey: `channel:handoff-${randomUUID()}`,
+        replyThreadId: "1700.2",
+      }),
+    );
+    const recorded = await row(received.externalMessageId);
+    expect(recorded.runId).not.toBeNull();
+    const runId = recorded.runId!;
+    await reply(received.threadId, runId, "Reply held back after handoff.");
+    await system.run.update({ where: { id: runId }, data: { status: "completed" } });
+
+    const actor = {
+      spaceId: identity.spaceId,
+      userId: identity.userId,
+      email: address,
+      isDeploymentOwner: false,
+    };
+    const takeover = createConversationTakeover(system);
+    await takeover.takeover(actor, recorded.externalConversationId);
+    const { delivery, sent } = replies();
+    await delivery().deliverRun(runId);
+    expect(sent).toEqual([]);
+    expect(await row(recorded.id)).toMatchObject({
+      status: "ignored",
+      engagementReason: "human_takeover",
+      runId,
+    });
+
+    await takeover.release(actor, recorded.externalConversationId);
+    await delivery().deliverRun(runId);
+    expect(sent).toEqual([]);
+    expect(
+      await system.messagingOutbound.count({
+        where: { idempotencyKey: `external-message:${recorded.id}` },
+      }),
+    ).toBe(0);
+  });
+
+  it("cancels a recorded bot reply when a person takes over before its send job starts", async () => {
+    const received = await bridge().receive(
+      message({
+        conversationKey: `channel:queued-handoff-${randomUUID()}`,
+        replyThreadId: "1700.3",
+      }),
+    );
+    const inbound = await row(received.externalMessageId);
+    const runId = inbound.runId!;
+    await reply(received.threadId, runId, "This answer was queued before takeover.");
+    await system.run.update({ where: { id: runId }, data: { status: "completed" } });
+
+    const { delivery, sent } = replies();
+    const finishingProcess = delivery();
+    // Stop the direct sender at the durable boundary, leaving its real Graphile job behind.
+    vi.spyOn(finishingProcess, "send").mockResolvedValue(undefined);
+    await finishingProcess.deliverRun(runId);
+    const queued = await system.messagingOutbound.findUniqueOrThrow({
+      where: { idempotencyKey: `external-message:${inbound.id}` },
+    });
+    expect(queued.status).toBe("pending");
+    const key = messagingSendJobKey(queued.id);
+    expect(await job(key)).toBeDefined();
+
+    const actor = {
+      spaceId: identity.spaceId,
+      userId: identity.userId,
+      email: address,
+      isDeploymentOwner: false,
+    };
+    const takeover = takeoverWithQueue();
+    await takeover.takeover(actor, inbound.externalConversationId);
+    expect(await job(key)).toBeUndefined();
+    await delivery().sendJob(queued.id);
+    expect(sent).toEqual([]);
+    expect(await system.messagingOutbound.findUnique({ where: { id: queued.id } })).toMatchObject({
+      status: "cancelled",
+      providerHandle: null,
+    });
+    expect(await job(key)).toBeUndefined();
+
+    await takeover.release(actor, inbound.externalConversationId);
+    await delivery().sendJob(queued.id);
+    expect(sent).toEqual([]);
+  });
+
   it("relays a delegated reply once, past the previous release's marker and its deferred drop", async () => {
     const received = await runAsSystem("teamchat delegation", () =>
       bridge().receive(message({ replyThreadId: "1800.1" })),
     );
-    const { runId } = await row(received.externalMessageId);
+    const { runId, externalConversationId } = await row(received.externalMessageId);
     const asked = await reply(received.threadId, runId!, "Asking the research bot.");
     const delegated = async (text: string) => {
       const source = await system.message.create({
@@ -399,6 +619,50 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     await delivery().deliverRun(byPrevious);
     await delivery().deliverRun(afterDrop);
     await delivery().deliverRun(afterDrop);
+    expect(sent.map((post) => post.body)).toEqual(["Not posted yet.", "Ended after the drop."]);
+
+    const queuedDelegation = await delegated("A queued reply from a delegated agent.");
+    const queuedHelper = await delegated("A queued result from a background helper.");
+    await system.run.update({
+      where: { id: queuedHelper },
+      data: { trigger: "helper_result", delegatedFromRunId: runId },
+    });
+    const finishing = delivery();
+    vi.spyOn(finishing, "send").mockResolvedValue(undefined);
+    await finishing.deliverRun(queuedDelegation);
+    await finishing.deliverRun(queuedHelper);
+    const queued = await system.messagingOutbound.findMany({
+      where: {
+        idempotencyKey: { in: [queuedDelegation, queuedHelper].map((id) => `team-chat-run:${id}`) },
+      },
+    });
+    expect(queued.map((row) => row.status)).toEqual(["pending", "pending"]);
+    const heldReply = await delegated("A delegated reply during the handoff.");
+    const actor = {
+      spaceId: identity.spaceId,
+      userId: identity.userId,
+      email: address,
+      isDeploymentOwner: false,
+    };
+    const takeover = takeoverWithQueue();
+    await takeover.takeover(actor, externalConversationId);
+    for (const row of queued) {
+      expect(await job(messagingSendJobKey(row.id))).toBeUndefined();
+      expect(await system.messagingOutbound.findUnique({ where: { id: row.id } })).toMatchObject({
+        status: "cancelled",
+        body: "",
+      });
+      await delivery().sendJob(row.id);
+    }
+    await delivery().deliverRun(heldReply);
+    expect(sent.map((post) => post.body)).toEqual(["Not posted yet.", "Ended after the drop."]);
+    const suppressed = await system.messagingOutbound.findUniqueOrThrow({
+      where: { idempotencyKey: `team-chat-run:${heldReply}` },
+    });
+    expect(suppressed).toMatchObject({ status: "cancelled", body: "", providerHandle: null });
+    expect(await job(messagingSendJobKey(suppressed.id))).toBeUndefined();
+    await takeover.release(actor, externalConversationId);
+    await delivery().deliverRun(heldReply);
     expect(sent.map((post) => post.body)).toEqual(["Not posted yet.", "Ended after the drop."]);
   });
 

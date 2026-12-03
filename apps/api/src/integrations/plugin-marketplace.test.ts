@@ -35,6 +35,7 @@ function setup(approvedRows: (typeof approved)[] = [], pluginRepoFetcher?: Plugi
     prisma: {
       deploymentPlugin: { findMany: async () => [] },
       pluginSubmission: { findMany: async () => approvedRows },
+      adminGrant: { findUnique: async () => null },
       user: { findUnique: async () => ({ email: actor.email, emailVerified: true }) },
     } as never,
     pluginMarketplaceRead: read,

@@ -19,6 +19,7 @@ import {
 import type { PrismaClient } from "@ella/db";
 import {
   ensureNodeAttempt,
+  lockWorkflowExecution,
   nextWorkflowScheduleTransitionKey,
   nodeStatusWrite,
   readExecutionStatus,
@@ -28,6 +29,7 @@ import {
   storedApprovalStatus,
   WorkflowNodeInputSchema,
   withLease,
+  workflowApprovalRequestDigest,
   workflowApproverGroupIdForSpace,
   workflowNodeErrorJson,
   workflowNodeTypeIs,
@@ -102,6 +104,7 @@ export async function executeWorkflowNode(
     const executionStatus = readExecutionStatus(row.workflowExecution.status);
     if (
       nodeStatus === "cancelled" ||
+      executionStatus === "cancelling" ||
       executionStatus === "cancelled" ||
       executionStatus === "succeeded" ||
       executionStatus === "failed"
@@ -144,6 +147,10 @@ export async function executeWorkflowNode(
     }
 
     await deps.prisma.$transaction(async (tx) => {
+      await lockWorkflowExecution(tx, {
+        spaceId: input.spaceId,
+        executionId: row.workflowExecutionId,
+      });
       const current = await tx.workflowNodeExecution.findFirst({
         where: { id: row.id, spaceId: input.spaceId },
         select: {
@@ -153,21 +160,24 @@ export async function executeWorkflowNode(
           workflowExecution: { select: { status: true } },
         },
       });
+      if (!current) return;
+      const currentExecutionStatus = readExecutionStatus(current.workflowExecution.status);
       if (
-        !current ||
-        readNodeStatus(current.status) === "cancelled" ||
-        readExecutionStatus(current.workflowExecution.status) === "cancelled" ||
-        readExecutionStatus(current.workflowExecution.status) === "succeeded" ||
-        readExecutionStatus(current.workflowExecution.status) === "failed"
+        currentExecutionStatus === "cancelling" ||
+        currentExecutionStatus === "cancelled" ||
+        currentExecutionStatus === "succeeded" ||
+        currentExecutionStatus === "failed"
       ) {
         return;
       }
       const fromStatus = readNodeStatus(current.status, current.nextRunAt);
       const isDelay = workflowNodeTypeIs(nodeDef.type, "delay");
+      // Each attempt has its own deadline. Sharing a schedule key lets Graphile replace another wake.
+      const wakeTransitionKey = `node-wake:${row.id}:${input.ordinal}`;
       if (
-        isDelay &&
-        ((fromStatus !== "queued" && fromStatus !== "running") ||
-          (current.currentOrdinal ?? 0) > input.ordinal)
+        (fromStatus !== "queued" && fromStatus !== "running") ||
+        (fromStatus === "queued" && input.ordinal !== (current.currentOrdinal ?? 0) + 1) ||
+        (isDelay && (current.currentOrdinal ?? 0) > input.ordinal)
       ) {
         return;
       }
@@ -278,33 +288,47 @@ export async function executeWorkflowNode(
       ) {
         const nodeInput = readJsonColumn(
           WorkflowNodeInputSchema,
-          row.input ?? {},
-          { table: "workflow_node_executions", column: "input", id: row.id },
+          row.input ?? row.workflowExecution.input ?? {},
+          row.input == null
+            ? { table: "workflow_executions", column: "input", id: row.workflowExecutionId }
+            : { table: "workflow_node_executions", column: "input", id: row.id },
           "reject",
         );
-        if (workflowNodeTypeIs(nodeDef.type, "condition")) {
-          const matched = evaluateWorkflowCondition(nodeDef.config.when as never, nodeInput);
-          const skipKeys = nodesToSkipAfterCondition(definition, row.nodeKey, matched);
-          if (skipKeys.length > 0) {
-            await tx.workflowNodeExecution.updateMany({
-              where: {
-                workflowExecutionId: row.workflowExecutionId,
-                spaceId: input.spaceId,
-                nodeKey: { in: skipKeys },
-                status: { in: ["PENDING", "pending"] },
-              },
-              data: nodeStatusWrite("skipped"),
+        let status: "succeeded" | "failed" = "succeeded";
+        try {
+          if (workflowNodeTypeIs(nodeDef.type, "condition")) {
+            const matched = evaluateWorkflowCondition(nodeDef.config.when as never, nodeInput);
+            const skipKeys = nodesToSkipAfterCondition(definition, row.nodeKey, matched);
+            if (skipKeys.length > 0) {
+              await tx.workflowNodeExecution.updateMany({
+                where: {
+                  workflowExecutionId: row.workflowExecutionId,
+                  spaceId: input.spaceId,
+                  nodeKey: { in: skipKeys },
+                  status: { in: ["PENDING", "pending"] },
+                },
+                data: nodeStatusWrite("skipped"),
+              });
+            }
+            await tx.workflowNodeExecution.update({
+              where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
+              data: { output: { matched } },
+            });
+          } else {
+            const output = applyWorkflowTransform(nodeDef.config.set as never, nodeInput);
+            await tx.workflowNodeExecution.update({
+              where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
+              data: { output },
             });
           }
+        } catch (error) {
+          if (!(error instanceof WorkflowExecutionError) || error.kind !== "BAD_REQUEST") {
+            throw error;
+          }
+          status = "failed";
           await tx.workflowNodeExecution.update({
             where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
-            data: { output: { matched } },
-          });
-        } else {
-          const output = applyWorkflowTransform(nodeDef.config.set as never, nodeInput);
-          await tx.workflowNodeExecution.update({
-            where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
-            data: { output },
+            data: { error: workflowNodeErrorJson(error.code) },
           });
         }
         await finishNodeAttempt(tx, {
@@ -312,7 +336,7 @@ export async function executeWorkflowNode(
           nodeExecutionId: row.id,
           ordinal: input.ordinal,
           from: running,
-          to: "succeeded",
+          to: status,
         });
         const transitionKey = await nextWorkflowScheduleTransitionKey(
           tx,
@@ -359,14 +383,9 @@ export async function executeWorkflowNode(
           where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
           data: { nextRunAt: schedule.readyAt, status: "RUNNING" },
         });
-        const transitionKey = await nextWorkflowScheduleTransitionKey(
-          tx,
-          row.workflowExecutionId,
-          input.spaceId,
-        );
         await deps.jobs.enqueueIn(
           tx as JobTransaction,
-          workflowScheduleJob(row.workflowExecutionId, transitionKey, schedule.wakeAt),
+          workflowScheduleJob(row.workflowExecutionId, wakeTransitionKey, schedule.wakeAt),
         );
         return;
       }
@@ -434,16 +453,20 @@ export async function executeWorkflowNode(
           where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
           data: nodeStatusWrite("waiting_approval"),
         });
+        const approval = { id: randomUUID(), approverGroupId, riskLevel };
+        const requestDigest = workflowApprovalRequestDigest(approval, row.workflowExecution, {
+          id: row.id,
+          currentOrdinal: input.ordinal,
+          input: row.input,
+        });
         await tx.workflowApproval.create({
           data: {
-            id: randomUUID(),
+            ...approval,
             spaceId: input.spaceId,
             workflowExecutionId: row.workflowExecutionId,
             nodeExecutionId: row.id,
             status: storedApprovalStatus("pending"),
-            approvalObject: { requestDigest: `sha256:${row.id}` },
-            riskLevel,
-            ...(approverGroupId ? { approverGroupId } : {}),
+            approvalObject: { requestDigest },
             ...(typeof nodeDef.config.prompt === "string"
               ? { summary: nodeDef.config.prompt }
               : {}),
@@ -451,14 +474,9 @@ export async function executeWorkflowNode(
           },
         });
         if (expiresAt) {
-          const transitionKey = await nextWorkflowScheduleTransitionKey(
-            tx,
-            row.workflowExecutionId,
-            input.spaceId,
-          );
           await deps.jobs.enqueueIn(
             tx as JobTransaction,
-            workflowScheduleJob(row.workflowExecutionId, transitionKey, expiresAt),
+            workflowScheduleJob(row.workflowExecutionId, wakeTransitionKey, expiresAt),
           );
         }
         return;

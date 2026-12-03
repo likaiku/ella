@@ -1,7 +1,17 @@
+import { randomUUID } from "node:crypto";
 import { MessagingInstallRefusedError } from "@ella/adapter-kit";
-import { createFailedDeliveries, createWidgetConnections, wakeRun } from "@ella/adapters";
+import {
+  cancelQueuedTeamReplies,
+  createFailedDeliveries,
+  createWidgetConnections,
+  resolveMessagingThreadId,
+  splitOutboundBody,
+  wakeRun,
+} from "@ella/adapters";
+import type { Actor, ConversationTakeover } from "@ella/contracts";
+import { TAKEOVER_RELEASE_NONCE_PREFIX } from "@ella/contracts";
 import { ClientError, displayName } from "@ella/core";
-import type { PrismaClient } from "@ella/db";
+import type { ConversationTakeoverService, PrismaClient } from "@ella/db";
 import {
   createChannelRoutingPolicies,
   createConversationTakeover,
@@ -15,6 +25,7 @@ import {
 } from "@ella/db";
 import { bestEffort } from "@ella/logging";
 import { ORPCError } from "@orpc/server";
+import { cancelThreadRuns, finishThreadStop } from "../threads/thread-stop.js";
 import type { RouterContext } from "./context.js";
 
 export function messagingRoutes(ctx: RouterContext) {
@@ -22,14 +33,76 @@ export function messagingRoutes(ctx: RouterContext) {
   // A widget is a channel of its own: it needs no configured chat platform and holds no credential.
   const widgetConnections = createWidgetConnections({ prisma: deps.prisma });
   const routingPolicies = createChannelRoutingPolicies(deps.prisma);
-  const conversationTakeover = createConversationTakeover(deps.prisma);
-  const messagingConsole = createMessagingConsole(deps.prisma);
-  // A send again starts now, in this process; the row keeps the backup job it was recorded with.
+  const delivery = deps.messagingDelivery;
+  const conversationTakeover = createConversationTakeover(deps.prisma, {
+    teamChatResume: deps.teamChatResume ?? { staticProviders: [], directProviders: [] },
+    prepareTeamReply: delivery
+      ? async (tx, reply) => {
+          const destination = reply.groupChannelId
+            ? {
+                kind: "group",
+                identityId: null,
+                threadId: reply.channel,
+                groupConversationId: reply.conversationId,
+              }
+            : reply.identityId
+              ? {
+                  kind: "dm",
+                  identityId: reply.identityId,
+                  directConversationId: reply.conversationId,
+                }
+              : {
+                  kind: "team",
+                  identityId: null,
+                  threadId: resolveMessagingThreadId(reply.channel, reply.replyThreadId),
+                };
+          await delivery.recordIn(
+            tx,
+            destination,
+            splitOutboundBody(reply.provider, reply.content).map((body, index) => ({
+              idempotencyKey: `operator-reply:${reply.messageId}:${index}`,
+              ...destination,
+              body,
+              sourceMessageId: reply.messageId,
+            })),
+          );
+          return () => delivery.send([destination]);
+        }
+      : undefined,
+    async prepareTakeover(tx, actor, conversation) {
+      if (delivery) {
+        if (conversation.directIdentityId || conversation.groupMembershipId)
+          await delivery.cancelQueuedManagedReplies(tx, conversation);
+        else await cancelQueuedTeamReplies(tx, conversation, deps.jobs);
+      }
+      const thread = await tx.thread.findFirst({
+        where: { externalConversationId: conversation.id, spaceId: actor.spaceId },
+        select: { id: true },
+      });
+      if (!thread) return;
+      const stopped = await cancelThreadRuns(actor, {
+        kind: "external",
+        threadId: thread.id,
+      })(tx);
+      if (!stopped.runIds.length) return;
+      return async () => {
+        await bestEffort(
+          "finish cancelling runs after conversation takeover",
+          finishThreadStop(deps, actor, stopped),
+        );
+      };
+    },
+  });
+  const messagingConsole = createMessagingConsole(
+    deps.prisma,
+    delivery ? deps.teamChatResume : undefined,
+  );
+  // A send again starts in this process after the retry and its backup are recorded.
   const failedDeliveries = () => {
-    const delivery = deps.messagingDelivery;
     if (!delivery) return undefined;
     return createFailedDeliveries({
       prisma: deps.prisma,
+      jobs: deps.jobs,
       send: (lanes) => delivery.send(lanes),
     });
   };
@@ -104,44 +177,67 @@ export function messagingRoutes(ctx: RouterContext) {
       deliveries: {
         list: authed.messaging.deliveries.list.handler(async ({ context }) => {
           const deliveries = failedDeliveries();
+          if (!deliveries) return { failed: [], unconfirmed: [] };
+          const { canManage } = await messagingConsole.requireRead(context.actor);
+          const scope = { spaceId: context.actor.spaceId };
+          const [failed, unconfirmed] = await Promise.all([
+            deliveries.list(scope),
+            deliveries.listUnconfirmed(scope),
+          ]);
           return {
-            failed: deliveries ? await deliveries.list({ spaceId: context.actor.spaceId }) : [],
+            failed: failed.map((row) => ({ ...row, canRetry: canManage && row.canRetry === true })),
+            unconfirmed,
           };
         }),
         resend: authed.messaging.deliveries.resend.handler(async ({ context, input }) => {
           const deliveries = failedDeliveries();
           if (!deliveries) throw new ClientError("NOT_FOUND", "Message not found.");
-          await deliveries.resend({ spaceId: context.actor.spaceId, id: input.id });
+          await deliveries.resend({ spaceId: context.actor.spaceId, id: input.id }, async (tx) => {
+            await messagingConsole.requireManage(tx, context.actor);
+            return context.actor.userId;
+          });
           return { ok: true as const };
         }),
       },
       conversations: {
-        list: authed.messaging.conversations.list.handler(async ({ context }) =>
-          messagingConsole.list(context.actor),
+        list: authed.messaging.conversations.list.handler(async ({ context, input }) =>
+          messagingConsole.list(context.actor, input?.conversationId),
         ),
         takeover: authed.messaging.conversations.takeover.handler(async ({ context, input }) =>
-          conversationTakeover.takeover(context.actor, input.conversationId),
+          conversationTakeover.takeover(context.actor, input.conversationId, input.reasonCode),
         ),
-        release: authed.messaging.conversations.release.handler(async ({ context, input }) => {
-          const result = await conversationTakeover.release(
+        transferOptions: authed.messaging.conversations.transferOptions.handler(
+          async ({ context, input }) =>
+            conversationTakeover.transferOptions(context.actor, input.conversationId),
+        ),
+        transfer: authed.messaging.conversations.transfer.handler(async ({ context, input }) =>
+          conversationTakeover.transfer(context.actor, input),
+        ),
+        reply: authed.messaging.conversations.reply.handler(async ({ context, input }) => {
+          const { messageId, threadId, eventSeq } = await conversationTakeover.reply(
+            context.actor,
+            input,
+          );
+          if (eventSeq !== null) await deps.events.notify(threadId, eventSeq);
+          return { messageId };
+        }),
+        release: authed.messaging.conversations.release.handler(async ({ context, input }) =>
+          releaseConversation(
+            deps,
+            conversationTakeover,
             context.actor,
             input.conversationId,
-            input.summary ?? null,
-          );
-          // The hand-over is committed; a failed resume turn must not report the release as failed.
-          if (input.summary) {
-            await bestEffort(
-              "resume a released conversation with its hand-over summary",
-              resumeConversation(deps, context.actor.spaceId, input.conversationId, input.summary),
-            );
-          }
-          return result;
-        }),
+            input.summary,
+          ),
+        ),
       },
       stats: authed.messaging.stats.handler(async ({ context }) =>
         messagingConsole.stats(context.actor),
       ),
       routing: {
+        failures: authed.messaging.routing.failures.handler(async ({ context, input }) =>
+          routingPolicies.failures(context.actor, input),
+        ),
         list: authed.messaging.routing.list.handler(async ({ context }) =>
           routingPolicies.list(context.actor),
         ),
@@ -160,7 +256,8 @@ export function messagingRoutes(ctx: RouterContext) {
           }),
         );
         return {
-          enabled: deps.messaging?.enabled ?? false,
+          // The web chat remains available when no external messaging platform is configured.
+          enabled: true,
           providers: deps.messaging?.providers ?? [],
           addresses:
             (await deps.messaging?.resolveAddresses?.(context.signal)) ??
@@ -464,36 +561,44 @@ export function messagingRoutes(ctx: RouterContext) {
 }
 
 /**
- * Opens the released conversation's resumed turn: the hand-over summary is the person's opening
- * context for the agent, which then answers in the same thread as every other message.
+ * Commit ownership, audit and the summary's turn together so a new takeover can see and cancel it.
  */
-async function resumeConversation(
+async function releaseConversation(
   deps: RouterContext["deps"],
-  spaceId: string,
+  takeover: ConversationTakeoverService,
+  actor: Actor,
   conversationId: string,
-  summary: string,
-): Promise<void> {
+  summary?: string,
+): Promise<ConversationTakeover> {
+  if (!summary) return takeover.release(actor, conversationId);
   const conversation = await deps.prisma.externalConversation.findFirst({
-    where: { id: conversationId, spaceId },
+    where: { id: conversationId, spaceId: actor.spaceId },
     select: {
-      spaceId: true,
       botId: true,
       userId: true,
       thread: { select: { id: true } },
     },
   });
-  if (!conversation?.thread) return;
+  if (!conversation?.thread) return takeover.release(actor, conversationId, summary);
+  let result: ConversationTakeover | undefined;
   const sent = await deps.events.sendUserMessage({
-    spaceId: conversation.spaceId,
+    spaceId: actor.spaceId,
     threadId: conversation.thread.id,
     botId: conversation.botId,
     userId: conversation.userId,
     blocks: [{ kind: "text", text: summary }],
     prompt: summary,
     trigger: "messaging",
-    clientNonce: `takeover-release:${conversationId}:${Date.now()}`,
+    clientNonce: `${TAKEOVER_RELEASE_NONCE_PREFIX}${conversationId}:${randomUUID()}`,
+    createRun: async (tx) => {
+      result = await takeover.release(actor, conversationId, summary, tx);
+      return true;
+    },
   });
-  if (sent.runId) await wakeRun(deps.jobs, sent.runId);
+  if (!result) throw new Error("The conversation release was not committed with its summary.");
+  if (sent.runId)
+    await bestEffort("wake a released conversation's run", wakeRun(deps.jobs, sent.runId));
+  return result;
 }
 
 const ACTIVE_CHANNEL_MEMBERS = {

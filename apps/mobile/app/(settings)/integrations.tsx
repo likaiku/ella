@@ -7,7 +7,12 @@ import type {
   McpSourcePreset,
   PluginMarketplaceEntry,
 } from "@ella/contracts";
-import { mcpServerConnection, mcpServerNeedsSignIn, SUBMIT_PLUGIN_URL } from "@ella/contracts";
+import {
+  mcpLastSuccessfulCheck,
+  mcpServerConnection,
+  mcpServerNeedsSignIn,
+  SUBMIT_PLUGIN_URL,
+} from "@ella/contracts";
 import type { PluginCategory } from "@ella/core";
 import {
   buildFeaturedConnectorTiles,
@@ -22,6 +27,7 @@ import {
   matchesWordPrefixes,
   OTHER_PLUGINS,
 } from "@ella/core";
+import { connectionHealthLabel, formatConnectionCheckTime } from "@ella/i18n/connection-health";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { NativeStackNavigationOptions } from "expo-router";
@@ -53,6 +59,7 @@ import { EllaInput } from "../../components/ui/beui/ella-input";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { Chevron } from "../../components/ui/row-accessories";
 import { rpc } from "../../lib/api/api";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
@@ -148,6 +155,7 @@ export default function Integrations() {
   const focusGeneration = useRef(0);
   const refreshGeneration = useRef(0);
   const sourcesGeneration = useRef(0);
+  const mcpGeneration = useRef(0);
 
   function applySnapshot(next: IntegrationsSnapshot) {
     snapshot.current = next;
@@ -325,27 +333,7 @@ export default function Integrations() {
     }
     const generation = ++refreshGeneration.current;
     const sourceGeneration = ++sourcesGeneration.current;
-    void rpc("mcp/servers/list")
-      .then((servers) => {
-        if (
-          mounted.current &&
-          focus === focusGeneration.current &&
-          isIntegrationsScopeCurrent(scope) &&
-          sourceGeneration === sourcesGeneration.current
-        ) {
-          setMcpServers(servers);
-          setMcpError(null);
-        }
-      })
-      .catch((reason) => {
-        if (
-          mounted.current &&
-          focus === focusGeneration.current &&
-          isIntegrationsScopeCurrent(scope) &&
-          sourceGeneration === sourcesGeneration.current
-        )
-          setMcpError(errorText(reason, t`Could not load MCP servers`));
-      });
+    void refreshMcpServers(scope, focus);
     void rpc("capabilities/list")
       .then((installs) => {
         if (
@@ -408,6 +396,34 @@ export default function Integrations() {
     applySnapshot(next);
     writeIntegrationsCache(scope, next);
   }
+
+  async function refreshMcpServers(scope: IntegrationsCacheScope, focus: number) {
+    const generation = ++mcpGeneration.current;
+    const isCurrent = () =>
+      mounted.current &&
+      focus === focusGeneration.current &&
+      isIntegrationsScopeCurrent(scope) &&
+      generation === mcpGeneration.current;
+    try {
+      const servers = await rpc("mcp/servers/list");
+      if (isCurrent()) {
+        setMcpServers(servers);
+        setMcpError(null);
+      }
+    } catch (reason) {
+      if (isCurrent()) setMcpError(errorText(reason, t`Could not load MCP servers`));
+    }
+  }
+
+  useSpaceChanges(
+    "mcpHealth",
+    () => {
+      const scope = cacheScope.current;
+      if (mounted.current && scope && isIntegrationsScopeCurrent(scope))
+        return refreshMcpServers(scope, focusGeneration.current);
+    },
+    true,
+  );
 
   async function retryRefresh(isCurrent?: () => boolean) {
     const focus = focusGeneration.current;
@@ -553,8 +569,14 @@ export default function Integrations() {
   /** What this account already has: apps it can reach, then skills it follows. */
   function renderSavedServer(server: McpServer) {
     const state = mcpServerConnection(server);
+    const condition = state === "not_working" ? server.health.condition : undefined;
+    const lastSuccessAt = mcpLastSuccessfulCheck(server.health);
     const tokens = mobileTokens();
-    const warning = state === "needs_sign_in" || state === "needs_client";
+    const warning =
+      state === "needs_sign_in" ||
+      state === "needs_client" ||
+      condition === "auth_required" ||
+      condition === "rate_limited";
     const color =
       state === "connected"
         ? tokens.success
@@ -574,9 +596,16 @@ export default function Integrations() {
     return (
       <View key={server.id} testID="registered-mcp-server" style={styles.row}>
         <ConnectorIcon name={server.name} size={LOGO_SIZE} />
-        <Text numberOfLines={1} style={[styles.title, styles.grow]}>
-          {server.name}
-        </Text>
+        <View style={styles.grow}>
+          <Text numberOfLines={1} style={styles.title}>
+            {server.name}
+          </Text>
+          {lastSuccessAt ? (
+            <Text style={styles.secondary}>
+              {t`Last successful check ${formatConnectionCheckTime(lastSuccessAt)}`}
+            </Text>
+          ) : null}
+        </View>
         <View style={styles.connectionStatus}>
           {symbol ? (
             <View
@@ -587,7 +616,9 @@ export default function Integrations() {
               <NativeSymbol {...symbol} size={14} color={color} />
             </View>
           ) : null}
-          <Text style={[styles.secondary, { color }]}>{serverStatus(state)}</Text>
+          <Text style={[styles.secondary, { color }]}>
+            {condition ? connectionHealthLabel(condition) : serverStatus(state)}
+          </Text>
         </View>
         {server.enabled &&
         state !== "connected" &&

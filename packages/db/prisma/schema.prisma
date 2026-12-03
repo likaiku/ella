@@ -2819,10 +2819,14 @@ model McpServer {
   healthMessage   String?
   healthToolCount Int?
   healthCheckedAt DateTime?
+  healthLastSuccessAt DateTime?
+  healthIssue     String?
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
   assignments   BotMcpServer[]
   oauthSessions McpOAuthSession[]
+  httpCooldown  McpServerHttpCooldown?
+  circuit       McpServerCircuit?
   /// Available in every space of its owner, including later ones; otherwise in spaceId and availableIn.
   allSpaces     Boolean           @default(false)
   availableIn   McpServerSpace[]
@@ -2833,6 +2837,34 @@ model McpServer {
   @@index([spaceId, userId])
   @@index([installId])
   @@map("mcp_servers")
+}
+
+model McpServerHttpCooldown {
+  serverId   String    @id
+  server     McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  revision   Int
+  retryUntil DateTime
+
+  @@map("mcp_server_http_cooldowns")
+}
+
+model McpServerCircuit {
+  serverId    String    @id
+  server      McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  revision    Int
+  generation  Int
+  failures    Int
+  openUntil   DateTime?
+
+  @@map("mcp_server_circuits")
+}
+
+model ConnectorRequestWindow {
+  key       String   @id
+  used      Int
+  expiresAt DateTime
+
+  @@map("connector_request_windows")
 }
 
 model McpOAuthSession {
@@ -3052,13 +3084,20 @@ model MessagingOutbound {
   /// Group, intro and team rows post straight to this provider thread id.
   threadId        String?
   body            String
-  /// pending, retry (its backup job retries it), sent or failed. Sent with no providerHandle: in flight.
+  /// pending, retry, sent, failed, unknown or cancelled. Sent with no providerHandle: in flight.
   status          String   @default("pending")
+  failureCode     String?
   providerHandle  String?
+  /// When an authenticated receipt first confirmed delivery.
+  deliveredAt     DateTime?
   /// Set while this release's claim is in flight. A stale claim without it is the previous
   /// release's, which may well have gone out, so it is never sent again.
   claimedAt       DateTime?
   sourceMessageId String?
+  /// Original managed DM conversation, kept even if its transcript is pruned.
+  directConversationId String?
+  /// Original approved group conversation for a policy-managed reply.
+  groupConversationId String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -3196,6 +3235,10 @@ model ExternalConversation {
   provider                 String
   workspaceId              String
   externalKey              String
+  /// Original private channel binding. Keep the id after unlink so replies can never fall through to another identity.
+  directIdentityId         String?
+  /// The approved member whose place in the group this managed conversation represents.
+  groupMembershipId        String?
   conversationId           String
   displayName              String?
   participantNames         String[]          @default([])
@@ -3238,8 +3281,10 @@ model ExternalMessage {
   replyThreadId          String?
   batchContext           String?
   engagementReason       String?
+  routingPolicyId        String?
+  routingPolicyVersion   Int?
   judgedAt               DateTime?
-  /// received, observed, deferred, running, delivered (its reply is recorded) or ignored.
+  /// received, observed, deferred, running, delivered, ignored or routing_failed.
   status                 String                @default("received")
   runId                  String?               @unique
   run                    Run?                  @relation(fields: [runId], references: [id], onDelete: SetNull)

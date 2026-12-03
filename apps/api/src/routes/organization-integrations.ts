@@ -19,6 +19,7 @@ import {
   removeOrganizationIntegration,
   removeOrganizationIntegrationGrant,
   removeOrganizationIntegrationMcpServer,
+  requireOrganizationIntegrationManager,
   simulateOrganizationIntegrationGrant,
   unassignOrganizationIntegrationMcpBot,
   updateOrganizationIntegration,
@@ -39,6 +40,8 @@ import type { RouterContext } from "./context.js";
 export function organizationIntegrationRoutes(ctx: RouterContext) {
   const { authed, deps } = ctx;
 
+  const circuitEnabled = deps.env.mcpCircuitBreakerEnabled === true;
+
   function actor(
     context: {
       actor: { userId: string; spaceId: string };
@@ -55,21 +58,28 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
     };
   }
 
-  /** Check an organization server in the background, the way a personal save does. */
+  /** The probe records its verdict before subscribers are told to re-read it. */
   async function probeOrganizationMcpServer(
-    ctx: RouterContext,
     scoped: { userId: string; spaceId: string; organizationId: string },
     integrationId: string,
   ): Promise<void> {
-    if (!ctx.deps.mcp) return;
-    const server = await ctx.deps.prisma.mcpServer.findFirst({
+    if (!deps.mcp) return;
+    const server = await deps.prisma.mcpServer.findFirst({
       where: { integrationId, integration: { organizationId: scoped.organizationId } },
     });
     if (!server) return;
-    await bestEffort(
+    const result = await bestEffort(
       "organization mcp probe",
-      ctx.deps.mcp.probe(server, { spaceId: scoped.spaceId, userId: scoped.userId }),
+      deps.mcp.probe(server, { spaceId: scoped.spaceId, userId: scoped.userId }),
     );
+    if (result === undefined)
+      await recordMcpServerHealth(
+        deps.prisma,
+        server.id,
+        { status: "error", message: "Could not check this MCP server" },
+        server.revision,
+      );
+    void deps.events?.publishOrganizationChange?.(scoped.organizationId);
   }
 
   return {
@@ -82,6 +92,7 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
           ctx.deps.prisma,
           actor(context, input.organizationId),
           input,
+          circuitEnabled,
         ),
       ),
       overview: authed.organizations.integrations.overview.handler(({ context, input }) =>
@@ -96,6 +107,7 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
           ctx.deps.prisma,
           actor(context, input.organizationId),
           input,
+          circuitEnabled,
         ),
       ),
       usage: authed.organizations.integrations.usage.handler(({ context, input }) =>
@@ -107,29 +119,9 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
       /** Checks the shared server now; a failed check becomes health, not a failed request. */
       probe: authed.organizations.integrations.probe.handler(async ({ context, input }) => {
         const scoped = actor(context, input.organizationId);
-        const server = await ctx.deps.prisma.mcpServer.findFirst({
-          where: {
-            integrationId: input.integrationId,
-            integration: { organizationId: scoped.organizationId },
-          },
-        });
-        if (server && ctx.deps.mcp) {
-          const probed = await bestEffort(
-            "organization mcp probe",
-            ctx.deps.mcp.probe(server, { spaceId: scoped.spaceId, userId: scoped.userId }),
-          );
-          if (probed === undefined)
-            await bestEffort(
-              "organization mcp probe health",
-              recordMcpServerHealth(
-                ctx.deps.prisma,
-                server.id,
-                { status: "error", message: "Could not check this MCP server" },
-                server.revision,
-              ),
-            );
-        }
-        return getOrganizationIntegrationHealth(ctx.deps.prisma, scoped, input);
+        await requireOrganizationIntegrationManager(ctx.deps.prisma, scoped);
+        await probeOrganizationMcpServer(scoped, input.integrationId);
+        return getOrganizationIntegrationHealth(ctx.deps.prisma, scoped, input, circuitEnabled);
       }),
       publish: authed.organizations.integrations.publish.handler(async ({ context, input }) => {
         const published = await publishOrganizationIntegration(
@@ -184,6 +176,7 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
           listOrganizationIntegrationMcpServers(
             ctx.deps.prisma,
             actor(context, input.organizationId),
+            circuitEnabled,
           ),
         ),
         configure: authed.organizations.integrations.mcpServers.configure.handler(
@@ -196,7 +189,10 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
               input,
             );
             void deps.events?.publishOrganizationChange?.(input.organizationId);
-            void probeOrganizationMcpServer(ctx, scoped, input.integrationId);
+            void bestEffort(
+              "check configured organization MCP server",
+              probeOrganizationMcpServer(scoped, input.integrationId),
+            );
             return server;
           },
         ),
@@ -211,7 +207,10 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
             );
             void deps.events?.publishOrganizationChange?.(input.organizationId);
             if (input.endpoint !== undefined)
-              void probeOrganizationMcpServer(ctx, scoped, input.integrationId);
+              void bestEffort(
+                "check updated organization MCP server",
+                probeOrganizationMcpServer(scoped, input.integrationId),
+              );
             return server;
           },
         ),

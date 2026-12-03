@@ -1,3 +1,4 @@
+import { finishRunCancellation } from "@ella/adapters";
 import type { AuthorizationSubject } from "@ella/contracts";
 import { WorkflowExecutionError } from "@ella/core";
 import {
@@ -17,6 +18,8 @@ import {
   updateWorkflowDraft,
   validateWorkflowDraft,
 } from "@ella/db";
+import { bestEffort } from "@ella/logging";
+import { cancelSpaceRunInTransaction } from "../threads/run-controls.js";
 import type { RouterContext } from "./context.js";
 
 function seesSpace(
@@ -180,10 +183,27 @@ export function workflowsRoutes(ctx: RouterContext) {
           executionId: input.executionId,
         });
         await access(ctx, context.actor, "workflow:run", existing.startedByUserId, existing.id);
-        const row = await cancelWorkflowExecution(deps.prisma, {
-          spaceId: context.actor.spaceId,
-          executionId: input.executionId,
-        });
+        const { execution: row, cancellations } = await cancelWorkflowExecution(
+          deps.prisma,
+          { spaceId: context.actor.spaceId, executionId: input.executionId },
+          (tx, runId) =>
+            cancelSpaceRunInTransaction(tx, context.actor, {
+              runId,
+              idempotencyKey: `workflow-cancel:${runId}`,
+            }),
+        );
+        for (const cancellation of cancellations) {
+          if (!cancellation.cleanup) continue;
+          void bestEffort(
+            "finish workflow run cancellation",
+            finishRunCancellation(
+              deps,
+              context.actor,
+              cancellation.cleanup,
+              cancellation.controlRequestId,
+            ),
+          );
+        }
         return {
           id: row.id,
           workflowVersionId: row.workflowVersionId,

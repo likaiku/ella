@@ -73,6 +73,8 @@ export interface McpRemoteOptions {
   authProvider?: OAuthClientProvider & {
     wrapFetch?: (fetch: typeof globalThis.fetch) => typeof globalThis.fetch;
   };
+  beforeEndpointSend?: (signal?: AbortSignal) => Promise<void>;
+  wrapEndpointFetch?: (fetch: typeof globalThis.fetch, origin: string) => typeof globalThis.fetch;
   network?: RemoteTransportDependencies;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -175,6 +177,7 @@ export function secureFetch(
   network: RemoteTransportDependencies = {},
   /** The HTTP client's waits, for a tool call's connection; sign-in keeps the client defaults. */
   responseTimeouts?: typeof MCP_HTTP_TIMEOUTS,
+  beforeEndpointSend?: McpRemoteOptions["beforeEndpointSend"],
 ): SafeRemoteFetch {
   // A local hostname is not authorization: the unguarded loopback fetch below
   // needs the deployment-owner private-endpoint escape as well.
@@ -206,11 +209,15 @@ export function secureFetch(
     "cookie",
     "proxy-authorization",
   ]);
+  const beforeSend = beforeEndpointSend
+    ? (url: URL, signal?: AbortSignal) =>
+        url.origin === resourceUrl.origin ? beforeEndpointSend(signal) : undefined
+    : undefined;
   const safeRemoteFetch = createSafeRemoteFetch(
     network.fetch,
     network.resolveHostname,
     { allowPrivateEndpoint: urlPolicy.allowPrivateEndpoint },
-    undefined,
+    beforeSend,
     responseTimeouts,
   );
   // The permitted loopback server gets the same waits as remote ones. A fetch someone installed
@@ -269,6 +276,7 @@ export function secureFetch(
             ? input.signal
             : undefined,
     } satisfies RequestInit;
+    if (localHttp && beforeSend) await beforeSend(url, requestInit.signal ?? undefined);
     const response = localHttp
       ? await localFetch(url, requestInit)
       : await safeRemoteFetch(url, requestInit);
@@ -424,9 +432,11 @@ export class McpSession {
       options.headerPolicy,
       options.network,
       MCP_HTTP_TIMEOUTS,
+      options.beforeEndpointSend,
     );
     this.remoteFetch = safeFetch;
-    const originFetch = withEndpointOriginFallback(url.origin, safeFetch);
+    const endpointFetch = options.wrapEndpointFetch?.(safeFetch, url.origin) ?? safeFetch;
+    const originFetch = withEndpointOriginFallback(url.origin, endpointFetch);
     const fetch = options.authProvider?.wrapFetch?.(originFetch) ?? originFetch;
     const signal = combineSignals(options.signal, AbortSignal.timeout(options.timeoutMs ?? 15_000));
     const connect = async (kind: McpRemoteTransport): Promise<void> => {

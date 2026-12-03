@@ -1,12 +1,12 @@
 import { createCipheriv, createHash } from "node:crypto";
 import { Readable } from "node:stream";
-import type { HttpInstance } from "@larksuiteoapi/node-sdk";
 import type {
   AdapterContext,
   MessagingInboundEvent,
   MessagingInboundMessage,
 } from "@ella/adapter-kit";
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT } from "@ella/contracts";
+import type { HttpInstance } from "@larksuiteoapi/node-sdk";
 import { Message } from "chat";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
@@ -278,6 +278,31 @@ describe("Lark messaging conformance", () => {
       createHash("sha256").update(key).digest("hex").slice(0, 32),
     ]);
   });
+
+  it.each([200, 400])(
+    "keeps an explicitly in-progress send unconfirmed over HTTP %i",
+    async (status) => {
+      const { surface } = createSurface();
+      const threadId = await surface.openDirectThread("lark", "ou-test", context);
+      const result = { code: 230049, msg: "The message is being sent." };
+      if (status === 400) {
+        request.mockRejectedValueOnce(
+          Object.assign(new Error("Request failed"), {
+            response: { status, data: result },
+          }),
+        );
+      } else {
+        request.mockResolvedValueOnce(result);
+      }
+
+      await expect(
+        surface.sendToThread(
+          { threadId, body: "hello", idempotencyKey: "original-attempt" },
+          context,
+        ),
+      ).rejects.toMatchObject({ outcomeUnknown: true, permanent: false });
+    },
+  );
 
   it("rejects an invalid encrypted signature", async () => {
     const { surface, events } = createSurface(true);

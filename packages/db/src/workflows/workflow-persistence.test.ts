@@ -9,6 +9,7 @@ import {
   readExecutionStatus,
   readNodeStatus,
   storedExecutionStatus,
+  workflowApprovalRequestDigest,
 } from "./workflow-row.js";
 
 const definition = {
@@ -170,6 +171,10 @@ describe("applyWorkflowSchedule committed rows", () => {
         }),
       }),
     );
+    expect(harness.attemptWrites).toContainEqual({
+      where: { nodeExecutionId: "gate", spaceId: "space-1", ordinal: 1 },
+      data: { status: "FAILED", finishedAt: expect.any(Date) },
+    });
   });
 
   it("does not expire an approval that is no longer pending", async () => {
@@ -373,7 +378,6 @@ describe("resumeWorkflowApproval committed rows", () => {
   it("approves a PENDING approval whose digest is stored on approvalObject", async () => {
     const harness = approvalHarness({
       status: "PENDING",
-      approvalObject: { requestDigest: "sha256:node" },
       nodeStatus: "WAITING_APPROVAL",
       executionStatus: "RUNNING",
       member: true,
@@ -384,7 +388,7 @@ describe("resumeWorkflowApproval committed rows", () => {
         spaceId: "space-1",
         approvalId: "ap-1",
         actorUserId: "member",
-        presentedDigest: "sha256:node",
+        presentedDigest: harness.requestDigest,
         decision: "approve",
       },
     );
@@ -415,7 +419,6 @@ describe("resumeWorkflowApproval committed rows", () => {
   it("stores a trimmed reviewer comment and records null when the comment is omitted", async () => {
     const noted = approvalHarness({
       status: "PENDING",
-      approvalObject: { requestDigest: "sha256:node" },
       nodeStatus: "WAITING_APPROVAL",
       executionStatus: "RUNNING",
       member: true,
@@ -427,7 +430,7 @@ describe("resumeWorkflowApproval committed rows", () => {
         spaceId: "space-1",
         approvalId: "ap-1",
         actorUserId: "member",
-        presentedDigest: "sha256:node",
+        presentedDigest: noted.requestDigest,
         decision: "reject",
         comment: "  hold the payment  ",
       },
@@ -443,11 +446,10 @@ describe("resumeWorkflowApproval committed rows", () => {
         decisionNote: "hold the payment",
       }),
     );
-    expect(noted.jobs.enqueueIn).not.toHaveBeenCalled();
+    expect(noted.jobs.enqueueIn).toHaveBeenCalledOnce();
 
     const plain = approvalHarness({
       status: "PENDING",
-      approvalObject: { requestDigest: "sha256:node" },
       nodeStatus: "WAITING_APPROVAL",
       executionStatus: "RUNNING",
       member: true,
@@ -458,7 +460,7 @@ describe("resumeWorkflowApproval committed rows", () => {
         spaceId: "space-1",
         approvalId: "ap-1",
         actorUserId: "member",
-        presentedDigest: "sha256:node",
+        presentedDigest: plain.requestDigest,
         decision: "approve",
       },
     );
@@ -469,7 +471,6 @@ describe("resumeWorkflowApproval committed rows", () => {
   it("does not rewrite a completed decision", async () => {
     const closed = approvalHarness({
       status: "APPROVED",
-      approvalObject: { requestDigest: "sha256:node" },
       nodeStatus: "RUNNING",
       executionStatus: "RUNNING",
       member: true,
@@ -481,7 +482,7 @@ describe("resumeWorkflowApproval committed rows", () => {
           spaceId: "space-1",
           approvalId: "ap-1",
           actorUserId: "member",
-          presentedDigest: "sha256:node",
+          presentedDigest: closed.requestDigest,
           decision: "reject",
           comment: "changed my mind",
         },
@@ -492,7 +493,6 @@ describe("resumeWorkflowApproval committed rows", () => {
 
     const raced = approvalHarness({
       status: "PENDING",
-      approvalObject: { requestDigest: "sha256:node" },
       nodeStatus: "WAITING_APPROVAL",
       executionStatus: "RUNNING",
       member: true,
@@ -505,7 +505,7 @@ describe("resumeWorkflowApproval committed rows", () => {
           spaceId: "space-1",
           approvalId: "ap-1",
           actorUserId: "member",
-          presentedDigest: "sha256:node",
+          presentedDigest: raced.requestDigest,
           decision: "approve",
           comment: "late",
         },
@@ -520,7 +520,6 @@ describe("resumeWorkflowApproval committed rows", () => {
   it("approves when the live organization role matches the approver group", async () => {
     const harness = approvalHarness({
       status: "PENDING",
-      approvalObject: { requestDigest: "sha256:node" },
       nodeStatus: "WAITING_APPROVAL",
       executionStatus: "RUNNING",
       member: true,
@@ -533,7 +532,7 @@ describe("resumeWorkflowApproval committed rows", () => {
         spaceId: "space-1",
         approvalId: "ap-1",
         actorUserId: "member",
-        presentedDigest: "sha256:node",
+        presentedDigest: harness.requestDigest,
         decision: "approve",
       },
     );
@@ -552,7 +551,6 @@ describe("resumeWorkflowApproval committed rows", () => {
     for (const approverGroupId of ["role-finance", "deleted-role"]) {
       const harness = approvalHarness({
         status: "PENDING",
-        approvalObject: { requestDigest: "sha256:node" },
         nodeStatus: "WAITING_APPROVAL",
         executionStatus: "RUNNING",
         member: true,
@@ -566,7 +564,7 @@ describe("resumeWorkflowApproval committed rows", () => {
             spaceId: "space-1",
             approvalId: "ap-1",
             actorUserId: "member",
-            presentedDigest: "sha256:node",
+            presentedDigest: harness.requestDigest,
             decision: "approve",
           },
         ),
@@ -580,7 +578,6 @@ describe("resumeWorkflowApproval committed rows", () => {
   it("does not decide an approver group from another organization", async () => {
     const harness = approvalHarness({
       status: "PENDING",
-      approvalObject: { requestDigest: "sha256:node" },
       nodeStatus: "WAITING_APPROVAL",
       executionStatus: "RUNNING",
       member: true,
@@ -595,7 +592,7 @@ describe("resumeWorkflowApproval committed rows", () => {
           spaceId: "space-1",
           approvalId: "ap-1",
           actorUserId: "member",
-          presentedDigest: "sha256:node",
+          presentedDigest: harness.requestDigest,
           decision: "reject",
         },
       ),
@@ -607,7 +604,6 @@ describe("resumeWorkflowApproval committed rows", () => {
   it("rejects a comment that is empty or too long before writing", async () => {
     const harness = approvalHarness({
       status: "PENDING",
-      approvalObject: { requestDigest: "sha256:node" },
       nodeStatus: "WAITING_APPROVAL",
       executionStatus: "RUNNING",
       member: true,
@@ -619,7 +615,7 @@ describe("resumeWorkflowApproval committed rows", () => {
           spaceId: "space-1",
           approvalId: "ap-1",
           actorUserId: "member",
-          presentedDigest: "sha256:node",
+          presentedDigest: harness.requestDigest,
           decision: "approve",
           comment: "   ",
         },
@@ -632,7 +628,7 @@ describe("resumeWorkflowApproval committed rows", () => {
           spaceId: "space-1",
           approvalId: "ap-1",
           actorUserId: "member",
-          presentedDigest: "sha256:node",
+          presentedDigest: harness.requestDigest,
           decision: "approve",
           comment: "x".repeat(WORKFLOW_APPROVAL_COMMENT_MAX + 1),
         },
@@ -641,48 +637,51 @@ describe("resumeWorkflowApproval committed rows", () => {
     expect(harness.writes).toEqual([]);
   });
 
-  it("keeps a PENDING approval without a digest closed, and still forbids a non-member", async () => {
-    const member = approvalHarness({
-      status: "PENDING",
-      approvalObject: null,
-      nodeStatus: "WAITING_APPROVAL",
-      executionStatus: "RUNNING",
-      member: true,
-    });
-    await expect(
-      resumeWorkflowApproval(
-        { prisma: member.prisma as never, jobs: member.jobs },
-        {
-          spaceId: "space-1",
-          approvalId: "ap-1",
-          actorUserId: "member",
-          presentedDigest: "sha256:node",
-          decision: "approve",
-        },
-      ),
-    ).rejects.toMatchObject({ code: "workflow.approval.stale" });
-    expect(member.updates).toEqual([]);
+  it.each([null, "sha256:legacy-node"])(
+    "refuses an unbound approval digest %s",
+    async (storedDigest) => {
+      const member = approvalHarness({
+        status: "PENDING",
+        storedDigest,
+        nodeStatus: "WAITING_APPROVAL",
+        executionStatus: "RUNNING",
+        member: true,
+      });
+      await expect(
+        resumeWorkflowApproval(
+          { prisma: member.prisma as never, jobs: member.jobs },
+          {
+            spaceId: "space-1",
+            approvalId: "ap-1",
+            actorUserId: "member",
+            presentedDigest: storedDigest ?? member.requestDigest,
+            decision: "approve",
+          },
+        ),
+      ).rejects.toMatchObject({ code: "workflow.approval.stale" });
+      expect(member.updates).toEqual([]);
 
-    const outsider = approvalHarness({
-      status: "PENDING",
-      approvalObject: null,
-      nodeStatus: "WAITING_APPROVAL",
-      executionStatus: "RUNNING",
-      member: false,
-    });
-    await expect(
-      resumeWorkflowApproval(
-        { prisma: outsider.prisma as never, jobs: outsider.jobs },
-        {
-          spaceId: "space-1",
-          approvalId: "ap-1",
-          actorUserId: "outsider",
-          presentedDigest: "sha256:node",
-          decision: "approve",
-        },
-      ),
-    ).rejects.toMatchObject({ code: "workflow.approval.forbidden" });
-  });
+      const outsider = approvalHarness({
+        status: "PENDING",
+        storedDigest,
+        nodeStatus: "WAITING_APPROVAL",
+        executionStatus: "RUNNING",
+        member: false,
+      });
+      await expect(
+        resumeWorkflowApproval(
+          { prisma: outsider.prisma as never, jobs: outsider.jobs },
+          {
+            spaceId: "space-1",
+            approvalId: "ap-1",
+            actorUserId: "outsider",
+            presentedDigest: outsider.requestDigest,
+            decision: "approve",
+          },
+        ),
+      ).rejects.toMatchObject({ code: "workflow.approval.forbidden" });
+    },
+  );
 });
 
 function versionPrisma(status: string) {
@@ -914,6 +913,7 @@ function scheduleHarness(
   const approvalWheres: Record<string, unknown>[] = [];
   const events: { eventType?: string }[] = [];
   const tx = {
+    $queryRaw: vi.fn(async () => []),
     workflowExecutionEvent: {
       findMany: vi.fn(async () => []),
       aggregate: vi.fn(async () => ({ _max: { seq: 1 } })),
@@ -1060,7 +1060,7 @@ function approvalListDb(input: {
 
 function approvalHarness(input: {
   status: string;
-  approvalObject: unknown;
+  storedDigest?: string | null;
   nodeStatus: string;
   executionStatus: string;
   member: boolean;
@@ -1076,17 +1076,37 @@ function approvalHarness(input: {
   const events: { eventType?: string; actorUserId?: string; payload?: Record<string, unknown> }[] =
     [];
   let maxSeq = 2;
+  const approval = {
+    id: "ap-1",
+    riskLevel: input.riskLevel ?? "HIGH_RISK_WRITE",
+    approverGroupId: input.approverGroupId ?? null,
+  };
+  const workflowExecution = {
+    id: "exec-1",
+    status: input.executionStatus,
+    startedByUserId: "owner",
+    input: null,
+    workflowVersion: { definitionDigest: "sha256:from-version" },
+  };
+  const nodeExecution = {
+    id: "node-1",
+    nodeKey: "gate",
+    status: input.nodeStatus,
+    nextRunAt: null,
+    currentOrdinal: 1,
+    input: null,
+  };
+  const requestDigest = workflowApprovalRequestDigest(approval, workflowExecution, nodeExecution);
+  const storedDigest = input.storedDigest === undefined ? requestDigest : input.storedDigest;
   const tx = {
     workflowApproval: {
       findFirst: vi.fn(async () => ({
-        id: "ap-1",
+        ...approval,
         status: input.status,
-        riskLevel: input.riskLevel ?? "HIGH_RISK_WRITE",
-        approverGroupId: input.approverGroupId ?? null,
-        approvalObject: input.approvalObject,
-        workflowExecutionId: "exec-1",
-        workflowExecution: { status: input.executionStatus, startedByUserId: "owner" },
-        nodeExecution: { id: "node-1", nodeKey: "gate", status: input.nodeStatus, nextRunAt: null },
+        approvalObject: storedDigest === null ? null : { requestDigest: storedDigest },
+        workflowExecutionId: workflowExecution.id,
+        workflowExecution,
+        nodeExecution,
       })),
       updateMany: vi.fn(async ({ where, data }) => {
         writes.push({ where, data });
@@ -1105,6 +1125,7 @@ function approvalHarness(input: {
         nodeUpdates.push(data);
       }),
     },
+    workflowNodeAttempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
     workflowExecutionEvent: {
       aggregate: vi.fn(async () => ({ _max: { seq: maxSeq } })),
       create: vi.fn(async ({ data }) => {
@@ -1118,6 +1139,7 @@ function approvalHarness(input: {
     updates,
     writes,
     nodeUpdates,
+    requestDigest,
     events,
     jobs: { enqueueIn: vi.fn(async () => undefined) },
     prisma: {

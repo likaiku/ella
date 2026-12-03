@@ -81,6 +81,21 @@ describe("runRuntimeEnvFromProcess", () => {
     expect(runRuntimeEnvFromProcess(source)).toEqual(previousWorkerValues(source));
   });
 
+  it("rejects ambiguous upstream quota membership at configuration time", () => {
+    const group = { connectionIds: ["shared"], limit: 1, windowSeconds: 60 };
+    expect(() =>
+      runRuntimeEnvFromProcess({
+        NODE_ENV: "test",
+        INTEGRATION_REQUEST_LIMITS: JSON.stringify({
+          providerGroups: [
+            { ...group, id: "first" },
+            { ...group, id: "second" },
+          ],
+        }),
+      }),
+    ).toThrow("assigns a connection more than once");
+  });
+
   it("reads the bounded product lifetime once for this worker", () => {
     expect(
       runRuntimeEnvFromProcess({ NODE_ENV: "test", RUN_LIFETIME_TIMEOUT_MS: "90000" })
