@@ -10,6 +10,7 @@ type Procedure =
   | {
       [Router in keyof RpcClient & string]: readonly [Router, keyof RpcClient[Router] & string];
     }[keyof RpcClient & string]
+  | readonly ["mcp", "servers", keyof RpcClient["mcp"]["servers"] & string]
   | readonly ["messaging", "conversations", keyof RpcClient["messaging"]["conversations"] & string]
   | readonly ["messaging", "routing", keyof RpcClient["messaging"]["routing"] & string];
 
@@ -27,6 +28,10 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["meetings", "transcript"],
   ],
   artifacts: [["artifacts", "listSpace"]],
+  mcpHealth: [
+    ["mcp", "servers", "list"],
+    ["mcp", "servers", "forBot"],
+  ],
   workflows: [
     ["workflows", "list"],
     ["workflows", "get"],

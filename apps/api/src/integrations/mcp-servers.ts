@@ -246,6 +246,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
         server.id,
         { status: "error", message: "Could not check this MCP server" },
         server.revision,
+        deps.events,
       );
     }
   };
@@ -263,7 +264,13 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       status: "unknown" | "installing",
       message: string | null,
     ): Promise<McpServerRow> => {
-      await recordMcpServerHealth(deps.prisma, row.id, { status, message }, row.revision);
+      await recordMcpServerHealth(
+        deps.prisma,
+        row.id,
+        { status, message },
+        row.revision,
+        deps.events,
+      );
       return {
         ...row,
         healthStatus: status,

@@ -60,6 +60,20 @@ it("refreshes messaging conversation reads without invalidating unrelated messag
   expect(client.getQueryState(routing)?.isInvalidated).toBe(false);
 });
 
+it("refreshes only MCP server lists when an account's connection health changes", async () => {
+  const client = new QueryClient();
+  const servers = key("mcp", "servers", "list");
+  const botServers = key("mcp", "servers", "forBot");
+  const assignments = key("mcp", "assignments", "list");
+  const org = key("organizationIntegrations", "list");
+  for (const queryKey of [servers, botServers, assignments, org]) client.setQueryData(queryKey, []);
+  await spaceChanged("mcpHealth", client);
+  expect(client.getQueryState(servers)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(botServers)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(assignments)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(org)?.isInvalidated).toBe(false);
+});
+
 it("refreshes open workflow reads when a catch-up signal arrives", async () => {
   const client = new QueryClient();
   const queryKey = key("workflows", "pendingApprovals");

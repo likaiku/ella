@@ -13,7 +13,7 @@ export class McpCircuitOpenError extends Error {
   }
 }
 
-type Connection = Pick<McpServer, "id" | "revision" | "integrationId">;
+type Connection = Pick<McpServer, "id" | "revision" | "integrationId" | "userId">;
 type Operation<T> = (signal: AbortSignal) => Promise<T>;
 type RecoveryProbe = { check: Operation<number>; checked: (toolCount: number) => Promise<void> };
 

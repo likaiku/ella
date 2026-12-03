@@ -59,6 +59,7 @@ import { EllaInput } from "../../components/ui/beui/ella-input";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { Chevron } from "../../components/ui/row-accessories";
 import { rpc } from "../../lib/api/api";
+import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
@@ -154,6 +155,7 @@ export default function Integrations() {
   const focusGeneration = useRef(0);
   const refreshGeneration = useRef(0);
   const sourcesGeneration = useRef(0);
+  const mcpGeneration = useRef(0);
 
   function applySnapshot(next: IntegrationsSnapshot) {
     snapshot.current = next;
@@ -331,27 +333,7 @@ export default function Integrations() {
     }
     const generation = ++refreshGeneration.current;
     const sourceGeneration = ++sourcesGeneration.current;
-    void rpc("mcp/servers/list")
-      .then((servers) => {
-        if (
-          mounted.current &&
-          focus === focusGeneration.current &&
-          isIntegrationsScopeCurrent(scope) &&
-          sourceGeneration === sourcesGeneration.current
-        ) {
-          setMcpServers(servers);
-          setMcpError(null);
-        }
-      })
-      .catch((reason) => {
-        if (
-          mounted.current &&
-          focus === focusGeneration.current &&
-          isIntegrationsScopeCurrent(scope) &&
-          sourceGeneration === sourcesGeneration.current
-        )
-          setMcpError(errorText(reason, t`Could not load MCP servers`));
-      });
+    void refreshMcpServers(scope, focus);
     void rpc("capabilities/list")
       .then((installs) => {
         if (
@@ -414,6 +396,34 @@ export default function Integrations() {
     applySnapshot(next);
     writeIntegrationsCache(scope, next);
   }
+
+  async function refreshMcpServers(scope: IntegrationsCacheScope, focus: number) {
+    const generation = ++mcpGeneration.current;
+    const isCurrent = () =>
+      mounted.current &&
+      focus === focusGeneration.current &&
+      isIntegrationsScopeCurrent(scope) &&
+      generation === mcpGeneration.current;
+    try {
+      const servers = await rpc("mcp/servers/list");
+      if (isCurrent()) {
+        setMcpServers(servers);
+        setMcpError(null);
+      }
+    } catch (reason) {
+      if (isCurrent()) setMcpError(errorText(reason, t`Could not load MCP servers`));
+    }
+  }
+
+  useSpaceChanges(
+    "mcpHealth",
+    () => {
+      const scope = cacheScope.current;
+      if (mounted.current && scope && isIntegrationsScopeCurrent(scope))
+        return refreshMcpServers(scope, focusGeneration.current);
+    },
+    true,
+  );
 
   async function retryRefresh(isCurrent?: () => boolean) {
     const focus = focusGeneration.current;

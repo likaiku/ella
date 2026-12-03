@@ -151,6 +151,7 @@ export function mcpRoutes(ctx: RouterContext) {
           input.serverId,
           { status: "error", message: error.message },
           error.revision,
+          deps.events,
         );
       throw error;
     }
@@ -563,6 +564,7 @@ export function mcpRoutes(ctx: RouterContext) {
               server.id,
               { status: "error", message: "This server cannot be checked from here." },
               server.revision,
+              deps.events,
             );
           } else if (await mcpAwaitsOAuth(server, context.actor, oauth)) {
             await recordMcpServerHealth(
@@ -570,6 +572,7 @@ export function mcpRoutes(ctx: RouterContext) {
               server.id,
               { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE },
               server.revision,
+              deps.events,
             );
           } else {
             await probeMcpServer(server, context.actor);
@@ -828,6 +831,7 @@ export function mcpRoutes(ctx: RouterContext) {
             serverId,
             { status: "unknown", message: null },
             revision,
+            deps.events,
           );
           // The account is connected now: check the server so it shows ok/error.
           void (async () => {
@@ -868,6 +872,7 @@ export function mcpRoutes(ctx: RouterContext) {
               input.serverId,
               { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE },
               revision,
+              deps.events,
             );
           return { ok: true as const };
         }),

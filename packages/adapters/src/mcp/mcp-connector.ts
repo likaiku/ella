@@ -360,7 +360,7 @@ export type McpConnectorOptions = {
   maxConcurrentOperations?: number;
   circuit?: McpCircuitBreaker;
   /** Audit sink for failed discovery. Without it the log line stays the only trace. */
-  events?: Pick<ThreadEvents, "append">;
+  events?: Pick<ThreadEvents, "append" | "publishSpaceChange">;
   allowPrivateEndpoint?: boolean;
   /** The deployment's organization integration switch, so discovery hides what it refuses. */
   integrationHub?: OrganizationIntegrationRelease;
@@ -1138,7 +1138,13 @@ export class McpConnector implements ConnectorProvider {
     if (!options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS) return;
     this.healthWrites.set(serverId, { value, at: now });
     try {
-      await recordMcpServerHealth(this.prisma, serverId, update, options.revision);
+      await recordMcpServerHealth(
+        this.prisma,
+        serverId,
+        update,
+        options.revision,
+        this.options.events,
+      );
     } catch {
       // Health is advisory; the recorder already logs.
     }

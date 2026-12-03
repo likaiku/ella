@@ -47,6 +47,7 @@ import { IntegrationProviderSettings } from "../../integrations/integration-prov
 import { McpCircuitBreaker } from "../../mcp/mcp-circuit-breaker.js";
 import { McpConnector, mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
 import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
+import { publishPersonalMcpHealth } from "../../mcp/mcp-server-health.js";
 import { reconcileMediaVideos } from "../../media/media-video-poll.js";
 import { createMessagingContextLoader } from "../../messaging/messaging-context.js";
 import { MessagingDelivery } from "../../messaging/messaging-delivery.js";
@@ -203,7 +204,8 @@ export function createConnectorRuntime(
             prisma,
             env.connectorRequestLimits.circuitBreaker,
             async (server) => {
-              if (!server.integrationId || !deps.events.publishOrganizationChange) return;
+              if (!server.integrationId) return publishPersonalMcpHealth(deps.events, server);
+              if (!deps.events.publishOrganizationChange) return;
               const integration = await prisma.organizationIntegrationResource.findFirst({
                 where: { id: server.integrationId },
                 select: { organizationId: true },

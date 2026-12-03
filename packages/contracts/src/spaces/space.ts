@@ -146,6 +146,7 @@ export const SpaceChangeKind = z.enum([
   "artifacts",
   "meetingCalendar",
   "pages",
+  "mcpHealth",
   "nativeCalendar",
   "workflows",
   "messagingConversations",

@@ -1,7 +1,7 @@
 import type { McpRuntimeHealth, McpServerHealth, McpServerHealthIssue } from "@ella/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED, mcpServerHealthFromRow } from "@ella/contracts";
-import type { PrismaClient } from "@ella/db";
-import { getLogger } from "@ella/logging";
+import type { McpServer, PrismaClient, ThreadEvents } from "@ella/db";
+import { bestEffort, getLogger } from "@ella/logging";
 
 const HEALTH_MESSAGE_MAX = 2000;
 
@@ -25,6 +25,16 @@ export type McpServerHealthUpdate = {
   toolCount?: number | null;
 };
 
+export const personalMcpHealthScope = (userId: string) => `mcp-health:${userId}`;
+
+export async function publishPersonalMcpHealth(
+  events: Pick<ThreadEvents, "publishSpaceChange"> | undefined,
+  server: Pick<McpServer, "integrationId" | "userId">,
+): Promise<void> {
+  if (server.integrationId === null)
+    await events?.publishSpaceChange?.(personalMcpHealthScope(server.userId), "mcpHealth");
+}
+
 /**
  * Persist the last launch/discovery outcome of an MCP server so the settings UI can show it.
  * Never throws: a health write must not turn a working tool call into a failure.
@@ -36,26 +46,36 @@ export async function recordMcpServerHealth(
   /** Only record it while the server still has this revision, so a result about old
    * settings never replaces one about the current settings. */
   revision?: number,
+  events?: Pick<ThreadEvents, "publishSpaceChange">,
 ): Promise<void> {
   try {
     // updateMany so a server deleted mid-probe is a silent no-op. Only health columns are
     // written: `revision` stays put (a bump evicts live sessions). `updatedAt` is touched by
     // Prisma's @updatedAt, but nothing orders or version-checks on it (it is display-only).
     const checkedAt = new Date();
-    await prisma.mcpServer.updateMany({
-      where: { id: serverId, ...(revision === undefined ? {} : { revision }) },
-      data: {
-        healthStatus: update.status,
-        healthIssue: update.status === "error" ? (update.issue ?? null) : null,
-        healthMessage:
-          update.status === "ok" || !update.message
-            ? null
-            : update.message.slice(0, HEALTH_MESSAGE_MAX),
-        healthToolCount: update.toolCount ?? null,
-        healthCheckedAt: checkedAt,
-        ...(update.status === "ok" ? { healthLastSuccessAt: checkedAt } : {}),
-      },
+    const where = { id: serverId, ...(revision === undefined ? {} : { revision }) };
+    const data = {
+      healthStatus: update.status,
+      healthIssue: update.status === "error" ? (update.issue ?? null) : null,
+      healthMessage:
+        update.status === "ok" || !update.message
+          ? null
+          : update.message.slice(0, HEALTH_MESSAGE_MAX),
+      healthToolCount: update.toolCount ?? null,
+      healthCheckedAt: checkedAt,
+      ...(update.status === "ok" ? { healthLastSuccessAt: checkedAt } : {}),
+    };
+    if (!events?.publishSpaceChange) {
+      await prisma.mcpServer.updateMany({ where, data });
+      return;
+    }
+    const [server] = await prisma.mcpServer.updateManyAndReturn({
+      where,
+      data,
+      select: { integrationId: true, userId: true },
     });
+    if (server)
+      await bestEffort("publish MCP server health", publishPersonalMcpHealth(events, server));
   } catch (error) {
     getLogger().error("mcp server health write failed", error, { "mcp.server.id": serverId });
   }
