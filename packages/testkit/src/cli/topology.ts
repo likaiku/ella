@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import path from "node:path";
-import type { RunsListOutput, ThreadSnapshot } from "@ella/contracts";
-import { isTerminal } from "@ella/core";
+import type { Routine, RunsListOutput } from "@ella/contracts";
+import { isTerminal, ONCE_ROUTINE_CRON, pollUntil } from "@ella/core";
 import { computerNetworkNameFor } from "@ella/sandbox-supervisor/computer-spec";
 
 const composeFile = path.resolve("infra/compose/docker-compose.topology.yml");
@@ -47,8 +47,9 @@ async function main() {
     await waitForComposeHealth(compose, "web", 60_000);
 
     compose(["stop", "worker"]);
-    cookie = await signup(baseUrl);
-    const bot = await rpc<{ id: string }>(baseUrl, cookie, "bots/create", {
+    const session = await signup(baseUrl);
+    cookie = session;
+    const bot = await rpc<{ id: string }>(baseUrl, session, "bots/create", {
       name: "Topology",
       title: "Topology smoke bot",
       description: "Exercises the production-shaped test topology",
@@ -56,30 +57,65 @@ async function main() {
       notifyOnFinish: false,
     });
     botId = bot.id;
-    const sent = await rpc<{ runId: string }>(baseUrl, cookie, "threads/send", {
+    const sent = await rpc<{ runId: string }>(baseUrl, session, "threads/send", {
       botId: bot.id,
       text: "write a file in your home called notes/result.txt that says topology-recovery-ok",
     });
-    const queued = await rpc<ThreadSnapshot>(baseUrl, cookie, "threads/get", { botId: bot.id });
-    if (queued.run?.id !== sent.runId || queued.run.status !== "queued") {
+    const completed = await waitForRun(baseUrl, session, bot.id, sent.runId, 90_000);
+    if (completed.status !== "completed") {
       throw new Error(
-        `run was not left queued while worker was stopped: ${JSON.stringify(queued.run)}`,
+        `API did not complete chat with the worker stopped: ${JSON.stringify(completed)}`,
       );
     }
-
-    compose(["start", "worker"]);
-    const completed = await waitForRun(baseUrl, cookie, bot.id, sent.runId, 90_000);
-    if (completed.runId !== sent.runId || completed.status !== "completed") {
-      throw new Error(`worker did not complete queued run: ${JSON.stringify(completed)}`);
-    }
-    const file = await rpc<{ content: string }>(baseUrl, cookie, "computer/readFile", {
+    const file = await rpc<{ content: string }>(baseUrl, session, "computer/readFile", {
       botId: bot.id,
       path: "notes/result.txt",
     });
     if (file.content !== "topology-recovery-ok\n") {
       throw new Error(`unexpected sandbox file content: ${JSON.stringify(file.content)}`);
     }
-    const computer = await rpc<{ state: string }>(baseUrl, cookie, "computer/status", {
+
+    const routine = await rpc<Routine>(baseUrl, session, "routines/create", {
+      botId: bot.id,
+      name: "Topology recovery",
+      prompt: "Check the worker can run a scheduled task after an interruption.",
+      crons: [ONCE_ROUTINE_CRON],
+      notify: false,
+    });
+    const due = new Date(Date.now() + 5_000);
+    const armed = await rpc<Routine>(baseUrl, session, "routines/update", {
+      routineId: routine.id,
+      active: true,
+      runAt: due.toISOString(),
+    });
+    if (!armed.active || armed.nextRunAt !== due.toISOString()) {
+      throw new Error("Topology recovery routine was not armed");
+    }
+    const routineRuns = async () => {
+      const { runs } = await rpc<RunsListOutput>(baseUrl, session, "runs/list", {
+        filter: "recent",
+      });
+      return runs.filter((run) => run.botId === bot.id && run.trigger === "routine");
+    };
+    await delay(Math.max(0, due.getTime() - Date.now()));
+    if ((await routineRuns()).length !== 0) {
+      throw new Error("The scheduled routine ran while the worker was stopped");
+    }
+
+    compose(["start", "worker"]);
+    const recovered = await pollUntil(
+      async () => {
+        const runs = await routineRuns();
+        if (runs.length > 1) throw new Error("The scheduled one-shot created multiple runs");
+        const run = runs[0];
+        return run && isTerminal(run.status) ? run : undefined;
+      },
+      { intervalMs: 500, timeoutMs: 90_000, waitingFor: "the worker to recover its one-shot" },
+    );
+    if (recovered.status !== "completed") {
+      throw new Error(`worker did not complete the scheduled run: ${JSON.stringify(recovered)}`);
+    }
+    const computer = await rpc<{ state: string }>(baseUrl, session, "computer/status", {
       botId: bot.id,
     });
     if (computer.state !== "running") {
@@ -87,12 +123,12 @@ async function main() {
     }
     // File-only runs leave desktops unopened. Request the actual screen before
     // checking the supervisor/web peers that the screen connection attaches.
-    const screen = await rpc<{ url: string | null }>(baseUrl, cookie, "computer/screenUrl", {
+    const screen = await rpc<{ url: string | null }>(baseUrl, session, "computer/screenUrl", {
       botId: bot.id,
     });
     if (!screen.url) throw new Error("Docker computer did not expose a screen");
     assertComputerNetworkIsolation(compose, project);
-    await rpc(baseUrl, cookie, "bots/remove", { botId: bot.id });
+    await rpc(baseUrl, session, "bots/remove", { botId: bot.id });
     botId = undefined;
 
     console.log(
@@ -107,7 +143,8 @@ async function main() {
             "supervisor",
             "docker-computer",
           ],
-          recovery: "queued while worker stopped, completed after worker restart",
+          recovery: "one-shot became due while the worker was stopped and completed after restart",
+          recoveredRunId: recovered.runId,
           runId: sent.runId,
         },
         null,
