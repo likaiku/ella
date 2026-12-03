@@ -65,6 +65,7 @@ import { isAdvertisedTool } from "../tools/tool-advertisement.js";
 import { mcpToolAppResourceUri, readMcpApp } from "./mcp-app.js";
 import { closeMcpResource } from "./mcp-close.js";
 import { UNAVAILABLE_TOOL, unavailableTool } from "./mcp-connector.tool-definition.js";
+import { McpHttpRateLimitError, McpHttpRateLimits } from "./mcp-http-rate-limit.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import {
   accessTokenExpiresAt,
@@ -232,7 +233,7 @@ function keepsMcpSession(
   signal: AbortSignal,
 ): boolean {
   if (!session?.open) return false;
-  if (signal.aborted) return true;
+  if (signal.aborted || error instanceof McpHttpRateLimitError) return true;
   return (
     error instanceof McpError &&
     error.code !== ErrorCode.RequestTimeout &&
@@ -408,6 +409,7 @@ export class McpConnector implements ConnectorProvider {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly connecting = new Map<string, PendingSession>();
   private readonly probes = new Map<string, Promise<McpServerHealthUpdate>>();
+  private readonly httpRateLimits = new McpHttpRateLimits();
   /** Last discovery failure per session key, returned by the unavailable stand-in tool. */
   private readonly unavailable = new Map<string, string>();
   private readonly healthWrites = new Map<string, { value: string; at: number }>();
@@ -686,7 +688,10 @@ export class McpConnector implements ConnectorProvider {
               since: Date.now(),
               // Reconnecting or editing the server bumps its revision, and Test connection
               // records a recovery, so either ends this wait early.
-              until: Date.now() + (expected === "reconnect" ? RECONNECT_BACKOFF_MS : delayMs),
+              until:
+                error instanceof McpHttpRateLimitError
+                  ? error.retryAt
+                  : Date.now() + (expected === "reconnect" ? RECONNECT_BACKOFF_MS : delayMs),
               delayMs,
               reason,
             });
@@ -967,7 +972,8 @@ export class McpConnector implements ConnectorProvider {
       update = { status: "ok", message: null, toolCount };
     } catch (error) {
       // Like discovery: a shared session that cannot list its tools is dropped.
-      if (shared) await this.evict(key).catch(() => undefined);
+      if (shared && !(error instanceof McpHttpRateLimitError))
+        await this.evict(key).catch(() => undefined);
       update = { status: "error", message: sanitizeConnectorError(error, secrets) };
     }
     await this.recordHealth(server.id, update, { force: true, revision: server.revision });
@@ -1571,6 +1577,8 @@ export class McpConnector implements ConnectorProvider {
             headerPolicy: { headers },
             fallbackToSse: false,
             authProvider,
+            wrapEndpointFetch: (fetch, origin) =>
+              this.httpRateLimits.wrap(fetch, origin, `${server.id}:${server.revision}`),
             network: this.options.network,
             signal: context.signal,
           });
@@ -1602,7 +1610,11 @@ export class McpConnector implements ConnectorProvider {
       // the secrets: the session never reached `sessions`. Sanitizing per caller would
       // cover only whoever looked first.
       if (!material) throw error;
-      if (error instanceof McpReauthorizationRequiredError) throw error;
+      if (
+        error instanceof McpReauthorizationRequiredError ||
+        error instanceof McpHttpRateLimitError
+      )
+        throw error;
       throw new McpConnectFailure(
         sanitizeConnectorError(error, [...oauthMaterialSecrets(material), ...launchSecrets]),
         isRejectedTokenError(error) ? "reconnect" : expectedFailure(error),

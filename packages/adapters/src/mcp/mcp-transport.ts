@@ -73,6 +73,7 @@ export interface McpRemoteOptions {
   authProvider?: OAuthClientProvider & {
     wrapFetch?: (fetch: typeof globalThis.fetch) => typeof globalThis.fetch;
   };
+  wrapEndpointFetch?: (fetch: typeof globalThis.fetch, origin: string) => typeof globalThis.fetch;
   network?: RemoteTransportDependencies;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -426,7 +427,8 @@ export class McpSession {
       MCP_HTTP_TIMEOUTS,
     );
     this.remoteFetch = safeFetch;
-    const originFetch = withEndpointOriginFallback(url.origin, safeFetch);
+    const endpointFetch = options.wrapEndpointFetch?.(safeFetch, url.origin) ?? safeFetch;
+    const originFetch = withEndpointOriginFallback(url.origin, endpointFetch);
     const fetch = options.authProvider?.wrapFetch?.(originFetch) ?? originFetch;
     const signal = combineSignals(options.signal, AbortSignal.timeout(options.timeoutMs ?? 15_000));
     const connect = async (kind: McpRemoteTransport): Promise<void> => {

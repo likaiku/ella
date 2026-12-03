@@ -182,6 +182,90 @@ function mcpFetch(
 }
 
 describe("MCP connector session cache", () => {
+  it("honors Retry-After across calls and health probes for the same remote connection", async () => {
+    const sibling = { ...SERVER, id: "server-2", slug: "sibling" };
+    const healthy = mcpFetch({ failNext: false, initializations: 0 });
+    const calls: string[] = [];
+    const fetch = vi.fn(async (input: Request | URL | string, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (request.method === "POST") {
+        const { method } = (await request.clone().json()) as { method: string };
+        calls.push(method);
+        if (method === "tools/call" && calls.filter((entry) => entry === method).length === 1)
+          return new Response("untrusted fixture response", {
+            status: 429,
+            headers: { "Retry-After": "120" },
+          });
+      }
+      return healthy(input, init);
+    });
+    vi.stubGlobal("fetch", fetch);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const connector = new McpConnector(
+      {
+        mcpServer: { ...NO_SHARED_SERVERS, updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        botMcpServer: {
+          findMany: vi.fn(async () => [ASSIGNMENT]),
+          findFirst: vi.fn(async () => ASSIGNMENT),
+        },
+      } as never,
+      {} as never,
+      { network: TEST_NETWORK },
+    );
+    const context = {
+      spaceId: "w1",
+      userId: "u1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+    };
+    const secondUser = { ...context, userId: "u2" };
+    const execute = async () => {
+      const events = [];
+      for await (const event of connector.execute(
+        {
+          tool: "mcp__demo__echo",
+          args: {},
+          route: { connectorId: "mcp", resourceId: SERVER.id, toolName: "echo" },
+        } as never,
+        context as never,
+      )) {
+        events.push(event);
+      }
+      return events;
+    };
+    try {
+      expect(await connector.discoverTools(context as never)).toMatchObject([
+        { name: "mcp__demo__echo" },
+      ]);
+      const refusal = await execute();
+      expect(refusal).toMatchObject([
+        { type: "error", message: expect.stringContaining("rate limit") },
+      ]);
+      expect(JSON.stringify(refusal)).not.toContain("untrusted fixture response");
+      const requests = fetch.mock.calls.length;
+      clock.mockReturnValue(now + 60_000);
+      expect(await execute()).toMatchObject([{ type: "error" }]);
+      clock.mockReturnValue(now + 110_000);
+      expect(await connector.discoverTools(secondUser as never)).toEqual(unavailableOnly());
+      expect(await connector.probe(SERVER as never, secondUser)).toMatchObject({ status: "error" });
+      expect(fetch).toHaveBeenCalledTimes(requests);
+      expect(calls.filter((method) => method === "tools/call")).toHaveLength(1);
+
+      expect(await connector.probe(sibling as never, secondUser)).toMatchObject({ status: "ok" });
+      clock.mockReturnValue(now + 120_000);
+      expect(await connector.discoverTools(secondUser as never)).toMatchObject([
+        { name: "mcp__demo__echo" },
+      ]);
+      expect(await connector.probe(SERVER as never, secondUser)).toMatchObject({ status: "ok" });
+      expect(await execute()).toMatchObject([{ type: "result" }]);
+      expect(calls.filter((method) => method === "tools/call")).toHaveLength(2);
+    } finally {
+      clock.mockRestore();
+      await connector.close();
+    }
+  });
+
   it.each([
     "revision",
     "discovery failure",
