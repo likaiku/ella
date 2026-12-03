@@ -2,7 +2,11 @@ import { ConnectionSetupError } from "@ella/contracts";
 import { z } from "zod";
 import type { RemoteTransportDependencies, RemoteUrlPolicy } from "../mcp/remote-mcp.js";
 import { assertSafeRemoteUrl, createSafeRemoteFetch } from "../mcp/remote-mcp.js";
-import { requireConnectorResponse } from "./connector-failure.js";
+import {
+  ConnectorRequestError,
+  requireConnectorResponse,
+  UNKNOWN_CONNECTOR_OUTCOME,
+} from "./connector-failure.js";
 import {
   AuthSchema,
   applyCredential,
@@ -20,7 +24,6 @@ const MAX_GRAPHQL_SELECTION_CHARS = 6_000;
 const MAX_GRAPHQL_RESULT_BYTES = 1_000_000;
 const MAX_GRAPHQL_VALIDATION_BYTES = 2_000_000;
 const MAX_GRAPHQL_ERRORS = 20;
-const MAX_GRAPHQL_ERROR_MESSAGE_CHARS = 500;
 const MAX_GRAPHQL_ERROR_PATH_PARTS = 20;
 const MAX_GRAPHQL_ERROR_PATH_CHARS = 200;
 
@@ -305,6 +308,7 @@ export async function executeGraphqlOperation(
   }
 
   const safeFetch = createSafeRemoteFetch(remote.fetch, remote.resolveHostname, remote);
+  const canWrite = operation.operationType === "mutation";
   try {
     const response = await requireConnectorResponse(
       safeFetch(url, {
@@ -314,49 +318,59 @@ export async function executeGraphqlOperation(
         signal: combineSignals(signal, AbortSignal.timeout(30_000)),
       }),
       signal,
-      operation.operationType === "mutation",
+      canWrite,
     );
     const { text, truncated: validationTruncated } = await readBoundedText(
       response,
       MAX_GRAPHQL_VALIDATION_BYTES,
-    );
+    ).catch((error: unknown) => {
+      signal.throwIfAborted();
+      if (canWrite) throw new ConnectorRequestError(UNKNOWN_CONNECTOR_OUTCOME);
+      throw error;
+    });
     if (validationTruncated) {
-      throw new Error("GraphQL response exceeded the validation limit");
+      throw graphqlResponseFailure("GraphQL response exceeded the validation limit", canWrite);
     }
     let payload: unknown;
     try {
       payload = JSON.parse(text);
     } catch {
-      throw new Error("GraphQL response was not valid JSON");
+      throw graphqlResponseFailure("GraphQL response was not valid JSON", canWrite);
     }
     const record = asRecord(payload);
     if (!record) {
-      throw new Error("GraphQL response was not a JSON object");
+      throw graphqlResponseFailure("GraphQL response was not a JSON object", canWrite);
     }
     if ("errors" in record && (!Array.isArray(record.errors) || record.errors.length === 0)) {
-      throw new Error("GraphQL response contained invalid errors");
+      throw graphqlResponseFailure("GraphQL response contained invalid errors", canWrite);
     }
     const graphqlErrors = Array.isArray(record.errors) ? record.errors : [];
-    if (graphqlErrors.length > 0 && !asRecord(record.data)) {
-      const first = asRecord(graphqlErrors[0]);
-      const message =
-        typeof first?.message === "string" && first.message
-          ? first.message
-          : "GraphQL operation failed";
-      throw new Error(message);
+    const data = asRecord(record.data);
+    if (graphqlErrors.length > 0) {
+      // An error result without data failed before execution. A null result can follow a write.
+      if (canWrite && Object.hasOwn(record, "data") && data?.[operation.fieldName] == null) {
+        throw new ConnectorRequestError(UNKNOWN_CONNECTOR_OUTCOME);
+      }
+      if (!data) {
+        throw new ConnectorRequestError({
+          code: "UNKNOWN",
+          message: "GraphQL operation failed.",
+          retryable: false,
+        });
+      }
     }
-    if (!asRecord(record.data)) {
-      throw new Error("GraphQL response contained no valid data");
+    if (!data) {
+      throw graphqlResponseFailure("GraphQL response contained no valid data", canWrite);
     }
     const errors =
-      graphqlErrors.length > 0 ? { errors: summarizeGraphqlErrors(graphqlErrors) } : {};
-    const bounded = boundUtf8Text(text, MAX_GRAPHQL_RESULT_BYTES);
+      graphqlErrors.length > 0 ? { errors: summarizeGraphqlErrors(graphqlErrors, data) } : {};
+    const bounded = boundUtf8Text(JSON.stringify(data), MAX_GRAPHQL_RESULT_BYTES);
     if (bounded.truncated) {
       return { status: response.status, data: bounded.text, truncated: true, ...errors };
     }
     return {
       status: response.status,
-      data: record.data,
+      data,
       ...errors,
     };
   } finally {
@@ -579,22 +593,40 @@ function stringName(value: unknown): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
-function summarizeGraphqlErrors(errors: unknown[]): { message: string; path?: unknown[] }[] {
+function graphqlResponseFailure(message: string, canWrite: boolean): Error {
+  return canWrite ? new ConnectorRequestError(UNKNOWN_CONNECTOR_OUTCOME) : new Error(message);
+}
+
+/** Keep a coordinate only as far as the data confirms it, including at a null parent. */
+function visibleErrorPath(data: unknown, source: unknown): (string | number)[] {
+  const path: (string | number)[] = [];
+  if (!Array.isArray(source)) return path;
+  let value = data;
+  for (const part of source.slice(0, MAX_GRAPHQL_ERROR_PATH_PARTS)) {
+    if (Array.isArray(value)) {
+      if (typeof part !== "number" || !Number.isInteger(part) || part < 0 || part >= value.length)
+        break;
+      value = value[part];
+    } else {
+      const record = asRecord(value);
+      if (
+        !record ||
+        typeof part !== "string" ||
+        part.length > MAX_GRAPHQL_ERROR_PATH_CHARS ||
+        !Object.hasOwn(record, part)
+      )
+        break;
+      value = record[part];
+    }
+    path.push(part);
+  }
+  return path;
+}
+
+function summarizeGraphqlErrors(errors: unknown[], data: Record<string, unknown>) {
   return errors.slice(0, MAX_GRAPHQL_ERRORS).map((error) => {
-    const entry = asRecord(error);
-    const message =
-      typeof entry?.message === "string" && entry.message
-        ? entry.message.slice(0, MAX_GRAPHQL_ERROR_MESSAGE_CHARS)
-        : "GraphQL operation failed";
-    const path = Array.isArray(entry?.path)
-      ? entry.path
-          .filter((part) => typeof part === "string" || typeof part === "number")
-          .slice(0, MAX_GRAPHQL_ERROR_PATH_PARTS)
-          .map((part) =>
-            typeof part === "string" ? part.slice(0, MAX_GRAPHQL_ERROR_PATH_CHARS) : part,
-          )
-      : undefined;
-    return path?.length ? { message, path } : { message };
+    const path = visibleErrorPath(data, asRecord(error)?.path);
+    return { message: "A GraphQL field could not be resolved.", ...(path.length ? { path } : {}) };
   });
 }
 

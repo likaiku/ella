@@ -28,7 +28,7 @@ const timeout = {
   message: "The service did not answer in time.",
   retryable: true,
 } as const;
-const unknownOutcome = {
+export const UNKNOWN_CONNECTOR_OUTCOME = {
   code: "UNKNOWN_OUTCOME",
   message: "The service may have applied the change. Verify the outcome before trying again.",
   retryable: false,
@@ -66,7 +66,7 @@ export function connectorFailureFromStatus(
 ): ConnectorFailure {
   const failure =
     canWrite && (status === 408 || status >= 500)
-      ? unknownOutcome
+      ? UNKNOWN_CONNECTOR_OUTCOME
       : (byStatus[status] ?? (status >= 500 ? unavailable : unknown));
   const retryAfterMs = failure.retryable ? parseRetryAfter(headers?.get("Retry-After")) : undefined;
   return { ...failure, status, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
@@ -80,7 +80,7 @@ export function connectorFailureFromError(error: unknown, canWrite: boolean): Co
     };
   }
   if (error instanceof RemoteRequestSentError) {
-    if (canWrite) return unknownOutcome;
+    if (canWrite) return UNKNOWN_CONNECTOR_OUTCOME;
     return error.cause instanceof Error && error.cause.name === "TimeoutError"
       ? timeout
       : unavailable;
