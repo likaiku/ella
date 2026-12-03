@@ -347,16 +347,17 @@ export function McpServersOverlay({
   function renderServer(server: McpServer) {
     const oauth =
       (server.transport !== "stdio" || server.oauthClientId) && !needsOAuthClient(server);
+    const needsReconnect = server.oauthStatus === "reconnect";
     const signInFirst =
       oauth &&
-      (server.oauthStatus === "reconnect" ||
+      (needsReconnect ||
         server.health.condition === "auth_required" ||
         (server.oauthStatus === "none" &&
           (server.health.condition === "unknown" ||
             (!server.health.condition && server.health.status !== "ok"))));
     const pending = oauthPending === server.id;
     const testing = testingIds.has(server.id);
-    const working = server.health.status === "ok" && !testing;
+    const working = server.health.status === "ok" && !needsReconnect && !testing;
     return (
       <li
         key={server.id}
@@ -377,6 +378,7 @@ export function McpServersOverlay({
           </p>
           <McpServerHealthLine
             health={server.health}
+            condition={needsReconnect ? "auth_required" : undefined}
             checking={testing}
             showHistory
             showDiagnostics={server.transport === "stdio" || !server.health.condition}

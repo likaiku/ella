@@ -199,6 +199,7 @@ test("shows each server's bots and state with several bots", async ({ page }, te
   await expect(limited.getByTestId("mcp-health")).toContainText("Last successful check");
   await expect(limited.getByRole("button", { name: "Connect OAuth", exact: true })).toHaveCount(0);
   await expect(rows.nth(3).getByTestId("agent-access")).toContainText("No bots");
+  await expect(rows.nth(3).getByTestId("mcp-health")).toContainText("Needs sign-in");
   await expect(rows.nth(4).getByTestId("agent-access")).toContainText("+1");
   await captureScreenshot(page, testInfo, "mcp-states");
 

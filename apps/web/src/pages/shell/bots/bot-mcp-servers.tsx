@@ -123,6 +123,7 @@ export function BotMcpServers({ botId }: { botId: string }) {
           </p>
           <McpServerHealthLine
             health={server.health}
+            condition={server.oauthStatus === "reconnect" ? "auth_required" : undefined}
             checking={busy}
             showDiagnostics={server.transport === "stdio" || !server.health.condition}
           />

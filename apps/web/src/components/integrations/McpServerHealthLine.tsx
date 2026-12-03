@@ -45,6 +45,12 @@ export function McpServerHealthLine({
 
   const lastSuccessAt = showHistory ? mcpLastSuccessfulCheck(health) : null;
   const attention = condition !== "healthy" && condition !== "unknown";
+  const tone =
+    condition === "rate_limited" || condition === "auth_required"
+      ? "text-warning"
+      : attention
+        ? "text-destructive"
+        : "";
   const needsClient = health?.code === MCP_OAUTH_CLIENT_REQUIRED && condition === observed;
   const diagnostics =
     showDiagnostics && health?.status === "error" && condition === observed ? health.message : null;
@@ -53,11 +59,7 @@ export function McpServerHealthLine({
       role="status"
       className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-label text-muted-foreground"
     >
-      <span
-        className={
-          attention ? "flex items-center gap-1.5 text-destructive" : "flex items-center gap-1.5"
-        }
-      >
+      <span className={`flex items-center gap-1.5 ${tone}`}>
         {attention ? <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" /> : null}
         {condition === "unknown" ? (
           <CircleDashed aria-hidden="true" className="size-3.5 shrink-0" />
