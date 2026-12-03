@@ -10,7 +10,8 @@ import {
   SendBlueEmulator,
 } from "@ella/adapters";
 import type { ChannelRoutingPolicy, ChannelRoutingRule } from "@ella/contracts";
-import { QUEUE_HOLDING_RUN_STATUSES } from "@ella/core";
+import { QUEUE_HOLDING_RUN_STATUSES, STEERING_CONTINUATION_PROMPT } from "@ella/core";
+import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import {
   createChannelRoutingPolicies,
@@ -593,6 +594,18 @@ describeMessaging("messaging surface journeys", () => {
     const identity = await dmAndWaitForReply(owner, "Hello", `media-link-owner-${stamp}`);
     const thread = await prisma.thread.findFirstOrThrow({ where: { botId: identity.botId } });
     const prompts = new Map<string, string>();
+    const steering = new Map<string, string>();
+    const rejectedCaption = "Please review the rejected photo.";
+    const cleanCaption = "Please review the clean photo.";
+    let rejectedClaimed = false;
+    const finishRejected = deferred();
+    await vi.waitFor(async () => {
+      expect(
+        await prisma.run.count({
+          where: { threadId: thread.id, status: { in: [...QUEUE_HOLDING_RUN_STATUSES] } },
+        }),
+      ).toBe(0);
+    });
     const rejectedUrl = "https://cdn.example.test/rejected-attachment.txt";
     const cleanUrl = "https://cdn.example.test/clean-attachment.txt";
     const fetch = globalThis.fetch;
@@ -608,21 +621,32 @@ describeMessaging("messaging surface journeys", () => {
       request,
       context,
     ) {
+      if (request.threadId !== thread.id || !request.claimSteering) {
+        return scripted.call(this, request, context);
+      }
       prompts.set(request.runId, request.prompt);
-      return scripted.call(this, request, context);
+      const claim = request.claimSteering;
+      return scripted.call(
+        this,
+        {
+          ...request,
+          async claimSteering(seenIds) {
+            const messages = await claim(seenIds);
+            for (const message of messages) steering.set(message.messageId, message.text);
+            if (request.prompt.includes(rejectedCaption)) {
+              rejectedClaimed = true;
+              await finishRejected.promise;
+            }
+            return messages;
+          },
+        },
+        context,
+      );
     });
     try {
-      const caption = "Please review the attached photo.";
-      const receive = async (handle: string, mediaUrl: string) => {
-        // This journey asserts the prompt of a fresh turn. A reply can leave while its run is active.
-        await waitForDatabase(
-          async () =>
-            (await prisma.run.count({
-              where: { threadId: thread.id, status: { in: [...QUEUE_HOLDING_RUN_STATUSES] } },
-            })) === 0,
-        );
+      const receive = async (handle: string, content: string, mediaUrl: string) => {
         const response = await app.request(
-          emulator.buildInboundRequest({ fromNumber: owner, content: caption, handle, mediaUrl }),
+          emulator.buildInboundRequest({ fromNumber: owner, content, handle, mediaUrl }),
         );
         expect(response.status).toBe(200);
         const message = await waitForDatabase(async () =>
@@ -635,20 +659,32 @@ describeMessaging("messaging surface journeys", () => {
             },
           }),
         );
-        const run = await waitForDatabase(async () =>
-          prisma.run.findFirst({ where: { sourceMessageId: message.id } }),
-        );
-        await vi.waitFor(() => expect(prompts.get(run.id)).toBeDefined());
         expect(JSON.stringify(message.blocks)).not.toContain(mediaUrl);
-        expect(prompts.get(run.id)).not.toContain(mediaUrl);
-        return { message, prompt: prompts.get(run.id) };
+        return message;
       };
-      const rejected = await receive(`media-rejected-${stamp}`, rejectedUrl);
-      const body = `${caption}\n[file: rejected-attachment.txt (unavailable: failed scan)]`;
-      expect(rejected.message.blocks).toEqual([{ kind: "text", text: body }]);
-      expect(rejected.prompt).toContain(body);
+      const readPrompt = async (messageId: string) => {
+        const run = await waitForDatabase(() =>
+          prisma.run.findFirst({ where: { sourceMessageId: messageId } }),
+        );
+        return vi.waitFor(() => {
+          const prompt = prompts.get(run.id);
+          if (prompt === undefined) throw new Error("Run has not reached the runtime");
+          return prompt;
+        });
+      };
+      const rejected = await receive(`media-rejected-${stamp}`, rejectedCaption, rejectedUrl);
+      const body = `${rejectedCaption}\n[file: rejected-attachment.txt (unavailable: failed scan)]`;
+      expect(rejected.blocks).toEqual([{ kind: "text", text: body }]);
+      const firstPrompt = await readPrompt(rejected.id);
+      expect(firstPrompt).toContain(body);
+      expect(firstPrompt).not.toContain(rejectedUrl);
+      await vi.waitFor(() => expect(rejectedClaimed).toBe(true));
 
-      const clean = await receive(`media-clean-${stamp}`, cleanUrl);
+      const clean = await receive(`media-clean-${stamp}`, cleanCaption, cleanUrl);
+      await waitForDatabase(() =>
+        prisma.steeringMessage.findFirst({ where: { messageId: clean.id } }),
+      );
+      finishRejected.resolve();
       const stored = await prisma.artifact.findMany({
         where: {
           botId: identity.botId,
@@ -657,16 +693,23 @@ describeMessaging("messaging surface journeys", () => {
         select: { id: true, name: true },
       });
       expect(stored).toEqual([{ id: expect.any(String), name: "clean-attachment.txt" }]);
-      expect(clean.message.blocks).toEqual([
-        { kind: "text", text: caption },
+      expect(clean.blocks).toEqual([
+        { kind: "text", text: cleanCaption },
         expect.objectContaining({
           kind: "file",
           name: "clean-attachment.txt",
           artifactId: stored[0]?.id,
         }),
       ]);
-      expect(clean.prompt).toContain(caption);
+      const continuationPrompt = await readPrompt(clean.id);
+      expect(continuationPrompt).toContain(STEERING_CONTINUATION_PROMPT);
+      expect(continuationPrompt).not.toContain(cleanUrl);
+      await vi.waitFor(() => {
+        expect(steering.get(clean.id)).toContain(cleanCaption);
+        expect(steering.get(clean.id)).not.toContain(cleanUrl);
+      });
     } finally {
+      finishRejected.resolve();
       media.mockRestore();
       runtime.mockRestore();
     }
