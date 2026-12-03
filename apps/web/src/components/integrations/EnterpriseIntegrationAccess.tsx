@@ -328,9 +328,9 @@ export function EnterpriseIntegrationAccess({
           </DialogContent>
         </Dialog>
       ) : null}
-      {probe.error || unassign.error ? (
+      {unassign.error ? (
         <p role="alert" className="text-body-sm text-destructive">
-          {errorText(probe.error ?? unassign.error)}
+          {errorText(unassign.error)}
         </p>
       ) : null}
     </div>

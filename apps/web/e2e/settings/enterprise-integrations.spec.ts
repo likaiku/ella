@@ -62,8 +62,7 @@ test("add, publish and grant a shared MCP server", async ({ page }, testInfo) =>
   // A grant names a person who may use it.
   const access = page.getByTestId("integration-access");
   await access.getByRole("button", { name: "Add", exact: true }).click();
-  const grant = page.getByRole("dialog");
-  await grant.getByRole("button", { name: "Add", exact: true }).click();
+  const grant = page.getByRole("dialog", { name: "Add a grant" });
   const who = grant.getByRole("combobox", { name: "Who" });
   await expect(who).toHaveText("Member");
   await chooseOption(grant.getByRole("combobox", { name: "Name" }), "Org Owner");
