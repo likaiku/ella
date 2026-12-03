@@ -4,6 +4,7 @@ import type { RemoteTransportDependencies, RemoteUrlPolicy } from "../mcp/remote
 import { assertSafeRemoteUrl, createSafeRemoteFetch } from "../mcp/remote-mcp.js";
 import {
   ConnectorRequestError,
+  readConnectorResponse,
   requireConnectorResponse,
   UNKNOWN_CONNECTOR_OUTCOME,
 } from "./connector-failure.js";
@@ -320,14 +321,12 @@ export async function executeGraphqlOperation(
       signal,
       canWrite,
     );
-    const { text, truncated: validationTruncated } = await readBoundedText(
+    const { text, truncated: validationTruncated } = await readConnectorResponse(
       response,
       MAX_GRAPHQL_VALIDATION_BYTES,
-    ).catch((error: unknown) => {
-      signal.throwIfAborted();
-      if (canWrite) throw new ConnectorRequestError(UNKNOWN_CONNECTOR_OUTCOME);
-      throw error;
-    });
+      signal,
+      canWrite,
+    );
     if (validationTruncated) {
       throw graphqlResponseFailure("GraphQL response exceeded the validation limit", canWrite);
     }

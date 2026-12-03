@@ -133,6 +133,34 @@ describe("OpenAPI connector import", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["GET", "NetworkError", "UPSTREAM_UNAVAILABLE", true],
+    ["GET", "TimeoutError", "TIMEOUT", true],
+    ["POST", "NetworkError", "UNKNOWN_OUTCOME", false],
+    ["POST", "TimeoutError", "UNKNOWN_OUTCOME", false],
+  ] as const)(
+    "classifies an interrupted %s response body on %s",
+    async (method, errorName, code, retryable) => {
+      const privateMessage = "fixture-private-body-read";
+      const fetch = vi.fn(
+        async () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(new DOMException(privateMessage, errorName));
+              },
+            }),
+          ),
+      );
+
+      const events = await executeInstalledApi(fetch, method);
+
+      expect(events).toMatchObject([{ type: "error", failure: { code, retryable } }]);
+      expect(JSON.stringify(events)).not.toContain(privateMessage);
+      expect(fetch).toHaveBeenCalledOnce();
+    },
+  );
+
   it("refuses a call approved for an older install configuration", async () => {
     const install = {
       id: "api-1",

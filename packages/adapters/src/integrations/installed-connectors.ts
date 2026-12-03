@@ -46,7 +46,11 @@ import {
   SELECTED_SCHEMA_MAX_BYTES,
 } from "../tools/lazy-tool-catalog.js";
 import { isAdvertisedTool } from "../tools/tool-advertisement.js";
-import { ConnectorRequestError, requireConnectorResponse } from "./connector-failure.js";
+import {
+  ConnectorRequestError,
+  readConnectorResponse,
+  requireConnectorResponse,
+} from "./connector-failure.js";
 import {
   AuthSchema,
   applyCredential,
@@ -1221,6 +1225,7 @@ async function executeApiOperation(
   }
   applyCredential(url, headers, config.auth, credential);
   const safeFetch = createSafeRemoteFetch(remote.fetch, remote.resolveHostname, remote);
+  const canWrite = operation.method !== "GET";
   try {
     const response = await requireConnectorResponse(
       safeFetch(url, {
@@ -1230,9 +1235,9 @@ async function executeApiOperation(
         signal: combineSignals(signal, AbortSignal.timeout(30_000)),
       }),
       signal,
-      operation.method !== "GET",
+      canWrite,
     );
-    const { text, truncated } = await readBoundedText(response, 1_000_000);
+    const { text, truncated } = await readConnectorResponse(response, 1_000_000, signal, canWrite);
     let data: unknown = text;
     try {
       data = text ? JSON.parse(text) : null;

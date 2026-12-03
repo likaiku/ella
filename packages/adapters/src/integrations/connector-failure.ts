@@ -2,6 +2,7 @@ import type { ConnectorFailure } from "@ella/adapter-kit";
 import { cancelResponseBody, parseRetryAfter } from "@ella/core";
 import { McpHttpRateLimitError } from "../mcp/mcp-http-rate-limit.js";
 import { RemoteRequestSentError } from "../mcp/remote-mcp.js";
+import { readBoundedText } from "./connector-http.js";
 
 const expired = {
   code: "AUTH_EXPIRED",
@@ -114,4 +115,22 @@ export async function requireConnectorResponse(
   throw new ConnectorRequestError(
     connectorFailureFromStatus(response.status, response.headers, canWrite),
   );
+}
+
+/** A successful HTTP status can arrive before the transport fails to deliver the body. */
+export async function readConnectorResponse(
+  response: Response,
+  maximumBytes: number,
+  signal: AbortSignal,
+  canWrite: boolean,
+): Promise<{ text: string; truncated: boolean }> {
+  try {
+    return await readBoundedText(response, maximumBytes);
+  } catch (error) {
+    signal.throwIfAborted();
+    if (canWrite) throw new ConnectorRequestError(UNKNOWN_CONNECTOR_OUTCOME);
+    throw new ConnectorRequestError(
+      error instanceof Error && error.name === "TimeoutError" ? timeout : unavailable,
+    );
+  }
 }
