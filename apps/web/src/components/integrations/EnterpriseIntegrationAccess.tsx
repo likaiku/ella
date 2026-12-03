@@ -34,6 +34,7 @@ import {
   authorizationMembersQuery,
   authorizationRolesQuery,
 } from "../../lib/spaces/organizations";
+import { McpServerHealthLine } from "./McpServerHealthLine";
 
 /** Access, agents, health and the last few events, for one integration. */
 export function EnterpriseIntegrationAccess({
@@ -200,6 +201,7 @@ export function EnterpriseIntegrationAccess({
       </SettingsGroup>
       <SettingsGroup
         title={t`Health`}
+        data-testid="integration-health"
         action={
           <Button
             size="sm"
@@ -214,19 +216,19 @@ export function EnterpriseIntegrationAccess({
         <SettingsRow
           label={<Trans>Server</Trans>}
           control={
-            <span className="text-body-sm text-muted-foreground">
-              {health?.mcpHealth?.status === "ok" ? (
-                <Trans>Working</Trans>
-              ) : health?.mcpHealth?.status === "error" ? (
-                <Trans>Not reachable</Trans>
-              ) : (
-                <Trans>Not checked yet</Trans>
-              )}
-            </span>
+            <McpServerHealthLine
+              health={health?.mcpHealth ?? null}
+              condition={health?.condition}
+              checking={probe.pending}
+              showHistory
+              showDiagnostics={false}
+            />
           }
         >
-          {health?.mcpHealth?.message ? (
-            <p className="pt-1 text-body-sm text-muted-foreground">{health.mcpHealth.message}</p>
+          {probe.error ? (
+            <p role="alert" className="pt-1 text-body-sm text-destructive">
+              {errorText(probe.error, t`Could not test connection`)}
+            </p>
           ) : null}
         </SettingsRow>
         <SettingsRow

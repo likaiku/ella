@@ -217,7 +217,13 @@ const server = {
   endpoint: "https://mcp.example.test/mcp",
   enabled: true,
   revision: 1,
-  health: { status: "unknown" as const, message: null, code: null, toolCount: null, checkedAt: null },
+  health: {
+    status: "unknown" as const,
+    message: null,
+    code: null,
+    toolCount: null,
+    checkedAt: null,
+  },
   assignments: [],
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
@@ -396,6 +402,28 @@ describe("enterprise integration console", () => {
     );
     expect(button("Publish to agents")).toBeFalsy();
     expect(container.textContent).toContain("Not added");
+  });
+
+  it("shows revoked access even when the last probe succeeded", async () => {
+    const at = "2026-10-30T00:00:00.000Z";
+    api.integrations.health.mockResolvedValue([
+      {
+        ...health,
+        condition: "revoked",
+        mcpHealth: { ...health.mcpHealth, status: "ok", condition: "healthy", lastSuccessAt: at },
+      },
+    ]);
+    await renderPage(
+      <EnterpriseIntegrationDetail
+        organization={organization}
+        integrationId="integration-1"
+        onBack={() => {}}
+      />,
+    );
+    const summary = container.querySelector('[data-testid="integration-health"]');
+    expect(summary?.textContent).toContain("Access revoked");
+    expect(summary?.textContent).toContain("Last successful check");
+    expect(summary?.querySelector("time")?.getAttribute("datetime")).toBe(at);
   });
 
   it("adds a grant for the chosen member and mode", async () => {

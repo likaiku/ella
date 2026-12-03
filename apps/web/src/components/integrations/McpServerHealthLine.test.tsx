@@ -6,11 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 
 // The macros compile away in the app build; tests run the source, so expand them by hand.
 vi.mock("@lingui/react/macro", () => ({
+  useLingui: () => ({}),
   Trans: ({ children }: { children: unknown }) => children,
   Plural: ({ value, one, other }: { value: number; one: string; other: string }) =>
     (value === 1 ? one : other).replace("#", String(value)),
 }));
-vi.mock("../../lib/locale/relative-time", () => ({ formatRelativeTime: () => "5m ago" }));
 
 import { McpServerHealthLine } from "./McpServerHealthLine";
 
@@ -63,5 +63,18 @@ describe("McpServerHealthLine", () => {
 
   it("says so when the server was never checked", () => {
     expect(render({ status: "unknown" })).toContain("Not checked yet");
+  });
+
+  it("shows the classified failure and the last successful check together", () => {
+    const at = "2026-10-30T00:00:00.000Z";
+    const html = renderToStaticMarkup(
+      <McpServerHealthLine
+        health={{ ...base, status: "error", condition: "rate_limited", lastSuccessAt: at }}
+        showHistory
+      />,
+    );
+    expect(html).toContain("Rate limited");
+    expect(html).toContain("Last successful check");
+    expect(html).toContain(`dateTime="${at}"`);
   });
 });

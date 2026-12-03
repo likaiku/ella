@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import type { McpServer } from "@ella/contracts";
+import { expect, test } from "@playwright/test";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -127,7 +127,14 @@ test("shows each server's bots and state with several bots", async ({ page }, te
       name: "GitHub",
       endpoint: "https://mcp.github.test/mcp",
       hasSecret: true,
-      health: { status: "error", message: "401 Unauthorized", toolCount: null, checkedAt: at },
+      health: {
+        status: "error",
+        condition: "rate_limited",
+        message: "The service is rate limiting requests.",
+        toolCount: null,
+        checkedAt: at,
+        lastSuccessAt: at,
+      },
       allBots: false,
     },
     {
@@ -187,6 +194,10 @@ test("shows each server's bots and state with several bots", async ({ page }, te
   const rows = page.getByTestId("mcp-server");
   await expect(rows).toHaveCount(servers.length);
   await expect(rows.nth(1).getByTestId("agent-access")).toContainText("Researcher");
+  const limited = rows.nth(2);
+  await expect(limited.getByTestId("mcp-health")).toContainText("Rate limited");
+  await expect(limited.getByTestId("mcp-health")).toContainText("Last successful check");
+  await expect(limited.getByRole("button", { name: "Connect OAuth", exact: true })).toHaveCount(0);
   await expect(rows.nth(3).getByTestId("agent-access")).toContainText("No bots");
   await expect(rows.nth(4).getByTestId("agent-access")).toContainText("+1");
   await captureScreenshot(page, testInfo, "mcp-states");

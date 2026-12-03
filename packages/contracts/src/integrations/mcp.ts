@@ -2,6 +2,7 @@ import * as z from "zod";
 import { SpaceAvailabilitySchema } from "../account/space-availability.js";
 import { Id } from "../ids.js";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "./connector-errors.js";
+import type { ConnectionHealthStatus } from "./integration-contract.js";
 import { ConnectionHealthStatusSchema } from "./integration-contract.js";
 
 export const McpTransportSchema = z.enum(["streamable_http", "sse", "stdio"]);
@@ -287,6 +288,18 @@ export const McpServerHealthSchema = z.object({
   lastSuccessAt: z.iso.datetime().nullable().optional(),
 });
 export type McpServerHealth = z.infer<typeof McpServerHealthSchema>;
+
+export function mcpHealthCondition(
+  health: McpServerHealth | null | undefined,
+): ConnectionHealthStatus {
+  if (health?.condition) return health.condition;
+  if (health?.status === "ok") return "healthy";
+  return health?.status === "error" ? "degraded" : "unknown";
+}
+
+export function mcpLastSuccessfulCheck(health: McpServerHealth | null | undefined): string | null {
+  return health?.lastSuccessAt ?? (health?.status === "ok" ? health.checkedAt : null);
+}
 
 export function mcpServerHealthFromRow(row: {
   healthStatus: string;

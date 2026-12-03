@@ -121,7 +121,11 @@ export function BotMcpServers({ botId }: { botId: string }) {
           <p className="truncate text-label text-muted-foreground">
             {server.endpoint ?? server.command ?? server.slug}
           </p>
-          <McpServerHealthLine health={server.health} checking={busy} />
+          <McpServerHealthLine
+            health={server.health}
+            checking={busy}
+            showDiagnostics={server.transport === "stdio" || !server.health.condition}
+          />
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {mcpServerNeedsSignIn(server) ? (
