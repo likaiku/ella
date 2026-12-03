@@ -21,8 +21,8 @@ export function connectionHealthLabel(condition: ConnectionHealthStatus): string
   }
 }
 
-export function formatConnectionCheckTime(at: string): string {
-  return new Date(at).toLocaleString(i18n.locale || "en", {
+export function formatConnectionCheckTime(at: string, locale = i18n.locale): string {
+  return new Date(at).toLocaleString(locale || "en", {
     dateStyle: "medium",
     timeStyle: "short",
   });

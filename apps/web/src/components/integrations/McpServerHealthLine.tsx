@@ -23,7 +23,7 @@ export function McpServerHealthLine({
   showHistory?: boolean;
   showDiagnostics?: boolean;
 }) {
-  useLingui();
+  const { i18n } = useLingui();
   const observed = mcpHealthCondition(health);
   const condition = override ?? observed;
   const installing = health?.status === "installing" && condition === "unknown";
@@ -67,7 +67,9 @@ export function McpServerHealthLine({
       {lastSuccessAt ? (
         <span>
           <Trans>Last successful check</Trans>{" "}
-          <time dateTime={lastSuccessAt}>{formatConnectionCheckTime(lastSuccessAt)}</time>
+          <time dateTime={lastSuccessAt}>
+            {formatConnectionCheckTime(lastSuccessAt, i18n.locale)}
+          </time>
         </span>
       ) : null}
     </span>
