@@ -5,6 +5,7 @@ import type {
   AdapterDescriptor,
   ConnectionHealth,
   MessagingCapabilities,
+  MessagingDeliveryAttempt,
   MessagingInboundAttachment,
   MessagingInboundEvent,
   MessagingInboundMessage,
@@ -18,11 +19,12 @@ import type {
 } from "@ella/adapter-kit";
 import { channelMessageTypeFor, unknownConnectionHealth } from "@ella/adapter-kit";
 import { trimEndChars } from "@ella/contracts";
-import { deadlineSignal, MAX_RETRY_AFTER_MS, withAbort } from "@ella/core";
+import { deadlineSignal, isAbandonedRequest, MAX_RETRY_AFTER_MS, withAbort } from "@ella/core";
 import { bestEffort, getLogger } from "@ella/logging";
 import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
 import { getLarkTextParts } from "../providers/messaging/lark/text-parts.js";
+import { unavailableFileLine } from "./intake/inbound-file-notice.js";
 
 /** Link destinations, omitting platforms that cannot currently verify one. */
 export function messagingAddresses(
@@ -40,6 +42,8 @@ export function messagingAddresses(
 const webhookDrain = new AsyncLocalStorage<{
   pending: Promise<unknown>[];
   failedKeys: string[];
+  redeliveryKeys: string[];
+  replayBlocked: boolean;
   markdownChars: number;
 }>();
 
@@ -102,7 +106,9 @@ export interface MessagingPlatform {
   /** Deterministic 1:1 thread id for platforms without openDM (sendblue). */
   directThreadId?: (address: string) => string;
   /** Delivery-status events the Chat SDK drops (sendblue is_outbound posts, WhatsApp statuses). */
-  peekStatuses?: (payload: unknown) => MessagingOutboundStatus[];
+  peekStatuses?: (payload: unknown, url: URL) => MessagingOutboundStatus[];
+  /** Carries a receipt reference through the adapter's own send. */
+  withStatusCallback?: <T>(attempt: MessagingDeliveryAttempt, send: () => Promise<T>) => Promise<T>;
   /**
    * The size of an inbound file the adapter left unreported, asked of the platform before the
    * webhook is answered, so a file over the limit is refused without downloading it (WhatsApp's
@@ -117,6 +123,8 @@ export interface MessagingPlatform {
   redeliveryKeys?: (payload: unknown) => string[];
   /** Send errors that retrying cannot fix (unknown channel, blocked bot, revoked token). */
   isPermanentSendError?: (error: unknown) => boolean;
+  /** The platform's own error for a post that returned no confirmation. */
+  isUnconfirmedSendError?: (error: unknown) => boolean;
   /**
    * Posts with a key the vendor deduplicates on, for platforms whose API takes one, so a send
    * repeated after a lost answer arrives once. `threadId` is the adapter's own.
@@ -201,7 +209,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       const chat = new Chat({
         userName: options.userName ?? "ella",
         adapters: { [adapterName]: platform.adapter },
-        state: createMemoryState(),
+        state: createMessagingChatState(platform.adapter),
         // The SDK default ("drop") takes a per-conversation lock and discards
         // any message that arrives while it is held — and the LockError is
         // swallowed into waitUntil, so the webhook still ACKs 200 and the
@@ -233,7 +241,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
             message.attachments = fetched.attachments;
           } catch {
             // Missing scopes, deleted files, or unavailable history must not
-            // prevent the mention text and original file URLs from arriving.
+            // prevent the mention text and unavailable file notices from arriving.
             getLogger().warn(
               "Slack mention attachment hydration failed; delivering original message",
             );
@@ -307,10 +315,14 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     this.sink = sink;
   }
 
-  handleWebhook(provider: string, request: Request): Promise<Response> | null {
+  handleWebhook(
+    provider: string,
+    request: Request,
+    onReplayBlocked?: () => void,
+  ): Promise<Response> | null {
     const mounted = this.byProvider.get(provider);
     if (!mounted) return null;
-    return this.dispatchWebhook(mounted, request);
+    return this.dispatchWebhook(mounted, request, onReplayBlocked);
   }
 
   /**
@@ -352,18 +364,23 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
       const postOnce = mounted.platform.postOnce;
-      const sent =
+      const post = () =>
         postOnce && request.idempotencyKey && !attachment
-          ? await postOnce(
+          ? postOnce(
               threadId,
               markdown ? { markdown: request.body } : request.body,
               request.idempotencyKey,
             )
-          : await mounted.chat.thread(threadId).post(message);
+          : mounted.chat.thread(threadId).post(message);
+      const withStatusCallback = mounted.platform.withStatusCallback;
+      const sent =
+        request.attempt && withStatusCallback
+          ? await withStatusCallback(request.attempt, post)
+          : await post();
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
       return { handle };
     } catch (error) {
-      throw sendError(mounted.platform, error);
+      throw sendError(mounted.platform, error, true);
     }
   }
 
@@ -506,7 +523,11 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     return mounted;
   }
 
-  private async dispatchWebhook(mounted: MountedPlatform, request: Request): Promise<Response> {
+  private async dispatchWebhook(
+    mounted: MountedPlatform,
+    request: Request,
+    onReplayBlocked?: () => void,
+  ): Promise<Response> {
     const { platform, adapterName, chat } = mounted;
     const declared = Number(request.headers.get("content-length") ?? 0);
     if (declared > MESSAGING_WEBHOOK_MAX_BODY_BYTES) {
@@ -524,9 +545,12 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     // only register the work via waitUntil. Drain that work before ACKing so
     // a vendor 200 cannot race ahead of provision/enqueue, and surface sink
     // failures as 5xx so the vendor retries.
+    const payload = parseJson(body);
     const drain = {
       pending: [] as Promise<unknown>[],
       failedKeys: [] as string[],
+      redeliveryKeys: platform.redeliveryKeys?.(payload) ?? [],
+      replayBlocked: false,
       markdownChars: 0,
     };
     const response = await webhookDrain.run(drain, async () => {
@@ -538,22 +562,24 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       await Promise.all(drain.pending);
       return adapterResponse;
     });
-    const payload = parseJson(body);
     if (drain.failedKeys.length > 0) {
       // Chat marks a message seen before our handler runs (and Slack marks the
       // event delivered), so the vendor's retry would be acknowledged and
       // dropped. Forget the failed deliveries; the sink's per-message client
       // nonce still dedupes anything that partly succeeded.
       const state = chat.getState();
-      const keys = [...drain.failedKeys, ...(platform.redeliveryKeys?.(payload) ?? [])];
+      const keys = [...drain.failedKeys, ...drain.redeliveryKeys];
       await Promise.all(keys.map((key) => state.delete(key)));
       return new Response("Inbound processing failed", { status: 500 });
     }
     // Status peeking runs only after the adapter verified and accepted the
     // request — a forged webhook must not be able to flip outbox rows.
     if (platform.peekStatuses && response.status < 300) {
-      for (const status of platform.peekStatuses(payload)) await this.sink?.(status);
+      for (const status of platform.peekStatuses(payload, new URL(request.url))) {
+        await this.sink?.(status);
+      }
     }
+    if (response.ok && drain.replayBlocked) onReplayBlocked?.();
     return response;
   }
 
@@ -594,7 +620,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         ...(attachments.length
           ? message.attachments
               .filter((file) => !file.fetchData && file.url)
-              .map((file) => file.url)
+              .map((file) => unavailableFileLine(file.name ?? "attachment", "not received"))
           : []),
       ]
         .filter(Boolean)
@@ -820,29 +846,69 @@ function chatDedupeKey(adapter: Adapter, messageId: string): string {
   return scope === undefined ? key : `concurrency:${JSON.stringify([adapter.name, scope, key])}`;
 }
 
+/** Observe the SDK's existing replay decisions while it processes a webhook. */
+function createMessagingChatState(adapter: Adapter) {
+  const state = createMemoryState();
+  const claim = state.setIfNotExists.bind(state);
+  const read = state.get.bind(state);
+  state.setIfNotExists = async (key, value, ttlMs) => {
+    const accepted = await claim(key, value, ttlMs);
+    const drain = webhookDrain.getStore();
+    if (drain && !accepted) {
+      const marker = chatDedupeKey(adapter, "");
+      // Scoped keys put the message ID inside a JSON string. Drop its closing quote and bracket.
+      const prefix = marker.startsWith("concurrency:") ? marker.slice(0, -2) : marker;
+      if (key.startsWith(prefix)) drain.replayBlocked = true;
+    }
+    return accepted;
+  };
+  state.get = async <T = unknown>(key: string) => {
+    const found = await read<T>(key);
+    const drain = webhookDrain.getStore();
+    // The provider consults the delivery marker only when its verified retry was already seen.
+    if (found === true && drain?.redeliveryKeys.includes(key)) drain.replayBlocked = true;
+    return found;
+  };
+  return state;
+}
+
 /**
- * A failed platform send, classified for the outbox: give up when
- * `permanent`, otherwise retry no sooner than `retryAfterMs` when set.
+ * A platform operation error, classified for the outbox. An unconfirmed post
+ * may already have reached its destination.
  */
 export class MessagingSendError extends Error {
   override readonly name = "MessagingSendError";
   readonly permanent: boolean;
   readonly retryAfterMs: number | null;
+  readonly outcomeUnknown: boolean;
 
-  constructor(cause: unknown, options: { permanent: boolean; retryAfterMs: number | null }) {
+  constructor(
+    cause: unknown,
+    options: { permanent: boolean; retryAfterMs: number | null; outcomeUnknown?: boolean },
+  ) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
     this.permanent = options.permanent;
     this.retryAfterMs = options.retryAfterMs;
+    this.outcomeUnknown = options.outcomeUnknown ?? false;
   }
 }
 
-function sendError(platform: MessagingPlatform, error: unknown): MessagingSendError {
+function sendError(
+  platform: MessagingPlatform,
+  error: unknown,
+  postStarted = false,
+): MessagingSendError {
   // Chat SDK AdapterRateLimitError and Slack's rate-limited error both carry seconds. A value
   // that is not a finite positive number is ignored (the normal retry delay applies), and a
   // large one is capped like any other Retry-After, so the backup job is never scheduled years out.
   const seconds = (error as { retryAfter?: unknown } | null)?.retryAfter;
   return new MessagingSendError(error, {
     permanent: platform.isPermanentSendError?.(error) ?? false,
+    outcomeUnknown:
+      postStarted &&
+      (isAbandonedRequest(error) ||
+        (error as { status?: unknown } | null)?.status === 408 ||
+        platform.isUnconfirmedSendError?.(error) === true),
     retryAfterMs:
       typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0
         ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS)

@@ -406,6 +406,7 @@ describe("messagingPlatformsFromEnv", () => {
       groups: false,
       receipt: null,
       files: true,
+      correlatedStatus: true,
     });
     expect(capabilities.telegram).toEqual({
       direct: true,

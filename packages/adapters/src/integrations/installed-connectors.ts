@@ -12,8 +12,9 @@ import type { McpSourcePreset } from "@ella/contracts";
 import { ConnectionSetupError } from "@ella/contracts";
 import { cancelResponseBody } from "@ella/core";
 import { stableJsonValue } from "@ella/core/node/approval-effect-key";
-import type { PrismaClient } from "@ella/db";
-import { availableInSpace, itemSecretIn } from "@ella/db";
+import type { installedHttpCooldownStore, PrismaClient } from "@ella/db";
+import { availableInSpace, itemSecretIn, LeaseLostError } from "@ella/db";
+import { bestEffort } from "@ella/logging";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { readMcpApp } from "../mcp/mcp-app.js";
@@ -47,10 +48,23 @@ import {
 } from "../tools/lazy-tool-catalog.js";
 import { isAdvertisedTool } from "../tools/tool-advertisement.js";
 import {
+  ConnectorConnectionBusyError,
+  withConnectorConnectionPermit,
+} from "./connector-concurrency.js";
+import {
+  ConnectorRequestError,
+  connectorFailureFromError,
+  connectorFailureFromStatus,
+  readConnectorResponse,
+  requireConnectorResponse,
+  UNKNOWN_CONNECTOR_OUTCOME,
+} from "./connector-failure.js";
+import {
   AuthSchema,
   applyCredential,
   asRecord,
   assertNoSensitiveQuery,
+  DEFAULT_CONNECTOR_RETRY_AFTER_MS,
   HeaderName,
   isSensitiveHeader,
   isTransportHeader,
@@ -59,6 +73,7 @@ import {
   readBoundedText,
   requireCredential,
 } from "./connector-http.js";
+import type { createConnectorRequestAdmission } from "./connector-request-limits.js";
 import {
   combineSignals,
   redactConnectorPayload,
@@ -170,6 +185,10 @@ function installRevision(install: InstalledRow): string {
 
 export type RemoteConnectorDependencies = RemoteTransportDependencies;
 type RemoteRequestPolicy = RemoteConnectorDependencies & RemoteUrlPolicy;
+type RemoteOperationPolicy = RemoteRequestPolicy & {
+  beforeSend?: Parameters<typeof createSafeRemoteFetch>[3];
+  onRateLimit?: Parameters<typeof requireConnectorResponse>[3];
+};
 
 export class InstalledConnectorProvider implements ConnectorProvider {
   /** Run-scoped MCP sessions, so a stateful server sees one session per run. */
@@ -181,6 +200,11 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     private readonly remote: RemoteConnectorDependencies = {},
     /** Instance flag letting every user reach loopback / LAN endpoints. */
     private readonly allowPrivateEndpoint = false,
+    private readonly httpAdmission: {
+      request?: ReturnType<typeof createConnectorRequestAdmission>;
+      maxConcurrent?: number;
+      cooldown?: ReturnType<typeof installedHttpCooldownStore>;
+    } = {},
   ) {}
 
   /** Decided per request from the install owner's current standing, so an install saved
@@ -464,41 +488,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
         if (app) yield { type: "app", app };
         return;
       }
-      if (install.kind === "graphql") {
-        const config = GraphqlConfigSchema.parse(install.config);
-        const operation = config.operations.find(
-          (candidate) => candidate.id === (call.route?.toolName ?? call.tool),
-        );
-        if (!operation) throw new Error("GraphQL operation is unavailable");
-        const result = await executeGraphqlOperation(
-          install.source,
-          config,
-          operation,
-          call.args,
-          credential,
-          context.signal,
-          remote,
-        );
-        yield {
-          type: "result",
-          data: redactConnectorPayload(result, credential ? [credential] : []),
-        };
-        return;
-      }
-      const config = ApiConfigSchema.parse(install.config);
-      const operation = config.operations.find(
-        (candidate) => candidate.id === (call.route?.toolName ?? call.tool),
-      );
-      if (!operation) throw new Error("API operation is unavailable");
-      const result = await executeApiOperation(
-        install.source,
-        config,
-        operation,
-        call.args,
-        credential,
-        context.signal,
-        remote,
-      );
+      const result = await this.executeHttp(install, call, credential, context.signal, remote);
       yield {
         type: "result",
         data: redactConnectorPayload(result, credential ? [credential] : []),
@@ -507,8 +497,105 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       yield {
         type: "error",
         message: sanitizeConnectorError(error, credential ? [credential] : []),
+        ...(error instanceof ConnectorRequestError ? { failure: error.failure } : {}),
       };
     }
+  }
+
+  private async executeHttp(
+    install: InstalledRow & { spaceId: string },
+    call: ConnectorCall,
+    credential: string | undefined,
+    signal: AbortSignal,
+    remote: RemoteRequestPolicy,
+  ): Promise<unknown> {
+    const reserve = await this.httpAdmission.request?.(install);
+    const { cooldown } = this.httpAdmission;
+    const revision = cooldown ? installRevision(install) : "";
+    const operationId = call.route?.toolName ?? call.tool;
+    const execute = async (
+      canWrite: boolean,
+      operation: (signal: AbortSignal, remote: RemoteOperationPolicy) => Promise<unknown>,
+    ) => {
+      let mayHaveSentWrite = false;
+      const operationRemote: RemoteOperationPolicy =
+        cooldown || reserve || (canWrite && this.httpAdmission.maxConcurrent !== undefined)
+          ? {
+              ...remote,
+              beforeSend: async (_destination, sendSignal) => {
+                const retryAt = await cooldown?.get(install.id, revision);
+                const now = Date.now();
+                if (retryAt !== undefined && retryAt > now)
+                  throw new ConnectorRequestError({
+                    ...connectorFailureFromStatus(429),
+                    retryAfterMs: retryAt - now,
+                  });
+                await reserve?.(sendSignal);
+                sendSignal?.throwIfAborted();
+                mayHaveSentWrite = canWrite;
+              },
+              onRateLimit: cooldown
+                ? async (retryAfterMs) => {
+                    const retryAt = Date.now() + (retryAfterMs ?? DEFAULT_CONNECTOR_RETRY_AFTER_MS);
+                    const recorded = await bestEffort(
+                      "record installed HTTP connector cooldown",
+                      cooldown.extend(install.id, revision, retryAt),
+                    );
+                    return Math.max((recorded ?? retryAt) - Date.now(), 0);
+                  }
+                : undefined,
+            }
+          : remote;
+      try {
+        return await withConnectorConnectionPermit(
+          this.prisma,
+          "installed",
+          install.id,
+          this.httpAdmission.maxConcurrent,
+          signal,
+          (active) => operation(active, operationRemote),
+        );
+      } catch (error) {
+        if (error instanceof ConnectorConnectionBusyError)
+          throw new ConnectorRequestError(connectorFailureFromError(error, false));
+        if (error instanceof LeaseLostError)
+          throw new ConnectorRequestError(
+            mayHaveSentWrite ? UNKNOWN_CONNECTOR_OUTCOME : connectorFailureFromStatus(503),
+          );
+        throw error;
+      }
+    };
+
+    if (install.kind === "graphql") {
+      const config = GraphqlConfigSchema.parse(install.config);
+      const operation = config.operations.find((candidate) => candidate.id === operationId);
+      if (!operation) throw new Error("GraphQL operation is unavailable");
+      return execute(operation.operationType === "mutation", (active, options) =>
+        executeGraphqlOperation(
+          install.source,
+          config,
+          operation,
+          call.args,
+          credential,
+          active,
+          options,
+        ),
+      );
+    }
+    const config = ApiConfigSchema.parse(install.config);
+    const operation = config.operations.find((candidate) => candidate.id === operationId);
+    if (!operation) throw new Error("API operation is unavailable");
+    return execute(operation.method !== "GET", (active, options) =>
+      executeApiOperation(
+        install.source,
+        config,
+        operation,
+        call.args,
+        credential,
+        active,
+        options,
+      ),
+    );
   }
 
   private async loadCredential(
@@ -1152,7 +1239,7 @@ async function executeApiOperation(
   args: Record<string, unknown>,
   credential: string | undefined,
   signal: AbortSignal,
-  remote: RemoteRequestPolicy,
+  remote: RemoteOperationPolicy,
 ): Promise<unknown> {
   const consumed = new Set<string>();
   const path = operation.path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
@@ -1218,28 +1305,31 @@ async function executeApiOperation(
     headers["content-type"] = operation.bodyMediaType ?? "application/json";
   }
   applyCredential(url, headers, config.auth, credential);
-  const safeFetch = createSafeRemoteFetch(remote.fetch, remote.resolveHostname, remote);
+  const safeFetch = createSafeRemoteFetch(
+    remote.fetch,
+    remote.resolveHostname,
+    remote,
+    remote.beforeSend,
+  );
+  const canWrite = operation.method !== "GET";
   try {
-    const response = await safeFetch(url, {
-      method: operation.method,
-      headers,
-      body,
-      signal: combineSignals(signal, AbortSignal.timeout(30_000)),
-    });
-    const { text, truncated } = await readBoundedText(response, 1_000_000);
+    const response = await requireConnectorResponse(
+      safeFetch(url, {
+        method: operation.method,
+        headers,
+        body,
+        signal: combineSignals(signal, AbortSignal.timeout(30_000)),
+      }),
+      signal,
+      canWrite,
+      remote.onRateLimit,
+    );
+    const { text, truncated } = await readConnectorResponse(response, 1_000_000, signal, canWrite);
     let data: unknown = text;
     try {
       data = text ? JSON.parse(text) : null;
     } catch {
       // Keep non-JSON API responses as bounded text.
-    }
-    if (!response.ok) {
-      return {
-        error: true,
-        status: response.status,
-        data,
-        ...(truncated ? { truncated: true } : {}),
-      };
     }
     return { status: response.status, data, ...(truncated ? { truncated: true } : {}) };
   } finally {

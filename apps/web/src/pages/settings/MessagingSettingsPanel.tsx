@@ -46,11 +46,11 @@ import { MessagingWidgetSettings } from "./MessagingWidgetSettings";
 const LINK_POLL_MS = 3_000;
 const NO_INSTALLATIONS: MessagingInstallationsStatus = { available: false, installations: [] };
 
-function Row({ children, actions }: { children: ReactNode; actions: ReactNode }) {
+function Row({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
     <li className="flex items-center justify-between gap-3 text-body text-foreground/75">
       <span className="min-w-0 truncate">{children}</span>
-      <span className="flex shrink-0 gap-2">{actions}</span>
+      {actions ? <span className="flex shrink-0 gap-2">{actions}</span> : null}
     </li>
   );
 }
@@ -315,6 +315,7 @@ export function MessagingSettingsPanel() {
   );
   const hasRequests = invites.length > 0 || connectionRequests.length > 0;
   const failedDeliveries = deliveriesQuery.data?.failed ?? [];
+  const unconfirmedDeliveries = deliveriesQuery.data?.unconfirmed ?? [];
   const hasConversations =
     joinedChannels.length > 0 || otherConnections.length > 0 || externalConversations.length > 0;
   const hasChatApps = showSlack || linkProviders.length > 0 || otherIdentities.length > 0;
@@ -353,6 +354,12 @@ export function MessagingSettingsPanel() {
   // What a retried reply was for, said the way the reader knows it: a conversation, not an id.
   const deliveryKindLabel = (kind: MessagingFailedDelivery["kind"]) =>
     kind === "direct" ? t`Direct message` : kind === "group" ? t`Group` : t`Team chat`;
+  const deliveryFailureLabels = {
+    destination_unavailable: t`Destination unavailable`,
+    permanent_refusal: t`Rejected by channel`,
+    provider_refused: t`Rejected by channel`,
+    retry_exhausted: t`Automatic retries exhausted`,
+  };
 
   const connectLabel = (provider: string) => {
     const app = providerLabel(provider);
@@ -761,19 +768,40 @@ export function MessagingSettingsPanel() {
               <Row
                 key={delivery.id}
                 actions={
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      void act(() => rpc.messaging.deliveries.resend({ id: delivery.id }))
-                    }
-                  >
-                    <Trans>Retry</Trans>
-                  </Button>
+                  delivery.canRetry ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        void act(() => rpc.messaging.deliveries.resend({ id: delivery.id }))
+                      }
+                    >
+                      <Trans>Retry</Trans>
+                    </Button>
+                  ) : undefined
                 }
               >
                 {deliveryKindLabel(delivery.kind)}
+                {delivery.failureCode ? (
+                  <Meta>{deliveryFailureLabels[delivery.failureCode]}</Meta>
+                ) : null}
                 <Meta>{new Date(delivery.failedAt).toLocaleString()}</Meta>
+              </Row>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {unconfirmedDeliveries.length ? (
+        <section>
+          <SectionHeading variant="label">
+            <Trans>Delivery unconfirmed</Trans>
+          </SectionHeading>
+          <ul className="mt-3 space-y-3">
+            {unconfirmedDeliveries.map((delivery) => (
+              <Row key={delivery.id}>
+                {deliveryKindLabel(delivery.kind)}
+                <Meta>{new Date(delivery.updatedAt).toLocaleString()}</Meta>
               </Row>
             ))}
           </ul>

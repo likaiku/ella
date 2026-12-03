@@ -3,6 +3,12 @@ import { Id } from "../ids.js";
 
 /** The most pages one widget may be embedded on; each is matched exactly, never by suffix. */
 export const WIDGET_MAX_ORIGINS = 20;
+export const WIDGET_CONNECTION_PROVIDER = "web_widget";
+export const WIDGET_MESSAGE_MAX_CHARS = 4_000;
+
+/** Reserved for messages written through the public visitor and authorized operator endpoints. */
+export const WIDGET_VISITOR_NONCE_PREFIX = "widget:";
+export const WIDGET_OPERATOR_NONCE_PREFIX = "widget-operator:";
 
 /**
  * A bot's embeddable chat, reached from a browser rather than a chat platform. `connectionId` is
@@ -16,17 +22,30 @@ export const WidgetConnectionSchema = z.object({
 });
 export type WidgetConnection = z.infer<typeof WidgetConnectionSchema>;
 
-/**
- * One reply that could not be delivered to a chat app. It names no text and no provider handle:
- * the list exists so the owner can send it again, not to read the conversation twice.
- */
+export const MessagingDeliveryFailureCodeSchema = z.enum([
+  "destination_unavailable",
+  "permanent_refusal",
+  "retry_exhausted",
+  "provider_refused",
+]);
+export type MessagingDeliveryFailureCode = z.infer<typeof MessagingDeliveryFailureCodeSchema>;
+
+/** A failed reply's delivery metadata. */
 export const MessagingFailedDeliverySchema = z.object({
   id: Id,
   kind: z.enum(["direct", "group", "team"]),
   /** When the send last changed state, which is when it failed. */
   failedAt: z.string(),
+  failureCode: MessagingDeliveryFailureCodeSchema.optional(),
+  canRetry: z.boolean().optional(),
 });
 export type MessagingFailedDelivery = z.infer<typeof MessagingFailedDeliverySchema>;
+
+export const MessagingUnconfirmedDeliverySchema = MessagingFailedDeliverySchema.omit({
+  failedAt: true,
+  failureCode: true,
+  canRetry: true,
+}).extend({ updatedAt: z.string() });
 
 export const MessagingLinkedIdentitySchema = z.object({
   id: Id,

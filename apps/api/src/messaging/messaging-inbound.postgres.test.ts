@@ -13,7 +13,9 @@ import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import {
   asSystem,
+  createChannelRoutingPolicies,
   createDb,
+  createRepos,
   createThreadEvents,
   provisionMessagingIdentity,
   runAsSystem,
@@ -580,6 +582,97 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
     expect(sendToThread).toHaveBeenCalledOnce();
   });
 
+  it("settles an attachment backup through the original direct line's policy once", async () => {
+    const address = `route-settle-${randomUUID()}`;
+    const original = await provisionMessagingIdentity(system, {
+      provider: "test",
+      address,
+      dmThreadId: `test:${address}`,
+    });
+    const identity = await system.messagingIdentity.findUniqueOrThrow({
+      where: { botId: original.botId },
+    });
+    const actor = {
+      spaceId: original.spaceId,
+      userId: identity.userId!,
+      email: "support@example.test",
+      isDeploymentOwner: false,
+    };
+    const specialist = await createRepos(system).createBot(actor, {
+      name: "Returns",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const install = await system.messagingInstallation.create({
+      data: {
+        provider: identity.provider,
+        workspaceId: `support-${randomUUID()}`,
+        workspaceName: "Support",
+        userId: actor.userId,
+        spaceId: actor.spaceId,
+        botId: identity.botId,
+        ciphertext: "fake-channel-credential",
+      },
+    });
+    await system.messagingIdentity.update({
+      where: { id: identity.id },
+      data: { installationId: install.id, dmThreadId: `test~${install.id}:${address}` },
+    });
+    const policy = await createChannelRoutingPolicies(system).save(actor, {
+      connectionId: install.id,
+      priority: 0,
+      enabled: true,
+      rules: [{ kind: "keyword", keywords: ["receipt"], botId: specialist.id, enabled: true }],
+    });
+    const sendToThread = vi.fn(async () => ({ handle: "fake-attachment-id" }));
+    const events = createThreadEvents(db.prisma);
+    const delivery = new MessagingDelivery({
+      prisma: db.prisma,
+      messaging: { platforms: () => [], sendToThread } as unknown as MessagingSurface,
+      events,
+      jobs,
+      artifacts: { get: vi.fn() },
+    });
+    const handle = `in-${randomUUID()}`;
+    const payload = {
+      ...sentTo(original),
+      handle,
+      identityId: identity.id,
+      provider: identity.provider,
+      text: "Could you review my receipt?",
+      attachments: [{ name: "receipt.pdf", mimeType: "application/pdf" }],
+    };
+    const settle = () =>
+      runAsTenant(actor, () =>
+        settleInboundMessage({ prisma: db.prisma, events, jobs, delivery }, payload),
+      );
+    await settle();
+    await settle();
+    const recorded = await system.externalMessage.findMany({
+      where: { providerEventId: handle, externalConversation: { spaceId: original.spaceId } },
+      include: { run: true, threadMessage: true, externalConversation: true },
+    });
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        routingPolicyId: policy.id,
+        routingPolicyVersion: 1,
+        content: "",
+        externalConversation: expect.objectContaining({ directIdentityId: identity.id }),
+        run: expect.objectContaining({ botId: specialist.id, userId: actor.userId }),
+        threadMessage: expect.objectContaining({
+          blocks: [
+            {
+              kind: "text",
+              text: "Could you review my receipt?\n[file: receipt.pdf (unavailable: not received)]",
+            },
+          ],
+        }),
+      }),
+    ]);
+    expect(sendToThread).toHaveBeenCalledOnce();
+  });
+
   it("settle job posts the file that was stored and marks the one that was not", async () => {
     const sendToThread = vi.fn(async () => ({ handle: `h-${randomUUID()}` }));
     const delivery = new MessagingDelivery({
@@ -762,7 +855,7 @@ describe.skipIf(!enabled)("settling a direct message after a restart (PostgreSQL
           prisma: db.prisma,
           events: createThreadEvents(db.prisma),
           jobs,
-          delivery: { record },
+          delivery: { record, recordIn: vi.fn(), send: vi.fn() },
         },
         {
           provider: "test",

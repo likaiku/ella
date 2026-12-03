@@ -1,4 +1,3 @@
-import { createRouterClient } from "@orpc/server";
 import type { McpOAuthSummary } from "@ella/adapters";
 import { McpOAuthClientRequiredError, McpOAuthRefusedError } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
@@ -6,6 +5,7 @@ import { MCP_OAUTH_CLIENT_REQUIRED } from "@ella/contracts";
 import { flush } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import { createLogger, createTestSink, getLogger, installLogger } from "@ella/logging";
+import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { appHandler, createRouter, handle } from "../router-test-support.js";
@@ -27,12 +27,14 @@ describe("MCP server health", () => {
     files: {},
     headers: {},
     secretId: null,
+    integrationId: null,
     enabled: true,
     revision: 1,
     healthStatus: "unknown",
     healthMessage: null,
     healthToolCount: null,
     healthCheckedAt: null,
+    healthLastSuccessAt: null,
     createdAt: new Date(0),
     updatedAt: new Date(0),
     ...overrides,
@@ -242,10 +244,12 @@ describe("MCP server health", () => {
 
     expect(listed?.health).toEqual({
       status: "error",
+      condition: "degraded",
       message: "spawn npx ENOENT",
       code: null,
       toolCount: null,
       checkedAt: "2026-10-21T10:00:00.000Z",
+      lastSuccessAt: null,
     });
   });
 
@@ -402,7 +406,12 @@ describe("MCP server health", () => {
 
     it("resets health when the config changes and probes the new config", async () => {
       const { client, probe, row } = harness({
-        row: baseRow({ healthStatus: "error", healthMessage: "old failure", healthToolCount: 2 }),
+        row: baseRow({
+          healthStatus: "error",
+          healthMessage: "old failure",
+          healthToolCount: 2,
+          healthLastSuccessAt: new Date(1),
+        }),
       });
       const seen: unknown[] = [];
       probe.mockImplementation(async () => {
@@ -419,8 +428,13 @@ describe("MCP server health", () => {
       expect(updated.revision).toBe(2);
       expect(updated.health.status).toBe("installing");
       expect(updated.health.message).toBeNull();
+      expect(updated.health.lastSuccessAt).toBeNull();
       expect(probe).toHaveBeenCalledTimes(1);
-      expect(seen[0]).toMatchObject({ healthStatus: "installing", healthMessage: null });
+      expect(seen[0]).toMatchObject({
+        healthStatus: "installing",
+        healthMessage: null,
+        healthLastSuccessAt: null,
+      });
     });
 
     it("does not probe when no MCP connector is wired", async () => {

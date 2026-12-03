@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { MessagingConversationSummary } from "@ella/contracts";
 import type { Deferred } from "@ella/core/test-async";
 import { deferred, flush } from "@ella/core/test-async";
 import type { ReactNode } from "react";
@@ -13,6 +14,7 @@ import { queryClient, rpcQuery } from "../query/query";
 
 const back = vi.fn();
 const alert = vi.hoisted(() => vi.fn());
+const presentActionSheet = vi.hoisted(() => vi.fn());
 const navigation = vi.hoisted(() => ({ options: {} as Record<string, unknown> }));
 const route = vi.hoisted(() => ({ conversationId: "room-1" }));
 vi.mock("../api/api", () => ({
@@ -26,21 +28,29 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../api/roster-signals", () => ({ useSpaceChanges: () => undefined }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
   useMobileTokens: () => ({}),
+  useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
+}));
+vi.mock("../messages/message-action-sheet", () => ({
+  presentMessageActionSheet: presentActionSheet,
 }));
 vi.mock("../api/user-error", () => ({
   errorText: (_: unknown, fallback = "Something went wrong. Try again.") => fallback,
 }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
+vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("expo-router", () => ({
+  useIsFocused: () => true,
   useNavigation: () => ({
     setOptions: (options: Record<string, unknown>) => Object.assign(navigation.options, options),
   }),
   useLocalSearchParams: () => ({ conversationId: route.conversationId }),
+  useFocusEffect: () => undefined,
   useRouter: () => ({ back }),
 }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
@@ -66,23 +76,50 @@ vi.mock("../../components/settings/settings-group", () => ({
       {footer}
     </section>
   ),
+  SettingsInputRow: ({
+    accessibilityLabel,
+    value,
+    onChangeText,
+  }: {
+    accessibilityLabel: string;
+    value: string;
+    onChangeText: (value: string) => void;
+  }) => (
+    <input
+      aria-label={accessibilityLabel}
+      value={value}
+      onChange={(event) => onChangeText(event.target.value)}
+    />
+  ),
   SettingsRow: ({
     title,
+    detail,
     value,
     trailing,
+    disabled,
+    onPress,
   }: {
     title: string;
+    detail?: string;
     value?: string;
     trailing?: ReactNode;
-  }) => (
-    <div data-row>
-      {value === undefined ? title : `${title}: ${value}`}
-      {trailing}
-    </div>
-  ),
+    disabled?: boolean;
+    onPress?: () => void;
+  }) =>
+    onPress ? (
+      <button type="button" disabled={disabled} onClick={onPress}>
+        {title}
+      </button>
+    ) : (
+      <div data-row>
+        {value === undefined ? title : `${title}: ${value}`}
+        {detail}
+        {trailing}
+      </div>
+    ),
 }));
-vi.mock("../../components/ui/menu-picker", () => ({
-  MenuPickerMenu: ({
+vi.mock("../../components/ui/menu-picker", () => {
+  function Picker({
     label,
     choices,
     onChange,
@@ -92,17 +129,20 @@ vi.mock("../../components/ui/menu-picker", () => ({
     choices: { key: string; label: string }[];
     onChange: (key: string) => void;
     children?: ReactNode;
-  }) => (
-    <>
-      {children}
-      {choices.map((choice) => (
-        <button key={choice.key} type="button" onClick={() => onChange(choice.key)}>
-          {`${label}: ${choice.label}`}
-        </button>
-      ))}
-    </>
-  ),
-}));
+  }) {
+    return (
+      <>
+        {children}
+        {choices.map((choice) => (
+          <button key={choice.key} type="button" onClick={() => onChange(choice.key)}>
+            {`${label}: ${choice.label}`}
+          </button>
+        ))}
+      </>
+    );
+  }
+  return { MenuPickerMenu: Picker, MenuPicker: Picker };
+});
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -187,6 +227,7 @@ beforeEach(() => {
         },
       };
     }
+    if (path === "messaging/conversations/list") return { conversations: [] };
     return { ok: true };
   }) as never);
   container = document.createElement("div");
@@ -258,6 +299,138 @@ async function click(label: string) {
 function rows() {
   return [...container.querySelectorAll("[data-row]")].map((row) => row.textContent);
 }
+
+it("confirms takeover and release and replies to the message shown when the draft opened", async () => {
+  let conversation: MessagingConversationSummary = {
+    id: "room-1",
+    provider: "slack",
+    name: "#launch",
+    botId: "bot-1",
+    botName: "Chief",
+    takeoverStatus: "bot_active",
+    takeoverExpiresAt: null,
+    lastMessageAt: null,
+    canTakeOver: true,
+    canRelease: false,
+    canReply: false,
+  };
+  const answers = vi.mocked(rpc).getMockImplementation() as (path: string) => Promise<unknown>;
+  vi.mocked(rpc).mockImplementation((async (path: string) => {
+    if (path === "messaging/conversations/list") return { conversations: [conversation] };
+    if (path === "messaging/conversations/takeover") {
+      conversation = {
+        ...conversation,
+        takeoverStatus: "human_active",
+        canTakeOver: false,
+        canRelease: true,
+        canReply: true,
+        lastMessagePreview: "Original question",
+        replyToMessageId: "original-message",
+      };
+    }
+    if (path === "messaging/conversations/release") {
+      conversation = {
+        ...conversation,
+        takeoverStatus: "bot_resuming",
+        canTakeOver: true,
+        canRelease: false,
+        canReply: false,
+      };
+    }
+    return answers(path);
+  }) as never);
+
+  await render();
+  await settle();
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/conversations/list",
+    { conversationId: "room-1" },
+    expect.objectContaining(pinned),
+  );
+  await click("Take over");
+  const confirm = async (label: string) => {
+    const buttons = alert.mock.calls.at(-1)?.[2] as { text: string; onPress?: () => void }[];
+    const press = buttons.find((button) => button.text === label)?.onPress;
+    if (!press) throw new Error(`Missing confirmation for ${label}`);
+    await act(async () => press());
+    await settle();
+  };
+  expect(rpc).not.toHaveBeenCalledWith(
+    "messaging/conversations/takeover",
+    expect.anything(),
+    pinned,
+  );
+  expect(alert).not.toHaveBeenCalled();
+  const reasons = presentActionSheet.mock.lastCall?.[0].actions as {
+    text: string;
+    onPress: () => void;
+  }[];
+  const personRequested = reasons?.find(({ text }) => text === "Person asked for help");
+  if (!personRequested) throw new Error("Missing person-requested takeover reason");
+  await act(async () => personRequested.onPress());
+  expect(alert.mock.lastCall?.[1]).toBe("Person asked for help");
+  expect(rpc).not.toHaveBeenCalledWith(
+    "messaging/conversations/takeover",
+    expect.anything(),
+    pinned,
+  );
+  await confirm("Take over");
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/conversations/takeover",
+    { conversationId: "room-1", reasonCode: "person_requested" },
+    pinned,
+  );
+  await click("Reply");
+  expect(container.textContent).toContain("Original question");
+
+  conversation = {
+    ...conversation,
+    lastMessagePreview: "New question",
+    replyToMessageId: "new-message",
+  };
+  await act(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: rpcQuery("messaging/conversations/list", { conversationId: "room-1" }).queryKey,
+    });
+  });
+  await settle();
+  expect(container.textContent).toContain("Original question");
+  expect(container.textContent).not.toContain("New question");
+  const reply = container.querySelector<HTMLInputElement>('input[aria-label="Reply"]');
+  if (!reply) throw new Error("Missing reply field");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      reply,
+      "I can help.",
+    );
+    reply.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("Send reply");
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/conversations/reply",
+    {
+      conversationId: "room-1",
+      replyToMessageId: "original-message",
+      content: "I can help.",
+      clientNonce: expect.any(String),
+    },
+    pinned,
+  );
+  await settle();
+  await click("Return to bot");
+  expect(rpc).not.toHaveBeenCalledWith(
+    "messaging/conversations/release",
+    expect.anything(),
+    pinned,
+  );
+  await confirm("Return to bot");
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/conversations/release",
+    { conversationId: "room-1" },
+    pinned,
+  );
+  expect(container.textContent).not.toContain("Send reply");
+});
 
 it("shows the bot's reply mode and rules until the room overrides them, then saves", async () => {
   await render();
@@ -447,6 +620,60 @@ it("says so in an alert when the save fails, and lets Save be tapped again", asy
 
   expect(await save()).toBe(true);
   expect(held.saves()).toHaveLength(2);
+});
+
+it("transfers an active conversation after choosing and confirming an eligible teammate", async () => {
+  const common = vi.mocked(rpc).getMockImplementation() as (path: string) => Promise<unknown>;
+  vi.mocked(rpc).mockImplementation((async (path: string) => {
+    if (path === "messaging/conversations/list") {
+      return {
+        conversations: [
+          {
+            id: "room-1",
+            takeoverStatus: "human_active",
+            canTransfer: true,
+          },
+        ],
+      };
+    }
+    if (path === "messaging/conversations/transferOptions") {
+      return {
+        expectedTakeoverUserId: "current-operator",
+        recipients: [{ userId: "support-teammate", name: "Support teammate" }],
+      };
+    }
+    return common(path);
+  }) as never);
+  await render();
+  await settle();
+  expect(rpc).not.toHaveBeenCalledWith(
+    "messaging/conversations/transferOptions",
+    expect.anything(),
+    expect.anything(),
+  );
+  await click("Transfer");
+  await settle();
+  await click("Transfer to: Support teammate");
+  expect(alert.mock.lastCall?.[1]).toBe("Support teammate");
+  expect(rpc).not.toHaveBeenCalledWith(
+    "messaging/conversations/transfer",
+    expect.anything(),
+    expect.anything(),
+  );
+  const buttons = alert.mock.lastCall?.[2] as { text: string; onPress?: () => void }[];
+  const approve = buttons.find(({ text }) => text === "Transfer")?.onPress;
+  if (!approve) throw new Error("Missing transfer confirmation");
+  await act(async () => approve());
+  await settle();
+  expect(rpc).toHaveBeenCalledWith(
+    "messaging/conversations/transfer",
+    {
+      conversationId: "room-1",
+      expectedTakeoverUserId: "current-operator",
+      recipientUserId: "support-teammate",
+    },
+    pinned,
+  );
 });
 
 it.each([

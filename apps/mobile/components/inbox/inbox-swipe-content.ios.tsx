@@ -164,9 +164,10 @@ export function InboxSwipeContent({
       settleOffset(target);
       scheduleOnRN(setOpen, target !== 0);
     });
-  const foreground = useMotionStyle(() => ({
-    transform: [{ translateX: offset.value * DIRECTION }],
-  }));
+  const foreground = useMotionStyle(() => {
+    "worklet";
+    return { transform: [{ translateX: offset.value * DIRECTION }] };
+  });
 
   return (
     <GestureDetector gesture={pan}>
@@ -252,6 +253,7 @@ function SwipeActionButton({
   const position = index * ACTION_STEP;
   const restingCenter = ACTION_INSET + ACTION_DIAMETER / 2;
   const revealStyle = useMotionStyle(() => {
+    "worklet";
     // Start each circle inside the uncovered space, then grow it to the resting size.
     const exposed = Math.max(0, direction * offset.value - position);
     const reveal = Math.max(0, exposed - ACTION_REVEAL_START);

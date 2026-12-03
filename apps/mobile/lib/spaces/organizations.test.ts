@@ -104,11 +104,14 @@ beforeEach(() => {
 
 afterEach(() => unmountNavigator());
 
-it("refreshes open role, department and member assignment reads after an organization signal", async () => {
+it("refreshes open authorization and integration reads after an organization signal", async () => {
   const procedures = [
     "organizations/authorization/roles/list",
     "organizations/authorization/departments/list",
     "organizations/authorization/members/list",
+    "organizations/integrations/list",
+    "organizations/integrations/get",
+    "organizations/integrations/health",
   ];
   const keys = procedures.map((procedure) => [
     "server:https://app.example.test",

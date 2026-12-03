@@ -1,5 +1,7 @@
+import { mcpHealthCondition, mcpLastSuccessfulCheck } from "@ella/contracts";
+import { connectionHealthLabel, formatConnectionCheckTime } from "@ella/i18n/connection-health";
 import { ph } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, ScrollView, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -51,7 +53,11 @@ export default function OrganizationIntegrationsScreen() {
           : t`Not published`;
   if (integrationId) {
     const data = detail.data ?? null;
-    const window = health.data?.find((entry) => entry.integrationId === integrationId)?.window;
+    const observation = health.data?.find((entry) => entry.integrationId === integrationId);
+    const mcpHealth = observation?.mcpHealth ?? data?.mcpServer?.health;
+    const condition = observation?.condition ?? mcpHealthCondition(mcpHealth);
+    const lastSuccessAt = mcpLastSuccessfulCheck(mcpHealth);
+    const window = observation?.window;
     return (
       <SafeAreaView edges={["bottom"]} style={styles.screen}>
         <ScrollView style={sideInsets} contentContainerStyle={styles.content}>
@@ -70,6 +76,13 @@ export default function OrganizationIntegrationsScreen() {
                   title={t`Server`}
                   value={data.mcpServer?.endpoint ?? t`Not configured`}
                 />
+                <SettingsRow title={t`Health`} value={connectionHealthLabel(condition)} />
+                {lastSuccessAt ? (
+                  <SettingsRow
+                    title={t`Last successful check`}
+                    value={formatConnectionCheckTime(lastSuccessAt)}
+                  />
+                ) : null}
                 <SettingsRow
                   title={t`Credentials`}
                   value={

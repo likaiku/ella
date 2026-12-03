@@ -74,14 +74,21 @@ export function ThreadComposerDock({
       : Math.max(insets.bottom + 12, 24);
   // Hands the composer from the keyboard to the safe area as the keyboard moves, so it never
   // dips into the home indicator and then jumps back up.
-  const composerKeyboardPadding = useMotionStyle(() => ({
-    paddingBottom: composerRestingPadding + keyboardProgress.value * (12 - composerRestingPadding),
-  }));
+  const composerKeyboardPadding = useMotionStyle(() => {
+    "worklet";
+    return {
+      paddingBottom:
+        composerRestingPadding + keyboardProgress.value * (12 - composerRestingPadding),
+    };
+  });
 
   // Ends about halfway up the input, following it as the keyboard moves.
-  const fadeHeight = useMotionStyle(() => ({
-    height: composerRestingPadding + keyboardProgress.value * (12 - composerRestingPadding) + 22,
-  }));
+  const fadeHeight = useMotionStyle(() => {
+    "worklet";
+    return {
+      height: composerRestingPadding + keyboardProgress.value * (12 - composerRestingPadding) + 22,
+    };
+  });
 
   // A read-only chat has no composer, but its messages can still be chosen and copied.
   const controlsShown = !hidden || Boolean(selectionBar);

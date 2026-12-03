@@ -10,7 +10,7 @@ import type {
   SecretStore,
 } from "@ella/adapter-kit";
 import { SecretStoreUnavailableError } from "@ella/adapter-kit";
-import type { McpOAuthEnvField } from "@ella/contracts";
+import type { McpOAuthEnvField, McpServerHealthIssue } from "@ella/contracts";
 import {
   isLocalhostOrLoopbackIp,
   mcpOAuthEnvReferences,
@@ -22,7 +22,7 @@ import {
   effectiveOrganizationIntegrationCredentialStatus,
   organizationIntegrationModeFor,
 } from "@ella/core";
-import type { McpServer, PrismaClient, ThreadEvents } from "@ella/db";
+import type { McpServer, mcpHttpRateLimitStore, PrismaClient, ThreadEvents } from "@ella/db";
 import {
   availableInSpace,
   itemSecretIn,
@@ -41,6 +41,15 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
+import {
+  ConnectorConnectionBusyError,
+  withConnectorConnectionPermit,
+} from "../integrations/connector-concurrency.js";
+import {
+  connectorFailureFromError,
+  connectorFailureFromStatus,
+} from "../integrations/connector-failure.js";
+import type { createConnectorRequestAdmission } from "../integrations/connector-request-limits.js";
 import {
   combineSignals,
   redactConnectorPayload,
@@ -63,8 +72,11 @@ import {
 } from "../tools/lazy-tool-catalog.js";
 import { isAdvertisedTool } from "../tools/tool-advertisement.js";
 import { mcpToolAppResourceUri, readMcpApp } from "./mcp-app.js";
+import type { McpCircuitBreaker, McpCircuitErrorKind } from "./mcp-circuit-breaker.js";
+import { McpCircuitOpenError } from "./mcp-circuit-breaker.js";
 import { closeMcpResource } from "./mcp-close.js";
 import { UNAVAILABLE_TOOL, unavailableTool } from "./mcp-connector.tool-definition.js";
+import { McpHttpRateLimitError, McpHttpRateLimits } from "./mcp-http-rate-limit.js";
 import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import {
   accessTokenExpiresAt,
@@ -83,7 +95,11 @@ import {
   parseNpxLaunch,
 } from "./mcp-package-installer.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
-import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
+import {
+  MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+  needsMcpOAuthClient,
+  recordMcpServerHealth,
+} from "./mcp-server-health.js";
 import { mcpToolAllowed } from "./mcp-tool-permissions.js";
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import { organizationCredentialMaterial } from "./organization-credential.js";
@@ -232,7 +248,7 @@ function keepsMcpSession(
   signal: AbortSignal,
 ): boolean {
   if (!session?.open) return false;
-  if (signal.aborted) return true;
+  if (signal.aborted || error instanceof McpHttpRateLimitError) return true;
   return (
     error instanceof McpError &&
     error.code !== ErrorCode.RequestTimeout &&
@@ -245,10 +261,86 @@ class McpConnectFailure extends Error {
   constructor(
     message: string,
     readonly expected: ExpectedFailure | undefined,
+    readonly issue?: McpServerHealthIssue,
+    readonly circuitKind?: McpCircuitErrorKind,
   ) {
     super(message);
     this.name = "McpConnectFailure";
   }
+}
+
+function circuitErrorKind(error: unknown, depth = 0): McpCircuitErrorKind {
+  if (depth > 5 || !(error instanceof Error)) return "ignore";
+  if (error instanceof McpConnectFailure) return error.circuitKind ?? "ignore";
+  if (error instanceof McpHttpRateLimitError)
+    return error.source === "upstream" ? "reachable" : "ignore";
+  if (error instanceof StreamableHTTPError || error instanceof SseError) {
+    const code = error.code ?? 0;
+    if (code === 408 || code >= 500) return "outage";
+    if (code >= 400) return "reachable";
+  }
+  if (error instanceof UnauthorizedError || error instanceof TooManyRequestsError)
+    return "reachable";
+  if (error instanceof McpError) {
+    return error.code <= -32000 && error.code >= -32099 ? "outage" : "reachable";
+  }
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === "string" && UNREACHABLE_CODES.has(code)) return "outage";
+  const causes = error instanceof AggregateError ? error.errors : [error.cause];
+  for (const cause of causes) {
+    const kind = circuitErrorKind(cause, depth + 1);
+    if (kind !== "ignore") return kind;
+  }
+  return "ignore";
+}
+
+function healthIssue(error: unknown, depth = 0): McpServerHealthIssue | undefined {
+  if (depth > 5 || !(error instanceof Error)) return undefined;
+  if (error instanceof McpConnectFailure && error.issue) return error.issue;
+  if (error instanceof McpCircuitOpenError) return "unavailable";
+  if (error instanceof TooManyRequestsError) return "rate_limited";
+  if (error instanceof StreamableHTTPError || error instanceof SseError) {
+    if (error.code === 429) return "rate_limited";
+    if (error.code === 401 || error.code === 403) return "auth_required";
+    return expectedFailure(error) === "unreachable" ? "unavailable" : "degraded";
+  }
+  if (
+    error instanceof McpReauthorizationRequiredError ||
+    error instanceof UnauthorizedError ||
+    (error instanceof McpSecretChangedError && error.missing) ||
+    isRejectedTokenError(error) ||
+    needsMcpOAuthClient(error) ||
+    (error instanceof OAuthError && expectedFailure(error) === "reconnect")
+  )
+    return "auth_required";
+  return (
+    healthIssue(error.cause, depth + 1) ??
+    (error.name === "TimeoutError" || expectedFailure(error) === "unreachable"
+      ? "unavailable"
+      : undefined)
+  );
+}
+
+const remoteHealthMessages = {
+  auth_required: connectorFailureFromStatus(401).message,
+  rate_limited: connectorFailureFromStatus(429).message,
+  unavailable: connectorFailureFromStatus(503).message,
+  degraded: "Could not check this MCP server",
+} satisfies Record<McpServerHealthIssue, string>;
+
+function failedHealth(
+  error: unknown,
+  transport: string,
+  diagnostic: string,
+): McpServerHealthUpdate {
+  const issue = healthIssue(error) ?? "degraded";
+  const message =
+    issue === "auth_required" && needsMcpOAuthClient(error)
+      ? MCP_DYNAMIC_REGISTRATION_UNSUPPORTED
+      : transport === "stdio"
+        ? diagnostic
+        : remoteHealthMessages[issue];
+  return { status: "error", issue, message };
 }
 
 /** Whether a check after `since` (by this or another process) found the server working. */
@@ -266,8 +358,12 @@ export type McpConnectorOptions = {
   stdioEnabled?: boolean;
   allowedCommands?: string[];
   network?: RemoteTransportDependencies;
+  httpRateLimitStore?: ReturnType<typeof mcpHttpRateLimitStore>;
+  httpRequestAdmission?: ReturnType<typeof createConnectorRequestAdmission>;
+  maxConcurrentOperations?: number;
+  circuit?: McpCircuitBreaker;
   /** Audit sink for failed discovery. Without it the log line stays the only trace. */
-  events?: Pick<ThreadEvents, "append">;
+  events?: Pick<ThreadEvents, "append" | "publishSpaceChange">;
   allowPrivateEndpoint?: boolean;
   /** The deployment's organization integration switch, so discovery hides what it refuses. */
   integrationHub?: OrganizationIntegrationRelease;
@@ -408,6 +504,7 @@ export class McpConnector implements ConnectorProvider {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly connecting = new Map<string, PendingSession>();
   private readonly probes = new Map<string, Promise<McpServerHealthUpdate>>();
+  private readonly httpRateLimits: McpHttpRateLimits;
   /** Last discovery failure per session key, returned by the unavailable stand-in tool. */
   private readonly unavailable = new Map<string, string>();
   private readonly healthWrites = new Map<string, { value: string; at: number }>();
@@ -434,6 +531,7 @@ export class McpConnector implements ConnectorProvider {
     private readonly options: McpConnectorOptions = {},
     private readonly oauth?: McpOAuthBroker,
   ) {
+    this.httpRateLimits = new McpHttpRateLimits(options.httpRateLimitStore);
     this.unsubscribe =
       this.secrets.onChange?.((ref) => {
         for (const [key, entry] of this.sessions)
@@ -600,13 +698,18 @@ export class McpConnector implements ConnectorProvider {
         const listing = new AbortController();
         try {
           const listed = await withDeadline(
-            this.withSession(server, context, (session) => {
-              entry = this.sessions.get(key);
-              return session.listTools({
-                signal: AbortSignal.any([context.signal, listing.signal]),
-                refresh: idle || refresh(assignment.serverId, server.slug),
-              });
-            }),
+            this.withSession(
+              server,
+              context,
+              (session, signal) => {
+                entry = this.sessions.get(key);
+                return session.listTools({
+                  signal: AbortSignal.any([signal, listing.signal]),
+                  refresh: idle || refresh(assignment.serverId, server.slug),
+                });
+              },
+              (result) => !result.cached,
+            ),
             this.options.discoveryTimeoutMs ?? DEFAULT_MCP_DISCOVERY_TIMEOUT_MS,
           );
           this.discoveryBackoff.delete(key);
@@ -650,6 +753,8 @@ export class McpConnector implements ConnectorProvider {
           const reason = this.installing.has(key)
             ? "it is still installing its package; its tools will be available on a later turn"
             : sanitizeConnectorError(error, secrets);
+          if (error instanceof ConnectorConnectionBusyError || error instanceof McpCircuitOpenError)
+            return [unavailableTool(server, error.message)];
           // A single unavailable server must not hide tools from other connectors.
           // A cancelled run says nothing about the server.
           const expected = context.signal.aborted ? "unreachable" : expectedFailure(error);
@@ -673,7 +778,7 @@ export class McpConnector implements ConnectorProvider {
           if (!context.signal.aborted && !this.installing.has(key)) {
             void this.recordHealth(
               assignment.server.id,
-              { status: "error", message: reason },
+              failedHealth(error, server.transport, reason),
               { revision: server.revision },
             );
             const delayMs = Math.min(
@@ -681,15 +786,19 @@ export class McpConnector implements ConnectorProvider {
                 DISCOVERY_BACKOFF_MS,
               DISCOVERY_BACKOFF_MAX_MS,
             );
-            this.discoveryBackoff.set(key, {
-              revision: server.revision,
-              since: Date.now(),
-              // Reconnecting or editing the server bumps its revision, and Test connection
-              // records a recovery, so either ends this wait early.
-              until: Date.now() + (expected === "reconnect" ? RECONNECT_BACKOFF_MS : delayMs),
-              delayMs,
-              reason,
-            });
+            if (!this.options.circuit || circuitErrorKind(error) !== "outage")
+              this.discoveryBackoff.set(key, {
+                revision: server.revision,
+                since: Date.now(),
+                // Reconnecting or editing the server bumps its revision, and Test connection
+                // records a recovery, so either ends this wait early.
+                until:
+                  error instanceof McpHttpRateLimitError
+                    ? error.retryAt
+                    : Date.now() + (expected === "reconnect" ? RECONNECT_BACKOFF_MS : delayMs),
+                delayMs,
+                reason,
+              });
           }
           await this.recordDiscoveryFailure(
             assignment.server.slug,
@@ -857,13 +966,13 @@ export class McpConnector implements ConnectorProvider {
     let used: McpSession | undefined;
     try {
       const toolName = call.route.toolName;
-      const result = await this.withSession(assignment.server, context, async (session) => {
+      const result = await this.withSession(assignment.server, context, async (session, signal) => {
         used = session;
         material = this.sessions.get(sessionKey)?.material;
         launchSecrets = this.sessions.get(sessionKey)?.launchSecrets ?? [];
         await this.assertCurrentAssignment(resourceId, toolName, expectedRevision, context);
         return session.callTool(toolName, call.args, {
-          signal: context.signal,
+          signal,
           asker: {
             owner: context.runId ?? context.operationId,
             source: assignment.server.name,
@@ -878,9 +987,9 @@ export class McpConnector implements ConnectorProvider {
         call.withApp ? call.route.appResourceUri : undefined,
         result,
         (uri) =>
-          this.withSession(assignment.server, context, async (session) => {
+          this.withSession(assignment.server, context, async (session, signal) => {
             await this.assertCurrentAssignment(resourceId, toolName, expectedRevision, context);
-            return session.readResource(uri, { signal: context.signal });
+            return session.readResource(uri, { signal });
           }),
         secrets,
       );
@@ -892,8 +1001,22 @@ export class McpConnector implements ConnectorProvider {
       // session state in place. A session another call already replaced stays replaced:
       // evicting the key then would close the fresh one.
       const replaced = used !== undefined && this.sessions.get(sessionKey)?.session !== used;
-      if (!replaced && !keepsMcpSession(used, error, context.signal)) await this.evict(sessionKey);
-      yield { type: "error", message: sanitizeConnectorError(error, secrets) };
+      if (
+        !replaced &&
+        !(error instanceof ConnectorConnectionBusyError) &&
+        !(error instanceof McpCircuitOpenError) &&
+        !keepsMcpSession(used, error, context.signal)
+      )
+        await this.evict(sessionKey);
+      yield {
+        type: "error",
+        message: sanitizeConnectorError(error, secrets),
+        ...(error instanceof McpHttpRateLimitError ||
+        error instanceof ConnectorConnectionBusyError ||
+        error instanceof McpCircuitOpenError
+          ? { failure: connectorFailureFromError(error, false) }
+          : {}),
+      };
     }
   }
 
@@ -941,37 +1064,58 @@ export class McpConnector implements ConnectorProvider {
       this.sessions.get(key)?.revision === server.revision ||
       this.connecting.get(key)?.revision === server.revision;
     try {
-      let toolCount: number;
-      if (shared) {
-        toolCount = (
-          await this.withSession(server, context, (session) => {
-            const material = this.sessions.get(key)?.material;
+      const toolCount = await this.withOperation(
+        server,
+        context,
+        async (active) => {
+          if (!shared)
+            return this.freshToolCount(server, active, (values) => {
+              secrets = values;
+            });
+          const listed = await this.useSession(server, active, (session, signal) => {
+            const entry = this.sessions.get(key);
             secrets = [
-              ...(material ? oauthMaterialSecrets(material) : []),
-              ...(this.sessions.get(key)?.launchSecrets ?? []),
+              ...(entry ? oauthMaterialSecrets(entry.material) : []),
+              ...(entry?.launchSecrets ?? []),
             ];
-            return session.listTools({ signal: context.signal, refresh: true });
-          })
-        ).tools.length;
-      } else {
-        const connected = await this.connectSession(server, context, () => undefined);
-        secrets = [...oauthMaterialSecrets(connected.material), ...(connected.launchSecrets ?? [])];
-        try {
-          toolCount = (await connected.session.listTools({ signal: context.signal })).tools.length;
-        } finally {
-          await closeEntry(connected).catch(() => undefined);
-        }
-      }
+            return session.listTools({ signal, refresh: true });
+          });
+          return listed.tools.length;
+        },
+        { isProbe: true },
+      );
       this.unavailable.delete(key);
       this.discoveryBackoff.delete(key);
       update = { status: "ok", message: null, toolCount };
     } catch (error) {
+      if (error instanceof ConnectorConnectionBusyError) {
+        return { status: "error", message: error.message, issue: "rate_limited" };
+      }
       // Like discovery: a shared session that cannot list its tools is dropped.
-      if (shared) await this.evict(key).catch(() => undefined);
-      update = { status: "error", message: sanitizeConnectorError(error, secrets) };
+      if (
+        shared &&
+        !(error instanceof McpHttpRateLimitError) &&
+        !(error instanceof McpCircuitOpenError)
+      )
+        await this.evict(key).catch(() => undefined);
+      update = failedHealth(error, server.transport, sanitizeConnectorError(error, secrets));
     }
     await this.recordHealth(server.id, update, { force: true, revision: server.revision });
     return update;
+  }
+
+  private async freshToolCount(
+    server: McpServer,
+    context: AdapterContext,
+    onSecrets?: (values: string[]) => void,
+  ): Promise<number> {
+    const connected = await this.connectSession(server, context, () => undefined);
+    onSecrets?.([...oauthMaterialSecrets(connected.material), ...(connected.launchSecrets ?? [])]);
+    try {
+      return (await connected.session.listTools({ signal: context.signal })).tools.length;
+    } finally {
+      await closeEntry(connected).catch(() => undefined);
+    }
   }
 
   /**
@@ -987,6 +1131,7 @@ export class McpConnector implements ConnectorProvider {
   ): Promise<void> {
     const value = JSON.stringify([
       update.status,
+      update.issue ?? null,
       update.message ?? null,
       update.toolCount ?? null,
       options.revision ?? null,
@@ -996,7 +1141,13 @@ export class McpConnector implements ConnectorProvider {
     if (!options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS) return;
     this.healthWrites.set(serverId, { value, at: now });
     try {
-      await recordMcpServerHealth(this.prisma, serverId, update, options.revision);
+      await recordMcpServerHealth(
+        this.prisma,
+        serverId,
+        update,
+        options.revision,
+        this.options.events,
+      );
     } catch {
       // Health is advisory; the recorder already logs.
     }
@@ -1124,10 +1275,59 @@ export class McpConnector implements ConnectorProvider {
         };
   }
 
-  private async withSession<T>(
+  private withSession<T>(
     server: McpServer,
     context: AdapterContext,
-    use: (session: McpSession) => Promise<T>,
+    use: (session: McpSession, signal: AbortSignal) => Promise<T>,
+    didReach?: (result: T) => boolean,
+  ): Promise<T> {
+    return this.withOperation(server, context, (active) => this.useSession(server, active, use), {
+      didReach,
+    });
+  }
+
+  private withOperation<T>(
+    server: McpServer,
+    context: AdapterContext,
+    operation: (active: AdapterContext) => Promise<T>,
+    options: { isProbe?: boolean; didReach?: (result: T) => boolean } = {},
+  ): Promise<T> {
+    return withConnectorConnectionPermit(
+      this.prisma,
+      "mcp",
+      server.id,
+      this.options.maxConcurrentOperations,
+      context.signal,
+      (signal) => {
+        const run = (currentSignal: AbortSignal) =>
+          operation({ ...context, signal: currentSignal });
+        const circuit = server.transport === "stdio" ? undefined : this.options.circuit;
+        if (!circuit) return run(signal);
+        return circuit.run(server, signal, circuitErrorKind, run, {
+          didReach: options.didReach,
+          recoveryProbe: options.isProbe
+            ? undefined
+            : {
+                check: (currentSignal) =>
+                  this.freshToolCount(server, { ...context, signal: currentSignal }),
+                checked: async (toolCount) => {
+                  await this.recordHealth(
+                    server.id,
+                    { status: "ok", toolCount },
+                    { force: true, revision: server.revision },
+                  );
+                  this.discoveryBackoff.delete(this.sessionKey(server, context));
+                },
+              },
+        });
+      },
+    );
+  }
+
+  private async useSession<T>(
+    server: McpServer,
+    context: AdapterContext,
+    use: (session: McpSession, signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
     const sessionKey = this.sessionKey(server, context);
     let retriedRotation = false;
@@ -1175,7 +1375,7 @@ export class McpConnector implements ConnectorProvider {
       const entry = this.sessions.get(sessionKey);
       const tracked = entry?.session === session ? entry : undefined;
       try {
-        return await use(session);
+        return await use(session, context.signal);
       } catch (error) {
         context.signal.throwIfAborted();
         if (retriedSessionLoss || !isMcpSessionGoneError(error)) throw error;
@@ -1359,7 +1559,11 @@ export class McpConnector implements ConnectorProvider {
           ? loadedOrganizationCredential
           : null;
       if (server.integrationId && !organizationCredential?.ciphertext)
-        throw new McpConnectFailure("This integration has no active credential", "reconnect");
+        throw new McpConnectFailure(
+          "This integration has no active credential",
+          "reconnect",
+          "auth_required",
+        );
       let secret = server.secretId
         ? await this.prisma.secret.findFirst({
             where: { id: server.secretId, ...itemSecretIn(context) },
@@ -1558,6 +1762,7 @@ export class McpConnector implements ConnectorProvider {
           ...(material.headers ?? {}),
           ...(staticToken ? { Authorization: staticToken } : {}),
         };
+        const beforeEndpointSend = await this.options.httpRequestAdmission?.(server);
         const connect = () =>
           session.connectRemote({
             url,
@@ -1571,6 +1776,8 @@ export class McpConnector implements ConnectorProvider {
             headerPolicy: { headers },
             fallbackToSse: false,
             authProvider,
+            wrapEndpointFetch: (fetch, origin) => this.httpRateLimits.wrap(fetch, origin, server),
+            beforeEndpointSend,
             network: this.options.network,
             signal: context.signal,
           });
@@ -1602,10 +1809,16 @@ export class McpConnector implements ConnectorProvider {
       // the secrets: the session never reached `sessions`. Sanitizing per caller would
       // cover only whoever looked first.
       if (!material) throw error;
-      if (error instanceof McpReauthorizationRequiredError) throw error;
+      if (
+        error instanceof McpReauthorizationRequiredError ||
+        error instanceof McpHttpRateLimitError
+      )
+        throw error;
       throw new McpConnectFailure(
         sanitizeConnectorError(error, [...oauthMaterialSecrets(material), ...launchSecrets]),
         isRejectedTokenError(error) ? "reconnect" : expectedFailure(error),
+        healthIssue(error),
+        circuitErrorKind(error),
       );
     }
   }

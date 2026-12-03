@@ -57,8 +57,12 @@ export function useThreadKeyboard() {
 
   const { input } = useReanimatedFocusedInput();
   useMotionReaction(
-    () => input.value !== null,
+    () => {
+      "worklet";
+      return input.value !== null;
+    },
     (current, previous) => {
+      "worklet";
       if (current !== previous) scheduleOnRN(setFocused, current);
     },
   );

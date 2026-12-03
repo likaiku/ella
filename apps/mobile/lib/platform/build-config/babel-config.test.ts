@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
@@ -13,6 +15,45 @@ const config = require("../../../babel.config.js") as (api: {
   plugins: unknown[];
 };
 const [plugin] = config({ cache: () => {} }).plugins;
+
+function compileNative(relativePath: string, platform: string) {
+  const project = new URL("../../../", import.meta.url);
+  const filename = fileURLToPath(new URL(relativePath, project));
+  return babel.transformSync(readFileSync(filename, "utf8"), {
+    cwd: fileURLToPath(project),
+    filename,
+    caller: {
+      name: "metro",
+      platform,
+      engine: "hermes",
+      isDev: true,
+      supportsStaticESM: true,
+    },
+  })?.code;
+}
+
+describe.each(["ios", "android"])("UI runtime worklets on %s", (platform) => {
+  it("compiles the root split-pane style callbacks", () => {
+    const code = compileNative("app/_layout.tsx", platform);
+    expect(code).toMatch(/paneStyle\s*=\s*useMotionStyle\(\s*function\b/);
+    expect(code).toMatch(/handleStyle\s*=\s*useMotionStyle\(\s*function\b/);
+    expect(code).toContain("__workletHash");
+  });
+
+  it("compiles the empty style used by a motion view without a sampler", () => {
+    const code = compileNative("components/ui/beui/ella-motion.tsx", platform);
+    expect(code).toMatch(/emptyMotionStyle\s*=\s*function\b/);
+    expect(code).toMatch(/useAnimatedStyle\(\s*sampled\s*\?\?\s*emptyMotionStyle\s*\)/);
+    expect(code).toContain("__workletHash");
+  });
+
+  it("compiles the avatar and activity mark easing callbacks", () => {
+    const avatar = compileNative("lib/bots/avatar-life.tsx", platform);
+    const mark = compileNative("components/bots/activity-mark.tsx", platform);
+    expect(avatar?.match(/\beasing:\s*function\b/g)).toHaveLength(2);
+    expect(mark).toMatch(/\bROW_EASING\s*=\s*function\b/);
+  });
+});
 
 function transform(source: string) {
   return babel

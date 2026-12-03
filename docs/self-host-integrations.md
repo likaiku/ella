@@ -143,6 +143,56 @@ If a server shows its tools in **Settings** but a bot never uses them, run the
 [diagnostics report](./self-host.md#reporting-a-problem). Its **Assignment** column names any
 space or owner mismatch that keeps the server's tools from that bot.
 
+### Request quotas
+
+Set the same `INTEGRATION_REQUEST_LIMITS` JSON value on the API and worker to cap outgoing HTTP
+requests from saved remote MCP connections and installed OpenAPI and GraphQL connectors. Each
+rule specifies a request limit and a window in
+seconds. Omit any scope that does not need a quota.
+
+```json
+{
+  "connection": { "limit": 120, "windowSeconds": 60 },
+  "maxConcurrentPerConnection": 4,
+  "organization": { "limit": 180, "windowSeconds": 60 },
+  "providerGroups": [
+    {
+      "id": "shared-upstream-account",
+      "connectionIds": ["example-connection-a", "example-connection-b"],
+      "limit": 200,
+      "windowSeconds": 60
+    }
+  ]
+}
+```
+
+Each organization has its own budget for connections it owns. Put connection IDs in the same provider
+group only when they use the same upstream quota. Use the saved server ID for MCP and the
+installation ID for OpenAPI or GraphQL. Update the group if a connection moves to a
+different upstream account. Every request counts once against every configured scope it belongs to.
+An exhausted window stops the next request before it reaches the endpoint. Tool failures include
+a retry delay. Saved remote MCP connections and installed OpenAPI or GraphQL connectors share
+upstream HTTP 429 backoff across the API and worker even when the quotas are unset. The wait
+applies to that connection's current configuration and follows `Retry-After` when supplied.
+Without a usable header, the wait is 30 seconds.
+
+`maxConcurrentPerConnection` limits active operations per saved MCP connection or installed
+OpenAPI or GraphQL connector independently of the request windows. MCP tool calls, discovery and
+probes share the limit. An idle MCP session occupies no slot. Installed HTTP connectors hold
+their permit until the response has been read. An operation over the limit is refused before it
+reaches the upstream endpoint.
+Permits are released after the operation or expire if the process stops renewing them. Omit this
+setting to run without a configured concurrency limit.
+
+### Circuit breaker
+
+Add a `circuitBreaker` object to `INTEGRATION_REQUEST_LIMITS` with a positive
+`failureThreshold` and `openSeconds` to protect remote MCP connections from repeated outages.
+After the threshold is reached, the connection rejects new calls until its recovery window
+opens. The first eligible caller then runs a read-only check. A successful check restores the
+connection, and an upstream outage starts another waiting period. Authentication errors and HTTP
+429 keep their existing handling. Set the same policy on all API and worker instances.
+
 ## Apps and connectors
 
 Plugins use [Composio](https://composio.dev) when `COMPOSIO_API_KEY` is set. Pipedream is an

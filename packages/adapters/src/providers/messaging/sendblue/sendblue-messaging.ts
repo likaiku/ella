@@ -1,4 +1,5 @@
-import type { MessagingOutboundStatus } from "@ella/adapter-kit";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { MessagingDeliveryAttempt, MessagingOutboundStatus } from "@ella/adapter-kit";
 import type { SendblueAdapterConfig, SendblueThreadId } from "chat-adapter-sendblue";
 import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
 import {
@@ -7,6 +8,10 @@ import {
   MESSAGING_SEND_TIMEOUT_MS,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
+import {
+  signMessagingReceipt,
+  verifyMessagingReceipt,
+} from "../../../messaging/messaging-receipt-reference.js";
 
 export const sendblueMessaging = defineMessagingPlatform({
   env: {
@@ -17,16 +22,30 @@ export const sendblueMessaging = defineMessagingPlatform({
   },
   mount(env, options) {
     const lineNumber = env.sendbluePhoneNumber;
-    const config: Partial<SendblueAdapterConfig> = {
+    const signingSecret = env.sendblueSigningSecret;
+    const attempts = new AsyncLocalStorage<MessagingDeliveryAttempt>();
+    // Delivery callbacks need a public HTTPS origin.
+    const statusCallbackUrl = options.apiUrl?.startsWith("https://")
+      ? new URL("/api/v1/messaging/webhook/sendblue", options.apiUrl)
+      : undefined;
+    let ConnectionTimeoutError: (new (...args: never[]) => Error) | undefined;
+    const config: SendblueAdapterConfig = {
       apiKey: env.sendblueApiKeyId,
       apiSecret: env.sendblueApiSecret,
       defaultFromNumber: lineNumber,
-      webhookSecret: env.sendblueSigningSecret,
+      webhookSecret: signingSecret,
       allowedServices: ["iMessage", "SMS", "RCS"],
-      // Delivery-status callbacks need a public HTTPS origin; local setups skip them.
-      ...(options.apiUrl?.startsWith("https://")
-        ? { statusCallbackUrl: new URL("/api/v1/messaging/webhook/sendblue", options.apiUrl).href }
-        : {}),
+      get statusCallbackUrl() {
+        const attempt = attempts.getStore();
+        if (!statusCallbackUrl || !attempt)
+          return statusCallbackUrl?.href ?? process.env.SENDBLUE_STATUS_CALLBACK_URL;
+        const callback = new URL(statusCallbackUrl);
+        callback.searchParams.set(
+          "attempt",
+          signMessagingReceipt(signingSecret, lineNumber, attempt),
+        );
+        return callback.href;
+      },
     };
     // chat@4.39 derives thread.isDM solely from the optional Adapter.isDM
     // hook, and chat-adapter-sendblue@0.2.0 omits it — without this every
@@ -35,13 +54,18 @@ export const sendblueMessaging = defineMessagingPlatform({
     const adapter = lazyChatAdapter(
       "sendblue",
       async () => {
-        const { createSendblueAdapter } = await import("chat-adapter-sendblue");
-        const sendblue = createSendblueAdapter(config);
+        // The factory snapshots the URL, while the adapter reads it for each send.
+        const { SendblueAdapter } = await import("chat-adapter-sendblue");
+        const sendblue = new SendblueAdapter(config);
+        const sdk = sendblue.getSdk();
+        ConnectionTimeoutError = (
+          sdk.constructor as { APIConnectionTimeoutError?: typeof ConnectionTimeoutError }
+        ).APIConnectionTimeoutError;
         // The SDK's own retries (twice, no idempotency key) would duplicate
         // texts and stall the outbox drain; the outbox owns retries instead.
         Object.assign(sendblue, {
           isDM,
-          sdk: sendblue.getSdk().withOptions({
+          sdk: sdk.withOptions({
             maxRetries: 0,
             timeout: MESSAGING_SEND_TIMEOUT_MS,
             ...options.sendblueTransport,
@@ -53,12 +77,22 @@ export const sendblueMessaging = defineMessagingPlatform({
     );
     return {
       provider: "sendblue",
-      capabilities: { direct: true, groups: true, receipt: "typing" },
+      capabilities: {
+        direct: true,
+        groups: true,
+        receipt: "typing",
+        ...(statusCallbackUrl ? { correlatedStatus: true } : {}),
+      },
       adapter,
       address: lineNumber,
       directThreadId: (address) =>
         encodeSendblueThreadId({ fromNumber: lineNumber, contactNumber: address }),
-      peekStatuses: parseSendblueStatuses,
+      peekStatuses: (payload, url) => statusWithAttempt(payload, url, lineNumber, signingSecret),
+      withStatusCallback: statusCallbackUrl
+        ? (attempt, send) => attempts.run(attempt, send)
+        : undefined,
+      isUnconfirmedSendError: (error) =>
+        ConnectionTimeoutError !== undefined && error instanceof ConnectionTimeoutError,
       participants: (raw) => sendblueParticipants(raw, lineNumber),
       rosterAt: (raw) => sendblueRosterAt(raw),
       channelName: (raw) => sendblueGroupName(raw),
@@ -66,6 +100,22 @@ export const sendblueMessaging = defineMessagingPlatform({
     };
   },
 });
+
+function statusWithAttempt(
+  payload: unknown,
+  url: URL,
+  line: string,
+  signingSecret: string,
+): MessagingOutboundStatus[] {
+  const statuses = parseSendblueStatuses(payload);
+  const reference = url.searchParams.get("attempt");
+  if (reference === null || !statuses.length) return statuses;
+  const body = asRecord(payload);
+  const address = body && stringField(body, "to_number");
+  if (!address || body?.from_number !== line) return [];
+  const attempt = verifyMessagingReceipt(signingSecret, line, address, reference);
+  return attempt ? statuses.map((status) => ({ ...status, attempt })) : [];
+}
 
 /** chat-adapter-sendblue's thread ids, available before its module loads. */
 function encodeSendblueThreadId({ fromNumber, contactNumber, groupId }: SendblueThreadId): string {

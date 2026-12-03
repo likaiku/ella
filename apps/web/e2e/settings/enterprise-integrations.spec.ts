@@ -29,15 +29,10 @@ test("add, publish and grant a shared MCP server", async ({ page }, testInfo) =>
     organization.defaultSpaceId,
   );
   await page.goto("/");
-  await page.waitForURL(/\/app\//);
-
-  const settings = await openUserSettings(page);
-  await settings.getByTestId("settings-nav-organization").click();
+  const settings = await openUserSettings(page, "organization");
   await settings.getByRole("button", { name: "Integrations", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Integrations", exact: true })).toBeVisible();
-  await expect(
-    page.getByText("A shared MCP server adds tools every agent can use."),
-  ).toBeVisible();
+  await expect(page.getByText("A shared MCP server adds tools every agent can use.")).toBeVisible();
 
   // Adding a server creates the integration and its endpoint together.
   await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -67,8 +62,7 @@ test("add, publish and grant a shared MCP server", async ({ page }, testInfo) =>
   // A grant names a person who may use it.
   const access = page.getByTestId("integration-access");
   await access.getByRole("button", { name: "Add", exact: true }).click();
-  const grant = page.getByRole("dialog");
-  await grant.getByRole("button", { name: "Add", exact: true }).click();
+  const grant = page.getByRole("dialog", { name: "Add a grant" });
   const who = grant.getByRole("combobox", { name: "Who" });
   await expect(who).toHaveText("Member");
   await chooseOption(grant.getByRole("combobox", { name: "Name" }), "Org Owner");
@@ -79,4 +73,11 @@ test("add, publish and grant a shared MCP server", async ({ page }, testInfo) =>
   // Every step is on the integration's own slice of the audit log.
   await expect(detail).toContainText("organization.integration.published");
   await captureScreenshot(page, testInfo, "enterprise-integration-console");
+
+  await detail.getByRole("button", { name: "Revoke", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Revoke", exact: true }).click();
+  const health = detail.getByTestId("integration-health");
+  await expect(health).toContainText("Access revoked");
+  await health.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "enterprise-integration-health");
 });

@@ -1,6 +1,8 @@
 import { ConnectionSetupError } from "@ella/contracts";
 import { z } from "zod";
 
+export const DEFAULT_CONNECTOR_RETRY_AFTER_MS = 30_000;
+
 /** Tab and printable Latin-1: what `Headers` accepts, without other control characters. */
 const HEADER_VALUE = /^[\t\x20-\x7E\x80-\xFF]*$/;
 

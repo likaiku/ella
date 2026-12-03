@@ -1,96 +1,98 @@
-import type { McpServerHealth } from "@ella/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED } from "@ella/contracts";
+import type { ConnectionHealthStatus, McpServerHealth } from "@ella/contracts";
+import {
+  MCP_OAUTH_CLIENT_REQUIRED,
+  mcpHealthCondition,
+  mcpLastSuccessfulCheck,
+} from "@ella/contracts";
+import { connectionHealthLabel, formatConnectionCheckTime } from "@ella/i18n/connection-health";
 import { Disclosure, Spinner } from "@ella/ui-web";
-import { Trans } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { CircleDashed, TriangleAlert } from "lucide-react";
 
-/**
- * What needs attention on a configured MCP server; a working one shows nothing. Never
- * colour-only: every state pairs an icon with text, and a failure opens its raw log from the
- * status itself so the row stays compact.
- */
 export function McpServerHealthLine({
   health,
+  condition: override,
   checking = false,
+  showHistory = false,
+  showDiagnostics = true,
 }: {
-  health: McpServerHealth;
+  health: McpServerHealth | null;
+  condition?: ConnectionHealthStatus;
   /** A Test connection run is in flight; shown until the server reports installing. */
   checking?: boolean;
+  showHistory?: boolean;
+  showDiagnostics?: boolean;
 }) {
-  if (checking && health.status !== "installing") {
+  const { i18n } = useLingui();
+  const observed = mcpHealthCondition(health);
+  const condition = override ?? observed;
+  const installing = health?.status === "installing" && condition === "unknown";
+  if (checking || installing) {
     return (
       <p
         role="status"
         data-testid="mcp-health"
-        data-status="checking"
+        data-status={installing ? "installing" : "checking"}
         className="flex items-center gap-1.5 text-label text-muted-foreground"
       >
         <Spinner aria-hidden="true" className="size-3.5" />
-        <span>
-          <Trans>Checking connection…</Trans>
-        </span>
+        <span>{installing ? <Trans>Installing…</Trans> : <Trans>Checking connection…</Trans>}</span>
       </p>
     );
   }
 
-  if (health.status === "installing") {
-    return (
-      <p
-        role="status"
-        data-testid="mcp-health"
-        data-status="installing"
-        className="flex items-center gap-1.5 text-label text-muted-foreground"
-      >
-        <Spinner aria-hidden="true" className="size-3.5" />
-        <span>
-          <Trans>Installing…</Trans>
-        </span>
-      </p>
-    );
-  }
+  if (!showHistory && condition === "healthy") return null;
 
-  if (health.status === "ok") return null;
-
-  if (health.status === "error") {
-    const summary = (
-      <span role="status" className="flex items-center gap-1.5 text-label text-destructive">
-        <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-        {health.code === MCP_OAUTH_CLIENT_REQUIRED ? (
-          <Trans>Needs an OAuth client ID</Trans>
-        ) : (
-          <Trans>Not working</Trans>
-        )}
-      </span>
-    );
-    return (
-      <div data-testid="mcp-health" data-status="error">
-        {health.message ? (
-          <Disclosure data-testid="mcp-health-details" summary={summary}>
-            <pre
-              dir="ltr"
-              className="rk-scroll mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-muted p-2 text-start font-mono text-caption leading-snug text-foreground wrap-anywhere"
-            >
-              {health.message}
-            </pre>
-          </Disclosure>
-        ) : (
-          summary
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <p
+  const lastSuccessAt = showHistory ? mcpLastSuccessfulCheck(health) : null;
+  const attention = condition !== "healthy" && condition !== "unknown";
+  const tone =
+    condition === "rate_limited" || condition === "auth_required"
+      ? "text-warning"
+      : attention
+        ? "text-destructive"
+        : "";
+  const needsClient = health?.code === MCP_OAUTH_CLIENT_REQUIRED && condition === observed;
+  const diagnostics =
+    showDiagnostics && health?.status === "error" && condition === observed ? health.message : null;
+  const summary = (
+    <span
       role="status"
-      data-testid="mcp-health"
-      data-status="unknown"
-      className="flex items-center gap-1.5 text-label text-muted-foreground"
+      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-label text-muted-foreground"
     >
-      <CircleDashed aria-hidden="true" className="size-3.5 shrink-0" />
-      <span>
-        <Trans>Not checked yet</Trans>
+      <span className={`flex items-center gap-1.5 ${tone}`}>
+        {attention ? <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" /> : null}
+        {condition === "unknown" ? (
+          <CircleDashed aria-hidden="true" className="size-3.5 shrink-0" />
+        ) : null}
+        {needsClient ? <Trans>Needs an OAuth client ID</Trans> : connectionHealthLabel(condition)}
       </span>
-    </p>
+      {lastSuccessAt ? (
+        <span>
+          <Trans>Last successful check</Trans>{" "}
+          <time dateTime={lastSuccessAt}>
+            {formatConnectionCheckTime(lastSuccessAt, i18n.locale)}
+          </time>
+        </span>
+      ) : null}
+    </span>
+  );
+  return (
+    <div
+      data-testid="mcp-health"
+      data-status={attention ? "error" : condition === "healthy" ? "ok" : "unknown"}
+    >
+      {diagnostics ? (
+        <Disclosure data-testid="mcp-health-details" summary={summary}>
+          <pre
+            dir="ltr"
+            className="rk-scroll mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-muted p-2 text-start font-mono text-caption leading-snug text-foreground wrap-anywhere"
+          >
+            {diagnostics}
+          </pre>
+        </Disclosure>
+      ) : (
+        summary
+      )}
+    </div>
   );
 }

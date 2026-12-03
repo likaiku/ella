@@ -1,5 +1,5 @@
 import type { RealtimeFanout } from "@ella/adapter-kit";
-import type { PrismaClient } from "@ella/db";
+import type { Prisma, PrismaClient, SendUserMessageInput } from "@ella/db";
 import { describe, expect, it, vi } from "vitest";
 import { hashVisitorSecret } from "./visitor-session.js";
 import type { WidgetIntakeDeps } from "./widget-intake.js";
@@ -25,7 +25,8 @@ const installation = {
   botId: "bot-1",
   status: "active",
   widgetOrigins: [ORIGIN],
-  bot: { name: "Support", archivedAt: null },
+  bot: { name: "Support", archivedAt: null, userId: "owner-1" },
+  space: { organizationId: "org-1" },
 };
 
 function sessionRow(overrides: Row = {}): Row {
@@ -60,14 +61,25 @@ function fakePrisma(input: {
   const keyOf = (where: Row) =>
     (where as { provider_workspaceId_externalKey: { externalKey: string } })
       .provider_workspaceId_externalKey.externalKey;
+  const currentInstallation = () =>
+    input.installation === undefined ? installation : input.installation;
   const prisma = {
+    $queryRawUnsafe: async (_query: string, id: string, spaceId: string) =>
+      state.conversation?.id === id && state.conversation.spaceId === spaceId
+        ? [state.conversation]
+        : [],
     messagingInstallation: {
-      findUnique: async () =>
-        input.installation === undefined ? installation : input.installation,
+      findUnique: async () => currentInstallation(),
+      findFirst: async () => currentInstallation(),
     },
     spaceMember: {
       findFirst: async () => (input.member === false ? null : { id: "member" }),
+      findUnique: async () => ({ id: "space-member", organizationId: "org-1", role: "owner" }),
     },
+    member: { findUnique: async () => ({ id: "member", role: "owner" }) },
+    authorizationRole: { findUnique: async () => null, findMany: async () => [] },
+    authorizationMemberDepartment: { findMany: async () => [] },
+    authorizationPolicyState: { findUnique: async () => null },
     channelVisitorSession: {
       findUnique: async ({ where }: { where: { tokenHash: string } }) =>
         state.sessions.find((row) => row.tokenHash === where.tokenHash) ?? null,
@@ -101,6 +113,7 @@ function fakePrisma(input: {
         return { id: "thread-1" };
       },
     },
+    channelRoutingPolicy: { findMany: async () => [] },
     externalMessage: {
       upsert: async ({
         where,
@@ -111,8 +124,8 @@ function fakePrisma(input: {
       }) => {
         const eventId = where.externalConversationId_providerEventId.providerEventId;
         const existing = state.external.find((entry) => entry.providerEventId === eventId);
-        if (existing) return { id: existing.id, status: existing.status };
-        const row: Row = { id: `external-${state.external.length + 1}`, ...create };
+        if (existing) return existing;
+        const row: Row = { id: `external-${state.external.length + 1}`, createdAt: NOW, ...create };
         state.external.push(row);
         return { id: row.id, status: row.status };
       },
@@ -139,12 +152,20 @@ function intake(
 ) {
   const sendUserMessage =
     options.sendUserMessage ??
-    vi.fn(async (input: { claim?: (tx: unknown, sent: unknown) => Promise<boolean> }) => {
-      await input.claim?.(
-        { externalMessage: (prisma as unknown as { externalMessage: object }).externalMessage },
-        { messageId: "message-1", runId: "run-1" },
-      );
-      return { messageId: "message-1", seq: 1, taskId: "task-1", runId: "run-1" };
+    vi.fn(async (input: SendUserMessageInput) => {
+      const tx = prisma as unknown as Prisma.TransactionClient;
+      const createRun =
+        typeof input.createRun === "function"
+          ? await input.createRun(tx)
+          : input.createRun !== false;
+      const result = {
+        messageId: "message-1",
+        seq: 1,
+        taskId: createRun ? "task-1" : null,
+        runId: createRun ? "run-1" : null,
+      };
+      await input.claim?.(tx, result);
+      return result;
     });
   const enqueue = vi.fn(async () => undefined);
   const deps = {
@@ -340,7 +361,7 @@ describe("widget intake", () => {
         workspaceId: "site-1",
         externalKey: widgetVisitorKey(hashVisitorSecret("handle")),
         takeoverStatus: "human_active",
-        takeoverExpiresAt: new Date(Date.now() + 60_000),
+        takeoverExpiresAt: new Date(NOW.getTime() + 60_000),
         thread: { id: "thread-1" },
       },
     });
@@ -356,10 +377,14 @@ describe("widget intake", () => {
       }),
     ).toEqual({ duplicate: false });
 
-    expect(sendUserMessage).not.toHaveBeenCalled();
+    expect(sendUserMessage).toHaveBeenCalledOnce();
     expect(enqueue).not.toHaveBeenCalled();
     expect(state.external).toEqual([
-      expect.objectContaining({ status: "ignored", engagementReason: "human_takeover" }),
+      expect.objectContaining({
+        status: "ignored",
+        engagementReason: "human_takeover",
+        threadMessageId: "message-1",
+      }),
     ]);
   });
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { RpcOutput } from "@ella/contracts";
 import { deferred } from "@ella/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -22,6 +23,7 @@ const messaging = vi.hoisted(() => ({
   },
   routing: {
     list: vi.fn(async () => []),
+    failures: vi.fn(async () => ({ items: [], nextCursor: null })),
     save: vi.fn(async () => ({})),
     history: vi.fn(async () => []),
   },
@@ -40,7 +42,7 @@ const messaging = vi.hoisted(() => ({
   connections: { list: vi.fn(async () => []), respond: vi.fn(), revoke: vi.fn() },
   deliveries: {
     list: vi.fn(
-      async (): Promise<{ failed: Array<{ id: string; kind: string; failedAt: string }> }> => ({
+      async (): Promise<RpcOutput<"messaging/deliveries/list">> => ({
         failed: [],
       }),
     ),
@@ -57,6 +59,8 @@ const messaging = vi.hoisted(() => ({
 
 const api = vi.hoisted(() => ({
   messaging,
+  me: vi.fn(async () => ({ spaceId: "space-1" })),
+  audit: { events: vi.fn(async () => ({ events: [], nextCursor: null })) },
   bots: { list: vi.fn(async () => [{ id: "bot-1", name: "Chief" }]) },
   spaces: { list: vi.fn(async () => ({ current: { externalConversations: [] } })) },
 }));
@@ -839,7 +843,13 @@ it("shows a reply that was not delivered and sends it again", async () => {
   messaging.status.mockResolvedValue(statusWith([identity]));
   messaging.deliveries.list.mockResolvedValue({
     failed: [
-      { id: "out-1", kind: "direct", failedAt: new Date(Date.UTC(2026, 11, 1, 4)).toISOString() },
+      {
+        id: "out-1",
+        kind: "direct",
+        failedAt: new Date(Date.UTC(2026, 11, 1, 4)).toISOString(),
+        failureCode: "retry_exhausted",
+        canRetry: true,
+      },
     ],
   });
   await renderOverlay();
@@ -857,6 +867,38 @@ it("shows a reply that was not delivered and sends it again", async () => {
 
   expect(messaging.deliveries.resend).toHaveBeenCalledWith({ id: "out-1" });
   expect(container.textContent).not.toContain("Not delivered");
+});
+
+it("shows a refusal and hides retry when the server has not allowed it", async () => {
+  messaging.status.mockResolvedValue(statusWith([identity]));
+  const failedAt = "2026-11-01T12:00:00.000Z";
+  messaging.deliveries.list.mockResolvedValue({
+    failed: [
+      { id: "out-1", kind: "group", failedAt, failureCode: "permanent_refusal", canRetry: false },
+      { id: "out-2", kind: "direct", failedAt, failureCode: "retry_exhausted", canRetry: false },
+    ],
+  });
+  await renderOverlay();
+
+  expect(container.textContent).toContain("Rejected by channel");
+  expect(container.textContent).toContain("Automatic retries exhausted");
+  expect(
+    [...container.querySelectorAll("button")].map((button) => button.textContent),
+  ).not.toContain("Retry");
+});
+
+it("shows unconfirmed delivery without offering a retry", async () => {
+  messaging.status.mockResolvedValue(statusWith([identity]));
+  messaging.deliveries.list.mockResolvedValue({
+    failed: [],
+    unconfirmed: [{ id: "out-2", kind: "group", updatedAt: "2026-11-01T12:00:00.000Z" }],
+  });
+  await renderOverlay();
+
+  expect(container.textContent).toContain("Delivery unconfirmed");
+  expect(container.textContent).toContain("Group");
+  expect(container.textContent).not.toContain("Retry");
+  expect(container.textContent).not.toContain("out-2");
 });
 
 it("opens the conversation console with channel health, routing and conversations", async () => {

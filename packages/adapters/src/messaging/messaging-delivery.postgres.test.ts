@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { MessagingSurface } from "@ella/adapter-kit";
@@ -9,13 +9,16 @@ import { asSystem, createDb, createPool, provisionMessagingIdentity, runAsSystem
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
-import { MessagingSendError } from "./chat-sdk-surface.js";
+import { ChatSdkMessagingSurface, MessagingSendError } from "./chat-sdk-surface.js";
 import type { OutboundLane } from "./messaging-delivery.js";
 import {
   MESSAGING_SEND_BACKUP_MS,
   MESSAGING_SEND_STALE_MS,
   MessagingDelivery,
 } from "./messaging-delivery.js";
+import { createFailedDeliveries } from "./messaging-failed-deliveries.js";
+import { applyMessagingOutboundStatus } from "./messaging-outbound-status.js";
+import { messagingPlatformsFromEnv } from "./messaging-platforms.js";
 
 // Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
 // `pnpm test:integration` provides; Graphile's schema is installed by the migration.
@@ -105,7 +108,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       messaging,
       events: { sendUserMessage: vi.fn(), notify: vi.fn(async () => undefined) },
       jobs,
-      artifacts: { get: vi.fn(async () => new Uint8Array()) },
+      artifacts: { get: vi.fn(async () => Uint8Array.of(1, 2, 3)) },
     });
   }
 
@@ -213,7 +216,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     expect(await job(messagingSendJobKey(second!))).toBeUndefined();
   });
 
-  it("resends a claim whose sender died once the claim is stale, but not a fresh one", async () => {
+  it("records an unconfirmed send after it has given the original sender time to settle", async () => {
     const target = lane();
     const [id] = await record(target, ["claimed"]);
     await system.messagingOutbound.update({ where: { id: id! }, data: { status: "sent" } });
@@ -233,8 +236,464 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       [id],
     );
     await backup.sendJob(id!, { number: 1, max: 5 });
-    expect(sent).toEqual(["claimed"]);
-    expect(await statuses(target.threadId)).toEqual(["claimed:sent"]);
+    expect(sent).toEqual([]);
+    expect(await statuses(target.threadId)).toEqual(["claimed:unknown"]);
+  });
+
+  it("does not repeat an accepted send whose provider response is still missing", async () => {
+    const target = lane();
+    const [id] = await record(target, ["delivery awaiting confirmation"]);
+    const receipts: string[] = [];
+    const confirmation = deferred<{ handle: string }>();
+    const { messaging } = surface(async (body) => {
+      receipts.push(body);
+      if (receipts.length === 1) return confirmation.promise;
+      return { handle: "duplicate-delivery" };
+    });
+    const original = delivery(messaging).send([target]);
+    try {
+      await vi.waitFor(() => expect(receipts).toEqual(["delivery awaiting confirmation"]));
+      await owner.query(
+        `update messaging_outbound set "updatedAt" = now() - interval '3 minutes' where id = $1`,
+        [id],
+      );
+      await delivery(messaging).sendJob(id!, { number: 1, max: 5 });
+      expect(receipts).toEqual(["delivery awaiting confirmation"]);
+      expect(await statuses(target.threadId)).toEqual(["delivery awaiting confirmation:unknown"]);
+    } finally {
+      confirmation.resolve({ handle: "accepted-delivery" });
+      await original;
+    }
+    expect(await system.messagingOutbound.findUniqueOrThrow({ where: { id: id! } })).toMatchObject({
+      status: "sent",
+      providerHandle: "accepted-delivery",
+    });
+  });
+
+  it.each([
+    ["transport timeout", () => Promise.reject(new DOMException("Timed out", "TimeoutError"))],
+    ["HTTP 408", async () => Response.json({ message: "Timed out" }, { status: 408 })],
+  ] as const)("records a %s without repeating the provider request", async (_label, fail) => {
+    const lineNumber = "+15550100001";
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementationOnce(fail)
+      .mockResolvedValue(Response.json({ message_handle: "duplicate", status: "QUEUED" }));
+    const [platform] = messagingPlatformsFromEnv(
+      {
+        sendblueApiKeyId: "test-key",
+        sendblueApiSecret: "test-secret",
+        sendblueSigningSecret: "test-signing-secret",
+        sendbluePhoneNumber: lineNumber,
+      },
+      { sendblueTransport: { baseURL: "https://api.example.test", fetch } },
+    );
+    const messaging = new ChatSdkMessagingSurface([platform!]);
+    const target = {
+      identityId: null,
+      threadId: platform!.adapter.encodeThreadId({ fromNumber: lineNumber, groupId: randomUUID() }),
+    };
+    const [id] = await record(target, ["Needs confirmation"]);
+    try {
+      const sender = delivery(messaging);
+      await sender.send([target]);
+      await sender.sendJob(id!, { number: 1, max: 5 });
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(await statuses(target.threadId)).toEqual(["Needs confirmation:unknown"]);
+      expect(await job(messagingSendJobKey(id!))).toBeUndefined();
+    } finally {
+      await jobs.cancel(messagingSendJobKey(id!));
+      await system.messagingOutbound.deleteMany({ where: { id: id! } });
+      await messaging.stopReceiving();
+    }
+  });
+
+  it.each([
+    {
+      scenario: "sent before the response",
+      beforeResponse: true,
+      declined: false,
+      recipient: "+15550100002",
+    },
+    {
+      scenario: "delivered after a timeout",
+      beforeResponse: false,
+      declined: false,
+      recipient: "+15550100003",
+    },
+    {
+      scenario: "declined after a timeout",
+      beforeResponse: false,
+      declined: true,
+      recipient: "+15550100004",
+    },
+  ])("reconciles a direct send $scenario", async ({ beforeResponse, declined, recipient }) => {
+    const line = "+15550100001";
+    const signingSecret = "test-signing-secret";
+    const response = deferred<Response>();
+    const received = deferred<{ status_callback: string }>();
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_input, init) => {
+      received.resolve(JSON.parse(String(init?.body)));
+      return response.promise;
+    });
+    const [platform] = messagingPlatformsFromEnv(
+      {
+        sendblueApiKeyId: "test-key",
+        sendblueApiSecret: "test-secret",
+        sendblueSigningSecret: signingSecret,
+        sendbluePhoneNumber: line,
+        apiUrl: "https://example.test",
+      },
+      { sendblueTransport: { baseURL: "https://api.example.test", fetch } },
+    );
+    const messaging = new ChatSdkMessagingSurface([platform!]);
+    messaging.onInbound(async (event) => {
+      if (event.type === "status") await applyMessagingOutboundStatus(system, event, jobs);
+    });
+    const linked = await provisionMessagingIdentity(system, {
+      provider: "sendblue",
+      address: recipient,
+      dmThreadId: platform!.directThreadId!(recipient),
+    });
+    const identity = await system.messagingIdentity.findUniqueOrThrow({
+      where: { botId: linked.botId },
+    });
+    const target = { identityId: identity.id };
+    const sender = delivery(messaging);
+    const [id] = await system.$transaction((tx) =>
+      sender.recordIn(tx, target, [
+        {
+          idempotencyKey: `receipt-test:${recipient}`,
+          kind: "dm",
+          identityId: identity.id,
+          body: "Needs a receipt",
+        },
+      ]),
+    );
+    const read = () => system.messagingOutbound.findUniqueOrThrow({ where: { id: id! } });
+    const timeout = () =>
+      response.resolve(Response.json({ message: "Timed out" }, { status: 408 }));
+    const send = sender.send([target]);
+    try {
+      const callback = new URL((await received.promise).status_callback);
+      expect(callback.search).not.toBe("");
+      if (!beforeResponse) {
+        timeout();
+        await send;
+        expect(await read()).toMatchObject({ status: "unknown", providerHandle: null });
+      }
+      const handle = `upstream-${id}`;
+      const receipt = ({
+        address = recipient,
+        secret = signingSecret,
+        status = declined ? "DECLINED" : "DELIVERED",
+        url = callback,
+      } = {}) =>
+        new Request(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", "sb-signing-secret": secret },
+          body: JSON.stringify({
+            is_outbound: true,
+            message_handle: handle,
+            status,
+            service: "iMessage",
+            from_number: line,
+            to_number: address,
+          }),
+        });
+      expect(
+        (await messaging.handleWebhook("sendblue", receipt({ secret: "wrong" })))?.status,
+      ).toBe(401);
+      const altered = new URL(callback);
+      altered.searchParams.set("attempt", altered.searchParams.get("attempt")?.slice(1) ?? "");
+      for (const invalid of [receipt({ address: "+15550100009" }), receipt({ url: altered })]) {
+        expect((await messaging.handleWebhook("sendblue", invalid))?.status).toBe(200);
+      }
+      expect(await read()).toMatchObject({ providerHandle: null, deliveredAt: null });
+      if (beforeResponse) {
+        expect(
+          (await messaging.handleWebhook("sendblue", receipt({ status: "SENT" })))?.status,
+        ).toBe(200);
+        expect(await read()).toMatchObject({
+          status: "sent",
+          providerHandle: handle,
+          deliveredAt: null,
+        });
+      }
+      for (const _ of [1, 2]) {
+        expect((await messaging.handleWebhook("sendblue", receipt()))?.status).toBe(200);
+      }
+      timeout();
+      await send;
+      await sender.sendJob(id!);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(await read()).toMatchObject({
+        status: declined ? "failed" : "sent",
+        providerHandle: handle,
+        deliveredAt: declined ? null : expect.any(Date),
+      });
+      expect(await job(messagingSendJobKey(id!))).toBeUndefined();
+      expect(
+        await system.messagingIdentity.findUniqueOrThrow({ where: { id: identity.id } }),
+      ).toMatchObject({ outboundSinceInbound: declined ? 0 : 1 });
+    } finally {
+      timeout();
+      await send;
+      await jobs.cancel(messagingSendJobKey(id!));
+      await system.messagingOutbound.deleteMany({ where: { id: id! } });
+      await system.messagingIdentity.deleteMany({ where: { id: identity.id } });
+      await system.organization.deleteMany({ where: { id: linked.spaceId } });
+      await system.user.deleteMany({ where: { id: linked.userId! } });
+      await messaging.stopReceiving();
+    }
+  });
+
+  it.each([
+    { status: "delivered", type: "text", mimeType: null },
+    { status: "failed", type: "text", mimeType: null },
+    { status: "delivered", type: "audio", mimeType: "audio/mpeg" },
+    { status: "failed", type: "document", mimeType: "application/pdf" },
+  ])(
+    "reconciles a WhatsApp $type receipt ($status) after the response was lost",
+    async ({ status, type, mimeType }) => {
+      const phoneNumberId = "123";
+      const recipient = status === "delivered" ? "15550100005" : "US.15550100000000006";
+      const recipientField = status === "delivered" ? "recipient_id" : "recipient_user_id";
+      const appSecret = "fake-app-secret";
+      const [platform] = messagingPlatformsFromEnv({
+        whatsappPhoneNumberId: phoneNumberId,
+        whatsappAccessToken: "fake-access-token",
+        whatsappAppSecret: appSecret,
+        whatsappVerifyToken: "fake-verify-token",
+      });
+      const messages = vi.fn((_body: Record<string, unknown>) =>
+        Response.json({}, { status: 408 }),
+      );
+      const upload = vi.fn(() => Response.json({ id: "media-fixture" }));
+      const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
+        if (String(url).endsWith("/media")) return upload();
+        return init?.method === "POST"
+          ? messages(JSON.parse(String(init.body)))
+          : Response.json({ verified_name: "Test line" });
+      });
+      const messaging = new ChatSdkMessagingSurface([platform!]);
+      messaging.onInbound(async (event) => {
+        if (event.type === "status") await applyMessagingOutboundStatus(system, event, jobs);
+      });
+      const linked = await provisionMessagingIdentity(system, {
+        provider: "whatsapp",
+        address: recipient,
+        dmThreadId: `whatsapp:${phoneNumberId}:${recipient}`,
+      });
+      const identity = await system.messagingIdentity.findUniqueOrThrow({
+        where: { botId: linked.botId },
+      });
+      const target = { identityId: identity.id };
+      const sender = delivery(messaging);
+      const artifact = mimeType
+        ? await system.artifact.create({
+            data: {
+              spaceId: linked.spaceId,
+              userId: linked.userId!,
+              name: "sample",
+              mimeType,
+              size: 3,
+              hash: "fixture-hash",
+              storageKey: "fixture-key",
+            },
+          })
+        : undefined;
+      const [id] = await system.$transaction((tx) =>
+        sender.recordIn(tx, target, [
+          {
+            idempotencyKey: artifact
+              ? `msg:file-receipt-fixture:file:${artifact.id}`
+              : `whatsapp-receipt-test:${recipient}`,
+            kind: "dm",
+            identityId: identity.id,
+            body: artifact ? "" : "Needs a receipt",
+          },
+        ]),
+      );
+      const read = () => system.messagingOutbound.findUniqueOrThrow({ where: { id: id! } });
+      try {
+        vi.stubGlobal("fetch", fetch);
+        await sender.send([target]);
+        expect(await read()).toMatchObject({ status: "unknown", providerHandle: null });
+        const message = messages.mock.calls[0]?.[0];
+        expect(message).toMatchObject({
+          type,
+          ...(artifact ? { [type]: { id: "media-fixture" } } : {}),
+        });
+        const reference = message?.biz_opaque_callback_data;
+        expect(typeof reference).toBe("string");
+        const handle = `wamid.fixture-${id}`;
+        const receipt = ({
+          line = phoneNumberId,
+          address = recipient,
+          secret = appSecret,
+          token = reference,
+          outcome = String(status),
+        } = {}) => {
+          const body = JSON.stringify({
+            object: "whatsapp_business_account",
+            entry: [
+              {
+                changes: [
+                  {
+                    field: "messages",
+                    value: {
+                      metadata: { phone_number_id: line },
+                      statuses: [
+                        {
+                          id: handle,
+                          status: outcome,
+                          [recipientField]: address,
+                          biz_opaque_callback_data: token,
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          });
+          return new Request("https://api.example.test/api/v1/messaging/webhook/whatsapp", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`,
+            },
+            body,
+          });
+        };
+        expect(
+          (await messaging.handleWebhook("whatsapp", receipt({ secret: "wrong" })))?.status,
+        ).toBe(401);
+        for (const invalid of [
+          receipt({ line: "456" }),
+          receipt({ address: "15550100009" }),
+          receipt({ token: String(reference).slice(1) }),
+        ]) {
+          expect((await messaging.handleWebhook("whatsapp", invalid))?.status).toBe(200);
+        }
+        expect(await read()).toMatchObject({ status: "unknown", providerHandle: null });
+        if (status === "delivered") {
+          expect(
+            (await messaging.handleWebhook("whatsapp", receipt({ outcome: "sent" })))?.status,
+          ).toBe(200);
+          expect(await read()).toMatchObject({
+            status: "sent",
+            providerHandle: handle,
+            deliveredAt: null,
+          });
+        }
+        expect((await messaging.handleWebhook("whatsapp", receipt()))?.status).toBe(200);
+        expect((await messaging.handleWebhook("whatsapp", receipt()))?.status).toBe(200);
+        await sender.sendJob(id!);
+        expect(messages).toHaveBeenCalledOnce();
+        expect(upload).toHaveBeenCalledTimes(artifact ? 1 : 0);
+        expect(await read()).toMatchObject({
+          status: status === "delivered" ? "sent" : "failed",
+          providerHandle: handle,
+          deliveredAt: status === "delivered" ? expect.any(Date) : null,
+          failureCode: status === "delivered" ? null : "provider_refused",
+        });
+        expect(await job(messagingSendJobKey(id!))).toBeUndefined();
+        expect(
+          await system.messagingIdentity.findUniqueOrThrow({ where: { id: identity.id } }),
+        ).toMatchObject({
+          outboundSinceInbound: status === "delivered" ? 1 : 0,
+        });
+      } finally {
+        vi.unstubAllGlobals();
+        await jobs.cancel(messagingSendJobKey(id!));
+        await system.messagingOutbound.deleteMany({ where: { id: id! } });
+        await system.messagingIdentity.deleteMany({ where: { id: identity.id } });
+        await system.organization.deleteMany({ where: { id: linked.spaceId } });
+        await system.user.deleteMany({ where: { id: linked.userId! } });
+        await messaging.shutdown();
+      }
+    },
+  );
+
+  it("keeps a confirmed permanent refusal out of manual retries", async () => {
+    const target = { identityId };
+    const { messaging, sendToThread } = surface(async () => {
+      throw new MessagingSendError(new Error("The platform refused the destination"), {
+        permanent: true,
+        retryAfterMs: null,
+      });
+    });
+    const sender = delivery(messaging);
+    const [id] = await system.$transaction((tx) =>
+      sender.recordIn(tx, target, [
+        {
+          idempotencyKey: `permanent-refusal:${randomUUID()}`,
+          kind: "dm",
+          identityId,
+          body: "A destination refused this test message",
+        },
+      ]),
+    );
+    const send = vi.fn(async () => undefined);
+    const failed = createFailedDeliveries({ prisma: system, jobs, send });
+    try {
+      await sender.send([target]);
+      expect(
+        await system.messagingOutbound.findUniqueOrThrow({ where: { id: id! } }),
+      ).toMatchObject({ status: "failed", failureCode: "permanent_refusal" });
+      await expect(failed.resend({ spaceId: identity.spaceId, id: id! })).rejects.toMatchObject({
+        code: "messaging_delivery_not_retryable",
+      });
+      expect(sendToThread).toHaveBeenCalledOnce();
+      expect(send).not.toHaveBeenCalled();
+      expect(await job(messagingSendJobKey(id!))).toBeUndefined();
+    } finally {
+      await jobs.cancel(messagingSendJobKey(id!));
+      await system.messagingOutbound.deleteMany({ where: { id: id! } });
+    }
+  });
+
+  it("backs up a manual retry even if the direct send never runs", async () => {
+    const message = await system.messagingOutbound.create({
+      data: {
+        idempotencyKey: `manual-retry:${randomUUID()}`,
+        kind: "dm",
+        identityId,
+        body: "Retry this failed message",
+        status: "failed",
+        providerHandle: "previous-attempt",
+        failureCode: "retry_exhausted",
+      },
+    });
+    const send = vi.fn(async () => undefined);
+    const failures = createFailedDeliveries({ prisma: system, jobs, send });
+    const key = messagingSendJobKey(message.id);
+
+    try {
+      const request = { id: message.id, spaceId: identity.spaceId };
+      await Promise.all([failures.resend(request), failures.resend(request)]);
+      expect(send).toHaveBeenCalledOnce();
+      expect((await job(key))?.identifier).toBe("messaging.send");
+
+      const fake = surface();
+      const sender = delivery(fake.messaging);
+      await sender.sendJob(message.id, { number: 1, max: 5 });
+      await sender.sendJob(message.id, { number: 1, max: 5 });
+      expect(fake.sent).toEqual([message.body]);
+      expect(
+        await system.messagingOutbound.findUniqueOrThrow({ where: { id: message.id } }),
+      ).toMatchObject({
+        status: "sent",
+        providerHandle: "handle-1",
+        idempotencyKey: message.idempotencyKey,
+      });
+      expect(await job(key)).toBeUndefined();
+    } finally {
+      await jobs.cancel(key);
+      await system.messagingOutbound.delete({ where: { id: message.id } });
+    }
   });
 
   it("moves the backup job to now on a clean failure, or to the provider's retry-after", async () => {
@@ -397,7 +856,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     ]);
   });
 
-  it("holds a conversation behind its own dead send until that send's job resends it, then sends the rest", async () => {
+  it("holds a conversation until the backup job records the head's unknown outcome", async () => {
     const target = lane();
     const [first] = await record(target, ["died mid-send", "behind it"]);
     // This release claimed the first message, then its process died: stale, but still its own.
@@ -416,13 +875,13 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     await current.send([target]);
     expect(sent).toEqual([]);
 
-    // Its job gave up, so the safety sweep gives it a new one, which sends both in order.
+    // Its job gave up, so recovery records its outcome before sending the message behind it.
     for (let page = 0; page < 50 && !(await job(messagingSendJobKey(first!))); page += 1)
       await current.sweepStalled();
     expect((await job(messagingSendJobKey(first!)))?.identifier).toBe("messaging.send");
     await current.sendJob(first!);
-    expect(sent).toEqual(["died mid-send", "behind it"]);
-    expect(await statuses(target.threadId)).toEqual(["died mid-send:sent", "behind it:sent"]);
+    expect(sent).toEqual(["behind it"]);
+    expect(await statuses(target.threadId)).toEqual(["died mid-send:unknown", "behind it:sent"]);
   });
 
   it("works beside the previous release, which takes over and settles a marked send without the mark", async () => {

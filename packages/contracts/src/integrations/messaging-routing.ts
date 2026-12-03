@@ -115,3 +115,31 @@ export const ChannelRoutingPolicySaveInputSchema = z.object({
   rules: z.array(ChannelRoutingRuleSchema).min(1).max(CHANNEL_ROUTING_MAX_RULES),
 });
 export type ChannelRoutingPolicySaveInput = z.infer<typeof ChannelRoutingPolicySaveInputSchema>;
+
+export const InboundRoutingFailureReasonSchema = z.enum([
+  "routing_unmatched",
+  "routing_unavailable",
+]);
+export type InboundRoutingFailureReason = z.infer<typeof InboundRoutingFailureReasonSchema>;
+
+export const InboundRoutingFailureListInputSchema = z.object({
+  cursor: Id.optional(),
+  limit: z.number().int().min(1).max(50).default(25),
+});
+export type InboundRoutingFailureListInput = z.infer<typeof InboundRoutingFailureListInputSchema>;
+
+export const InboundRoutingFailurePageSchema = z.object({
+  items: z.array(
+    z.object({
+      id: Id,
+      conversationId: Id,
+      conversationName: z.string().nullable(),
+      provider: z.string(),
+      reason: InboundRoutingFailureReasonSchema,
+      failedAt: z.iso.datetime(),
+      policyVersion: z.number().int().positive().nullable(),
+    }),
+  ),
+  nextCursor: Id.nullable(),
+});
+export type InboundRoutingFailurePage = z.infer<typeof InboundRoutingFailurePageSchema>;

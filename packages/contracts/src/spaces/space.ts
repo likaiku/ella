@@ -146,7 +146,9 @@ export const SpaceChangeKind = z.enum([
   "artifacts",
   "meetingCalendar",
   "pages",
+  "mcpHealth",
   "nativeCalendar",
   "workflows",
+  "messagingConversations",
 ]);
 export type SpaceChangeKind = z.infer<typeof SpaceChangeKind>;

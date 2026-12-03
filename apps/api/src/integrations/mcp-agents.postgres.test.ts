@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { EncryptedSecretStore, withSecretPersistence } from "@ella/adapters";
+import {
+  createConnectorRuntime,
+  EncryptedSecretStore,
+  InMemoryJobQueue,
+  runRuntimeEnvFromProcess,
+  withSecretPersistence,
+} from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
-import { createDb, runAsSystem, runAsTenant } from "@ella/db";
+import { createDb, createThreadEvents, runAsSystem, runAsTenant } from "@ella/db";
 import { createRouterClient } from "@orpc/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
@@ -158,6 +164,53 @@ describe.skipIf(!enabled)("MCP server agents (PostgreSQL)", () => {
       ).rejects.toThrow();
       await expect(client().mcp.servers.forBot({ botId: "other-bot" })).rejects.toThrow();
       expect((await client().mcp.servers.list())[0]?.allBots).toBe(true);
+    }),
+  );
+
+  it(
+    "signals only the owner after a personal MCP connection's persisted health changes",
+    asActor(async () => {
+      const created = await client().mcp.servers.create({
+        transport: "streamable_http",
+        slug: "personal-health",
+        name: "Personal health fixture",
+        endpoint: "https://personal-health.example.test/mcp",
+        enabled: true,
+      });
+      const server = await prisma.mcpServer.findFirstOrThrow({ where: { id: created.id } });
+      const publishSpaceChange = vi.fn(async () => undefined);
+      const publishOrganizationChange = vi.fn(async () => undefined);
+      const runtime = createConnectorRuntime(
+        runRuntimeEnvFromProcess({ NODE_ENV: "test" }),
+        {
+          prisma,
+          secrets,
+          events: { ...createThreadEvents(prisma), publishSpaceChange, publishOrganizationChange },
+          jobs: new InMemoryJobQueue(),
+        },
+        {
+          network: {
+            resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+            fetch: async () => new Response(null, { status: 503 }),
+          },
+        },
+      );
+      try {
+        await expect(runtime.mcp.probe(server, actor)).resolves.toMatchObject({
+          status: "error",
+          issue: "unavailable",
+        });
+        await expect(
+          prisma.mcpServer.findFirstOrThrow({ where: { id: server.id } }),
+        ).resolves.toMatchObject({ healthStatus: "error", healthIssue: "unavailable" });
+        expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith(
+          `mcp-health:${actor.userId}`,
+          "mcpHealth",
+        );
+        expect(publishOrganizationChange).not.toHaveBeenCalled();
+      } finally {
+        await runtime.mcp.close();
+      }
     }),
   );
 });

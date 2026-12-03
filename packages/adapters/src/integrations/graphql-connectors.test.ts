@@ -602,8 +602,11 @@ describe("GraphQL execution failures", () => {
   const helloOperation = importGraphqlSchema(STAR_WARS_INTROSPECTION).find(
     (operation) => operation.id === "query_hello",
   )!;
+  const createNote = importGraphqlSchema(STAR_WARS_INTROSPECTION).find(
+    (operation) => operation.id === "mutation_createNote",
+  )!;
 
-  function graphqlInstall() {
+  function graphqlInstall(operation: typeof helloOperation) {
     return {
       id: "graphql-1",
       kind: "graphql",
@@ -614,13 +617,16 @@ describe("GraphQL execution failures", () => {
       config: {
         auth: { type: "none" },
         headers: {},
-        operations: [helloOperation],
+        operations: [operation],
       },
     };
   }
 
-  async function executeGraphqlProvider(fetchImpl: typeof globalThis.fetch) {
-    const install = graphqlInstall();
+  async function executeGraphqlProvider(
+    fetchImpl: typeof globalThis.fetch,
+    operation = helloOperation,
+  ) {
+    const install = graphqlInstall(operation);
     const prisma = {
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
@@ -668,7 +674,7 @@ describe("GraphQL execution failures", () => {
           resolveHostname: async () => [{ address: "203.0.113.10", family: 4 as const }],
         },
       ),
-    ).rejects.toThrow(/Field 'hero' is required/);
+    ).rejects.toThrow("GraphQL operation failed.");
   });
 
   it("throws when the GraphQL HTTP response is not successful", async () => {
@@ -791,7 +797,7 @@ describe("GraphQL execution failures", () => {
           resolveHostname: async () => [{ address: "203.0.113.10", family: 4 as const }],
         },
       ),
-    ).rejects.toThrow(/Oversized operation failed/);
+    ).rejects.toThrow("GraphQL operation failed.");
   });
 
   it("rejects responses that exceed the validation limit", async () => {
@@ -825,13 +831,134 @@ describe("GraphQL execution failures", () => {
         data: {
           status: 200,
           data: { me: { id: "1", email: null } },
-          errors: [{ message: "email: forbidden", path: ["me", "email"] }],
+          errors: [{ message: "A GraphQL field could not be resolved.", path: ["me", "email"] }],
         },
       },
     ]);
   });
 
-  it("caps the number and length of partial-success errors", async () => {
+  it("masks errors and extensions when returning truncated GraphQL data", async () => {
+    const events = await executeGraphqlProvider(async () =>
+      Response.json({
+        extensions: { trace: "fixture-private-extension" },
+        errors: [
+          {
+            message: "fixture-private-error",
+            path: ["fixture-private-path"],
+          },
+        ],
+        data: { hello: `visible-result-${"x".repeat(1_000_000)}` },
+      }),
+    );
+    expect(events).toMatchObject([
+      {
+        type: "result",
+        data: {
+          data: expect.stringContaining("visible-result-"),
+          truncated: true,
+          errors: [{ message: "A GraphQL field could not be resolved." }],
+        },
+      },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("fixture-private-");
+  });
+
+  it("keeps only field error coordinates that occur in the returned data", async () => {
+    const events = await executeGraphqlProvider(async () =>
+      Response.json({
+        data: { me: { friends: [null] } },
+        errors: [
+          { message: "fixture-private-error", path: ["me", "friends", 0, "fixture-private-path"] },
+        ],
+      }),
+    );
+    expect(events).toMatchObject([
+      {
+        type: "result",
+        data: {
+          errors: [
+            { message: "A GraphQL field could not be resolved.", path: ["me", "friends", 0] },
+          ],
+        },
+      },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("fixture-private-");
+  });
+
+  it.each([helloOperation, createNote])(
+    "masks request errors for $operationType before execution",
+    async (operation) => {
+      const events = await executeGraphqlProvider(
+        async () => Response.json({ errors: [{ message: "fixture-private-request-error" }] }),
+        operation,
+      );
+      expect(events).toMatchObject([
+        { type: "error", failure: { code: "UNKNOWN", retryable: false } },
+      ]);
+      expect(JSON.stringify(events)).not.toContain("fixture-private-request-error");
+    },
+  );
+
+  it.each([
+    { data: null, errors: [{ message: "fixture-private-execution-error" }] },
+    { data: { createNote: null }, errors: [{ message: "fixture-private-execution-error" }] },
+  ])(
+    "reports an indeterminate mutation result without returning the server's error",
+    async (body) => {
+      const request = vi.fn(async () => Response.json(body));
+      const events = await executeGraphqlProvider(request, createNote);
+      expect(events).toMatchObject([
+        { type: "error", failure: { code: "UNKNOWN_OUTCOME", retryable: false } },
+      ]);
+      expect(JSON.stringify(events)).not.toContain("fixture-private-execution-error");
+      expect(request).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    () => new Response("fixture-private-malformed-reply"),
+    () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new Error("fixture-private-stream-error"));
+          },
+        }),
+      ),
+  ])("treats an unreadable mutation response as uncertain", async (response) => {
+    const request = vi.fn(async () => response());
+    const events = await executeGraphqlProvider(request, createNote);
+    expect(events).toMatchObject([
+      { type: "error", failure: { code: "UNKNOWN_OUTCOME", retryable: false } },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("fixture-private-");
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the returned object of a mutation with a field error", async () => {
+    const events = await executeGraphqlProvider(
+      async () =>
+        Response.json({
+          data: { createNote: { id: "note-fixture", title: null } },
+          errors: [{ message: "fixture-private-field-error", path: ["createNote", "title"] }],
+        }),
+      createNote,
+    );
+    expect(events).toMatchObject([
+      {
+        type: "result",
+        data: {
+          data: { createNote: { id: "note-fixture", title: null } },
+          errors: [
+            { message: "A GraphQL field could not be resolved.", path: ["createNote", "title"] },
+          ],
+        },
+      },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("fixture-private-field-error");
+  });
+
+  it("caps the number of partial-success errors and masks their messages", async () => {
     const events = await executeGraphqlProvider(async () =>
       Response.json({
         data: { a: null },
@@ -840,7 +967,9 @@ describe("GraphQL execution failures", () => {
     );
     const data = (events[0] as { data: { errors: { message: string }[] } }).data;
     expect(data.errors).toHaveLength(20);
-    expect(data.errors[0]?.message).toHaveLength(500);
+    expect(
+      data.errors.every(({ message }) => message === "A GraphQL field could not be resolved."),
+    ).toBe(true);
   });
 
   it("yields type error from InstalledConnectorProvider on GraphQL errors array", async () => {
@@ -850,7 +979,10 @@ describe("GraphQL execution failures", () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ type: "error" });
     expect(events[0]).not.toMatchObject({ type: "result" });
-    expect(String((events[0] as { message?: string }).message)).toMatch(/hello/i);
+    expect(events[0]).toMatchObject({
+      message: "GraphQL operation failed.",
+      failure: { code: "UNKNOWN", retryable: false },
+    });
   });
 
   it("yields type error from InstalledConnectorProvider on GraphQL HTTP failure", async () => {
@@ -858,9 +990,31 @@ describe("GraphQL execution failures", () => {
       async () => new Response("nope", { status: 502, headers: { "content-type": "text/plain" } }),
     );
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: "error" });
+    expect(events[0]).toMatchObject({
+      type: "error",
+      failure: { code: "UPSTREAM_UNAVAILABLE", status: 502, retryable: true },
+    });
     expect(events[0]).not.toMatchObject({ type: "result" });
     expect(String((events[0] as { message?: string }).message)).toMatch(/HTTP 502/);
+  });
+
+  it("preserves a GraphQL Retry-After date without returning the upstream body", async () => {
+    const now = Date.UTC(2026, 11, 3);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const events = await executeGraphqlProvider(async () =>
+        Response.json(
+          { details: "untrusted credential details" },
+          { status: 429, headers: { "Retry-After": new Date(now + 60_000).toUTCString() } },
+        ),
+      );
+      expect(events).toMatchObject([
+        { type: "error", failure: { code: "RATE_LIMITED", retryAfterMs: 60_000 } },
+      ]);
+      expect(JSON.stringify(events)).not.toContain("untrusted credential details");
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it.each([

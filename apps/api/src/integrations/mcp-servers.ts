@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { McpOAuthBroker, McpOAuthSummary, McpStdioPolicy } from "@ella/adapters";
 import {
   assertNoMcpEndpointCredential,
@@ -9,11 +8,12 @@ import {
   recordMcpServerHealth,
   removeMcpServerInTransaction,
 } from "@ella/adapters";
-import type { Actor, McpServer, McpServerConfigInput } from "@ella/contracts";
+import type { Actor, McpRuntimeHealth, McpServer, McpServerConfigInput } from "@ella/contracts";
 import { ConnectionSetupError, mcpOAuthEnvReferences } from "@ella/contracts";
 import type { McpServer as McpServerRow, Prisma } from "@ella/db";
 import { assertNameFreeWhereAvailable, itemSecretIn, spaceAvailability } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import { isAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
@@ -48,10 +48,13 @@ export function mcpServerDto(
     healthMessage: string | null;
     healthToolCount: number | null;
     healthCheckedAt: Date | null;
+    healthLastSuccessAt?: Date | null;
+    healthIssue?: string | null;
     createdAt: Date;
     updatedAt: Date;
   },
   oauth: McpOAuthSummary = { status: "none", clientId: null, credential: true },
+  runtime?: McpRuntimeHealth,
 ): McpServer {
   const keysOf = (value: unknown) =>
     value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : [];
@@ -78,7 +81,7 @@ export function mcpServerDto(
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
-    health: mcpServerHealthDto(row),
+    health: mcpServerHealthDto(row, runtime),
     availability: spaceAvailability({ ...row, allSpaces: row.allSpaces ?? false }),
     allBots: row.allBots ?? false,
     createdAt: row.createdAt.toISOString(),
@@ -243,6 +246,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
         server.id,
         { status: "error", message: "Could not check this MCP server" },
         server.revision,
+        deps.events,
       );
     }
   };
@@ -260,7 +264,13 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       status: "unknown" | "installing",
       message: string | null,
     ): Promise<McpServerRow> => {
-      await recordMcpServerHealth(deps.prisma, row.id, { status, message }, row.revision);
+      await recordMcpServerHealth(
+        deps.prisma,
+        row.id,
+        { status, message },
+        row.revision,
+        deps.events,
+      );
       return {
         ...row,
         healthStatus: status,

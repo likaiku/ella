@@ -75,8 +75,7 @@ export function refreshOrganizations(): Promise<void> {
 }
 
 /**
- * After the server says organizations may have changed: their list, any members list shown, and
- * what their plan or computer sizes decide.
+ * Refresh open reads whose data belongs to an organization after its change signal.
  */
 export function refreshOrganizationReads(): Promise<void> {
   return queryClient.invalidateQueries({
@@ -86,6 +85,9 @@ export function refreshOrganizationReads(): Promise<void> {
       queryKey.includes("organizations/authorization/roles/list") ||
       queryKey.includes("organizations/authorization/departments/list") ||
       queryKey.includes("organizations/authorization/members/list") ||
+      queryKey.includes("organizations/integrations/list") ||
+      queryKey.includes("organizations/integrations/get") ||
+      queryKey.includes("organizations/integrations/health") ||
       queryKey.includes("billing/status") ||
       queryKey.includes("cloudComputers/list"),
   });

@@ -41,7 +41,7 @@ import type {
 } from "@ella/adapters";
 import type { Auth } from "@ella/auth";
 import type { LabFeature, ModelCredential, NavLink } from "@ella/contracts";
-import type { BoardEvents, PrismaClient, ThreadEvents } from "@ella/db";
+import type { BoardEvents, PrismaClient, TeamChatResumeRoutes, ThreadEvents } from "@ella/db";
 import type { BillingService } from "./billing/billing.js";
 import type { VoiceDeps } from "./calls/voice.js";
 import { meetingCalendarRoutes } from "./meetings/calendar/calendar-routes.js";
@@ -137,6 +137,7 @@ export interface RouterDeps {
   artifacts: ArtifactStore;
   dataDir: string;
   messagingInstallations?: MessagingInstallations;
+  teamChatResume?: TeamChatResumeRoutes;
   /** Sends replies to the chat apps people message from; absent without one. */
   messagingDelivery?: MessagingDelivery;
   messaging?: {
@@ -180,6 +181,7 @@ export interface RouterDeps {
     gitSha?: string;
     integrationsCatalogUrl?: string;
     mcpAllowPrivateEndpoint?: boolean;
+    mcpCircuitBreakerEnabled?: boolean;
     desktopHostChoiceEnabled?: boolean;
     localAgentCliEnabled?: boolean;
     computerSettingsEnabled?: boolean;

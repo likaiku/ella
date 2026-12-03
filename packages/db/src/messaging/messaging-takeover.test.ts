@@ -28,9 +28,13 @@ function conversation(overrides: Partial<TakeoverConversation> = {}): TakeoverCo
     id: "conversation-1",
     spaceId: "space-1",
     botId: "bot-1",
-    provider: "web_widget",
+    userId: "user-1",
+    provider: "team_chat",
     workspaceId: "site-1",
     externalKey: "widget-visitor:handle",
+    directIdentityId: null,
+    groupMembershipId: null,
+    conversationId: "channel-conversation-1",
     takeoverStatus: "bot_active",
     takeoverUserId: null,
     takeoverStartedAt: null,
@@ -73,14 +77,11 @@ function fakeDb(initial: TakeoverConversation) {
     return { count: 1 };
   };
   const tx = {
-    $queryRawUnsafe: async () => [{ ...state.row }],
+    $queryRawUnsafe: async (_sql: string, id: string, spaceId: string) =>
+      state.row.id === id && state.row.spaceId === spaceId ? [{ ...state.row }] : [],
     externalConversation: { updateMany },
   };
   const prisma = {
-    externalConversation: {
-      findFirst: async ({ where }: { where: { id: string; spaceId: string } }) =>
-        state.row.id === where.id && state.row.spaceId === where.spaceId ? { ...state.row } : null,
-    },
     $transaction: async <T>(fn: (client: typeof tx) => Promise<T>) => fn(tx),
   } as unknown as PrismaClient;
   return { prisma, state, audit };
@@ -122,7 +123,12 @@ describe("createConversationTakeover", () => {
       expect.objectContaining({
         action: "messaging.conversation.takeover",
         target: { type: "external_conversation", id: "conversation-1" },
-        metadata: { fromStatus: "bot_active", toStatus: "human_active", toUserId: "user-1" },
+        metadata: {
+          fromStatus: "bot_active",
+          toStatus: "human_active",
+          toUserId: "user-1",
+          takeoverReason: "operator_decision",
+        },
       }),
     );
   });
@@ -192,7 +198,12 @@ describe("createConversationTakeover", () => {
       expect.anything(),
       expect.objectContaining({
         action: "messaging.conversation.takeover",
-        metadata: { fromStatus: "waiting_human", toStatus: "human_active", toUserId: "user-1" },
+        metadata: {
+          fromStatus: "waiting_human",
+          toStatus: "human_active",
+          toUserId: "user-1",
+          takeoverReason: "operator_decision",
+        },
       }),
     );
   });

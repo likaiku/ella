@@ -1,14 +1,13 @@
 import type { ChannelRoutingRule } from "@ella/contracts";
-import { ChannelRoutingRulesSchema } from "@ella/contracts";
 
-/** A stored policy, with its rules still unparsed: a policy is a row of user-shaped JSON. */
+/** A versioned policy with rules already read through the storage contract. */
 export interface ChannelRoutingPolicyRecord {
   id: string;
   connectionId: string | null;
   priority: number;
   enabled: boolean;
   version: number;
-  rules: unknown;
+  rules: readonly ChannelRoutingRule[];
 }
 
 export interface ChannelRoutingContext {
@@ -122,32 +121,33 @@ function decisionFor(
     policyId: policy.id,
     version: policy.version,
     ruleIndex,
-    botId: (rule as Exclude<ChannelRoutingRule, { kind: "fallback" }>).botId,
+    botId: rule.botId,
   };
 }
 
 /**
  * The first enabled matching rule of the highest-priority enabled policy. Lower `priority`
  * runs first; equal priorities break the tie by policy id so the same rows always decide the
- * same way. A policy whose stored rules no longer parse is skipped rather than failing the
- * inbound: a policy is an operator setting, not a reason to drop a message. Returns null when
- * nothing matches, leaving the caller's default or hand-off to apply.
+ * same way. A connection-bound policy applies only on that connection. Returns null when
+ * nothing matches, so the channel can record the outcome.
  */
 export function matchChannelRoutingPolicy(
   policies: readonly ChannelRoutingPolicyRecord[],
   context: ChannelRoutingContext,
 ): ChannelRoutingDecision | null {
   const ordered = policies
-    .filter((policy) => policy.enabled)
+    .filter(
+      (policy) =>
+        policy.enabled &&
+        (policy.connectionId === null || policy.connectionId === context.connectionId),
+    )
     .sort((left, right) =>
       left.priority === right.priority
         ? left.id.localeCompare(right.id)
         : left.priority - right.priority,
     );
   for (const policy of ordered) {
-    const parsed = ChannelRoutingRulesSchema.safeParse(policy.rules);
-    if (!parsed.success) continue;
-    for (const [ruleIndex, rule] of parsed.data.entries()) {
+    for (const [ruleIndex, rule] of policy.rules.entries()) {
       if (!rule.enabled) continue;
       if (ruleMatches(rule, context)) return decisionFor(policy, rule, ruleIndex);
     }

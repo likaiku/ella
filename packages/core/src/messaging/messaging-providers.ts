@@ -1,3 +1,13 @@
+import { WIDGET_CONNECTION_PROVIDER } from "@ella/contracts";
+
+/** The route prefix of a stored channel address. Installed workspaces include their installation. */
+export function messagingThreadRoute(threadId: string) {
+  const match = /^([^~:]+)(?:~([^:]+))?:/.exec(threadId);
+  return match
+    ? { provider: match[1]!, installationId: match[2], address: threadId.slice(match[0].length) }
+    : null;
+}
+
 const PROVIDER_NAMES: Record<string, string> = {
   sendblue: "iMessage",
   slack: "Slack",
@@ -6,6 +16,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   lark: "Feishu",
   photon: "iMessage (Photon)",
   teams: "Microsoft Teams",
+  [WIDGET_CONNECTION_PROVIDER]: "Web chat",
 };
 
 /** User-facing name of a messaging provider (falls back to the raw id). */

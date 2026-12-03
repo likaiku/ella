@@ -17,6 +17,8 @@ import {
   isUniqueViolation,
   itemSecretIn,
   lockOwner,
+  MCP_SERVER_HEALTH_RESET,
+  readMcpRuntimeHealth,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
 import { ORPCError } from "@orpc/server";
@@ -53,6 +55,7 @@ export function mcpRoutes(ctx: RouterContext) {
     announceMcpServer,
     authed,
   } = ctx;
+  const circuitEnabled = deps.env.mcpCircuitBreakerEnabled === true;
   /** Gives the bot the server, closing any card that asked for it. */
   async function approveMcpAssignment(
     actor: Actor,
@@ -148,6 +151,7 @@ export function mcpRoutes(ctx: RouterContext) {
           input.serverId,
           { status: "error", message: error.message },
           error.revision,
+          deps.events,
         );
       throw error;
     }
@@ -231,6 +235,11 @@ export function mcpRoutes(ctx: RouterContext) {
               rank[left.access] - rank[right.access] ||
               left.server.name.localeCompare(right.server.name),
           );
+          const health = await readMcpRuntimeHealth(
+            deps.prisma,
+            servers.map(({ server }) => server),
+            circuitEnabled,
+          );
           return {
             servers: await Promise.all(
               servers.map(async ({ server, access }) => ({
@@ -240,6 +249,7 @@ export function mcpRoutes(ctx: RouterContext) {
                     server.secretId ? ciphertextById.get(server.secretId) : undefined,
                     server.secretId ?? undefined,
                   ),
+                  health.get(server.id),
                 ),
                 access,
               })),
@@ -263,6 +273,7 @@ export function mcpRoutes(ctx: RouterContext) {
               })
             : [];
           const ciphertextById = new Map(secrets.map((secret) => [secret.id, secret.ciphertext]));
+          const health = await readMcpRuntimeHealth(deps.prisma, rows, circuitEnabled);
           return Promise.all(
             rows.map(async (row) =>
               mcpServerDto(
@@ -271,6 +282,7 @@ export function mcpRoutes(ctx: RouterContext) {
                   row.secretId ? ciphertextById.get(row.secretId) : undefined,
                   row.secretId ?? undefined,
                 ),
+                health.get(row.id),
               ),
             ),
           );
@@ -520,10 +532,7 @@ export function mcpRoutes(ctx: RouterContext) {
                       verbatimResults: config.verbatimResults,
                       revision: { increment: 1 },
                       // The old verdict is about the old config.
-                      healthStatus: "unknown",
-                      healthMessage: null,
-                      healthToolCount: null,
-                      healthCheckedAt: null,
+                      ...MCP_SERVER_HEALTH_RESET,
                       ...(stored ? { secretId: stored.id } : clearing ? { secretId: null } : {}),
                     },
                   });
@@ -555,6 +564,7 @@ export function mcpRoutes(ctx: RouterContext) {
               server.id,
               { status: "error", message: "This server cannot be checked from here." },
               server.revision,
+              deps.events,
             );
           } else if (await mcpAwaitsOAuth(server, context.actor, oauth)) {
             await recordMcpServerHealth(
@@ -562,13 +572,15 @@ export function mcpRoutes(ctx: RouterContext) {
               server.id,
               { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE },
               server.revision,
+              deps.events,
             );
           } else {
             await probeMcpServer(server, context.actor);
           }
           const fresh = await deps.prisma.mcpServer.findFirst({ where: scope });
           if (!fresh) throw new IsolationError();
-          return mcpServerDto(fresh, oauth);
+          const health = await readMcpRuntimeHealth(deps.prisma, [fresh], circuitEnabled);
+          return mcpServerDto(fresh, oauth, health.get(fresh.id));
         }),
         agents: authed.mcp.servers.agents.handler(async ({ context, input }) => {
           const owner = { spaceId: context.actor.spaceId, userId: context.actor.userId };
@@ -819,6 +831,7 @@ export function mcpRoutes(ctx: RouterContext) {
             serverId,
             { status: "unknown", message: null },
             revision,
+            deps.events,
           );
           // The account is connected now: check the server so it shows ok/error.
           void (async () => {
@@ -859,6 +872,7 @@ export function mcpRoutes(ctx: RouterContext) {
               input.serverId,
               { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE },
               revision,
+              deps.events,
             );
           return { ok: true as const };
         }),

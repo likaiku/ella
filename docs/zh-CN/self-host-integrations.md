@@ -41,6 +41,17 @@ Ella 会在传入的 access token 快过期前刷新授权并重启进程，长�
 
 如果服务器在 **Settings** 中显示工具，但机器人从不使用，请运行[诊断报告](./self-host.md#报告问题)。其 **Assignment** 列会指出阻止该机器人使用工具的 Space 或拥有者不匹配。
 
+### 请求配额
+
+在 API 和 Worker 上设置相同的 `INTEGRATION_REQUEST_LIMITS` JSON，即可限制已保存的远程 MCP 连接以及已安装的 OpenAPI 和 GraphQL 连接器发出的 HTTP 请求。每个连接所属的组织有自己的额度。部署者只将确实共享上游账户额度的连接放入同一 Provider 配额组。额度用尽会在发送前拒绝请求，并返回重试时间。可省略无需设置的层级。即使未启用配额，远程 MCP 和已安装的 OpenAPI 或 GraphQL 连接器仍会在 API 和 Worker 之间共享上游 429 的等待期限。等待只作用于相同连接配置，遵循 `Retry-After`，缺少可用标头时等待 30 秒。详见[配置示例](../self-host-integrations.md#request-quotas)。
+
+可单独设置 `maxConcurrentPerConnection` 限制每个 MCP 连接及已安装的 OpenAPI 或 GraphQL 连接器同时进行的操作。并发限制独立于请求速率窗口。MCP 的工具调用、发现和探测共用名额。已安装的 HTTP 连接器读完响应后释放名额。繁忙时在发送请求前返回限流，进程停止续租后由租约到期回收。
+
+### 熔断与恢复
+
+在 `INTEGRATION_REQUEST_LIMITS` 中设置 `circuitBreaker`，填写正整数
+`failureThreshold` 和 `openSeconds`。远程 MCP 连接连续遇到上游不可用时暂停请求。等待期结束后，由第一个合格的请求发起只读探测。探测成功后恢复调用，仍不可用则重新等待。认证错误和 HTTP 429 沿用原有处理。API 和 Worker 应使用相同设置。
+
 ## 应用与连接器
 
 设置 `COMPOSIO_API_KEY` 后，插件使用 [Composio](https://composio.dev)。Pipedream 是另一个托管连接器提供商：设置 `PIPEDREAM_CLIENT_ID`、`PIPEDREAM_CLIENT_SECRET`、`PIPEDREAM_PROJECT_ID` 和 `PIPEDREAM_ENVIRONMENT`（`development` 或 `production`），放在 API 和 worker 上。

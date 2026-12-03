@@ -1,5 +1,3 @@
-import { t } from "@lingui/core/macro";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { BotMcpServer, McpServer } from "@ella/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@ella/contracts";
 import { isRetryableError } from "@ella/core";
@@ -18,6 +16,8 @@ import {
   DropdownMenuTrigger,
   toast,
 } from "@ella/ui-web";
+import { t } from "@lingui/core/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -347,14 +347,17 @@ export function McpServersOverlay({
   function renderServer(server: McpServer) {
     const oauth =
       (server.transport !== "stdio" || server.oauthClientId) && !needsOAuthClient(server);
-    // A working server does not need signing in up front, so the action waits in its menu.
+    const needsReconnect = server.oauthStatus === "reconnect";
     const signInFirst =
       oauth &&
-      (server.oauthStatus === "reconnect" ||
-        (server.oauthStatus === "none" && server.health.status !== "ok"));
+      (needsReconnect ||
+        server.health.condition === "auth_required" ||
+        (server.oauthStatus === "none" &&
+          (server.health.condition === "unknown" ||
+            (!server.health.condition && server.health.status !== "ok"))));
     const pending = oauthPending === server.id;
     const testing = testingIds.has(server.id);
-    const working = server.health.status === "ok" && !testing;
+    const working = server.health.status === "ok" && !needsReconnect && !testing;
     return (
       <li
         key={server.id}
@@ -373,7 +376,13 @@ export function McpServersOverlay({
           <p className="truncate text-label text-muted-foreground">
             {server.endpoint ?? server.command ?? server.slug}
           </p>
-          <McpServerHealthLine health={server.health} checking={testing} />
+          <McpServerHealthLine
+            health={server.health}
+            condition={needsReconnect ? "auth_required" : undefined}
+            checking={testing}
+            showHistory
+            showDiagnostics={server.transport === "stdio" || !server.health.condition}
+          />
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {server.installId ? null : (

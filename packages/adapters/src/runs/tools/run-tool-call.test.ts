@@ -209,6 +209,27 @@ describe("tool execution lifecycle audit", () => {
     );
   });
 
+  it("settles a connector's unknown write outcome as uncertain instead of completed", async () => {
+    const tool = call();
+    await tool.claimOrReturn("intended");
+    const result = {
+      error: "The service may have applied the change.",
+      uncertain: true,
+      failure: { code: "UNKNOWN_OUTCOME", retryable: false },
+    };
+
+    await expect(tool.finish(result, "uncertain")).resolves.toEqual(result);
+    expect(settleEffect).toHaveBeenCalledWith(
+      expect.anything(),
+      "effect-1",
+      "executing",
+      result,
+      "uncertain",
+      expect.any(Function),
+    );
+    expect(rows().at(-1)).toMatchObject({ action: "tool.failed", outcome: "failure" });
+  });
+
   it("does not append a second Run Event for the final completion observer", async () => {
     const events = { append: vi.fn(), notify: vi.fn(async () => {}) };
     vi.mocked(appendEventInTransaction).mockResolvedValueOnce({ seq: 12 } as never);

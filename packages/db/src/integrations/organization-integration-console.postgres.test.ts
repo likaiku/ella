@@ -234,6 +234,7 @@ describePostgres("organization integration console (PostgreSQL)", () => {
 
   it("counts calls by integration, tool and agent from the audit log", async () => {
     const owner = await workspace();
+    const other = await workspace();
     const { integration } = await published(owner);
     const bot = await system.bot.create({
       data: {
@@ -303,6 +304,18 @@ describePostgres("organization integration console (PostgreSQL)", () => {
           metadata: { botId: bot.id, durationMs: 5 },
           createdAt: now,
         },
+        {
+          id: randomUUID(),
+          organizationId: other.organizationId,
+          spaceId: other.spaceId,
+          actorType: "system",
+          action: "tool.failed",
+          targetType: "tool",
+          targetId: `mcp__org-${integration.id}__search`,
+          outcome: "failure",
+          metadata: { reason: "outside_organization" },
+          createdAt: new Date(now.getTime() + 1),
+        },
       ],
     });
     const actor = { ...owner };
@@ -352,6 +365,14 @@ describePostgres("organization integration console (PostgreSQL)", () => {
       }),
     );
     expect(single.integrationId).toBe(integration.id);
+
+    const detail = await runAsTenant(actor, () =>
+      getOrganizationIntegrationDetail(db.prisma, actor, {
+        organizationId: owner.organizationId,
+        id: integration.id,
+      }),
+    );
+    expect(detail.lastUsedAt).toBe(now.toISOString());
   });
 
   it("reads back only the integration's own audit events, newest first", async () => {
@@ -373,6 +394,16 @@ describePostgres("organization integration console (PostgreSQL)", () => {
     // Newest first, and nothing from another integration.
     const times = page.events.map((event) => event.createdAt);
     expect([...times].sort().reverse()).toEqual(times);
+    const next = await runAsTenant(actor, () =>
+      organizationIntegrationAudit(db.prisma, actor, {
+        organizationId: owner.organizationId,
+        integrationId: integration.id,
+        cursor: page.events[0]!.id,
+        limit: 1,
+      }),
+    );
+    expect(next.events.map((event) => event.id)).toEqual([page.events[1]!.id]);
+    expect(next.nextCursor).toBe(page.events[1]!.id);
     const other = await runAsTenant(actor, () =>
       createOrganizationIntegration(db.prisma, actor, {
         organizationId: owner.organizationId,
@@ -390,6 +421,24 @@ describePostgres("organization integration console (PostgreSQL)", () => {
       }),
     );
     expect(after.events.some((event) => event.targetId === other.id)).toBe(false);
+
+    const sibling = await runAsTenant(actor, () =>
+      organizationIntegrationAudit(db.prisma, actor, {
+        organizationId: owner.organizationId,
+        integrationId: other.id,
+        limit: 1,
+      }),
+    );
+    expect(sibling.events).toHaveLength(1);
+    const fromWrongCursor = await runAsTenant(actor, () =>
+      organizationIntegrationAudit(db.prisma, actor, {
+        organizationId: owner.organizationId,
+        integrationId: integration.id,
+        cursor: sibling.events[0]!.id,
+        limit: 1,
+      }),
+    );
+    expect(fromWrongCursor).toEqual({ events: [], nextCursor: null });
   });
 
   it("refuses every read of another organization's integration", async () => {

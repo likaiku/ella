@@ -1,11 +1,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { JobPublisher, RealtimeFanout } from "@ella/adapter-kit";
 import type { SatisfactionAnswers } from "@ella/contracts";
+import {
+  WIDGET_CONNECTION_PROVIDER,
+  WIDGET_MESSAGE_MAX_CHARS,
+  WIDGET_OPERATOR_NONCE_PREFIX,
+  WIDGET_VISITOR_NONCE_PREFIX,
+} from "@ella/contracts";
 import type { ClientErrorKind } from "@ella/core";
-import { ClientError, takeoverPausesAgent } from "@ella/core";
+import { ClientError } from "@ella/core";
 import type { PrismaClient, ThreadEvents } from "@ella/db";
 import {
   ChangeLatch,
+  lockConversation,
+  publishSpaceChange,
   runAsSystem,
   SendClaimLostError,
   SpaceDeletionInProgressError,
@@ -23,15 +31,13 @@ import {
   verifyVisitorToken,
   visitorSessionExpiresAt,
 } from "./visitor-session.js";
+import type { WidgetMessageRoute } from "./widget-routing.js";
+import { recordWidgetRouting, routeWidgetMessage } from "./widget-routing.js";
 
-/** The provider a widget connection installs under; no chat vendor sits behind it. */
-export const WIDGET_CONNECTION_PROVIDER = "web_widget";
+export { WIDGET_CONNECTION_PROVIDER, WIDGET_MESSAGE_MAX_CHARS };
 
 /** How long an issued visitor session lasts. Its deadline never moves; only `lastSeenAt` does. */
 export const WIDGET_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-
-/** The most one visitor message may carry; the route refuses a larger body before this. */
-export const WIDGET_MESSAGE_MAX_CHARS = 4_000;
 
 /** Replies one read returns, and the largest cursor step it makes. */
 export const WIDGET_REPLY_PAGE_SIZE = 50;
@@ -69,6 +75,7 @@ export class WidgetRefusedError extends ClientError {
 export type WidgetReply = {
   seq: number;
   role: "user" | "bot";
+  sender?: "operator";
   text: string;
   at: string;
 };
@@ -493,20 +500,13 @@ async function postMessage(
       status: "received",
     },
     update: {},
-    select: { id: true, status: true },
+    select: { id: true, status: true, createdAt: true },
   });
   if (recorded.status !== "received") return { duplicate: true };
 
-  // A person answering this visitor keeps the reply: the message is stored, the bot stays quiet.
-  if (takeoverPausesAgent(opened)) {
-    await deps.prisma.externalMessage.updateMany({
-      where: { id: recorded.id, status: "received" },
-      data: { status: "ignored", engagementReason: "human_takeover" },
-    });
-    return { duplicate: false };
-  }
-
   let sent: Awaited<ReturnType<WidgetIntakeDeps["events"]["sendUserMessage"]>>;
+  let route: WidgetMessageRoute;
+  let routingChanged = false;
   try {
     sent = await deps.events.sendUserMessage({
       spaceId: session.spaceId,
@@ -517,14 +517,32 @@ async function postMessage(
       blocks: [{ kind: "text", text: content }],
       prompt: content,
       trigger: "messaging",
-      clientNonce: `widget:${session.id}:${input.clientNonce}`,
-      claim: async (tx, { runId }) => {
-        if (!runId) return false;
-        const claimed = await tx.externalMessage.updateMany({
-          where: { id: recorded.id, status: "received" },
-          data: { status: "running", runId },
+      clientNonce: `${WIDGET_VISITOR_NONCE_PREFIX}${session.id}:${input.clientNonce}`,
+      // The same lock orders takeover with deciding whether this message may start a run.
+      createRun: async (tx) => {
+        const conversation = await lockConversation(tx, opened.id, session.spaceId);
+        route = await routeWidgetMessage(tx, {
+          conversation,
+          connection: installation,
+          origin: session.origin,
+          content,
+          receivedAt: recorded.createdAt,
+          now: now(),
         });
-        return claimed.count === 1;
+        return route.kind === "agent" ? { botId: route.botId } : false;
+      },
+      claim: async (tx, sent) => {
+        const saved = await recordWidgetRouting(tx, {
+          ...sent,
+          route,
+          inboundId: recorded.id,
+          conversationId: opened.id,
+          threadId: opened.thread.id,
+          defaultBotId: installation.botId,
+          spaceId: session.spaceId,
+        });
+        routingChanged = saved && (route.kind === "failed" || route.kind === "handoff");
+        return saved;
       },
     });
   } catch (error) {
@@ -537,6 +555,8 @@ async function postMessage(
     }
     throw error;
   }
+  if (routingChanged)
+    await publishSpaceChange(deps.realtime, session.spaceId, "messagingConversations");
   if (sent.runId) await wakeRun(deps.jobs, sent.runId);
   return { duplicate: false };
 }
@@ -576,20 +596,26 @@ async function readReplyPage(
     where: {
       threadId,
       seq: { gt: after },
-      role: { in: ["user", "bot"] },
+      OR: [
+        { role: "bot" },
+        { role: "user", clientNonce: { startsWith: WIDGET_VISITOR_NONCE_PREFIX } },
+        { role: "user", clientNonce: { startsWith: WIDGET_OPERATOR_NONCE_PREFIX } },
+      ],
     },
     orderBy: { seq: "asc" },
     take: WIDGET_REPLY_PAGE_SIZE,
-    select: { id: true, seq: true, role: true, blocks: true, createdAt: true },
+    select: { id: true, seq: true, role: true, blocks: true, createdAt: true, clientNonce: true },
   });
   const cursor = rows.at(-1)?.seq ?? after;
   const replies = rows.flatMap((row) => {
     const text = widgetReplyText(row);
     if (!text) return [];
+    const operator = row.clientNonce?.startsWith(WIDGET_OPERATOR_NONCE_PREFIX);
     return [
       {
         seq: row.seq,
-        role: row.role === "bot" ? ("bot" as const) : ("user" as const),
+        role: row.role === "bot" || operator ? ("bot" as const) : ("user" as const),
+        ...(operator ? { sender: "operator" as const } : {}),
         text,
         at: row.createdAt.toISOString(),
       },

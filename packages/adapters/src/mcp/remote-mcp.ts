@@ -673,7 +673,7 @@ export function createSafeRemoteFetch(
   resolve: ResolveHostname = resolveHostname,
   policy: RemoteUrlPolicy = {},
   /** Called once the destination is checked, just before the request is sent; a throw stops it. */
-  beforeSend?: () => void,
+  beforeSend?: (url: URL, signal?: AbortSignal) => void | Promise<void>,
   /** The HTTP client's waits for headers and between body chunks; its defaults otherwise. */
   responseTimeouts?: { headersTimeout: number; bodyTimeout: number },
 ): SafeRemoteFetch {
@@ -691,7 +691,8 @@ export function createSafeRemoteFetch(
       throw new Error("Connector fetch requires a URL, not a Request");
     }
     const { url, addresses } = await inspectSafeRemoteUrl(String(input), resolve, policy);
-    beforeSend?.();
+    const admission = beforeSend?.(url, init?.signal ?? undefined);
+    if (admission) await admission;
     let response: Response;
     try {
       const requestInit = { ...init, redirect: "manual" as const };
