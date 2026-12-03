@@ -2,19 +2,28 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { connectionCleanupJob, connectionCleanupJobKey } from "@ella/adapter-kit";
-import type { InMemoryJobQueue } from "@ella/adapters";
 import {
   ComposioConnector,
+  createConnectorRuntime,
   EncryptedSecretStore,
   FakeComposioClient,
+  InMemoryJobQueue,
   InstalledConnectorProvider,
   lockProviderConnectionScope,
   PipedreamConnector,
+  runRuntimeEnvFromProcess,
   ThirdPartyConnectorEmulator,
 } from "@ella/adapters";
 import type { createApp } from "@ella/api/app";
 import { deferred } from "@ella/core/test-async";
-import { appliedModelRole, runAsSystem, runAsTenant, updateModelRole } from "@ella/db";
+import {
+  appliedModelRole,
+  createDb,
+  createThreadEvents,
+  runAsSystem,
+  runAsTenant,
+  updateModelRole,
+} from "@ella/db";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
@@ -1130,7 +1139,8 @@ describeWithDatabase("Composio catalog reconciliation", () => {
       const tool = tools.find((candidate) => candidate.route?.toolName === "getContact");
       expect(tool).toMatchObject({
         name: "getContact",
-        readOnly: true,
+        // An imported GET does not bypass the stored tool approval policy.
+        readOnly: false,
       });
       for await (const event of provider.execute(
         {
@@ -1158,6 +1168,112 @@ describeWithDatabase("Composio catalog reconciliation", () => {
     await expect(
       asSystem(handles.prisma).secret.findUnique({ where: { id: storedSecret.id } }),
     ).resolves.toBeNull();
+  });
+
+  it("enforces a shared upstream budget before sending installed OpenAPI and GraphQL operations", async () => {
+    const first = await rpc<Actor>(
+      app,
+      await signup(app, `quota-api-${stamp}@ella.test`, "API quota"),
+      "me",
+    );
+    const second = await rpc<Actor>(
+      app,
+      await signup(app, `quota-graphql-${stamp}@ella.test`, "GraphQL quota"),
+      "me",
+    );
+    const install = (actor: Actor, kind: "api" | "graphql") =>
+      asSystem(handles.prisma).capabilityInstall.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          name: kind === "api" ? "Quota API" : "Quota GraphQL",
+          kind,
+          source: "https://quota.example.test/service",
+          config: {
+            auth: { type: "none" },
+            operations:
+              kind === "api"
+                ? [{ id: "save", method: "POST", path: "/items" }]
+                : [{ id: "save", operationType: "mutation", fieldName: "save" }],
+          },
+        },
+      });
+    const api = await install(first, "api");
+    const graphql = await install(second, "graphql");
+    const independent = await install(second, "graphql");
+    const config = runRuntimeEnvFromProcess({
+      NODE_ENV: "test",
+      INTEGRATION_REQUEST_LIMITS: JSON.stringify({
+        organization: { limit: 1, windowSeconds: 60 },
+        connection: { limit: 2, windowSeconds: 60 },
+        providerGroups: [
+          { id: "quota-account", connectionIds: [api.id, graphql.id], limit: 1, windowSeconds: 60 },
+        ],
+      }),
+    });
+    let requests = 0;
+    const secrets = new EncryptedSecretStore(TEST_ENCRYPTION_KEY);
+    const workerDb = createDb(process.env.DATABASE_URL!);
+    const runtime = (prisma: AppHandles["prisma"]) =>
+      createConnectorRuntime(
+        config,
+        { prisma, secrets, events: createThreadEvents(prisma), jobs: new InMemoryJobQueue() },
+        {
+          network: {
+            resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+            fetch: async () => {
+              requests += 1;
+              return Response.json({ data: { save: "fixture-ok" } });
+            },
+          },
+        },
+      );
+    const apiRuntime = runtime(handles.prisma);
+    const workerRuntime = runtime(workerDb.prisma);
+    const run = (provider: InstalledConnectorProvider, actor: Actor, id: string) =>
+      runAsTenant(actor, async () => {
+        const events = [];
+        for await (const event of provider.execute(
+          {
+            tool: "save",
+            args: {},
+            executionId: "quota-fixture",
+            route: { connectorId: "installed", resourceId: id, toolName: "save" },
+          },
+          {
+            ...actor,
+            operationId: "quota-fixture",
+            traceId: "quota-fixture",
+            signal: new AbortController().signal,
+          },
+        ))
+          events.push(event);
+        return events;
+      });
+
+    try {
+      await expect(run(workerRuntime.installed, second, api.id)).resolves.toMatchObject([
+        { type: "error", message: "Installed connector is unavailable" },
+      ]);
+      expect(requests).toBe(0);
+      await expect(run(apiRuntime.installed, first, api.id)).resolves.toMatchObject([
+        { type: "result" },
+      ]);
+      expect(requests).toBe(1);
+      await expect(run(workerRuntime.installed, second, graphql.id)).resolves.toMatchObject([
+        { type: "error", failure: { code: "RATE_LIMITED", retryAfterMs: expect.any(Number) } },
+      ]);
+      expect(requests).toBe(1);
+      await expect(run(workerRuntime.installed, second, independent.id)).resolves.toMatchObject([
+        { type: "result" },
+      ]);
+      expect(requests).toBe(2);
+    } finally {
+      await Promise.all([apiRuntime.mcp.close(), workerRuntime.mcp.close()]);
+      await secrets.close();
+      await workerDb.prisma.$disconnect();
+      await workerDb.pool.end();
+    }
   });
 
   it("imports a GraphQL connector, introspects operations, and routes calls", async () => {

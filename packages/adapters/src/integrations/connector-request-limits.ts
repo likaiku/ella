@@ -1,4 +1,4 @@
-import type { ConnectorRequestQuota, McpServer, PrismaClient } from "@ella/db";
+import type { ConnectorRequestQuota, PrismaClient } from "@ella/db";
 import { reserveConnectorRequest, runAsSystem } from "@ella/db";
 import { z } from "zod";
 import { McpHttpRateLimitError } from "../mcp/mcp-http-rate-limit.js";
@@ -60,20 +60,23 @@ export function connectorRequestLimitsFromEnv(source: NodeJS.ProcessEnv) {
   };
 }
 
-export function createMcpRequestAdmission(
+export function createConnectorRequestAdmission(
   prisma: PrismaClient,
   settings: NonNullable<ReturnType<typeof connectorRequestLimitsFromEnv>>,
+  family: "mcp" | "installed",
 ) {
-  return async (server: Pick<McpServer, "id" | "spaceId">) => {
+  return async (connection: { id: string; spaceId: string }) => {
     const quotas: ConnectorRequestQuota[] = [];
     if (settings.connection) {
-      quotas.push({ key: JSON.stringify(["connection", server.id]), ...settings.connection });
+      const scope =
+        family === "mcp" ? ["connection", connection.id] : ["connection", family, connection.id];
+      quotas.push({ key: JSON.stringify(scope), ...settings.connection });
     }
     if (settings.organization) {
       // An available personal connection may run in a Space outside the organization that owns it.
-      const { organizationId } = await runAsSystem("resolve MCP quota ownership", () =>
+      const { organizationId } = await runAsSystem("resolve connector quota ownership", () =>
         prisma.space.findFirstOrThrow({
-          where: { id: server.spaceId },
+          where: { id: connection.spaceId },
           select: { organizationId: true },
         }),
       );
@@ -82,7 +85,7 @@ export function createMcpRequestAdmission(
         ...settings.organization,
       });
     }
-    const providerGroup = settings.groupsByConnection.get(server.id);
+    const providerGroup = settings.groupsByConnection.get(connection.id);
     if (providerGroup) quotas.push(providerGroup);
     if (!quotas.length) return undefined;
     return async (signal: AbortSignal | undefined) => {

@@ -64,6 +64,7 @@ import {
   readBoundedText,
   requireCredential,
 } from "./connector-http.js";
+import type { createConnectorRequestAdmission } from "./connector-request-limits.js";
 import {
   combineSignals,
   redactConnectorPayload,
@@ -175,6 +176,9 @@ function installRevision(install: InstalledRow): string {
 
 export type RemoteConnectorDependencies = RemoteTransportDependencies;
 type RemoteRequestPolicy = RemoteConnectorDependencies & RemoteUrlPolicy;
+type RemoteOperationPolicy = RemoteRequestPolicy & {
+  beforeSend?: Parameters<typeof createSafeRemoteFetch>[3];
+};
 
 export class InstalledConnectorProvider implements ConnectorProvider {
   /** Run-scoped MCP sessions, so a stateful server sees one session per run. */
@@ -186,6 +190,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     private readonly remote: RemoteConnectorDependencies = {},
     /** Instance flag letting every user reach loopback / LAN endpoints. */
     private readonly allowPrivateEndpoint = false,
+    private readonly requestAdmission?: ReturnType<typeof createConnectorRequestAdmission>,
   ) {}
 
   /** Decided per request from the install owner's current standing, so an install saved
@@ -469,6 +474,10 @@ export class InstalledConnectorProvider implements ConnectorProvider {
         if (app) yield { type: "app", app };
         return;
       }
+      const checkQuota = await this.requestAdmission?.(current);
+      const operationRemote: RemoteOperationPolicy = checkQuota
+        ? { ...remote, beforeSend: (_destination, signal) => checkQuota(signal) }
+        : remote;
       if (install.kind === "graphql") {
         const config = GraphqlConfigSchema.parse(install.config);
         const operation = config.operations.find(
@@ -482,7 +491,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
           call.args,
           credential,
           context.signal,
-          remote,
+          operationRemote,
         );
         yield {
           type: "result",
@@ -502,7 +511,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
         call.args,
         credential,
         context.signal,
-        remote,
+        operationRemote,
       );
       yield {
         type: "result",
@@ -1158,7 +1167,7 @@ async function executeApiOperation(
   args: Record<string, unknown>,
   credential: string | undefined,
   signal: AbortSignal,
-  remote: RemoteRequestPolicy,
+  remote: RemoteOperationPolicy,
 ): Promise<unknown> {
   const consumed = new Set<string>();
   const path = operation.path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
@@ -1224,7 +1233,12 @@ async function executeApiOperation(
     headers["content-type"] = operation.bodyMediaType ?? "application/json";
   }
   applyCredential(url, headers, config.auth, credential);
-  const safeFetch = createSafeRemoteFetch(remote.fetch, remote.resolveHostname, remote);
+  const safeFetch = createSafeRemoteFetch(
+    remote.fetch,
+    remote.resolveHostname,
+    remote,
+    remote.beforeSend,
+  );
   const canWrite = operation.method !== "GET";
   try {
     const response = await requireConnectorResponse(

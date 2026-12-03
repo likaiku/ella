@@ -285,7 +285,9 @@ export async function executeGraphqlOperation(
   args: Record<string, unknown>,
   credential: string | undefined,
   signal: AbortSignal,
-  remote: RemoteGraphqlDependencies = {},
+  remote: RemoteGraphqlDependencies & {
+    beforeSend?: Parameters<typeof createSafeRemoteFetch>[3];
+  } = {},
 ): Promise<unknown> {
   assertNoSensitiveQuery(endpoint);
   const url = new URL(endpoint);
@@ -308,7 +310,12 @@ export async function executeGraphqlOperation(
     if (name in args) variables[name] = args[name];
   }
 
-  const safeFetch = createSafeRemoteFetch(remote.fetch, remote.resolveHostname, remote);
+  const safeFetch = createSafeRemoteFetch(
+    remote.fetch,
+    remote.resolveHostname,
+    remote,
+    remote.beforeSend,
+  );
   const canWrite = operation.operationType === "mutation";
   try {
     const response = await requireConnectorResponse(

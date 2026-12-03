@@ -43,7 +43,7 @@ Ella 会在传入的 access token 快过期前刷新授权并重启进程，长�
 
 ### 请求配额
 
-在 API 和 Worker 上设置相同的 `INTEGRATION_REQUEST_LIMITS` JSON，即可限制已保存的远程 MCP 连接发出的 HTTP 请求。每个连接所属的组织有自己的额度。部署者只将确实共享上游账户额度的连接放入同一 Provider 配额组。额度用尽会在发送前拒绝请求，并返回重试时间。可省略无需设置的层级。详见[配置示例](../self-host-integrations.md#request-quotas)。
+在 API 和 Worker 上设置相同的 `INTEGRATION_REQUEST_LIMITS` JSON，即可限制已保存的远程 MCP 连接以及已安装的 OpenAPI 和 GraphQL 连接器发出的 HTTP 请求。每个连接所属的组织有自己的额度。部署者只将确实共享上游账户额度的连接放入同一 Provider 配额组。额度用尽会在发送前拒绝请求，并返回重试时间。可省略无需设置的层级。详见[配置示例](../self-host-integrations.md#request-quotas)。
 
 可单独设置 `maxConcurrentPerConnection` 限制每个 MCP 连接同时进行的操作。配额独立于请求速率窗口。连接繁忙时，工具调用、发现和探测会立即返回。操作结束后释放名额，进程停止续租后由租约到期回收。
 

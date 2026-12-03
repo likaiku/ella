@@ -45,7 +45,7 @@ import {
   connectorFailureFromError,
   connectorFailureFromStatus,
 } from "../integrations/connector-failure.js";
-import type { createMcpRequestAdmission } from "../integrations/connector-request-limits.js";
+import type { createConnectorRequestAdmission } from "../integrations/connector-request-limits.js";
 import {
   combineSignals,
   redactConnectorPayload,
@@ -356,7 +356,7 @@ export type McpConnectorOptions = {
   allowedCommands?: string[];
   network?: RemoteTransportDependencies;
   httpRateLimitStore?: ReturnType<typeof mcpHttpRateLimitStore>;
-  httpRequestAdmission?: ReturnType<typeof createMcpRequestAdmission>;
+  httpRequestAdmission?: ReturnType<typeof createConnectorRequestAdmission>;
   maxConcurrentOperations?: number;
   circuit?: McpCircuitBreaker;
   /** Audit sink for failed discovery. Without it the log line stays the only trace. */

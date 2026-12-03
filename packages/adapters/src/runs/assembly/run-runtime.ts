@@ -39,7 +39,7 @@ import { reconcileComputerUpdates } from "../../computers/computer-update.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
 import {
   connectorRequestLimitsFromEnv,
-  createMcpRequestAdmission,
+  createConnectorRequestAdmission,
 } from "../../integrations/connector-request-limits.js";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
@@ -214,7 +214,7 @@ export function createConnectorRuntime(
           )
         : undefined,
       httpRequestAdmission: env.connectorRequestLimits
-        ? createMcpRequestAdmission(prisma, env.connectorRequestLimits)
+        ? createConnectorRequestAdmission(prisma, env.connectorRequestLimits, "mcp")
         : undefined,
       events: deps.events,
       allowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
@@ -231,6 +231,9 @@ export function createConnectorRuntime(
     secrets,
     network,
     env.mcpAllowPrivateEndpoint,
+    env.connectorRequestLimits
+      ? createConnectorRequestAdmission(prisma, env.connectorRequestLimits, "installed")
+      : undefined,
   );
   const integrationSettings = new IntegrationProviderSettings(prisma, secrets, env.encryptionKey, {
     composio:
