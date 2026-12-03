@@ -12,10 +12,11 @@ export async function applyMessagingOutboundStatus(
 ): Promise<void> {
   if (!event.handle) return;
   const delivered = event.status === "DELIVERED" || event.status === "READ";
-  if (event.attempt && (delivered || event.status === "SENT" || event.status === "DECLINED")) {
+  const rejected = event.status === "DECLINED" || event.status === "FAILED";
+  if (event.attempt && (delivered || event.status === "SENT" || rejected)) {
     if (await reconcileAttempt(prisma, event, event.attempt, delivered, jobs)) return;
   }
-  const failed = ["ERROR", "DECLINED", "FAILED"].includes(event.status);
+  const failed = rejected || event.status === "ERROR";
   // The send already records provider acceptance. A later SENT receipt can't undo a failure.
   if (!delivered && !failed) return;
 
@@ -77,7 +78,7 @@ async function reconcileAttempt(
       select: { id: true },
     });
     if (!identity) return false;
-    const declined = event.status === "DECLINED";
+    const declined = !delivered && event.status !== "SENT";
     const reconciled = await tx.messagingOutbound.updateMany({
       where: { ...where, identityId: identity.id },
       data: {

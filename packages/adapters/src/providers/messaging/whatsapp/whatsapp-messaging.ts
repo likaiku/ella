@@ -1,10 +1,17 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { AttachmentTransport } from "@chat-adapter/shared";
-import { downloadAttachment, NetworkError } from "@chat-adapter/shared";
+import {
+  downloadAttachment,
+  extractCard,
+  extractFiles,
+  extractPostableAttachments,
+  NetworkError,
+} from "@chat-adapter/shared";
 import { WhatsAppAdapter, WhatsAppApiError } from "@chat-adapter/whatsapp";
-import type { MessagingOutboundStatus } from "@ella/adapter-kit";
+import type { MessagingDeliveryAttempt, MessagingOutboundStatus } from "@ella/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@ella/contracts";
 import { deadlineSignal, uploadSizeFromEnv } from "@ella/core";
-import type { Attachment } from "chat";
+import type { AdapterPostableMessage, Attachment } from "chat";
 import { ConsoleLogger, convertEmojiPlaceholders } from "chat";
 import {
   arrayField,
@@ -12,6 +19,10 @@ import {
   defineMessagingPlatform,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
+import {
+  signMessagingReceipt,
+  verifyMessagingReceipt,
+} from "../../../messaging/messaging-receipt-reference.js";
 
 export const whatsappMessaging = defineMessagingPlatform({
   env: {
@@ -39,10 +50,17 @@ export const whatsappMessaging = defineMessagingPlatform({
     });
     return {
       provider: "whatsapp",
-      capabilities: { direct: true, groups: false, receipt: null, files: true },
+      capabilities: {
+        direct: true,
+        groups: false,
+        receipt: null,
+        files: true,
+        correlatedStatus: true,
+      },
       adapter,
       attachmentSize: (attachment, signal) => adapter.mediaSize(attachment, signal),
-      peekStatuses: parseWhatsAppStatuses,
+      peekStatuses: (payload) => parseWhatsAppStatuses(payload, env.whatsappAppSecret),
+      withStatusCallback: (attempt, send) => adapter.withStatusCallback(attempt, send),
       isPermanentSendError: (error) =>
         (error instanceof WhatsAppApiError && error.errorCode === WHATSAPP_REENGAGEMENT_REQUIRED) ||
         isRejectedUpload(error),
@@ -71,6 +89,7 @@ const UNTRUSTED_MEDIA_URL = "Refusing to send the access token to an untrusted m
  */
 class WhatsAppGraph extends WhatsAppAdapter {
   private readonly mediaMaxBytes: number;
+  private readonly attempts = new AsyncLocalStorage<MessagingDeliveryAttempt | undefined>();
 
   constructor({
     mediaMaxBytes,
@@ -78,6 +97,42 @@ class WhatsAppGraph extends WhatsAppAdapter {
   }: ConstructorParameters<typeof WhatsAppAdapter>[0] & { mediaMaxBytes: number }) {
     super(config);
     this.mediaMaxBytes = mediaMaxBytes;
+  }
+
+  withStatusCallback<T>(attempt: MessagingDeliveryAttempt, send: () => Promise<T>): Promise<T> {
+    return this.attempts.run(attempt, send);
+  }
+
+  protected override send(threadId: string, message: AdapterPostableMessage, replyId?: string) {
+    const post = () => super.send(threadId, message, replyId);
+    if (!this.attempts.getStore()) return post();
+    // A receipt for the first part of a split text or media send cannot confirm the entire row.
+    if (
+      extractFiles(message).length ||
+      extractPostableAttachments(message).length ||
+      extractCard(message)
+    )
+      return this.attempts.run(undefined, post);
+    const text = convertEmojiPlaceholders(this.formatConverter.renderPostable(message), "whatsapp");
+    return this.splitMessage(text).length === 1 ? post() : this.attempts.run(undefined, post);
+  }
+
+  protected override graphApiRequest<T = unknown>(path: string, body: unknown): Promise<T> {
+    const attempt = this.attempts.getStore();
+    const line = /^\/(\d+)\/messages$/.exec(path)?.[1];
+    const payload = asRecord(body);
+    if (
+      !attempt ||
+      !line ||
+      payload?.type !== "text" ||
+      (payload.to !== attempt.address && payload.recipient !== attempt.address)
+    ) {
+      return super.graphApiRequest<T>(path, body);
+    }
+    return super.graphApiRequest<T>(path, {
+      ...payload,
+      biz_opaque_callback_data: signMessagingReceipt(this.appSecret, `whatsapp:${line}`, attempt),
+    });
   }
 
   /**
@@ -197,23 +252,51 @@ export function whatsappPayloads(markdown: string): string[] {
  * WhatsApp reports asynchronous delivery (including 24-hour-window failures
  * such as 131047) only as `statuses[]` webhooks, which the Chat SDK skips.
  */
-export function parseWhatsAppStatuses(payload: unknown): MessagingOutboundStatus[] {
+export function parseWhatsAppStatuses(
+  payload: unknown,
+  secret?: string,
+): MessagingOutboundStatus[] {
   const statuses: MessagingOutboundStatus[] = [];
   for (const entry of arrayField(asRecord(payload), "entry")) {
     for (const change of arrayField(asRecord(entry), "changes")) {
-      for (const item of arrayField(asRecord(asRecord(change)?.value), "statuses")) {
+      const value = asRecord(asRecord(change)?.value);
+      for (const item of arrayField(value, "statuses")) {
         const record = asRecord(item) ?? {};
         const handle = stringField(record, "id");
         const status = stringField(record, "status");
         if (!handle || !status) continue;
+        const reference = stringField(record, "biz_opaque_callback_data");
+        const attempt =
+          secret && reference
+            ? whatsappReceiptAttempt(secret, value, record, reference)
+            : undefined;
+        if (secret && reference && !attempt) continue;
         statuses.push({
           type: "status",
           provider: "whatsapp",
           handle,
           status: status.toUpperCase(),
+          ...(attempt ? { attempt } : {}),
         });
       }
     }
   }
   return statuses;
+}
+
+function whatsappReceiptAttempt(
+  secret: string,
+  value: Record<string, unknown> | null,
+  status: Record<string, unknown>,
+  reference: string,
+): MessagingDeliveryAttempt | undefined {
+  const line = stringField(asRecord(value?.metadata) ?? {}, "phone_number_id");
+  if (!line) return undefined;
+  for (const field of ["recipient_id", "recipient_user_id", "recipient_parent_user_id"]) {
+    const address = stringField(status, field);
+    if (!address) continue;
+    const attempt = verifyMessagingReceipt(secret, `whatsapp:${line}`, address, reference);
+    if (attempt) return attempt;
+  }
+  return undefined;
 }

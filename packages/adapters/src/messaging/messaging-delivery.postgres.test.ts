@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { MessagingSurface } from "@ella/adapter-kit";
@@ -447,6 +447,147 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       await messaging.stopReceiving();
     }
   });
+
+  it.each(["delivered", "failed"] as const)(
+    "reconciles a WhatsApp %s receipt after the response was lost",
+    async (status) => {
+      const phoneNumberId = "123";
+      const recipient = status === "delivered" ? "15550100005" : "US.15550100000000006";
+      const recipientField = status === "delivered" ? "recipient_id" : "recipient_user_id";
+      const appSecret = "fake-app-secret";
+      const [platform] = messagingPlatformsFromEnv({
+        whatsappPhoneNumberId: phoneNumberId,
+        whatsappAccessToken: "fake-access-token",
+        whatsappAppSecret: appSecret,
+        whatsappVerifyToken: "fake-verify-token",
+      });
+      const messages = vi.fn((_body: Record<string, unknown>) =>
+        Response.json({}, { status: 408 }),
+      );
+      const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) =>
+        init?.method === "POST"
+          ? messages(JSON.parse(String(init.body)))
+          : Response.json({ verified_name: "Test line" }),
+      );
+      const messaging = new ChatSdkMessagingSurface([platform!]);
+      messaging.onInbound(async (event) => {
+        if (event.type === "status") await applyMessagingOutboundStatus(system, event, jobs);
+      });
+      const linked = await provisionMessagingIdentity(system, {
+        provider: "whatsapp",
+        address: recipient,
+        dmThreadId: `whatsapp:${phoneNumberId}:${recipient}`,
+      });
+      const identity = await system.messagingIdentity.findUniqueOrThrow({
+        where: { botId: linked.botId },
+      });
+      const target = { identityId: identity.id };
+      const sender = delivery(messaging);
+      const [id] = await system.$transaction((tx) =>
+        sender.recordIn(tx, target, [
+          {
+            idempotencyKey: `whatsapp-receipt-test:${recipient}`,
+            kind: "dm",
+            identityId: identity.id,
+            body: "Needs a receipt",
+          },
+        ]),
+      );
+      const read = () => system.messagingOutbound.findUniqueOrThrow({ where: { id: id! } });
+      try {
+        vi.stubGlobal("fetch", fetch);
+        await sender.send([target]);
+        expect(await read()).toMatchObject({ status: "unknown", providerHandle: null });
+        const reference = messages.mock.calls[0]?.[0].biz_opaque_callback_data;
+        expect(typeof reference).toBe("string");
+        const handle = `wamid.fixture-${id}`;
+        const receipt = ({
+          line = phoneNumberId,
+          address = recipient,
+          secret = appSecret,
+          token = reference,
+          outcome = String(status),
+        } = {}) => {
+          const body = JSON.stringify({
+            object: "whatsapp_business_account",
+            entry: [
+              {
+                changes: [
+                  {
+                    field: "messages",
+                    value: {
+                      metadata: { phone_number_id: line },
+                      statuses: [
+                        {
+                          id: handle,
+                          status: outcome,
+                          [recipientField]: address,
+                          biz_opaque_callback_data: token,
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          });
+          return new Request("https://api.example.test/api/v1/messaging/webhook/whatsapp", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`,
+            },
+            body,
+          });
+        };
+        expect(
+          (await messaging.handleWebhook("whatsapp", receipt({ secret: "wrong" })))?.status,
+        ).toBe(401);
+        for (const invalid of [
+          receipt({ line: "456" }),
+          receipt({ address: "15550100009" }),
+          receipt({ token: String(reference).slice(1) }),
+        ]) {
+          expect((await messaging.handleWebhook("whatsapp", invalid))?.status).toBe(200);
+        }
+        expect(await read()).toMatchObject({ status: "unknown", providerHandle: null });
+        if (status === "delivered") {
+          expect(
+            (await messaging.handleWebhook("whatsapp", receipt({ outcome: "sent" })))?.status,
+          ).toBe(200);
+          expect(await read()).toMatchObject({
+            status: "sent",
+            providerHandle: handle,
+            deliveredAt: null,
+          });
+        }
+        expect((await messaging.handleWebhook("whatsapp", receipt()))?.status).toBe(200);
+        expect((await messaging.handleWebhook("whatsapp", receipt()))?.status).toBe(200);
+        await sender.sendJob(id!);
+        expect(messages).toHaveBeenCalledOnce();
+        expect(await read()).toMatchObject({
+          status: status === "delivered" ? "sent" : "failed",
+          providerHandle: handle,
+          deliveredAt: status === "delivered" ? expect.any(Date) : null,
+          failureCode: status === "delivered" ? null : "provider_refused",
+        });
+        expect(await job(messagingSendJobKey(id!))).toBeUndefined();
+        expect(
+          await system.messagingIdentity.findUniqueOrThrow({ where: { id: identity.id } }),
+        ).toMatchObject({
+          outboundSinceInbound: status === "delivered" ? 1 : 0,
+        });
+      } finally {
+        vi.unstubAllGlobals();
+        await jobs.cancel(messagingSendJobKey(id!));
+        await system.messagingOutbound.deleteMany({ where: { id: id! } });
+        await system.messagingIdentity.deleteMany({ where: { id: identity.id } });
+        await system.organization.deleteMany({ where: { id: linked.spaceId } });
+        await system.user.deleteMany({ where: { id: linked.userId! } });
+        await messaging.shutdown();
+      }
+    },
+  );
 
   it("keeps a confirmed permanent refusal out of manual retries", async () => {
     const target = { identityId };

@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHmac, timingSafeEqual } from "node:crypto";
 import type { MessagingDeliveryAttempt, MessagingOutboundStatus } from "@ella/adapter-kit";
 import type { SendblueAdapterConfig, SendblueThreadId } from "chat-adapter-sendblue";
 import { lazyChatAdapter } from "../../../messaging/lazy-chat-adapter.js";
@@ -9,6 +8,10 @@ import {
   MESSAGING_SEND_TIMEOUT_MS,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
+import {
+  signMessagingReceipt,
+  verifyMessagingReceipt,
+} from "../../../messaging/messaging-receipt-reference.js";
 
 export const sendblueMessaging = defineMessagingPlatform({
   env: {
@@ -37,9 +40,10 @@ export const sendblueMessaging = defineMessagingPlatform({
         if (!statusCallbackUrl || !attempt)
           return statusCallbackUrl?.href ?? process.env.SENDBLUE_STATUS_CALLBACK_URL;
         const callback = new URL(statusCallbackUrl);
-        const key = `${attempt.id}.${attempt.claimedAt.getTime()}`;
-        const mac = receiptMac(signingSecret, key, lineNumber, attempt.address).toString("hex");
-        callback.searchParams.set("attempt", `${key}.${mac}`);
+        callback.searchParams.set(
+          "attempt",
+          signMessagingReceipt(signingSecret, lineNumber, attempt),
+        );
         return callback.href;
       },
     };
@@ -97,12 +101,6 @@ export const sendblueMessaging = defineMessagingPlatform({
   },
 });
 
-function receiptMac(secret: string, key: string, line: string, address: string): Buffer {
-  return createHmac("sha256", secret)
-    .update(JSON.stringify(["ella:messaging-receipt", key, line, address]))
-    .digest();
-}
-
 function statusWithAttempt(
   payload: unknown,
   url: URL,
@@ -114,18 +112,9 @@ function statusWithAttempt(
   if (reference === null || !statuses.length) return statuses;
   const body = asRecord(payload);
   const address = body && stringField(body, "to_number");
-  const parsed = /^([\w-]{1,128})\.(\d{13})\.([a-f\d]{64})$/.exec(reference);
-  if (!address || body?.from_number !== line || !parsed) return [];
-  const [, id, sentAt, mac] = parsed;
-  if (
-    !timingSafeEqual(
-      Buffer.from(mac!, "hex"),
-      receiptMac(signingSecret, `${id}.${sentAt}`, line, address),
-    )
-  )
-    return [];
-  const attempt = { id: id!, claimedAt: new Date(Number(sentAt)), address };
-  return statuses.map((status) => ({ ...status, attempt }));
+  if (!address || body?.from_number !== line) return [];
+  const attempt = verifyMessagingReceipt(signingSecret, line, address, reference);
+  return attempt ? statuses.map((status) => ({ ...status, attempt })) : [];
 }
 
 /** chat-adapter-sendblue's thread ids, available before its module loads. */
