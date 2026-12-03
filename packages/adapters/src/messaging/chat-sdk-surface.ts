@@ -24,7 +24,7 @@ import { bestEffort, getLogger } from "@ella/logging";
 import type { Adapter, Attachment, Message, PostableMarkdown, Root, Thread } from "chat";
 import { Chat, isLinkNode, paragraph, parseMarkdown, root, text, toPlainText, walkAst } from "chat";
 import { getLarkTextParts } from "../providers/messaging/lark/text-parts.js";
-import { unavailableFileLine } from "./intake/settle-inbound.js";
+import { unavailableFileLine } from "./intake/inbound-file-notice.js";
 
 /** Link destinations, omitting platforms that cannot currently verify one. */
 export function messagingAddresses(

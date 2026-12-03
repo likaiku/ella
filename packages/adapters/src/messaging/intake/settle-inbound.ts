@@ -15,7 +15,6 @@ import {
   inferAttachmentMimeType,
   messageBlockForArtifact,
   promptTextForAttachments,
-  sanitizeMessagingLabel,
 } from "@ella/core";
 import type { ContentLocation, PrismaClient, ThreadEvents } from "@ella/db";
 import {
@@ -36,6 +35,7 @@ import {
   messagingWakeIdempotencyKey,
 } from "../../webhooks/inbound-delivery.js";
 import type { MessagingDelivery, OutboundRow } from "../messaging-delivery.js";
+import { unavailableFileLine } from "./inbound-file-notice.js";
 import { sendDirectMessage } from "./managed-routing.js";
 
 /** The user message one inbound chat-app message becomes, so a second delivery of it is a no-op. */
@@ -50,14 +50,6 @@ export function messagingAttachmentClientNonce(
   index: number,
 ): string {
   return `messaging-attachment:${provider}:${handle}:${index}`;
-}
-
-/**
- * The line that stands in a message for a file the bot never got, saying why when the path knows.
- * The sender chose the name, so it is sanitized before it can reach a prompt.
- */
-export function unavailableFileLine(name: string, reason?: string): string {
-  return `[file: ${sanitizeMessagingLabel(name)} (unavailable${reason ? `: ${reason}` : ""})]`;
 }
 
 /** Attachment links are transport metadata. Only fetched files and refusal notices reach the bot. */
