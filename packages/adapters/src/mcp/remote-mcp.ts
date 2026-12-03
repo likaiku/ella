@@ -691,7 +691,8 @@ export function createSafeRemoteFetch(
       throw new Error("Connector fetch requires a URL, not a Request");
     }
     const { url, addresses } = await inspectSafeRemoteUrl(String(input), resolve, policy);
-    if (beforeSend) await beforeSend(url, init?.signal ?? undefined);
+    const admission = beforeSend?.(url, init?.signal ?? undefined);
+    if (admission) await admission;
     let response: Response;
     try {
       const requestInit = { ...init, redirect: "manual" as const };
