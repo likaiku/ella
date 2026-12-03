@@ -1,5 +1,5 @@
 import { ClientError } from "@ella/core";
-import { botRevisionDependencyDigest } from "@ella/core/bots/bot-revision-dependency";
+import { botRevisionDependencyDigest } from "@ella/core/node/bot-revision-dependency";
 import { assertBotRevisionBusinessProfileBindingWrite } from "./bot-revision-business-profile-binding.js";
 import type { BotRevisionPreflightContext } from "./bot-revision-preflight.js";
 import {

@@ -70,10 +70,10 @@
       "development": "./src/node/business-profile.ts",
       "default": "./src/node/business-profile.ts"
     },
-    "./bots/bot-revision-dependency": {
-      "types": "./src/bots/bot-revision-dependency.ts",
-      "development": "./src/bots/bot-revision-dependency.ts",
-      "default": "./src/bots/bot-revision-dependency.ts"
+    "./node/bot-revision-dependency": {
+      "types": "./src/node/bot-revision-dependency.ts",
+      "development": "./src/node/bot-revision-dependency.ts",
+      "default": "./src/node/bot-revision-dependency.ts"
     },
     "./node/screen-proxy-response": {
       "types": "./src/node/screen-proxy-response.ts",
