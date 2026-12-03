@@ -19,6 +19,7 @@ import {
   removeOrganizationIntegration,
   removeOrganizationIntegrationGrant,
   removeOrganizationIntegrationMcpServer,
+  requireOrganizationIntegrationManager,
   simulateOrganizationIntegrationGrant,
   unassignOrganizationIntegrationMcpBot,
   updateOrganizationIntegration,
@@ -107,6 +108,7 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
       /** Checks the shared server now; a failed check becomes health, not a failed request. */
       probe: authed.organizations.integrations.probe.handler(async ({ context, input }) => {
         const scoped = actor(context, input.organizationId);
+        await requireOrganizationIntegrationManager(ctx.deps.prisma, scoped);
         const server = await ctx.deps.prisma.mcpServer.findFirst({
           where: {
             integrationId: input.integrationId,

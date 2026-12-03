@@ -5,12 +5,14 @@ import {
   ComposioConnector,
   ExpoPushProvider,
   FakeComposioClient,
+  McpConnector,
   PrismaPushTokenStore,
 } from "@ella/adapters";
 import type { createApp } from "@ella/api/app";
 import type { appContract, BusinessMetrics, Space, SpaceNavigation } from "@ella/contracts";
 import {
   claimSpaceDeletionForMember,
+  configureOrganizationIntegrationMcpServer,
   deleteClaimedSpaceForMember,
   listClaimedSpaceComputers,
   pushSessionExpiresAt,
@@ -77,6 +79,68 @@ describeWithDatabase("API authorization and resource isolation", () => {
   afterAll(async () => {
     await handles?.stop();
     rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it("authorizes organization health probes before calling the connector", async () => {
+    const owner = await signup(app, `probe-owner-${stamp}@ella.test`, "Probe owner");
+    const member = await signup(app, `probe-member-${stamp}@ella.test`, "Probe member");
+    const { userId } = await rpc<Actor>(app, owner, "me");
+    const { userId: memberUserId, spaceId: otherSpace } = await rpc<Actor>(app, member, "me");
+    const { id: organizationId, defaultSpaceId: spaceId } = await rpc<{
+      id: string;
+      defaultSpaceId: string;
+    }>(app, owner, "organizations/create", { name: "Probe workspace" });
+    await db.member.create({
+      data: {
+        id: `probe-membership-${stamp}`,
+        organizationId,
+        userId: memberUserId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    const { id: integrationId } = await rpc<{ id: string }>(
+      app,
+      owner,
+      "organizations/integrations/create",
+      {
+        organizationId,
+        kind: "mcp",
+        catalogKey: "remote-mcp",
+        providerIdentity: "mcp.health.example.test",
+        name: "Health fixture",
+      },
+      spaceId,
+    );
+    const actor = { userId, organizationId, spaceId };
+    const server = await runAsTenant(actor, () =>
+      configureOrganizationIntegrationMcpServer(handles.prisma, actor, {
+        organizationId,
+        integrationId,
+        transport: "streamable_http",
+        endpoint: "https://mcp.health.example.test/rpc",
+        enabled: true,
+      }),
+    );
+    const probe = vi.spyOn(McpConnector.prototype, "probe").mockResolvedValue({
+      status: "ok",
+      toolCount: 1,
+    });
+    const procedure = "organizations/integrations/probe";
+    const input = { organizationId, integrationId };
+    try {
+      expect((await raw(app, member, procedure, input, otherSpace)).status).toBe(403);
+      expect((await raw(app, member, procedure, input, spaceId)).status).toBe(403);
+      expect(probe).not.toHaveBeenCalled();
+
+      expect(await rpc(app, owner, procedure, input, spaceId)).toMatchObject({ integrationId });
+      expect(probe).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: server.id }), {
+        userId,
+        spaceId,
+      });
+    } finally {
+      probe.mockRestore();
+    }
   });
 
   it("keeps another member's routine test run keys apart from a send's", async () => {
