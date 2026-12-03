@@ -107,12 +107,13 @@ class WhatsAppGraph extends WhatsAppAdapter {
     const post = () => super.send(threadId, message, replyId);
     if (!this.attempts.getStore()) return post();
     // A receipt for the first part of a split text or media send cannot confirm the entire row.
-    if (
-      extractFiles(message).length ||
-      extractPostableAttachments(message).length ||
-      extractCard(message)
-    )
-      return this.attempts.run(undefined, post);
+    if (extractCard(message)) return this.attempts.run(undefined, post);
+    const mediaCount = extractFiles(message).length + extractPostableAttachments(message).length;
+    if (mediaCount > 0) {
+      return mediaCount === 1 && this.renderPostableText(message) === ""
+        ? post()
+        : this.attempts.run(undefined, post);
+    }
     const text = convertEmojiPlaceholders(this.formatConverter.renderPostable(message), "whatsapp");
     return this.splitMessage(text).length === 1 ? post() : this.attempts.run(undefined, post);
   }
@@ -124,7 +125,11 @@ class WhatsAppGraph extends WhatsAppAdapter {
     if (
       !attempt ||
       !line ||
-      payload?.type !== "text" ||
+      (payload?.type !== "text" &&
+        payload?.type !== "audio" &&
+        payload?.type !== "document" &&
+        payload?.type !== "image" &&
+        payload?.type !== "video") ||
       (payload.to !== attempt.address && payload.recipient !== attempt.address)
     ) {
       return super.graphApiRequest<T>(path, body);

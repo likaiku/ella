@@ -108,7 +108,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       messaging,
       events: { sendUserMessage: vi.fn(), notify: vi.fn(async () => undefined) },
       jobs,
-      artifacts: { get: vi.fn(async () => new Uint8Array()) },
+      artifacts: { get: vi.fn(async () => Uint8Array.of(1, 2, 3)) },
     });
   }
 
@@ -448,9 +448,14 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
     }
   });
 
-  it.each(["delivered", "failed"] as const)(
-    "reconciles a WhatsApp %s receipt after the response was lost",
-    async (status) => {
+  it.each([
+    { status: "delivered", type: "text", mimeType: null },
+    { status: "failed", type: "text", mimeType: null },
+    { status: "delivered", type: "audio", mimeType: "audio/mpeg" },
+    { status: "failed", type: "document", mimeType: "application/pdf" },
+  ])(
+    "reconciles a WhatsApp $type receipt ($status) after the response was lost",
+    async ({ status, type, mimeType }) => {
       const phoneNumberId = "123";
       const recipient = status === "delivered" ? "15550100005" : "US.15550100000000006";
       const recipientField = status === "delivered" ? "recipient_id" : "recipient_user_id";
@@ -464,11 +469,13 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       const messages = vi.fn((_body: Record<string, unknown>) =>
         Response.json({}, { status: 408 }),
       );
-      const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) =>
-        init?.method === "POST"
+      const upload = vi.fn(() => Response.json({ id: "media-fixture" }));
+      const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
+        if (String(url).endsWith("/media")) return upload();
+        return init?.method === "POST"
           ? messages(JSON.parse(String(init.body)))
-          : Response.json({ verified_name: "Test line" }),
-      );
+          : Response.json({ verified_name: "Test line" });
+      });
       const messaging = new ChatSdkMessagingSurface([platform!]);
       messaging.onInbound(async (event) => {
         if (event.type === "status") await applyMessagingOutboundStatus(system, event, jobs);
@@ -483,13 +490,28 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       });
       const target = { identityId: identity.id };
       const sender = delivery(messaging);
+      const artifact = mimeType
+        ? await system.artifact.create({
+            data: {
+              spaceId: linked.spaceId,
+              userId: linked.userId!,
+              name: "sample",
+              mimeType,
+              size: 3,
+              hash: "fixture-hash",
+              storageKey: "fixture-key",
+            },
+          })
+        : undefined;
       const [id] = await system.$transaction((tx) =>
         sender.recordIn(tx, target, [
           {
-            idempotencyKey: `whatsapp-receipt-test:${recipient}`,
+            idempotencyKey: artifact
+              ? `msg:file-receipt-fixture:file:${artifact.id}`
+              : `whatsapp-receipt-test:${recipient}`,
             kind: "dm",
             identityId: identity.id,
-            body: "Needs a receipt",
+            body: artifact ? "" : "Needs a receipt",
           },
         ]),
       );
@@ -498,7 +520,12 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
         vi.stubGlobal("fetch", fetch);
         await sender.send([target]);
         expect(await read()).toMatchObject({ status: "unknown", providerHandle: null });
-        const reference = messages.mock.calls[0]?.[0].biz_opaque_callback_data;
+        const message = messages.mock.calls[0]?.[0];
+        expect(message).toMatchObject({
+          type,
+          ...(artifact ? { [type]: { id: "media-fixture" } } : {}),
+        });
+        const reference = message?.biz_opaque_callback_data;
         expect(typeof reference).toBe("string");
         const handle = `wamid.fixture-${id}`;
         const receipt = ({
@@ -565,6 +592,7 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
         expect((await messaging.handleWebhook("whatsapp", receipt()))?.status).toBe(200);
         await sender.sendJob(id!);
         expect(messages).toHaveBeenCalledOnce();
+        expect(upload).toHaveBeenCalledTimes(artifact ? 1 : 0);
         expect(await read()).toMatchObject({
           status: status === "delivered" ? "sent" : "failed",
           providerHandle: handle,
