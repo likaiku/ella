@@ -12,6 +12,7 @@ import {
 } from "@ella/adapters";
 import type { createApp } from "@ella/api/app";
 import type { appContract, BusinessMetrics, Space, SpaceNavigation } from "@ella/contracts";
+import { ADMIN_PERMISSIONS } from "@ella/contracts";
 import {
   claimSpaceDeletionForMember,
   configureOrganizationIntegrationMcpServer,
@@ -586,6 +587,40 @@ describeWithDatabase("API authorization and resource isolation", () => {
         raterUserId: null,
       }),
     ]);
+  });
+
+  it("requires plugin management permission to list or review marketplace submissions", async () => {
+    const cookie = await signup(app, `marketplace-review-${stamp}@ella.test`, "Reviewer");
+    const { userId } = await rpc<Actor>(app, cookie, "me");
+    await db.user.update({ where: { id: userId }, data: { emailVerified: true } });
+    const listing = () => raw(app, cookie, "marketplace/submissions", { status: "pending" });
+    const review = () =>
+      raw(app, cookie, "marketplace/review", {
+        id: "missing-submission",
+        decision: "reject",
+        reason: "Does not meet catalog requirements",
+      });
+
+    expect((await listing()).status).toBe(403);
+    expect((await review()).status).toBe(403);
+
+    await db.adminGrant.create({
+      data: {
+        userId,
+        role: "admin",
+        permissions: [ADMIN_PERMISSIONS.AUDIT_READ],
+        createdById: userId,
+      },
+    });
+    expect((await listing()).status).toBe(403);
+    expect((await review()).status).toBe(403);
+
+    await db.adminGrant.update({
+      where: { userId },
+      data: { permissions: [ADMIN_PERMISSIONS.PLUGINS_MANAGE] },
+    });
+    expect((await listing()).status).toBe(200);
+    expect((await review()).status).toBe(404);
   });
 
   it("rejects unauthenticated calls to every protected RPC family", async () => {
