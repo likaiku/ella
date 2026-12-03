@@ -10,7 +10,7 @@ import type {
   SecretStore,
 } from "@ella/adapter-kit";
 import { SecretStoreUnavailableError } from "@ella/adapter-kit";
-import type { McpOAuthEnvField } from "@ella/contracts";
+import type { McpOAuthEnvField, McpServerHealthIssue } from "@ella/contracts";
 import {
   isLocalhostOrLoopbackIp,
   mcpOAuthEnvReferences,
@@ -41,7 +41,10 @@ import {
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
-import { connectorFailureFromError } from "../integrations/connector-failure.js";
+import {
+  connectorFailureFromError,
+  connectorFailureFromStatus,
+} from "../integrations/connector-failure.js";
 import {
   combineSignals,
   redactConnectorPayload,
@@ -85,7 +88,11 @@ import {
   parseNpxLaunch,
 } from "./mcp-package-installer.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
-import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
+import {
+  MCP_DYNAMIC_REGISTRATION_UNSUPPORTED,
+  needsMcpOAuthClient,
+  recordMcpServerHealth,
+} from "./mcp-server-health.js";
 import { mcpToolAllowed } from "./mcp-tool-permissions.js";
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import { organizationCredentialMaterial } from "./organization-credential.js";
@@ -247,10 +254,59 @@ class McpConnectFailure extends Error {
   constructor(
     message: string,
     readonly expected: ExpectedFailure | undefined,
+    readonly issue?: McpServerHealthIssue,
   ) {
     super(message);
     this.name = "McpConnectFailure";
   }
+}
+
+function healthIssue(error: unknown, depth = 0): McpServerHealthIssue | undefined {
+  if (depth > 5 || !(error instanceof Error)) return undefined;
+  if (error instanceof McpConnectFailure && error.issue) return error.issue;
+  if (error instanceof TooManyRequestsError) return "rate_limited";
+  if (error instanceof StreamableHTTPError || error instanceof SseError) {
+    if (error.code === 429) return "rate_limited";
+    if (error.code === 401 || error.code === 403) return "auth_required";
+    return expectedFailure(error) === "unreachable" ? "unavailable" : "degraded";
+  }
+  if (
+    error instanceof McpReauthorizationRequiredError ||
+    error instanceof UnauthorizedError ||
+    (error instanceof McpSecretChangedError && error.missing) ||
+    isRejectedTokenError(error) ||
+    needsMcpOAuthClient(error) ||
+    (error instanceof OAuthError && expectedFailure(error) === "reconnect")
+  )
+    return "auth_required";
+  return (
+    healthIssue(error.cause, depth + 1) ??
+    (error.name === "TimeoutError" || expectedFailure(error) === "unreachable"
+      ? "unavailable"
+      : undefined)
+  );
+}
+
+const remoteHealthMessages = {
+  auth_required: connectorFailureFromStatus(401).message,
+  rate_limited: connectorFailureFromStatus(429).message,
+  unavailable: connectorFailureFromStatus(503).message,
+  degraded: "Could not check this MCP server",
+} satisfies Record<McpServerHealthIssue, string>;
+
+function failedHealth(
+  error: unknown,
+  transport: string,
+  diagnostic: string,
+): McpServerHealthUpdate {
+  const issue = healthIssue(error) ?? "degraded";
+  const message =
+    issue === "auth_required" && needsMcpOAuthClient(error)
+      ? MCP_DYNAMIC_REGISTRATION_UNSUPPORTED
+      : transport === "stdio"
+        ? diagnostic
+        : remoteHealthMessages[issue];
+  return { status: "error", issue, message };
 }
 
 /** Whether a check after `since` (by this or another process) found the server working. */
@@ -676,7 +732,7 @@ export class McpConnector implements ConnectorProvider {
           if (!context.signal.aborted && !this.installing.has(key)) {
             void this.recordHealth(
               assignment.server.id,
-              { status: "error", message: reason },
+              failedHealth(error, server.transport, reason),
               { revision: server.revision },
             );
             const delayMs = Math.min(
@@ -981,7 +1037,7 @@ export class McpConnector implements ConnectorProvider {
       // Like discovery: a shared session that cannot list its tools is dropped.
       if (shared && !(error instanceof McpHttpRateLimitError))
         await this.evict(key).catch(() => undefined);
-      update = { status: "error", message: sanitizeConnectorError(error, secrets) };
+      update = failedHealth(error, server.transport, sanitizeConnectorError(error, secrets));
     }
     await this.recordHealth(server.id, update, { force: true, revision: server.revision });
     return update;
@@ -1000,6 +1056,7 @@ export class McpConnector implements ConnectorProvider {
   ): Promise<void> {
     const value = JSON.stringify([
       update.status,
+      update.issue ?? null,
       update.message ?? null,
       update.toolCount ?? null,
       options.revision ?? null,
@@ -1372,7 +1429,11 @@ export class McpConnector implements ConnectorProvider {
           ? loadedOrganizationCredential
           : null;
       if (server.integrationId && !organizationCredential?.ciphertext)
-        throw new McpConnectFailure("This integration has no active credential", "reconnect");
+        throw new McpConnectFailure(
+          "This integration has no active credential",
+          "reconnect",
+          "auth_required",
+        );
       let secret = server.secretId
         ? await this.prisma.secret.findFirst({
             where: { id: server.secretId, ...itemSecretIn(context) },
@@ -1625,6 +1686,7 @@ export class McpConnector implements ConnectorProvider {
       throw new McpConnectFailure(
         sanitizeConnectorError(error, [...oauthMaterialSecrets(material), ...launchSecrets]),
         isRejectedTokenError(error) ? "reconnect" : expectedFailure(error),
+        healthIssue(error),
       );
     }
   }

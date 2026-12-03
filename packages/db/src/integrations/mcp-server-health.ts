@@ -4,4 +4,5 @@ export const MCP_SERVER_HEALTH_RESET = {
   healthToolCount: null,
   healthCheckedAt: null,
   healthLastSuccessAt: null,
+  healthIssue: null,
 } as const;

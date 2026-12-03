@@ -32,6 +32,7 @@ describe("recordMcpServerHealth", () => {
     expect(arg.where).toEqual({ id: "server-1" });
     expect(Object.keys(arg.data).sort()).toEqual([
       "healthCheckedAt",
+      "healthIssue",
       "healthMessage",
       "healthStatus",
       "healthToolCount",
@@ -56,6 +57,7 @@ describe("recordMcpServerHealth", () => {
     expect(updateMany.mock.calls[0]![0].data).toMatchObject({
       healthStatus: "ok",
       healthMessage: null,
+      healthIssue: null,
       healthToolCount: 7,
       healthLastSuccessAt: updateMany.mock.calls[0]![0].data.healthCheckedAt,
     });
@@ -115,6 +117,7 @@ describe("mcpServerHealthDto", () => {
       }),
     ).toEqual({
       status: "ok",
+      condition: "healthy",
       message: null,
       code: null,
       toolCount: 3,
@@ -130,6 +133,7 @@ describe("mcpServerHealthDto", () => {
       }),
     ).toEqual({
       status: "unknown",
+      condition: "unknown",
       message: null,
       code: null,
       toolCount: null,

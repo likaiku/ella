@@ -2,6 +2,7 @@ import * as z from "zod";
 import { SpaceAvailabilitySchema } from "../account/space-availability.js";
 import { Id } from "../ids.js";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "./connector-errors.js";
+import { ConnectionHealthStatusSchema } from "./integration-contract.js";
 
 export const McpTransportSchema = z.enum(["streamable_http", "sse", "stdio"]);
 export type McpTransport = z.infer<typeof McpTransportSchema>;
@@ -262,12 +263,21 @@ export const McpServerConfigInput = z.discriminatedUnion("transport", [
 ]);
 export type McpServerConfigInput = z.infer<typeof McpServerConfigInput>;
 
+const McpServerHealthIssueSchema = ConnectionHealthStatusSchema.exclude([
+  "unknown",
+  "healthy",
+  "revoked",
+]);
+export type McpServerHealthIssue = z.infer<typeof McpServerHealthIssueSchema>;
+
 /**
  * Last observed launch/discovery outcome of an MCP server. `installing` covers a stdio
  * package being prepared; `unknown` means nothing has tried to reach the server yet.
  */
 export const McpServerHealthSchema = z.object({
   status: z.enum(["unknown", "installing", "ok", "error"]),
+  /** The latest observation in the connection-health vocabulary. */
+  condition: ConnectionHealthStatusSchema.optional(),
   /** Redacted, human-readable failure reason (stderr tail included for stdio). */
   message: z.string().nullable(),
   /** A failure the user fixes in the server's settings, so clients can say how. */
@@ -284,10 +294,21 @@ export function mcpServerHealthFromRow(row: {
   healthToolCount: number | null;
   healthCheckedAt: Date | null;
   healthLastSuccessAt?: Date | null;
+  healthIssue?: string | null;
 }): McpServerHealth {
-  const status = McpServerHealthSchema.shape.status.safeParse(row.healthStatus);
+  const status =
+    McpServerHealthSchema.shape.status.options.find((value) => value === row.healthStatus) ??
+    "unknown";
+  const issue = McpServerHealthIssueSchema.options.find((value) => value === row.healthIssue);
+  const condition = {
+    unknown: "unknown",
+    installing: "unknown",
+    ok: "healthy",
+    error: issue ?? "degraded",
+  } as const;
   return {
-    status: status.success ? status.data : "unknown",
+    status,
+    condition: condition[status],
     message: row.healthMessage,
     code: null,
     toolCount: row.healthToolCount,

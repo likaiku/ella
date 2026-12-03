@@ -21,6 +21,17 @@ export const ConnectionLifecycleSchema = z.enum([
 ]);
 export type ConnectionLifecycle = z.infer<typeof ConnectionLifecycleSchema>;
 
+export const ConnectionHealthStatusSchema = z.enum([
+  "unknown",
+  "healthy",
+  "degraded",
+  "auth_required",
+  "rate_limited",
+  "unavailable",
+  "revoked",
+]);
+export type ConnectionHealthStatus = z.infer<typeof ConnectionHealthStatusSchema>;
+
 export const IntegrationCapabilityDeclarationSchema = z.strictObject({
   id: z.string().trim().min(1).max(80),
   description: z.string().trim().max(200),

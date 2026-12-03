@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { AuditEventPageSchema } from "../account/audit-events.js";
 import { Id } from "../ids.js";
+import { ConnectionHealthStatusSchema } from "./integration-contract.js";
 import { McpServerHealthSchema } from "./mcp.js";
 import { OrganizationIntegrationCredentialSchema } from "./organization-integration-credentials.js";
 import { OrganizationIntegrationGrantSchema } from "./organization-integration-grants.js";
@@ -76,6 +77,8 @@ export const OrganizationIntegrationHealthSchema = z.strictObject({
   name: z.string(),
   kind: OrganizationIntegrationKindSchema,
   status: OrganizationIntegrationStatusSchema,
+  /** Effective health, including disabled connections and credential lifecycle. */
+  condition: ConnectionHealthStatusSchema.optional(),
   credentials: z.array(
     z.strictObject({
       credentialType: z.string(),

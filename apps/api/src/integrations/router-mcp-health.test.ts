@@ -244,6 +244,7 @@ describe("MCP server health", () => {
 
     expect(listed?.health).toEqual({
       status: "error",
+      condition: "degraded",
       message: "spawn npx ENOENT",
       code: null,
       toolCount: null,

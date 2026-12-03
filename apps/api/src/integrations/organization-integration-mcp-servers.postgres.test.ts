@@ -19,8 +19,10 @@ import {
   getOrganizationIntegrationHealth,
   integrationGrantsFor,
   listOrganizationIntegrationMcpServers,
+  publishOrganizationIntegration,
   removeOrganizationIntegrationGrant,
   removeOrganizationIntegrationMcpServer,
+  revokeOrganizationIntegrationCredential,
   runAsSystem,
   runAsTenant,
   unassignOrganizationIntegrationMcpBot,
@@ -256,7 +258,7 @@ describe.skipIf(!enabled)("organization MCP sharing (PostgreSQL)", () => {
     ]);
   });
 
-  it("keeps the last successful check after a failure and clears it when the endpoint changes", async () => {
+  it("classifies probe and credential health while keeping history for the current endpoint", async () => {
     const owner = await workspace("enterprise");
     const resource = await integration(owner);
     const server = await configure(owner, resource.id);
@@ -286,14 +288,26 @@ describe.skipIf(!enabled)("organization MCP sharing (PostgreSQL)", () => {
         ciphertext: sealed.ref,
       }),
     );
-    let unavailable = false;
+    await runAsTenant(owner, () =>
+      publishOrganizationIntegration(prisma, owner, {
+        organizationId: owner.organizationId,
+        id: resource.id,
+      }),
+    );
+    let responseStatus = 200;
+    const upstreamBody = "fixture-private-upstream-health-details";
     const connector = new McpConnector(prisma, secrets, {
       network: {
         resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
         fetch: async (url, init) => {
           const request = new Request(url, init);
           if (request.method !== "POST") return new Response(null, { status: 405 });
-          if (unavailable) return new Response(null, { status: 503 });
+          if (responseStatus !== 200) {
+            return new Response(upstreamBody, {
+              status: responseStatus,
+              headers: responseStatus === 429 ? { "Retry-After": "120" } : undefined,
+            });
+          }
           const call = await request.json();
           if (call.method === "initialize") {
             return Response.json({
@@ -330,13 +344,30 @@ describe.skipIf(!enabled)("organization MCP sharing (PostgreSQL)", () => {
       const successful = await readHealth();
       const checkedAt = successful.mcpHealth?.checkedAt;
       expect(checkedAt).toEqual(expect.any(String));
-      expect(successful.mcpHealth).toMatchObject({ status: "ok", lastSuccessAt: checkedAt });
-
-      unavailable = true;
-      await expect(probe()).resolves.toMatchObject({ status: "error" });
-      await expect(readHealth()).resolves.toMatchObject({
-        mcpHealth: { status: "error", lastSuccessAt: checkedAt },
+      expect(successful.condition).toBe("healthy");
+      expect(successful.mcpHealth).toMatchObject({
+        status: "ok",
+        condition: "healthy",
+        lastSuccessAt: checkedAt,
       });
+
+      for (const [status, condition] of [
+        [400, "degraded"],
+        [401, "auth_required"],
+        [503, "unavailable"],
+        [429, "rate_limited"],
+      ] as const) {
+        responseStatus = status;
+        await expect(probe()).resolves.toMatchObject({ status: "error" });
+        const failed = await readHealth();
+        expect(failed.condition).toBe(condition);
+        expect(failed.mcpHealth).toMatchObject({
+          status: "error",
+          condition,
+          lastSuccessAt: checkedAt,
+        });
+        expect(failed.mcpHealth?.message).not.toContain(upstreamBody);
+      }
     } finally {
       await connector.close();
     }
@@ -352,9 +383,25 @@ describe.skipIf(!enabled)("organization MCP sharing (PostgreSQL)", () => {
       recordMcpServerHealth(prisma, server.id, { status: "ok", toolCount: 3 }, server.revision),
     );
     await expect(readHealth()).resolves.toMatchObject({
-      mcpHealth: { status: "unknown", lastSuccessAt: null },
+      condition: "unknown",
+      mcpHealth: { status: "unknown", condition: "unknown", lastSuccessAt: null },
       lastProbeAt: null,
     });
+
+    await asSystem(prisma).organizationIntegrationCredential.update({
+      where: { id: credential.id },
+      data: { expiresAt: new Date(0) },
+    });
+    await expect(readHealth()).resolves.toMatchObject({ condition: "auth_required" });
+
+    await runAsTenant(owner, () =>
+      revokeOrganizationIntegrationCredential(prisma, owner, {
+        organizationId: owner.organizationId,
+        integrationId: resource.id,
+        credentialId: credential.id,
+      }),
+    );
+    await expect(readHealth()).resolves.toMatchObject({ condition: "revoked" });
   });
 
   it("assigns the shared server to an agent and removes the assignment", async () => {

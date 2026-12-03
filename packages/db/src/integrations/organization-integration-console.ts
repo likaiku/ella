@@ -1,5 +1,6 @@
 import type {
   AuditEventPage,
+  ConnectionHealthStatus,
   OrganizationIntegrationAuditInput,
   OrganizationIntegrationCredentialStatus,
   OrganizationIntegrationDetail,
@@ -250,6 +251,22 @@ export async function getOrganizationIntegrationDetail(
   };
 }
 
+function connectionHealthCondition(
+  integration: ResourceRow,
+  server: { enabled: boolean } | undefined,
+  credentials: OrganizationIntegrationHealth["credentials"],
+  observed: ConnectionHealthStatus | undefined,
+): ConnectionHealthStatus {
+  if (integration.status === "disabled" || server?.enabled === false) return "unavailable";
+  if (integration.kind === "mcp" && !credentials.some(({ status }) => status === "active")) {
+    if (credentials.length && credentials.every(({ status }) => status === "revoked"))
+      return "revoked";
+    if (integration.status === "connected") return "auth_required";
+  }
+  if (integration.status === "error") return "degraded";
+  return observed ?? "unknown";
+}
+
 async function healthOf(
   db: ConsoleDb,
   actor: OrganizationIntegrationActor,
@@ -264,8 +281,19 @@ async function healthOf(
     db.mcpServer.findMany({ where: { integration: { organizationId: actor.organizationId } } }),
     readToolWindow(db, actor.organizationId, hours),
   ]);
+  const now = new Date();
   return rows.map((row) => {
     const server = servers.find((candidate) => candidate.integrationId === row.id);
+    const mcpHealth = server ? mcpServerHealthFromRow(server) : null;
+    const connectionCredentials = credentialDtos(
+      credentials.filter((credential) => credential.integrationId === row.id),
+      now,
+    ).map(({ credentialType, status, version, expiresAt }) => ({
+      credentialType,
+      status,
+      version,
+      expiresAt,
+    }));
     const events = toolWindow.events.filter((event) => event.integrationId === row.id);
     const calls = events.filter((event) => event.action !== "tool.denied");
     const failed = calls.filter(
@@ -276,15 +304,14 @@ async function healthOf(
       name: row.name,
       kind: row.kind as OrganizationIntegrationHealth["kind"],
       status: row.status as OrganizationIntegrationHealth["status"],
-      credentials: credentialDtos(
-        credentials.filter((credential) => credential.integrationId === row.id),
-      ).map((credential) => ({
-        credentialType: credential.credentialType,
-        status: credential.status,
-        version: credential.version,
-        expiresAt: credential.expiresAt,
-      })),
-      mcpHealth: server ? mcpServerHealthFromRow(server) : null,
+      condition: connectionHealthCondition(
+        row,
+        server,
+        connectionCredentials,
+        mcpHealth?.condition,
+      ),
+      credentials: connectionCredentials,
+      mcpHealth,
       lastProbeAt: server?.healthCheckedAt?.toISOString() ?? null,
       toolCount: server?.healthToolCount ?? null,
       window: {

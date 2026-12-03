@@ -49,6 +49,7 @@ export function mcpServerDto(
     healthToolCount: number | null;
     healthCheckedAt: Date | null;
     healthLastSuccessAt?: Date | null;
+    healthIssue?: string | null;
     createdAt: Date;
     updatedAt: Date;
   },

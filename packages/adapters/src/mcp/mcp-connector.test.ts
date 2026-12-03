@@ -254,7 +254,10 @@ describe("MCP connector session cache", () => {
       ]);
       clock.mockReturnValue(now + 110_000);
       expect(await connector.discoverTools(secondUser as never)).toEqual(unavailableOnly());
-      expect(await connector.probe(SERVER as never, secondUser)).toMatchObject({ status: "error" });
+      expect(await connector.probe(SERVER as never, secondUser)).toMatchObject({
+        status: "error",
+        issue: "rate_limited",
+      });
       expect(fetch).toHaveBeenCalledTimes(requests);
       expect(calls.filter((method) => method === "tools/call")).toHaveLength(1);
 

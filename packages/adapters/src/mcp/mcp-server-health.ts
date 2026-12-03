@@ -1,4 +1,4 @@
-import type { McpServerHealth } from "@ella/contracts";
+import type { McpServerHealth, McpServerHealthIssue } from "@ella/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED, mcpServerHealthFromRow } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import { getLogger } from "@ella/logging";
@@ -21,6 +21,7 @@ export function needsMcpOAuthClient(error: unknown, depth = 0): boolean {
 export type McpServerHealthUpdate = {
   status: McpServerHealth["status"];
   message?: string | null;
+  issue?: McpServerHealthIssue;
   toolCount?: number | null;
 };
 
@@ -45,6 +46,7 @@ export async function recordMcpServerHealth(
       where: { id: serverId, ...(revision === undefined ? {} : { revision }) },
       data: {
         healthStatus: update.status,
+        healthIssue: update.status === "error" ? (update.issue ?? null) : null,
         healthMessage:
           update.status === "ok" || !update.message
             ? null
