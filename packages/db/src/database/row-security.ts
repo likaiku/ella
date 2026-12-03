@@ -166,6 +166,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "OrganizationIntegrationCredential",
   "OrganizationIntegrationGrant",
   "McpServer",
+  "McpServerHttpCooldown",
   "McpServerSpace",
   "McpOAuthSession",
   "ModelOAuthSession",

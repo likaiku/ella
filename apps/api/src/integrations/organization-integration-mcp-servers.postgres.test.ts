@@ -19,6 +19,7 @@ import {
   getOrganizationIntegrationHealth,
   integrationGrantsFor,
   listOrganizationIntegrationMcpServers,
+  mcpHttpRateLimitStore,
   publishOrganizationIntegration,
   removeOrganizationIntegrationGrant,
   removeOrganizationIntegrationMcpServer,
@@ -296,45 +297,47 @@ describe.skipIf(!enabled)("organization MCP sharing (PostgreSQL)", () => {
     );
     let responseStatus = 200;
     const upstreamBody = "fixture-private-upstream-health-details";
-    const connector = new McpConnector(prisma, secrets, {
-      network: {
-        resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
-        fetch: async (url, init) => {
-          const request = new Request(url, init);
-          if (request.method !== "POST") return new Response(null, { status: 405 });
-          if (responseStatus !== 200) {
-            return new Response(upstreamBody, {
-              status: responseStatus,
-              headers: responseStatus === 429 ? { "Retry-After": "120" } : undefined,
-            });
-          }
-          const call = await request.json();
-          if (call.method === "initialize") {
-            return Response.json({
-              jsonrpc: "2.0",
-              id: call.id,
-              result: {
-                protocolVersion: "2025-11-25",
-                capabilities: { tools: {} },
-                serverInfo: { name: "health-fixture", version: "1" },
-              },
-            });
-          }
-          if (call.method === "tools/list") {
-            return Response.json({
-              jsonrpc: "2.0",
-              id: call.id,
-              result: { tools: [{ name: "read", inputSchema: { type: "object" } }] },
-            });
-          }
-          return new Response(null, { status: 202 });
-        },
+    const network = {
+      resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+      fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(url, init);
+        if (request.method !== "POST") return new Response(null, { status: 405 });
+        if (responseStatus !== 200) {
+          return new Response(upstreamBody, {
+            status: responseStatus,
+            headers: responseStatus === 429 ? { "Retry-After": "120" } : undefined,
+          });
+        }
+        const call = await request.json();
+        if (call.method === "initialize") {
+          return Response.json({
+            jsonrpc: "2.0",
+            id: call.id,
+            result: {
+              protocolVersion: "2025-11-25",
+              capabilities: { tools: {} },
+              serverInfo: { name: "health-fixture", version: "1" },
+            },
+          });
+        }
+        if (call.method === "tools/list") {
+          return Response.json({
+            jsonrpc: "2.0",
+            id: call.id,
+            result: { tools: [{ name: "read", inputSchema: { type: "object" } }] },
+          });
+        }
+        return new Response(null, { status: 202 });
       },
+    };
+    const connector = new McpConnector(prisma, secrets, {
+      network,
+      httpRateLimitStore: mcpHttpRateLimitStore(prisma),
     });
-    const probe = () =>
+    const probe = (worker = connector, database = prisma) =>
       runAsTenant(owner, async () => {
-        const row = await prisma.mcpServer.findFirstOrThrow({ where: { id: server.id } });
-        return connector.probe(row, context);
+        const row = await database.mcpServer.findFirstOrThrow({ where: { id: server.id } });
+        return worker.probe(row, context);
       });
 
     try {
@@ -372,6 +375,31 @@ describe.skipIf(!enabled)("organization MCP sharing (PostgreSQL)", () => {
       await connector.close();
     }
 
+    responseStatus = 200;
+    const nextDb = createDb(process.env.DATABASE_URL!);
+    let requestCount = 0;
+    const nextConnector = new McpConnector(nextDb.prisma, secrets, {
+      httpRateLimitStore: mcpHttpRateLimitStore(nextDb.prisma),
+      network: {
+        ...network,
+        fetch: (url, init) => {
+          requestCount += 1;
+          return network.fetch(url, init);
+        },
+      },
+    });
+    try {
+      await expect(probe(nextConnector, nextDb.prisma)).resolves.toMatchObject({
+        status: "error",
+        issue: "rate_limited",
+      });
+      expect(requestCount).toBe(0);
+    } finally {
+      await nextConnector.close();
+      await nextDb.prisma.$disconnect();
+      await nextDb.pool.end();
+    }
+
     await runAsTenant(owner, () =>
       updateOrganizationIntegrationMcpServer(prisma, owner, {
         organizationId: owner.organizationId,
@@ -402,6 +430,47 @@ describe.skipIf(!enabled)("organization MCP sharing (PostgreSQL)", () => {
       }),
     );
     await expect(readHealth()).resolves.toMatchObject({ condition: "revoked" });
+  });
+
+  it("isolates a connection cooldown and preserves its longest deadline", async () => {
+    const owner = await workspace("enterprise");
+    const member = await addMember(owner);
+    const outsider = await workspace("enterprise");
+    const resource = await integration(owner);
+    const server = await configure(owner, resource.id);
+    const otherResource = await integration(outsider);
+    const otherServer = await configure(outsider, otherResource.id);
+    const primary = mcpHttpRateLimitStore(prisma);
+    const peerDb = createDb(process.env.DATABASE_URL!);
+    const peer = mcpHttpRateLimitStore(peerDb.prisma);
+    const now = Date.now();
+
+    try {
+      await Promise.all([
+        runAsTenant(owner, () => primary.extend(server, now + 120_000)),
+        runAsTenant(member, () => peer.extend(server, now + 60_000)),
+      ]);
+      await expect(runAsTenant(member, () => peer.get(server))).resolves.toBe(now + 120_000);
+      await expect(runAsTenant(outsider, () => peer.get(server))).resolves.toBeUndefined();
+      await runAsTenant(outsider, () => peer.extend(server, now + 180_000));
+      await expect(runAsTenant(outsider, () => peer.get(otherServer))).resolves.toBeUndefined();
+      await expect(runAsTenant(owner, () => primary.get(server))).resolves.toBe(now + 120_000);
+
+      const updated = await runAsTenant(owner, () =>
+        updateOrganizationIntegrationMcpServer(prisma, owner, {
+          organizationId: owner.organizationId,
+          integrationId: resource.id,
+          endpoint: "https://mcp.sharing.example.test/updated",
+        }),
+      );
+      await expect(runAsTenant(member, () => peer.get(updated))).resolves.toBeUndefined();
+      await runAsTenant(member, () => peer.extend(updated, now + 30_000));
+      await runAsTenant(owner, () => primary.extend(server, now + 240_000));
+      await expect(runAsTenant(member, () => peer.get(updated))).resolves.toBe(now + 30_000);
+    } finally {
+      await peerDb.prisma.$disconnect();
+      await peerDb.pool.end();
+    }
   });
 
   it("assigns the shared server to an agent and removes the assignment", async () => {

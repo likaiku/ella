@@ -29,6 +29,7 @@ import {
   createChatHistoryPruner,
   createRetentionPruner,
   createSecurityEventPruner,
+  mcpHttpRateLimitStore,
   securityEventRetentionDays,
 } from "@ella/db";
 import { cliModelRuntime } from "../../cli-models/runtime.js";
@@ -188,6 +189,7 @@ export function createConnectorRuntime(
       allowedCommands: env.mcpStdioAllowedCommands,
       ...env.mcpStdio,
       network,
+      httpRateLimitStore: mcpHttpRateLimitStore(prisma),
       events: deps.events,
       allowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
       integrationHub: env.integrationHub,

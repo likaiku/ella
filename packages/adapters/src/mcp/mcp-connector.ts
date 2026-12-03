@@ -22,7 +22,7 @@ import {
   effectiveOrganizationIntegrationCredentialStatus,
   organizationIntegrationModeFor,
 } from "@ella/core";
-import type { McpServer, PrismaClient, ThreadEvents } from "@ella/db";
+import type { McpServer, mcpHttpRateLimitStore, PrismaClient, ThreadEvents } from "@ella/db";
 import {
   availableInSpace,
   itemSecretIn,
@@ -324,6 +324,7 @@ export type McpConnectorOptions = {
   stdioEnabled?: boolean;
   allowedCommands?: string[];
   network?: RemoteTransportDependencies;
+  httpRateLimitStore?: ReturnType<typeof mcpHttpRateLimitStore>;
   /** Audit sink for failed discovery. Without it the log line stays the only trace. */
   events?: Pick<ThreadEvents, "append">;
   allowPrivateEndpoint?: boolean;
@@ -466,7 +467,7 @@ export class McpConnector implements ConnectorProvider {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly connecting = new Map<string, PendingSession>();
   private readonly probes = new Map<string, Promise<McpServerHealthUpdate>>();
-  private readonly httpRateLimits = new McpHttpRateLimits();
+  private readonly httpRateLimits: McpHttpRateLimits;
   /** Last discovery failure per session key, returned by the unavailable stand-in tool. */
   private readonly unavailable = new Map<string, string>();
   private readonly healthWrites = new Map<string, { value: string; at: number }>();
@@ -493,6 +494,7 @@ export class McpConnector implements ConnectorProvider {
     private readonly options: McpConnectorOptions = {},
     private readonly oauth?: McpOAuthBroker,
   ) {
+    this.httpRateLimits = new McpHttpRateLimits(options.httpRateLimitStore);
     this.unsubscribe =
       this.secrets.onChange?.((ref) => {
         for (const [key, entry] of this.sessions)
@@ -1645,8 +1647,7 @@ export class McpConnector implements ConnectorProvider {
             headerPolicy: { headers },
             fallbackToSse: false,
             authProvider,
-            wrapEndpointFetch: (fetch, origin) =>
-              this.httpRateLimits.wrap(fetch, origin, `${server.id}:${server.revision}`),
+            wrapEndpointFetch: (fetch, origin) => this.httpRateLimits.wrap(fetch, origin, server),
             network: this.options.network,
             signal: context.signal,
           });

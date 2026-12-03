@@ -2825,6 +2825,7 @@ model McpServer {
   updatedAt     DateTime          @updatedAt
   assignments   BotMcpServer[]
   oauthSessions McpOAuthSession[]
+  httpCooldown  McpServerHttpCooldown?
   /// Available in every space of its owner, including later ones; otherwise in spaceId and availableIn.
   allSpaces     Boolean           @default(false)
   availableIn   McpServerSpace[]
@@ -2835,6 +2836,15 @@ model McpServer {
   @@index([spaceId, userId])
   @@index([installId])
   @@map("mcp_servers")
+}
+
+model McpServerHttpCooldown {
+  serverId   String    @id
+  server     McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  revision   Int
+  retryUntil DateTime
+
+  @@map("mcp_server_http_cooldowns")
 }
 
 model McpOAuthSession {
