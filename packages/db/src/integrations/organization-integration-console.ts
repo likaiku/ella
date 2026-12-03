@@ -22,6 +22,7 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import { JsonObject, readJsonColumn } from "../database/json-column.js";
 import { runAsSystem } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import { readMcpRuntimeHealth } from "./mcp-server-health.js";
 import { organizationIntegrationCredentialDto } from "./organization-integration-credentials.js";
 import { organizationIntegrationGrantDto } from "./organization-integration-grants.js";
 import {
@@ -37,6 +38,7 @@ import {
 
 type ConsoleDb = Pick<
   PrismaClient,
+  | "$queryRaw"
   | "organization"
   | "organizationIntegrationResource"
   | "organizationIntegrationCredential"
@@ -196,6 +198,7 @@ export async function getOrganizationIntegrationDetail(
   db: ConsoleDb,
   actor: OrganizationIntegrationActor,
   input: { organizationId: string; id: string },
+  circuitEnabled = true,
 ): Promise<OrganizationIntegrationDetail> {
   await requireOrganizationIntegrationManager(db, actor);
   const row = await findResource(db, actor.organizationId, input.id);
@@ -232,6 +235,7 @@ export async function getOrganizationIntegrationDetail(
     ),
   ]);
   const names = new Map(members.map((member) => [member.userId, member.user.name]));
+  const health = await readMcpRuntimeHealth(db, server ? [server] : [], circuitEnabled);
   return {
     integration: organizationIntegrationResourceDto(row),
     createdByName: names.get(row.createdBy) ?? null,
@@ -244,6 +248,7 @@ export async function getOrganizationIntegrationDetail(
           actor.organizationId,
           String(server.integrationId),
           server.assignments.map(organizationIntegrationMcpAssignmentDto),
+          health.get(server.id),
         )
       : null,
     toolCount: server?.healthToolCount ?? null,
@@ -272,6 +277,7 @@ async function healthOf(
   actor: OrganizationIntegrationActor,
   rows: ResourceRow[],
   hours: number,
+  circuitEnabled = true,
 ): Promise<OrganizationIntegrationHealth[]> {
   const [credentials, servers, toolWindow] = await Promise.all([
     db.organizationIntegrationCredential.findMany({
@@ -281,10 +287,11 @@ async function healthOf(
     db.mcpServer.findMany({ where: { integration: { organizationId: actor.organizationId } } }),
     readToolWindow(db, actor.organizationId, hours),
   ]);
+  const health = await readMcpRuntimeHealth(db, servers, circuitEnabled);
   const now = new Date();
   return rows.map((row) => {
     const server = servers.find((candidate) => candidate.integrationId === row.id);
-    const mcpHealth = server ? mcpServerHealthFromRow(server) : null;
+    const mcpHealth = server ? mcpServerHealthFromRow(server, health.get(server.id)) : null;
     const connectionCredentials = credentialDtos(
       credentials.filter((credential) => credential.integrationId === row.id),
       now,
@@ -338,23 +345,25 @@ export async function listOrganizationIntegrationHealth(
   db: ConsoleDb,
   actor: OrganizationIntegrationActor,
   input: OrganizationIntegrationWindowInput,
+  circuitEnabled = true,
 ): Promise<OrganizationIntegrationHealth[]> {
   await requireOrganizationIntegrationManager(db, actor);
   const rows = await db.organizationIntegrationResource.findMany({
     where: { organizationId: actor.organizationId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  return healthOf(db, actor, rows, input.hours);
+  return healthOf(db, actor, rows, input.hours, circuitEnabled);
 }
 
 export async function getOrganizationIntegrationHealth(
   db: ConsoleDb,
   actor: OrganizationIntegrationActor,
   input: { organizationId: string; integrationId: string; hours: number },
+  circuitEnabled = true,
 ): Promise<OrganizationIntegrationHealth> {
   await requireOrganizationIntegrationManager(db, actor);
   const row = await findResource(db, actor.organizationId, input.integrationId);
-  const [health] = await healthOf(db, actor, [row], input.hours);
+  const [health] = await healthOf(db, actor, [row], input.hours, circuitEnabled);
   if (!health) throw new OrganizationIntegrationError("NOT_FOUND", "Integration not found");
   return health;
 }

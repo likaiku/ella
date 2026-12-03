@@ -9,7 +9,7 @@ export const MCP_REQUEST_QUOTA_EXHAUSTED = "Connector request quota exhausted be
 export class McpHttpRateLimitError extends StreamableHTTPError {
   constructor(
     readonly retryAt: number,
-    readonly source: "upstream" | "quota" = "upstream",
+    readonly source: "upstream" | "quota" | "cooldown" = "upstream",
   ) {
     super(
       429,
@@ -40,7 +40,7 @@ export class McpHttpRateLimits {
         ? await this.store.get(connection)
         : this.blockedUntil.get(key);
       if (blockedUntil !== undefined && blockedUntil > Date.now()) {
-        throw new McpHttpRateLimitError(blockedUntil);
+        throw new McpHttpRateLimitError(blockedUntil, "cooldown");
       }
       this.blockedUntil.delete(key);
 

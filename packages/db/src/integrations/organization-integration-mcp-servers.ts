@@ -1,6 +1,7 @@
 import type {
   AssignOrganizationIntegrationMcpBotInput,
   ConfigureOrganizationIntegrationMcpServerInput,
+  McpRuntimeHealth,
   OrganizationIntegrationMcpAssignment,
   OrganizationIntegrationMcpServer,
   UpdateOrganizationIntegrationMcpServerInput,
@@ -9,7 +10,7 @@ import { mcpServerHealthFromRow } from "@ella/contracts";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
-import { MCP_SERVER_HEALTH_RESET } from "./mcp-server-health.js";
+import { MCP_SERVER_HEALTH_RESET, readMcpRuntimeHealth } from "./mcp-server-health.js";
 import type { OrganizationIntegrationActor } from "./organization-integrations.js";
 import {
   OrganizationIntegrationError,
@@ -18,6 +19,7 @@ import {
 
 type McpSharingDb = Pick<
   PrismaClient,
+  | "$queryRaw"
   | "$transaction"
   | "organizationIntegrationResource"
   | "mcpServer"
@@ -58,6 +60,7 @@ export function organizationIntegrationMcpServerDto(
   organizationId: string,
   integrationId: string,
   assignments: OrganizationIntegrationMcpAssignment[],
+  runtime?: McpRuntimeHealth,
 ): OrganizationIntegrationMcpServer {
   return {
     id: row.id,
@@ -69,7 +72,7 @@ export function organizationIntegrationMcpServerDto(
     endpoint: String(row.endpoint),
     enabled: row.enabled,
     revision: row.revision,
-    health: mcpServerHealthFromRow(row),
+    health: mcpServerHealthFromRow(row, runtime),
     assignments,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -116,6 +119,7 @@ async function audit(
 export async function listOrganizationIntegrationMcpServers(
   prisma: McpSharingDb,
   actor: OrganizationIntegrationActor,
+  circuitEnabled = true,
 ): Promise<OrganizationIntegrationMcpServer[]> {
   await requireOrganizationIntegrationManager(prisma, actor);
   const rows = await prisma.mcpServer.findMany({
@@ -123,12 +127,14 @@ export async function listOrganizationIntegrationMcpServers(
     include: { assignments: true },
     orderBy: [{ name: "asc" }],
   });
+  const health = await readMcpRuntimeHealth(prisma, rows, circuitEnabled);
   return rows.map((row) =>
     organizationIntegrationMcpServerDto(
       row,
       actor.organizationId,
       String(row.integrationId),
       row.assignments.map((assignment) => organizationIntegrationMcpAssignmentDto(assignment)),
+      health.get(row.id),
     ),
   );
 }

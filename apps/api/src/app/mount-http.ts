@@ -330,6 +330,7 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
       gitSha: env.gitSha,
       integrationsCatalogUrl: env.integrationsCatalogUrl,
       mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
+      mcpCircuitBreakerEnabled: Boolean(env.connectorRequestLimits?.circuitBreaker),
       desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
       localAgentCliEnabled: env.localAgentCliEnabled,
       computerSettingsEnabled: env.computerSettingsEnabled,

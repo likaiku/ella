@@ -40,6 +40,8 @@ import type { RouterContext } from "./context.js";
 export function organizationIntegrationRoutes(ctx: RouterContext) {
   const { authed, deps } = ctx;
 
+  const circuitEnabled = deps.env.mcpCircuitBreakerEnabled === true;
+
   function actor(
     context: {
       actor: { userId: string; spaceId: string };
@@ -90,6 +92,7 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
           ctx.deps.prisma,
           actor(context, input.organizationId),
           input,
+          circuitEnabled,
         ),
       ),
       overview: authed.organizations.integrations.overview.handler(({ context, input }) =>
@@ -104,6 +107,7 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
           ctx.deps.prisma,
           actor(context, input.organizationId),
           input,
+          circuitEnabled,
         ),
       ),
       usage: authed.organizations.integrations.usage.handler(({ context, input }) =>
@@ -117,7 +121,7 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
         const scoped = actor(context, input.organizationId);
         await requireOrganizationIntegrationManager(ctx.deps.prisma, scoped);
         await probeOrganizationMcpServer(scoped, input.integrationId);
-        return getOrganizationIntegrationHealth(ctx.deps.prisma, scoped, input);
+        return getOrganizationIntegrationHealth(ctx.deps.prisma, scoped, input, circuitEnabled);
       }),
       publish: authed.organizations.integrations.publish.handler(async ({ context, input }) => {
         const published = await publishOrganizationIntegration(
@@ -172,6 +176,7 @@ export function organizationIntegrationRoutes(ctx: RouterContext) {
           listOrganizationIntegrationMcpServers(
             ctx.deps.prisma,
             actor(context, input.organizationId),
+            circuitEnabled,
           ),
         ),
         configure: authed.organizations.integrations.mcpServers.configure.handler(

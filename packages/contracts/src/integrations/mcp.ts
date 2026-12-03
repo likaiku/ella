@@ -271,6 +271,8 @@ const McpServerHealthIssueSchema = ConnectionHealthStatusSchema.exclude([
 ]);
 export type McpServerHealthIssue = z.infer<typeof McpServerHealthIssueSchema>;
 
+export const MCP_CIRCUIT_WAITING = "The MCP connection is waiting for a recovery check.";
+
 /**
  * Last observed launch/discovery outcome of an MCP server. `installing` covers a stdio
  * package being prepared; `unknown` means nothing has tried to reach the server yet.
@@ -286,8 +288,11 @@ export const McpServerHealthSchema = z.object({
   toolCount: z.number().int().nonnegative().nullable(),
   checkedAt: z.string().nullable(),
   lastSuccessAt: z.iso.datetime().nullable().optional(),
+  circuit: z.enum(["closed", "open", "half-open"]).optional(),
+  retryAt: z.iso.datetime().optional(),
 });
 export type McpServerHealth = z.infer<typeof McpServerHealthSchema>;
+export type McpRuntimeHealth = Pick<McpServerHealth, "circuit" | "retryAt">;
 
 export function mcpHealthCondition(
   health: McpServerHealth | null | undefined,
@@ -301,17 +306,22 @@ export function mcpLastSuccessfulCheck(health: McpServerHealth | null | undefine
   return health?.lastSuccessAt ?? (health?.status === "ok" ? health.checkedAt : null);
 }
 
-export function mcpServerHealthFromRow(row: {
-  healthStatus: string;
-  healthMessage: string | null;
-  healthToolCount: number | null;
-  healthCheckedAt: Date | null;
-  healthLastSuccessAt?: Date | null;
-  healthIssue?: string | null;
-}): McpServerHealth {
+export function mcpServerHealthFromRow(
+  row: {
+    healthStatus: string;
+    healthMessage: string | null;
+    healthToolCount: number | null;
+    healthCheckedAt: Date | null;
+    healthLastSuccessAt?: Date | null;
+    healthIssue?: string | null;
+  },
+  runtime?: McpRuntimeHealth,
+): McpServerHealth {
   const status =
     McpServerHealthSchema.shape.status.options.find((value) => value === row.healthStatus) ??
     "unknown";
+  const waitingForCircuit = runtime?.circuit === "open" || runtime?.circuit === "half-open";
+  const waitingForRateLimit = !waitingForCircuit && runtime?.retryAt !== undefined;
   const issue = McpServerHealthIssueSchema.options.find((value) => value === row.healthIssue);
   const condition = {
     unknown: "unknown",
@@ -320,9 +330,18 @@ export function mcpServerHealthFromRow(row: {
     error: issue ?? "degraded",
   } as const;
   return {
-    status,
-    condition: condition[status],
-    message: row.healthMessage,
+    ...runtime,
+    status: waitingForCircuit || waitingForRateLimit ? "error" : status,
+    condition: waitingForCircuit
+      ? "unavailable"
+      : waitingForRateLimit
+        ? "rate_limited"
+        : condition[status],
+    message: waitingForCircuit
+      ? MCP_CIRCUIT_WAITING
+      : waitingForRateLimit
+        ? "The service is rate limiting requests."
+        : row.healthMessage,
     code: null,
     toolCount: row.healthToolCount,
     checkedAt: row.healthCheckedAt?.toISOString() ?? null,

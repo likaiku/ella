@@ -176,6 +176,15 @@ A tool, discovery, or probe on a busy connection returns immediately. An idle se
 occupy a slot. Completed operations release their slots, and the leases expire if a process stops
 renewing them. Omit this setting to run without a configured concurrency limit.
 
+### Circuit breaker
+
+Add a `circuitBreaker` object to `INTEGRATION_REQUEST_LIMITS` with a positive
+`failureThreshold` and `openSeconds` to protect remote MCP connections from repeated outages.
+After the threshold is reached, the connection rejects new calls until its recovery window
+opens. The first eligible caller then runs a read-only check. A successful check restores the
+connection, and an upstream outage starts another waiting period. Authentication errors and HTTP
+429 keep their existing handling. Set the same policy on all API and worker instances.
+
 ## Apps and connectors
 
 Plugins use [Composio](https://composio.dev) when `COMPOSIO_API_KEY` is set. Pipedream is an

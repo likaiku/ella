@@ -2826,6 +2826,7 @@ model McpServer {
   assignments   BotMcpServer[]
   oauthSessions McpOAuthSession[]
   httpCooldown  McpServerHttpCooldown?
+  circuit       McpServerCircuit?
   /// Available in every space of its owner, including later ones; otherwise in spaceId and availableIn.
   allSpaces     Boolean           @default(false)
   availableIn   McpServerSpace[]
@@ -2845,6 +2846,17 @@ model McpServerHttpCooldown {
   retryUntil DateTime
 
   @@map("mcp_server_http_cooldowns")
+}
+
+model McpServerCircuit {
+  serverId    String    @id
+  server      McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  revision    Int
+  generation  Int
+  failures    Int
+  openUntil   DateTime?
+
+  @@map("mcp_server_circuits")
 }
 
 model ConnectorRequestWindow {

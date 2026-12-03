@@ -8,7 +8,7 @@ import {
   recordMcpServerHealth,
   removeMcpServerInTransaction,
 } from "@ella/adapters";
-import type { Actor, McpServer, McpServerConfigInput } from "@ella/contracts";
+import type { Actor, McpRuntimeHealth, McpServer, McpServerConfigInput } from "@ella/contracts";
 import { ConnectionSetupError, mcpOAuthEnvReferences } from "@ella/contracts";
 import type { McpServer as McpServerRow, Prisma } from "@ella/db";
 import { assertNameFreeWhereAvailable, itemSecretIn, spaceAvailability } from "@ella/db";
@@ -54,6 +54,7 @@ export function mcpServerDto(
     updatedAt: Date;
   },
   oauth: McpOAuthSummary = { status: "none", clientId: null, credential: true },
+  runtime?: McpRuntimeHealth,
 ): McpServer {
   const keysOf = (value: unknown) =>
     value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : [];
@@ -80,7 +81,7 @@ export function mcpServerDto(
     enabled: row.enabled,
     verbatimResults: row.verbatimResults ?? false,
     revision: row.revision,
-    health: mcpServerHealthDto(row),
+    health: mcpServerHealthDto(row, runtime),
     availability: spaceAvailability({ ...row, allSpaces: row.allSpaces ?? false }),
     allBots: row.allBots ?? false,
     createdAt: row.createdAt.toISOString(),

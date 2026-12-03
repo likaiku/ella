@@ -47,6 +47,11 @@ Ella 会在传入的 access token 快过期前刷新授权并重启进程，长�
 
 可单独设置 `maxConcurrentPerConnection` 限制每个 MCP 连接同时进行的操作。配额独立于请求速率窗口。连接繁忙时，工具调用、发现和探测会立即返回。操作结束后释放名额，进程停止续租后由租约到期回收。
 
+### 熔断与恢复
+
+在 `INTEGRATION_REQUEST_LIMITS` 中设置 `circuitBreaker`，填写正整数
+`failureThreshold` 和 `openSeconds`。远程 MCP 连接连续遇到上游不可用时暂停请求。等待期结束后，由第一个合格的请求发起只读探测。探测成功后恢复调用，仍不可用则重新等待。认证错误和 HTTP 429 沿用原有处理。API 和 Worker 应使用相同设置。
+
 ## 应用与连接器
 
 设置 `COMPOSIO_API_KEY` 后，插件使用 [Composio](https://composio.dev)。Pipedream 是另一个托管连接器提供商：设置 `PIPEDREAM_CLIENT_ID`、`PIPEDREAM_CLIENT_SECRET`、`PIPEDREAM_PROJECT_ID` 和 `PIPEDREAM_ENVIRONMENT`（`development` 或 `production`），放在 API 和 worker 上。

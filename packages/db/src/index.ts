@@ -64,6 +64,7 @@ export * from "./history/history-retention.js";
 export * from "./history/history-retrieval.js";
 export * from "./integrations/connector-request-quota.js";
 export * from "./integrations/mcp-http-rate-limit-store.js";
+export * from "./integrations/mcp-server-circuit.js";
 export * from "./integrations/mcp-server-health.js";
 export * from "./integrations/organization-integration-console.js";
 export * from "./integrations/organization-integration-credentials.js";

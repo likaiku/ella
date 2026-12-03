@@ -44,6 +44,7 @@ import {
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
 import { InstalledConnectorProvider } from "../../integrations/installed-connectors.js";
 import { IntegrationProviderSettings } from "../../integrations/integration-provider-settings.js";
+import { McpCircuitBreaker } from "../../mcp/mcp-circuit-breaker.js";
 import { McpConnector, mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
 import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
 import { reconcileMediaVideos } from "../../media/media-video-poll.js";
@@ -197,6 +198,21 @@ export function createConnectorRuntime(
       network,
       httpRateLimitStore: mcpHttpRateLimitStore(prisma),
       maxConcurrentOperations: env.connectorRequestLimits?.maxConcurrentPerConnection,
+      circuit: env.connectorRequestLimits?.circuitBreaker
+        ? new McpCircuitBreaker(
+            prisma,
+            env.connectorRequestLimits.circuitBreaker,
+            async (server) => {
+              if (!server.integrationId || !deps.events.publishOrganizationChange) return;
+              const integration = await prisma.organizationIntegrationResource.findFirst({
+                where: { id: server.integrationId },
+                select: { organizationId: true },
+              });
+              if (integration)
+                await deps.events.publishOrganizationChange(integration.organizationId);
+            },
+          )
+        : undefined,
       httpRequestAdmission: env.connectorRequestLimits
         ? createMcpRequestAdmission(prisma, env.connectorRequestLimits)
         : undefined,

@@ -181,6 +181,7 @@ export interface RouterDeps {
     gitSha?: string;
     integrationsCatalogUrl?: string;
     mcpAllowPrivateEndpoint?: boolean;
+    mcpCircuitBreakerEnabled?: boolean;
     desktopHostChoiceEnabled?: boolean;
     localAgentCliEnabled?: boolean;
     computerSettingsEnabled?: boolean;

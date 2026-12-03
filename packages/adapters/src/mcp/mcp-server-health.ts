@@ -1,4 +1,4 @@
-import type { McpServerHealth, McpServerHealthIssue } from "@ella/contracts";
+import type { McpRuntimeHealth, McpServerHealth, McpServerHealthIssue } from "@ella/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED, mcpServerHealthFromRow } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import { getLogger } from "@ella/logging";
@@ -63,8 +63,9 @@ export async function recordMcpServerHealth(
 
 export function mcpServerHealthDto(
   row: Parameters<typeof mcpServerHealthFromRow>[0],
+  runtime?: McpRuntimeHealth,
 ): McpServerHealth {
-  const health = mcpServerHealthFromRow(row);
+  const health = mcpServerHealthFromRow(row, runtime);
   return {
     ...health,
     code:
