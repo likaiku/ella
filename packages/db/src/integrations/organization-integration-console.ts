@@ -18,6 +18,7 @@ import {
 import { auditEventDto, recordAuditEventInTransaction } from "../account/audit-events.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { JsonObject, readJsonColumn } from "../database/json-column.js";
+import { runAsSystem } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { organizationIntegrationCredentialDto } from "./organization-integration-credentials.js";
 import { organizationIntegrationGrantDto } from "./organization-integration-grants.js";
@@ -128,23 +129,26 @@ async function readToolWindow(
   organizationId: string,
   hours: number,
 ): Promise<{ events: ToolWindowEvent[]; window: OrganizationIntegrationWindow }> {
-  const rows = await db.auditEvent.findMany({
-    where: {
-      organizationId,
-      action: { in: [...TOOL_ACTIONS] },
-      createdAt: { gte: new Date(Date.now() - hours * 3_600_000) },
-    },
-    select: {
-      id: true,
-      action: true,
-      outcome: true,
-      targetId: true,
-      targetLabel: true,
-      metadata: true,
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: WINDOW_EVENT_LIMIT + 1,
-  });
+  const rows = await runAsSystem("read organization integration usage from the audit log", () =>
+    db.auditEvent.findMany({
+      where: {
+        organizationId,
+        scope: "organization",
+        action: { in: [...TOOL_ACTIONS] },
+        createdAt: { gte: new Date(Date.now() - hours * 3_600_000) },
+      },
+      select: {
+        id: true,
+        action: true,
+        outcome: true,
+        targetId: true,
+        targetLabel: true,
+        metadata: true,
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: WINDOW_EVENT_LIMIT + 1,
+    }),
+  );
   const sampled = rows.length > WINDOW_EVENT_LIMIT;
   const events = rows.slice(0, WINDOW_EVENT_LIMIT).map(windowEvent);
   const calls = events.filter((event) => event.action !== "tool.denied");
@@ -213,14 +217,17 @@ export async function getOrganizationIntegrationDetail(
       },
       select: { userId: true, user: { select: { name: true } } },
     }),
-    db.auditEvent.findFirst({
-      where: {
-        organizationId: actor.organizationId,
-        targetId: { startsWith: organizationIntegrationToolPrefix(row.id) },
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { createdAt: true },
-    }),
+    runAsSystem("read the last organization integration call from the audit log", () =>
+      db.auditEvent.findFirst({
+        where: {
+          organizationId: actor.organizationId,
+          scope: "organization",
+          targetId: { startsWith: organizationIntegrationToolPrefix(row.id) },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { createdAt: true },
+      }),
+    ),
   ]);
   const names = new Map(members.map((member) => [member.userId, member.user.name]));
   return {
@@ -523,37 +530,40 @@ export async function organizationIntegrationAudit(
   const integration = await findResource(db, actor.organizationId, input.integrationId);
   const scope: Prisma.AuditEventWhereInput = {
     organizationId: actor.organizationId,
+    scope: "organization",
     OR: [
       { targetId: integration.id },
       { targetId: { startsWith: organizationIntegrationToolPrefix(integration.id) } },
       { metadata: { path: ["integrationId"], equals: integration.id } },
     ],
   };
-  const after = input.cursor
-    ? await db.auditEvent.findFirst({
-        where: { id: input.cursor, organizationId: actor.organizationId },
-        select: { id: true, createdAt: true },
-      })
-    : null;
-  if (input.cursor && !after) return { events: [], nextCursor: null };
-  const rows = await db.auditEvent.findMany({
-    where: {
-      AND: [
-        scope,
-        ...(after
-          ? [
-              {
-                OR: [
-                  { createdAt: { lt: after.createdAt } },
-                  { createdAt: after.createdAt, id: { lt: after.id } },
-                ],
-              },
-            ]
-          : []),
-      ],
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: input.limit + 1,
+  const rows = await runAsSystem("read one organization integration's audit log", async () => {
+    const after = input.cursor
+      ? await db.auditEvent.findFirst({
+          where: { ...scope, id: input.cursor },
+          select: { id: true, createdAt: true },
+        })
+      : null;
+    if (input.cursor && !after) return [];
+    return db.auditEvent.findMany({
+      where: {
+        AND: [
+          scope,
+          ...(after
+            ? [
+                {
+                  OR: [
+                    { createdAt: { lt: after.createdAt } },
+                    { createdAt: after.createdAt, id: { lt: after.id } },
+                  ],
+                },
+              ]
+            : []),
+        ],
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: input.limit + 1,
+    });
   });
   const page = rows.slice(0, input.limit);
   return {
