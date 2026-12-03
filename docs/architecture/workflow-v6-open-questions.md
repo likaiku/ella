@@ -22,21 +22,21 @@ V6 的 5 个开放问题不是遗漏，而是**三类结构性冲突**：
 
 ## 三、13 个任务的阻塞关系（当前事实）
 
-| Task | 内容 | 状态 | 受哪个 OQ 影响 | 说明 |
-|---|---|---|---|---|
-| 1 | Contracts + Graph Compiler | completed | — | 已通过 24 项测试 |
-| 2 | 7 张表 + RLS + additive 迁移 | completed | — | 纯 additive，旧版本忽略 |
-| 3 | Execution/Node Service + Scheduler + 2 Job Kind | blocked | **OQ-1** | 状态源与 Job Kind 数量由 OQ-1 决定 |
-| 4 | AGENT Node + 私有 Thread + Completion Hook | blocked | **OQ-1**、OQ-4 | OQ-4 只影响配置来源，不影响 hook 结构 |
-| 5 | CONDITION / TRANSFORM / DELAY / NOTIFICATION | blocked | **OQ-1** | 无 OQ-2/OQ-3 依赖 |
-| 6 | TOOL Node + 出站 Webhook SSRF Dispatcher | blocked | **OQ-1**、OQ-3 | OQ-3 决定是否含 webhook dispatcher |
-| 7 | PARALLEL / JOIN + 失败重试幂等 | blocked | **OQ-1**、OQ-2 | OQ-2 决定图形表达 |
-| 8 | APPROVAL Node + 权限重验 + 审批 API | blocked | **OQ-1** | 依赖 `approval:decide` 复用决策 |
-| 9 | 读写 API（CRUD/Publish/Start/Cancel/Retry） | blocked | **OQ-1** | 依赖状态机与权限 key |
-| 10 | Realtime 信号扩展 | blocked | **OQ-1** | 依赖 Run/Node 状态源 |
-| 11 | Builder UI 画布 + 节点配置 | blocked | **OQ-1**、OQ-2 | OQ-2 决定节点面板形态 |
-| 12 | Monitor UI + Approval UI + 移动端 | blocked | **OQ-1** | 依赖 Run/Approval 数据 |
-| 13 | 端到端与安全测试 | blocked | **OQ-1** 及全部 | 收尾门禁 |
+| Task | 内容                                            | 状态      | 受哪个 OQ 影响  | 说明                                  |
+| ---- | ----------------------------------------------- | --------- | --------------- | ------------------------------------- |
+| 1    | Contracts + Graph Compiler                      | completed | —               | 已通过 24 项测试                      |
+| 2    | 7 张表 + RLS + additive 迁移                    | completed | —               | 纯 additive，旧版本忽略               |
+| 3    | Execution/Node Service + Scheduler + 2 Job Kind | blocked   | **OQ-1**        | 状态源与 Job Kind 数量由 OQ-1 决定    |
+| 4    | AGENT Node + 私有 Thread + Completion Hook      | blocked   | **OQ-1**、OQ-4  | OQ-4 只影响配置来源，不影响 hook 结构 |
+| 5    | CONDITION / TRANSFORM / DELAY / NOTIFICATION    | blocked   | **OQ-1**        | 无 OQ-2/OQ-3 依赖                     |
+| 6    | TOOL Node + 出站 Webhook SSRF Dispatcher        | blocked   | **OQ-1**、OQ-3  | OQ-3 决定是否含 webhook dispatcher    |
+| 7    | PARALLEL / JOIN + 失败重试幂等                  | blocked   | **OQ-1**、OQ-2  | OQ-2 决定图形表达                     |
+| 8    | APPROVAL Node + 权限重验 + 审批 API             | blocked   | **OQ-1**        | 依赖 `approval:decide` 复用决策       |
+| 9    | 读写 API（CRUD/Publish/Start/Cancel/Retry）     | blocked   | **OQ-1**        | 依赖状态机与权限 key                  |
+| 10   | Realtime 信号扩展                               | blocked   | **OQ-1**        | 依赖 Run/Node 状态源                  |
+| 11   | Builder UI 画布 + 节点配置                      | blocked   | **OQ-1**、OQ-2  | OQ-2 决定节点面板形态                 |
+| 12   | Monitor UI + Approval UI + 移动端               | blocked   | **OQ-1**        | 依赖 Run/Approval 数据                |
+| 13   | 端到端与安全测试                                | blocked   | **OQ-1** 及全部 | 收尾门禁                              |
 
 **结论**：OQ-1 是**唯一的总闸**（Task 3–13 共 11 项）；OQ-2 只收窄 Task 7/11；OQ-3 只收窄 Task 6；OQ-4 只影响 Task 4 的配置来源；OQ-5 只影响推进节奏，不影响任何 schema 或 API。
 
@@ -52,13 +52,13 @@ V6 的 5 个开放问题不是遗漏，而是**三类结构性冲突**：
 
 **影响**
 
-| 维度 | A | B | C |
-|---|---|---|---|
-| Schema | 无需变更（Task 2 已按 A 落地） | 无需变更 | 需回滚 7 张表与迁移 |
-| API | Task 9 按 A 实现 | Task 9 延后 | 重新设计 |
-| Runtime | Completion Hook + 私有 Thread 按 A | 先跑通无 Hook 路径，风险更高的部分延后 | 重新设计 |
-| Worker | 两个 Job Kind | 先只加 `workflow.execute_node`，`schedule` 走 Reconciler | 重新设计 |
-| UI | 无差异 | 无差异 | 重新设计 |
+| 维度    | A                                  | B                                                        | C                   |
+| ------- | ---------------------------------- | -------------------------------------------------------- | ------------------- |
+| Schema  | 无需变更（Task 2 已按 A 落地）     | 无需变更                                                 | 需回滚 7 张表与迁移 |
+| API     | Task 9 按 A 实现                   | Task 9 延后                                              | 重新设计            |
+| Runtime | Completion Hook + 私有 Thread 按 A | 先跑通无 Hook 路径，风险更高的部分延后                   | 重新设计            |
+| Worker  | 两个 Job Kind                      | 先只加 `workflow.execute_node`，`schedule` 走 Reconciler | 重新设计            |
+| UI      | 无差异                             | 无差异                                                   | 重新设计            |
 
 **兼容与迁移**：Task 2 是纯 additive 迁移，旧版本代码忽略新表；若选 C，回滚只需删除迁移目录与模型，不影响线上数据（新表未被旧代码读写）。选 A 或 B 均无需迁移变更。
 
@@ -73,13 +73,13 @@ V6 的 5 个开放问题不是遗漏，而是**三类结构性冲突**：
 
 **影响**
 
-| 维度 | A | B |
-|---|---|---|
-| Schema | 无变更 | `WorkflowNodeType` 枚举 +2；每个 JOIN 需 `joinPolicy` 配置 |
-| API | 无变更 | Definition 校验新增规则（PARALLEL 必须多出边、JOIN 必须多入边） |
-| Runtime | 现有 DAG 调度即可 | 需新增两个执行器，且与 DAG 调度并行存在双语义 |
-| Worker | 无变更 | 无变更 |
-| UI | 画布用连线表达 | 画布需两种新节点 + Join 策略面板 |
+| 维度    | A                 | B                                                               |
+| ------- | ----------------- | --------------------------------------------------------------- |
+| Schema  | 无变更            | `WorkflowNodeType` 枚举 +2；每个 JOIN 需 `joinPolicy` 配置      |
+| API     | 无变更            | Definition 校验新增规则（PARALLEL 必须多出边、JOIN 必须多入边） |
+| Runtime | 现有 DAG 调度即可 | 需新增两个执行器，且与 DAG 调度并行存在双语义                   |
+| Worker  | 无变更            | 无变更                                                          |
+| UI      | 画布用连线表达    | 画布需两种新节点 + Join 策略面板                                |
 
 **兼容与迁移**：B 是 additive 枚举值，旧 Definition 不受影响，但旧客户端无法渲染新节点，需要版本化前端能力协商。
 
@@ -94,14 +94,14 @@ V6 的 5 个开放问题不是遗漏，而是**三类结构性冲突**：
 
 **影响**
 
-| 维度 | A | B |
-|---|---|---|
-| Schema | `WorkflowNodeType` 枚举 +1 | 无变更 |
-| API | 无变更（节点配置内嵌） | 无变更 |
-| Runtime | 新增出站 HTTP：协议 allowlist、DNS 固定、逐跳重定向校验、metadata/link-local 阻断、64KiB body、签名、超时 | 无变更 |
-| Worker | 出站调用占用 Node 执行时间，需超时与取消 | 无变更 |
-| UI | 节点配置面板 + 风险提示 | 无变更 |
-| 安全评审 | 新增一个出站攻击面 | 无 |
+| 维度     | A                                                                                                         | B      |
+| -------- | --------------------------------------------------------------------------------------------------------- | ------ |
+| Schema   | `WorkflowNodeType` 枚举 +1                                                                                | 无变更 |
+| API      | 无变更（节点配置内嵌）                                                                                    | 无变更 |
+| Runtime  | 新增出站 HTTP：协议 allowlist、DNS 固定、逐跳重定向校验、metadata/link-local 阻断、64KiB body、签名、超时 | 无变更 |
+| Worker   | 出站调用占用 Node 执行时间，需超时与取消                                                                  | 无变更 |
+| UI       | 节点配置面板 + 风险提示                                                                                   | 无变更 |
+| 安全评审 | 新增一个出站攻击面                                                                                        | 无     |
 
 **兼容与迁移**：additive；后置时未来加枚举值即可，旧 Definition 不受影响。
 
@@ -116,13 +116,13 @@ V6 的 5 个开放问题不是遗漏，而是**三类结构性冲突**：
 
 **影响**
 
-| 维度 | A | B |
-|---|---|---|
-| Schema | 无变更（可选：`WorkflowNodeExecution` 增加 `agentRevisionId` 可空列备用） | 需要该列且非空 |
-| API | Agent 节点配置只填 `botId` | 需增加 `revisionId` 选择器与权限校验 |
-| Runtime | 运行时可复现性弱（配置可能已变更） | 可复现 |
-| Worker | 无变更 | 执行前需校验 Revision 仍属该 Bot 与 Space |
-| UI | 无变更 | 节点配置增加 Revision 选择 |
+| 维度    | A                                                                         | B                                         |
+| ------- | ------------------------------------------------------------------------- | ----------------------------------------- |
+| Schema  | 无变更（可选：`WorkflowNodeExecution` 增加 `agentRevisionId` 可空列备用） | 需要该列且非空                            |
+| API     | Agent 节点配置只填 `botId`                                                | 需增加 `revisionId` 选择器与权限校验      |
+| Runtime | 运行时可复现性弱（配置可能已变更）                                        | 可复现                                    |
+| Worker  | 无变更                                                                    | 执行前需校验 Revision 仍属该 Bot 与 Space |
+| UI      | 无变更                                                                    | 节点配置增加 Revision 选择                |
 
 **兼容与迁移**：A → B 只需 additive 加列 + 回填，不破坏已有 Run。
 
@@ -141,13 +141,13 @@ V6 的 5 个开放问题不是遗漏，而是**三类结构性冲突**：
 
 ## 五、决策后需要执行的动作（尚未执行）
 
-| 决策 | 动作 |
-|---|---|
-| OQ-1 = A | 解锁 Task 3；按 ADR 8 项实现 |
-| OQ-2 = A | Task 7 按 DAG 扇出/扇入实现，不新增节点类型 |
-| OQ-3 = B | Task 6 去掉 webhook dispatcher 范围，改由 V10 连接器出站策略承接 |
+| 决策     | 动作                                                                           |
+| -------- | ------------------------------------------------------------------------------ |
+| OQ-1 = A | 解锁 Task 3；按 ADR 8 项实现                                                   |
+| OQ-2 = A | Task 7 按 DAG 扇出/扇入实现，不新增节点类型                                    |
+| OQ-3 = B | Task 6 去掉 webhook dispatcher 范围，改由 V10 连接器出站策略承接               |
 | OQ-4 = A | Task 4 以 Bot 当前 Published 配置为准，并在 Node Execution 记录 `configDigest` |
-| OQ-5 = B | 先交付 Task 3 + Task 5 子集并验证，再推进 Task 6–13 |
+| OQ-5 = B | 先交付 Task 3 + Task 5 子集并验证，再推进 Task 6–13                            |
 
 ## 六、完成标准核对
 

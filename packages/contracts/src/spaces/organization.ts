@@ -67,8 +67,8 @@ export type OrganizationList = z.infer<typeof OrganizationListSchema>;
 
 export {
   type OrganizationMemberOffboardingInventory,
-  type OrganizationOffboardingResource,
   OrganizationMemberOffboardingInventorySchema,
+  type OrganizationOffboardingResource,
   OrganizationOffboardingResourceSchema,
 } from "./organization-offboarding.js";
 export {

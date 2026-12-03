@@ -320,12 +320,7 @@ export function accountRoutes(ctx: RouterContext) {
         const access = await auditLogAccess(deps.prisma, context.actor);
         if (!access) throw new ORPCError("FORBIDDEN");
         return runAsSystem("read the organization's audit log", () =>
-          listAuditEvents(
-            deps.prisma,
-            access.organizationId,
-            auditLogScope(access, input),
-            access,
-          ),
+          listAuditEvents(deps.prisma, access.organizationId, auditLogScope(access, input), access),
         );
       }),
     },

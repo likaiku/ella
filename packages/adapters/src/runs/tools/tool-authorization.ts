@@ -16,8 +16,8 @@ import {
   runAsSystemInTransaction,
   runInheritsAuthorization,
 } from "@ella/db";
-import { findApprovedBusinessWorkflow } from "../../business/business-workflow-binding.js";
 import { parseBusinessWorkflowToolName } from "../../business/business-workflow.tool-definition.js";
+import { findApprovedBusinessWorkflow } from "../../business/business-workflow-binding.js";
 import { authorizeOrganizationIntegrationTool } from "../../integrations/organization-integration-runtime.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolRequest } from "./run-tool-request.js";

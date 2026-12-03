@@ -70,10 +70,10 @@ Execution 状态为 `queued → running → succeeded | failed`，并可进入 `
 
 只新增两个 BackgroundJob Kind：
 
-| Kind | 职责 | 不负责 |
-| --- | --- | --- |
-| `workflow.schedule` | 读取持久状态，计算 ready Node，处理 delay / approval / completion，创建 Node Execution，投递 Node Job | 不直接执行模型、工具或 webhook |
-| `workflow.execute_node` | 获取节点租约，执行一个确定业务 Node Attempt，提交结果与事件 | 不自行遍历整张图，不创建第二个队列 |
+| Kind                    | 职责                                                                                                  | 不负责                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `workflow.schedule`     | 读取持久状态，计算 ready Node，处理 delay / approval / completion，创建 Node Execution，投递 Node Job | 不直接执行模型、工具或 webhook     |
+| `workflow.execute_node` | 获取节点租约，执行一个确定业务 Node Attempt，提交结果与事件                                           | 不自行遍历整张图，不创建第二个队列 |
 
 关键规则：
 
@@ -149,19 +149,19 @@ Run Completion Hook 是事务内投递桥，不是内存回调：
 
 ### 7. Run 状态映射
 
-| Run 信号 | Node | Execution |
-| --- | --- | --- |
-| `queued` | `queued` | `running` |
-| `leased / running` | `running` | `running` |
-| `waiting_input` + `run.paused` | `running` + `user_paused` | `paused` |
-| `waiting_input` + phase `approval` | `running` + `tool_approval` | `running` |
-| `waiting_input` + 其他输入 | `running` + `user_input` | `running` |
-| `waiting_takeover` | `running` + `takeover` | `running` |
-| `completed` | `succeeded` | Scheduler 推进 |
-| `failed` | `failed / retry_wait` | 默认失败停止 |
-| timeout failed | cleanup 后 `timed_out` | cleanup 后失败停止 |
-| `cancelled` | cleanup 后 `cancelled` | 所有活跃 Node cleanup 后 `cancelled` |
-| `run.resumed` | 原业务 Attempt 继续 | `paused → running` |
+| Run 信号                           | Node                        | Execution                            |
+| ---------------------------------- | --------------------------- | ------------------------------------ |
+| `queued`                           | `queued`                    | `running`                            |
+| `leased / running`                 | `running`                   | `running`                            |
+| `waiting_input` + `run.paused`     | `running` + `user_paused`   | `paused`                             |
+| `waiting_input` + phase `approval` | `running` + `tool_approval` | `running`                            |
+| `waiting_input` + 其他输入         | `running` + `user_input`    | `running`                            |
+| `waiting_takeover`                 | `running` + `takeover`      | `running`                            |
+| `completed`                        | `succeeded`                 | Scheduler 推进                       |
+| `failed`                           | `failed / retry_wait`       | 默认失败停止                         |
+| timeout failed                     | cleanup 后 `timed_out`      | cleanup 后失败停止                   |
+| `cancelled`                        | cleanup 后 `cancelled`      | 所有活跃 Node cleanup 后 `cancelled` |
+| `run.resumed`                      | 原业务 Attempt 继续         | `paused → running`                   |
 
 不得使用 UI `RunState` 作为恢复或授权事实。
 
@@ -259,15 +259,15 @@ Workflow Approval 是业务阶段授权；Tool Approval 是具体外部副作用
 
 ### Risks and Mitigations
 
-| 风险 | 缓解 |
-| --- | --- |
-| Hook 丢失或重复 | 事务内 `enqueueIn` + 稳定 sourceKey + Reconciler |
-| 取消过早终结 | 等待现有 cleanup 完成事务 |
-| 跨 Space 数据泄漏 | 显式 `spaceId`、RLS、tenant context、负向测试 |
-| 节点重试重复副作用 | 业务 Attempt 与 delivery attempt 分离；uncertain 不重放 |
-| 权限被节点 payload 扩大 | 服务端 scope 求交；claim 前实时鉴权 |
-| Secret / 敏感输出泄漏 | payload allowlist、脱敏、大小限制、独立事件 schema |
-| 旧设计继续被实现 | ADR 通过后标记冲突章节 Superseded |
+| 风险                    | 缓解                                                    |
+| ----------------------- | ------------------------------------------------------- |
+| Hook 丢失或重复         | 事务内 `enqueueIn` + 稳定 sourceKey + Reconciler        |
+| 取消过早终结            | 等待现有 cleanup 完成事务                               |
+| 跨 Space 数据泄漏       | 显式 `spaceId`、RLS、tenant context、负向测试           |
+| 节点重试重复副作用      | 业务 Attempt 与 delivery attempt 分离；uncertain 不重放 |
+| 权限被节点 payload 扩大 | 服务端 scope 求交；claim 前实时鉴权                     |
+| Secret / 敏感输出泄漏   | payload allowlist、脱敏、大小限制、独立事件 schema      |
+| 旧设计继续被实现        | ADR 通过后标记冲突章节 Superseded                       |
 
 ## Rollout and Rollback
 
