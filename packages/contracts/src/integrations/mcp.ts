@@ -274,8 +274,29 @@ export const McpServerHealthSchema = z.object({
   code: z.enum([MCP_OAUTH_CLIENT_REQUIRED]).nullable().optional(),
   toolCount: z.number().int().nonnegative().nullable(),
   checkedAt: z.string().nullable(),
+  lastSuccessAt: z.iso.datetime().nullable().optional(),
 });
 export type McpServerHealth = z.infer<typeof McpServerHealthSchema>;
+
+export function mcpServerHealthFromRow(row: {
+  healthStatus: string;
+  healthMessage: string | null;
+  healthToolCount: number | null;
+  healthCheckedAt: Date | null;
+  healthLastSuccessAt?: Date | null;
+}): McpServerHealth {
+  const status = McpServerHealthSchema.shape.status.safeParse(row.healthStatus);
+  return {
+    status: status.success ? status.data : "unknown",
+    message: row.healthMessage,
+    code: null,
+    toolCount: row.healthToolCount,
+    checkedAt: row.healthCheckedAt?.toISOString() ?? null,
+    lastSuccessAt:
+      (row.healthStatus === "ok" ? row.healthCheckedAt : row.healthLastSuccessAt)?.toISOString() ??
+      null,
+  };
+}
 
 export const McpServerSchema = z.object({
   id: Id,

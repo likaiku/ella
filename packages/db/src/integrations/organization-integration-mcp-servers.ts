@@ -5,9 +5,11 @@ import type {
   OrganizationIntegrationMcpServer,
   UpdateOrganizationIntegrationMcpServerInput,
 } from "@ella/contracts";
+import { mcpServerHealthFromRow } from "@ella/contracts";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import { MCP_SERVER_HEALTH_RESET } from "./mcp-server-health.js";
 import type { OrganizationIntegrationActor } from "./organization-integrations.js";
 import {
   OrganizationIntegrationError,
@@ -67,13 +69,7 @@ export function organizationIntegrationMcpServerDto(
     endpoint: String(row.endpoint),
     enabled: row.enabled,
     revision: row.revision,
-    health: {
-      status: row.healthStatus as "unknown" | "installing" | "ok" | "error",
-      message: row.healthMessage,
-      code: null,
-      toolCount: row.healthToolCount,
-      checkedAt: row.healthCheckedAt?.toISOString() ?? null,
-    },
+    health: mcpServerHealthFromRow(row),
     assignments,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -167,10 +163,7 @@ export async function configureOrganizationIntegrationMcpServer(
             endpoint: input.endpoint,
             enabled: input.enabled,
             revision: { increment: 1 },
-            healthStatus: "unknown",
-            healthMessage: null,
-            healthToolCount: null,
-            healthCheckedAt: null,
+            ...MCP_SERVER_HEALTH_RESET,
           },
         });
         await audit(
@@ -207,7 +200,12 @@ export async function configureOrganizationIntegrationMcpServer(
       return created;
     }),
   );
-  return organizationIntegrationMcpServerDto(row, actor.organizationId, String(row.integrationId), []);
+  return organizationIntegrationMcpServerDto(
+    row,
+    actor.organizationId,
+    String(row.integrationId),
+    [],
+  );
 }
 
 export async function updateOrganizationIntegrationMcpServer(
@@ -234,6 +232,9 @@ export async function updateOrganizationIntegrationMcpServer(
           ...(input.endpoint !== undefined
             ? { endpoint: input.endpoint, revision: { increment: 1 } }
             : {}),
+          ...(input.endpoint !== undefined && input.endpoint !== existing.endpoint
+            ? MCP_SERVER_HEALTH_RESET
+            : {}),
           ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
         },
         include: { assignments: true },
@@ -248,11 +249,18 @@ export async function updateOrganizationIntegrationMcpServer(
       );
       return {
         row: updated,
-        assignments: updated.assignments.map((entry) => organizationIntegrationMcpAssignmentDto(entry)),
+        assignments: updated.assignments.map((entry) =>
+          organizationIntegrationMcpAssignmentDto(entry),
+        ),
       };
     }),
   );
-  return organizationIntegrationMcpServerDto(row, actor.organizationId, String(row.integrationId), assignments);
+  return organizationIntegrationMcpServerDto(
+    row,
+    actor.organizationId,
+    String(row.integrationId),
+    assignments,
+  );
 }
 
 export async function removeOrganizationIntegrationMcpServer(

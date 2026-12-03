@@ -2819,6 +2819,7 @@ model McpServer {
   healthMessage   String?
   healthToolCount Int?
   healthCheckedAt DateTime?
+  healthLastSuccessAt DateTime?
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
   assignments   BotMcpServer[]

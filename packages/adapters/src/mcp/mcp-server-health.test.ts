@@ -57,6 +57,7 @@ describe("recordMcpServerHealth", () => {
       healthStatus: "ok",
       healthMessage: null,
       healthToolCount: 7,
+      healthLastSuccessAt: updateMany.mock.calls[0]![0].data.healthCheckedAt,
     });
   });
 
@@ -118,6 +119,7 @@ describe("mcpServerHealthDto", () => {
       code: null,
       toolCount: 3,
       checkedAt: checkedAt.toISOString(),
+      lastSuccessAt: checkedAt.toISOString(),
     });
     expect(
       mcpServerHealthDto({
@@ -126,7 +128,14 @@ describe("mcpServerHealthDto", () => {
         healthToolCount: null,
         healthCheckedAt: null,
       }),
-    ).toEqual({ status: "unknown", message: null, code: null, toolCount: null, checkedAt: null });
+    ).toEqual({
+      status: "unknown",
+      message: null,
+      code: null,
+      toolCount: null,
+      checkedAt: null,
+      lastSuccessAt: null,
+    });
   });
 
   it("marks a server that needs a pre-registered OAuth client", () => {

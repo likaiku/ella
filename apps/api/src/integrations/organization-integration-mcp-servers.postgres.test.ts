@@ -1,14 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { authorizeOrganizationIntegrationTool } from "@ella/adapters";
+import {
+  authorizeOrganizationIntegrationTool,
+  EncryptedSecretStore,
+  McpConnector,
+  recordMcpServerHealth,
+} from "@ella/adapters";
 import { resolveOrganizationIntegrationGrant } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import {
   asSystem,
   assignOrganizationIntegrationMcpBot,
+  beginOrganizationIntegrationCredential,
+  completeOrganizationIntegrationCredential,
   configureOrganizationIntegrationMcpServer,
   createDb,
   createOrganizationIntegration,
   createOrganizationIntegrationGrant,
+  getOrganizationIntegrationHealth,
   integrationGrantsFor,
   listOrganizationIntegrationMcpServers,
   removeOrganizationIntegrationGrant,
@@ -246,6 +254,107 @@ describe.skipIf(!enabled)("organization MCP sharing (PostgreSQL)", () => {
       "organization.integration.mcp.updated",
       "organization.integration.mcp.removed",
     ]);
+  });
+
+  it("keeps the last successful check after a failure and clears it when the endpoint changes", async () => {
+    const owner = await workspace("enterprise");
+    const resource = await integration(owner);
+    const server = await configure(owner, resource.id);
+    const input = { organizationId: owner.organizationId, integrationId: resource.id, hours: 24 };
+    const readHealth = () =>
+      runAsTenant(owner, () => getOrganizationIntegrationHealth(prisma, owner, input));
+    const context = {
+      ...owner,
+      operationId: "fixture-health-check",
+      traceId: "fixture-health-check",
+      signal: new AbortController().signal,
+    };
+    const secrets = new EncryptedSecretStore("fixture-health-encryption");
+    const credential = await runAsTenant(owner, () =>
+      beginOrganizationIntegrationCredential(prisma, owner, {
+        organizationId: owner.organizationId,
+        integrationId: resource.id,
+        credentialType: "api_key",
+      }),
+    );
+    const sealed = await secrets.put("fixture-probe-bearer", context, { recordId: credential.id });
+    await runAsTenant(owner, () =>
+      completeOrganizationIntegrationCredential(prisma, owner, {
+        organizationId: owner.organizationId,
+        integrationId: resource.id,
+        credentialId: credential.id,
+        ciphertext: sealed.ref,
+      }),
+    );
+    let unavailable = false;
+    const connector = new McpConnector(prisma, secrets, {
+      network: {
+        resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+        fetch: async (url, init) => {
+          const request = new Request(url, init);
+          if (request.method !== "POST") return new Response(null, { status: 405 });
+          if (unavailable) return new Response(null, { status: 503 });
+          const call = await request.json();
+          if (call.method === "initialize") {
+            return Response.json({
+              jsonrpc: "2.0",
+              id: call.id,
+              result: {
+                protocolVersion: "2025-11-25",
+                capabilities: { tools: {} },
+                serverInfo: { name: "health-fixture", version: "1" },
+              },
+            });
+          }
+          if (call.method === "tools/list") {
+            return Response.json({
+              jsonrpc: "2.0",
+              id: call.id,
+              result: { tools: [{ name: "read", inputSchema: { type: "object" } }] },
+            });
+          }
+          return new Response(null, { status: 202 });
+        },
+      },
+    });
+    const probe = () =>
+      runAsTenant(owner, async () => {
+        const row = await prisma.mcpServer.findFirstOrThrow({ where: { id: server.id } });
+        return connector.probe(row, context);
+      });
+
+    try {
+      const connected = await probe();
+      expect(connected.status, connected.message ?? undefined).toBe("ok");
+      expect(connected.toolCount).toBe(1);
+      const successful = await readHealth();
+      const checkedAt = successful.mcpHealth?.checkedAt;
+      expect(checkedAt).toEqual(expect.any(String));
+      expect(successful.mcpHealth).toMatchObject({ status: "ok", lastSuccessAt: checkedAt });
+
+      unavailable = true;
+      await expect(probe()).resolves.toMatchObject({ status: "error" });
+      await expect(readHealth()).resolves.toMatchObject({
+        mcpHealth: { status: "error", lastSuccessAt: checkedAt },
+      });
+    } finally {
+      await connector.close();
+    }
+
+    await runAsTenant(owner, () =>
+      updateOrganizationIntegrationMcpServer(prisma, owner, {
+        organizationId: owner.organizationId,
+        integrationId: resource.id,
+        endpoint: "https://new.mcp.sharing.example.test/rpc",
+      }),
+    );
+    await runAsTenant(owner, () =>
+      recordMcpServerHealth(prisma, server.id, { status: "ok", toolCount: 3 }, server.revision),
+    );
+    await expect(readHealth()).resolves.toMatchObject({
+      mcpHealth: { status: "unknown", lastSuccessAt: null },
+      lastProbeAt: null,
+    });
   });
 
   it("assigns the shared server to an agent and removes the assignment", async () => {

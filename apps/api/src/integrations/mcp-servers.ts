@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { McpOAuthBroker, McpOAuthSummary, McpStdioPolicy } from "@ella/adapters";
 import {
   assertNoMcpEndpointCredential,
@@ -14,6 +13,7 @@ import { ConnectionSetupError, mcpOAuthEnvReferences } from "@ella/contracts";
 import type { McpServer as McpServerRow, Prisma } from "@ella/db";
 import { assertNameFreeWhereAvailable, itemSecretIn, spaceAvailability } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
 import { isAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
@@ -48,6 +48,7 @@ export function mcpServerDto(
     healthMessage: string | null;
     healthToolCount: number | null;
     healthCheckedAt: Date | null;
+    healthLastSuccessAt?: Date | null;
     createdAt: Date;
     updatedAt: Date;
   },

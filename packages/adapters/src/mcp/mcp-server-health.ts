@@ -1,5 +1,5 @@
 import type { McpServerHealth } from "@ella/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED } from "@ella/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED, mcpServerHealthFromRow } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import { getLogger } from "@ella/logging";
 
@@ -40,6 +40,7 @@ export async function recordMcpServerHealth(
     // updateMany so a server deleted mid-probe is a silent no-op. Only health columns are
     // written: `revision` stays put (a bump evicts live sessions). `updatedAt` is touched by
     // Prisma's @updatedAt, but nothing orders or version-checks on it (it is display-only).
+    const checkedAt = new Date();
     await prisma.mcpServer.updateMany({
       where: { id: serverId, ...(revision === undefined ? {} : { revision }) },
       data: {
@@ -49,7 +50,8 @@ export async function recordMcpServerHealth(
             ? null
             : update.message.slice(0, HEALTH_MESSAGE_MAX),
         healthToolCount: update.toolCount ?? null,
-        healthCheckedAt: new Date(),
+        healthCheckedAt: checkedAt,
+        ...(update.status === "ok" ? { healthLastSuccessAt: checkedAt } : {}),
       },
     });
   } catch (error) {
@@ -57,23 +59,15 @@ export async function recordMcpServerHealth(
   }
 }
 
-export function mcpServerHealthDto(row: {
-  healthStatus: string;
-  healthMessage: string | null;
-  healthToolCount: number | null;
-  healthCheckedAt: Date | null;
-}): McpServerHealth {
-  const status = (["unknown", "installing", "ok", "error"] as const).find(
-    (value) => value === row.healthStatus,
-  );
+export function mcpServerHealthDto(
+  row: Parameters<typeof mcpServerHealthFromRow>[0],
+): McpServerHealth {
+  const health = mcpServerHealthFromRow(row);
   return {
-    status: status ?? "unknown",
-    message: row.healthMessage ?? null,
+    ...health,
     code:
-      status === "error" && row.healthMessage?.includes(MCP_DYNAMIC_REGISTRATION_UNSUPPORTED)
+      health.status === "error" && health.message?.includes(MCP_DYNAMIC_REGISTRATION_UNSUPPORTED)
         ? MCP_OAUTH_CLIENT_REQUIRED
         : null,
-    toolCount: row.healthToolCount ?? null,
-    checkedAt: row.healthCheckedAt?.toISOString() ?? null,
   };
 }

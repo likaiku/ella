@@ -9,6 +9,7 @@ import type {
   OrganizationIntegrationWindow,
   OrganizationIntegrationWindowInput,
 } from "@ella/contracts";
+import { mcpServerHealthFromRow } from "@ella/contracts";
 import {
   effectiveOrganizationIntegrationCredentialStatus,
   organizationIntegrationExecutionSupported,
@@ -283,15 +284,7 @@ async function healthOf(
         version: credential.version,
         expiresAt: credential.expiresAt,
       })),
-      mcpHealth: server
-        ? {
-            status: server.healthStatus as "unknown" | "installing" | "ok" | "error",
-            message: server.healthMessage,
-            code: null,
-            toolCount: server.healthToolCount,
-            checkedAt: server.healthCheckedAt?.toISOString() ?? null,
-          }
-        : null,
+      mcpHealth: server ? mcpServerHealthFromRow(server) : null,
       lastProbeAt: server?.healthCheckedAt?.toISOString() ?? null,
       toolCount: server?.healthToolCount ?? null,
       window: {
