@@ -10,6 +10,7 @@ import {
   SendBlueEmulator,
 } from "@ella/adapters";
 import type { ChannelRoutingPolicy, ChannelRoutingRule } from "@ella/contracts";
+import { QUEUE_HOLDING_RUN_STATUSES } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import {
   createChannelRoutingPolicies,
@@ -613,6 +614,13 @@ describeMessaging("messaging surface journeys", () => {
     try {
       const caption = "Please review the attached photo.";
       const receive = async (handle: string, mediaUrl: string) => {
+        // This journey asserts the prompt of a fresh turn. A reply can leave while its run is active.
+        await waitForDatabase(
+          async () =>
+            (await prisma.run.count({
+              where: { threadId: thread.id, status: { in: [...QUEUE_HOLDING_RUN_STATUSES] } },
+            })) === 0,
+        );
         const response = await app.request(
           emulator.buildInboundRequest({ fromNumber: owner, content: caption, handle, mediaUrl }),
         );
