@@ -2,7 +2,7 @@ import { cancelResponseBody, parseRetryAfter } from "@ella/core";
 import type { mcpHttpRateLimitStore } from "@ella/db";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
-const DEFAULT_RETRY_AFTER_MS = 30_000;
+import { DEFAULT_CONNECTOR_RETRY_AFTER_MS } from "../integrations/connector-http.js";
 
 export const MCP_REQUEST_QUOTA_EXHAUSTED = "Connector request quota exhausted before sending.";
 
@@ -50,7 +50,8 @@ export class McpHttpRateLimits {
       // Keep the server's wait before the SDK drops the header and reads the error body.
       const now = Date.now();
       const delay =
-        parseRetryAfter(response.headers.get("Retry-After"), now) ?? DEFAULT_RETRY_AFTER_MS;
+        parseRetryAfter(response.headers.get("Retry-After"), now) ??
+        DEFAULT_CONNECTOR_RETRY_AFTER_MS;
       cancelResponseBody(response);
       const retryAt = this.store
         ? await this.store.extend(connection, now + delay)

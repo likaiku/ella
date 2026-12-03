@@ -29,6 +29,7 @@ import {
   createChatHistoryPruner,
   createRetentionPruner,
   createSecurityEventPruner,
+  installedHttpCooldownStore,
   mcpHttpRateLimitStore,
   securityEventRetentionDays,
 } from "@ella/db";
@@ -238,6 +239,7 @@ export function createConnectorRuntime(
         ? createConnectorRequestAdmission(prisma, env.connectorRequestLimits, "installed")
         : undefined,
       maxConcurrent: env.connectorRequestLimits?.maxConcurrentPerConnection,
+      cooldown: installedHttpCooldownStore(prisma),
     },
   );
   const integrationSettings = new IntegrationProviderSettings(prisma, secrets, env.encryptionKey, {

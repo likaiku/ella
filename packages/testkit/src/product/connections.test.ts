@@ -1391,6 +1391,110 @@ describeWithDatabase("Composio catalog reconciliation", () => {
     }
   }, 15_000);
 
+  it.each(["api", "graphql"] as const)(
+    "honors installed %s Retry-After across runtimes and scopes it to a connection revision",
+    async (kind) => {
+      const actor = await rpc<Actor>(
+        app,
+        await signup(app, `retry-after-http-${kind}-${stamp}@ella.test`, "Installed cooldown"),
+        "me",
+      );
+      const install = (name: string) =>
+        asSystem(handles.prisma).capabilityInstall.create({
+          data: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            name,
+            kind,
+            source: "https://retry-after.example.test",
+            config: {
+              auth: { type: "none" },
+              operations:
+                kind === "api"
+                  ? [{ id: "save", method: "POST", path: "/records" }]
+                  : [{ id: "save", operationType: "mutation", fieldName: "save" }],
+            },
+          },
+        });
+      const limited = await install("Limited");
+      const independent = await install("Independent");
+      const secrets = new EncryptedSecretStore(TEST_ENCRYPTION_KEY);
+      const workerDb = createDb(process.env.DATABASE_URL!);
+      const config = runRuntimeEnvFromProcess({ NODE_ENV: "test" });
+      let requests = 0;
+      const runtime = (prisma: AppHandles["prisma"]) =>
+        createConnectorRuntime(
+          config,
+          { prisma, secrets, events: createThreadEvents(prisma), jobs: new InMemoryJobQueue() },
+          {
+            network: {
+              resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+              fetch: async () => {
+                requests += 1;
+                if (requests === 1)
+                  return new Response("upstream fixture text", {
+                    status: 429,
+                    headers: kind === "api" ? { "retry-after": "120" } : undefined,
+                  });
+                return Response.json({ data: { save: "fixture-ok" } });
+              },
+            },
+          },
+        );
+      const api = runtime(handles.prisma);
+      const worker = runtime(workerDb.prisma);
+      const write = (provider: InstalledConnectorProvider, id: string) =>
+        runAsTenant(actor, async () => {
+          const events = [];
+          for await (const event of provider.execute(
+            {
+              tool: "save",
+              args: {},
+              executionId: "cooldown-fixture",
+              route: { connectorId: "installed", resourceId: id, toolName: "save" },
+            },
+            {
+              ...actor,
+              operationId: "cooldown-fixture",
+              traceId: "cooldown-fixture",
+              signal: new AbortController().signal,
+            },
+          )) {
+            events.push(event);
+          }
+          return events;
+        });
+
+      try {
+        const denied = await write(api.installed, limited.id);
+        expect(denied).toMatchObject([
+          { type: "error", failure: { code: "RATE_LIMITED", retryAfterMs: expect.any(Number) } },
+        ]);
+        expect(JSON.stringify(denied)).not.toContain("upstream fixture text");
+        await expect(write(worker.installed, limited.id)).resolves.toMatchObject([
+          { type: "error", failure: { code: "RATE_LIMITED", retryAfterMs: expect.any(Number) } },
+        ]);
+        expect(requests).toBe(1);
+        await expect(write(worker.installed, independent.id)).resolves.toMatchObject([
+          { type: "result" },
+        ]);
+        await asSystem(handles.prisma).capabilityInstall.update({
+          where: { id: limited.id },
+          data: { source: "https://revised-retry-after.example.test" },
+        });
+        await expect(write(worker.installed, limited.id)).resolves.toMatchObject([
+          { type: "result" },
+        ]);
+        expect(requests).toBe(3);
+      } finally {
+        await Promise.all([api.mcp.close(), worker.mcp.close()]);
+        await secrets.close();
+        await workerDb.prisma.$disconnect();
+        await workerDb.pool.end();
+      }
+    },
+  );
+
   it("imports a GraphQL connector, introspects operations, and routes calls", async () => {
     const cookie = await signup(app, `graphql-connector-${stamp}@ella.test`, "GraphQL Connector");
     const actor = await rpc<Actor>(app, cookie, "me");

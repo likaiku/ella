@@ -12,8 +12,9 @@ import type { McpSourcePreset } from "@ella/contracts";
 import { ConnectionSetupError } from "@ella/contracts";
 import { cancelResponseBody } from "@ella/core";
 import { stableJsonValue } from "@ella/core/node/approval-effect-key";
-import type { PrismaClient } from "@ella/db";
+import type { installedHttpCooldownStore, PrismaClient } from "@ella/db";
 import { availableInSpace, itemSecretIn, LeaseLostError } from "@ella/db";
+import { bestEffort } from "@ella/logging";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { readMcpApp } from "../mcp/mcp-app.js";
@@ -63,6 +64,7 @@ import {
   applyCredential,
   asRecord,
   assertNoSensitiveQuery,
+  DEFAULT_CONNECTOR_RETRY_AFTER_MS,
   HeaderName,
   isSensitiveHeader,
   isTransportHeader,
@@ -185,6 +187,7 @@ export type RemoteConnectorDependencies = RemoteTransportDependencies;
 type RemoteRequestPolicy = RemoteConnectorDependencies & RemoteUrlPolicy;
 type RemoteOperationPolicy = RemoteRequestPolicy & {
   beforeSend?: Parameters<typeof createSafeRemoteFetch>[3];
+  onRateLimit?: Parameters<typeof requireConnectorResponse>[3];
 };
 
 export class InstalledConnectorProvider implements ConnectorProvider {
@@ -200,6 +203,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     private readonly httpAdmission: {
       request?: ReturnType<typeof createConnectorRequestAdmission>;
       maxConcurrent?: number;
+      cooldown?: ReturnType<typeof installedHttpCooldownStore>;
     } = {},
   ) {}
 
@@ -506,6 +510,8 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     remote: RemoteRequestPolicy,
   ): Promise<unknown> {
     const reserve = await this.httpAdmission.request?.(install);
+    const { cooldown } = this.httpAdmission;
+    const revision = cooldown ? installRevision(install) : "";
     const operationId = call.route?.toolName ?? call.tool;
     const execute = async (
       canWrite: boolean,
@@ -513,14 +519,31 @@ export class InstalledConnectorProvider implements ConnectorProvider {
     ) => {
       let mayHaveSentWrite = false;
       const operationRemote: RemoteOperationPolicy =
-        reserve || (canWrite && this.httpAdmission.maxConcurrent !== undefined)
+        cooldown || reserve || (canWrite && this.httpAdmission.maxConcurrent !== undefined)
           ? {
               ...remote,
               beforeSend: async (_destination, sendSignal) => {
+                const retryAt = await cooldown?.get(install.id, revision);
+                const now = Date.now();
+                if (retryAt !== undefined && retryAt > now)
+                  throw new ConnectorRequestError({
+                    ...connectorFailureFromStatus(429),
+                    retryAfterMs: retryAt - now,
+                  });
                 await reserve?.(sendSignal);
                 sendSignal?.throwIfAborted();
                 mayHaveSentWrite = canWrite;
               },
+              onRateLimit: cooldown
+                ? async (retryAfterMs) => {
+                    const retryAt = Date.now() + (retryAfterMs ?? DEFAULT_CONNECTOR_RETRY_AFTER_MS);
+                    const recorded = await bestEffort(
+                      "record installed HTTP connector cooldown",
+                      cooldown.extend(install.id, revision, retryAt),
+                    );
+                    return Math.max((recorded ?? retryAt) - Date.now(), 0);
+                  }
+                : undefined,
             }
           : remote;
       try {
@@ -1299,6 +1322,7 @@ async function executeApiOperation(
       }),
       signal,
       canWrite,
+      remote.onRateLimit,
     );
     const { text, truncated } = await readConnectorResponse(response, 1_000_000, signal, canWrite);
     let data: unknown = text;

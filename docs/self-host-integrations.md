@@ -171,7 +171,10 @@ group only when they use the same upstream quota. Use the saved server ID for MC
 installation ID for OpenAPI or GraphQL. Update the group if a connection moves to a
 different upstream account. Every request counts once against every configured scope it belongs to.
 An exhausted window stops the next request before it reaches the endpoint. Tool failures include
-a retry delay. Upstream HTTP 429 responses can still impose a wait when these quotas are unset.
+a retry delay. Saved remote MCP connections and installed OpenAPI or GraphQL connectors share
+upstream HTTP 429 backoff across the API and worker even when the quotas are unset. The wait
+applies to that connection's current configuration and follows `Retry-After` when supplied.
+Without a usable header, the wait is 30 seconds.
 
 `maxConcurrentPerConnection` limits active operations per saved MCP connection or installed
 OpenAPI or GraphQL connector independently of the request windows. MCP tool calls, discovery and

@@ -287,6 +287,7 @@ export async function executeGraphqlOperation(
   signal: AbortSignal,
   remote: RemoteGraphqlDependencies & {
     beforeSend?: Parameters<typeof createSafeRemoteFetch>[3];
+    onRateLimit?: Parameters<typeof requireConnectorResponse>[3];
   } = {},
 ): Promise<unknown> {
   assertNoSensitiveQuery(endpoint);
@@ -327,6 +328,7 @@ export async function executeGraphqlOperation(
       }),
       signal,
       canWrite,
+      remote.onRateLimit,
     );
     const { text, truncated: validationTruncated } = await readConnectorResponse(
       response,

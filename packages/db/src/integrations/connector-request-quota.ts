@@ -65,3 +65,35 @@ export async function reserveConnectorRequest(
     throw error;
   }
 }
+
+/** Shares observed HTTP backoff independently of configured request quotas. */
+export function installedHttpCooldownStore(prisma: PrismaClient) {
+  const keyFor = (id: string, revision: string) =>
+    JSON.stringify(["installed-http-cooldown", id, revision]);
+
+  return {
+    async get(id: string, revision: string): Promise<number | undefined> {
+      const window = await runAsSystem("read installed connector cooldown", () =>
+        prisma.connectorRequestWindow.findUnique({
+          where: { key: keyFor(id, revision) },
+          select: { expiresAt: true },
+        }),
+      );
+      return window?.expiresAt.getTime();
+    },
+    async extend(id: string, revision: string, retryAt: number): Promise<number> {
+      const [window] = await runAsSystem(
+        "record installed connector cooldown",
+        () =>
+          prisma.$queryRaw<Array<{ expiresAt: Date }>>`
+          INSERT INTO "connector_request_windows" AS cooldown ("key", "used", "expiresAt")
+          VALUES (${keyFor(id, revision)}, 1, ${new Date(retryAt)})
+          ON CONFLICT ("key") DO UPDATE SET
+            "expiresAt" = GREATEST(cooldown."expiresAt", EXCLUDED."expiresAt")
+          RETURNING "expiresAt"
+        `,
+      );
+      return window?.expiresAt.getTime() ?? retryAt;
+    },
+  };
+}

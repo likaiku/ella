@@ -116,6 +116,7 @@ export async function requireConnectorResponse(
   request: Promise<Response>,
   signal: AbortSignal,
   canWrite: boolean,
+  onRateLimit?: (retryAfterMs: number | undefined) => Promise<number>,
 ): Promise<Response> {
   const response = await request.catch((error: unknown) => {
     signal.throwIfAborted();
@@ -125,9 +126,14 @@ export async function requireConnectorResponse(
   });
   if (response.ok) return response;
   cancelResponseBody(response);
-  throw new ConnectorRequestError(
-    connectorFailureFromStatus(response.status, response.headers, canWrite),
-  );
+  const failure = connectorFailureFromStatus(response.status, response.headers, canWrite);
+  if (response.status === 429 && onRateLimit) {
+    throw new ConnectorRequestError({
+      ...failure,
+      retryAfterMs: await onRateLimit(failure.retryAfterMs),
+    });
+  }
+  throw new ConnectorRequestError(failure);
 }
 
 /** A successful HTTP status can arrive before the transport fails to deliver the body. */
