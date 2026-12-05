@@ -246,10 +246,12 @@
 - **Notes**: 复用 `publishSpaceChange` / `followSpaceChanges`。
 
 ## Task 11: Builder UI — 画布编辑器 + 节点配置侧栏
-- **Status**: `pending`
+- **Status**: `blocked`
 - **Priority**: medium
 - **Depends On**: Task 9
-- **Verification Boundary**: 本轮未核实到完整 DAG Builder；已有 Definition/API 可复用，不另建 DSL。
+- **Verification Boundary**: 仓库当前没有任何 DAG 画布实现或画布依赖（无 reactflow/@xyflow/dagre），`packages/ui-web` 也没有图编辑原语；本轮未新增第三方画布依赖。服务端 Definition 校验与 CRUD/publish API 已就绪（Task 9），可直接作为 Builder 的唯一可信验证方。
+- **Blocking Reason**: 完整画布（拖拽、连线、缩放、诊断定位、配置侧栏、`SubscriptionGate`/`AppRailLayout` 挂载、Web 测试与截图）是一个独立前端特性；在没有画布库选型与路由/设计确认前，写一个一次性 SVG 编辑器既超出本任务的可验证范围，也会违反“避免过度设计/不新增无谓依赖”的仓库规则。
+- **Next**: 先决定画布依赖（如 `@xyflow/react`）与入口路由，再按 TR-11.1/11.2 做 walking skeleton；本任务的服务端契约已可用。
 - **Description**:
   - Web 画布：节点拖拽、连接、缩放定位、错误节点定位、节点配置侧栏。
   - 节点配置：类型、输入输出映射、Agent/Tool 选择、条件表达式、并行配置、重试策略、超时、权限风险提示。
@@ -283,7 +285,7 @@
 - **Status**: `partial`
 - **Priority**: high
 - **Depends On**: Task 4–Task 12
-- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
+- **Verification Boundary**: 2026-12-05 真实 PG journey 11/11 覆盖 AC-1–AC-9 主链路（agent/tool/condition/transform/delay/parallel/join/approval/cancel/cleanup）与故障恢复（重复投递、Reconciler、cleanup 延迟）；`workflow-schema.postgres.test.ts` 5/5 覆盖跨 Space/RLS/FK/审批不可改写；单测覆盖伪装审批人、非成员、Tool 输出脱敏。**未覆盖**：TR-13.1 中的 `notification` 节点（按首期节点清单不是 Workflow 节点，已由 Task 5 校验拒绝）；灰度按 Space/Organization 的节点数/并发/时长/payload 配额尚未实现；未跑 GitHub CI/Web E2E/移动端 E2E。
 - **Description**:
   - DAG 校验、环检测、节点 Schema、条件表达式、并行与 Join、Worker 重启恢复、重试幂等、审批超时、权限撤销、跨 Workspace 访问、取消与超时、外部副作用重复执行防护——全覆盖。
   - 灰度：按 Space/Organization 限制节点数、并发、时长与 payload，限制新入口写入。
@@ -298,18 +300,18 @@
 ## 依赖图与决策门禁（2026-12-05 校准）
 
 ```
-Task 1/2 已有实现、待当前环境复验
-  → Task 3 Scheduler（partial）
-      ├─→ Task 4 AGENT（partial）
-      ├─→ Task 5 普通节点/通知（partial）
-      ├─→ Task 6 TOOL（partial；WEBHOOK 不做）
-      ├─→ Task 7 DAG 扇出/扇入（partial；无 PARALLEL/JOIN 节点）
-      └─→ Task 8 APPROVAL（partial）
-            └─→ Task 9 API（已有实现、待验收）
-                  → Task 10 Realtime（partial）
-                  → Task 11 Builder（pending）
+Task 1/2 已有实现、当前环境已复验
+  → Task 3 Scheduler（verified_complete）
+      ├─→ Task 4 AGENT（verified_complete）
+      ├─→ Task 5 普通节点（verified_complete；notification 不是首期节点）
+      ├─→ Task 6 TOOL（verified_complete；WEBHOOK 不做）
+      ├─→ Task 7 DAG 扇出/扇入与重试（verified_complete；方案 A）
+      └─→ Task 8 APPROVAL（verified_complete）
+            └─→ Task 9 API（verified_complete）
+                  → Task 10 Realtime（verified_complete）
+                  → Task 11 Builder（blocked：缺画布选型/依赖）
                   → Task 12 Monitor/Approval/Mobile（partial）
-                  → Task 13 E2E/安全（partial）
+                  → Task 13 E2E/安全（partial；灰度配额未实现）
 ```
 
 - OQ-1..OQ-5 已批准，不再阻塞 Task 3–13。OQ-2 固定 DAG 表达；OQ-3 固定 WEBHOOK 首期不做；OQ-4 固定首期 Published 配置 digest；OQ-5 是推进节奏，不是实现许可闸门。
