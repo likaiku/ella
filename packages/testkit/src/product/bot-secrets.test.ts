@@ -375,10 +375,7 @@ describeIntegration("reusable credential lifecycle", () => {
           })),
         );
         expect(uses[0]!.at >= uses[1]!.at).toBe(true);
-        const stranger = await signup(
-          `vault-stranger-${requireApproval}-${stamp}@ella.test`,
-          "S",
-        );
+        const stranger = await signup(`vault-stranger-${requireApproval}-${stamp}@ella.test`, "S");
         await expect(rpc(stranger, "vault/activity", { name: destination.name })).rejects.toThrow(
           "vault/activity failed (404)",
         );
@@ -464,8 +461,7 @@ describeIntegration("reusable credential lifecycle", () => {
     ).rejects.toThrow("vault/put failed (404)");
   });
 
-  it("lists a command variable as used once a run's shell command has it, not before", async () => {
-    const title = "Executor vault-shell-use";
+  it("never hands a saved command variable to a shell command and records no use", async () => {
     const seeded = await seedRun("vault-shell-use", "Deploy");
     const saved = await rpc<{ name: string }>(seeded.cookie, "vault/put", {
       destination: { origin: "", auth: { type: "command" } },
@@ -530,23 +526,11 @@ describeIntegration("reusable credential lifecycle", () => {
         },
       });
       await finish(run.id);
-      // Both commands got it, which is one use of it in the run, with no site.
+      // Plaintext is never exported to a command since credentials are brokered: neither command
+      // received the value, so neither is a use and the item has no activity.
       const used = await uses();
-      expect(used).toEqual([
-        expect.objectContaining({
-          actorType: "bot",
-          actorId: seeded.bot.id,
-          targetType: "vault_credential",
-          targetLabel: saved.name,
-          runId: run.id,
-          threadId: seeded.thread.id,
-          metadata: { tool: "shell", scope: "account", name: saved.name, kind: "command" },
-        }),
-      ]);
-      expect(JSON.stringify(used)).not.toContain("fake-deploy-token-1");
-      expect(await rpc(seeded.cookie, "vault/activity", { name: saved.name })).toEqual([
-        { at: expect.any(String), botName: title, site: null, chat: { title } },
-      ]);
+      expect(used).toEqual([]);
+      expect(await rpc(seeded.cookie, "vault/activity", { name: saved.name })).toEqual([]);
     } finally {
       runtime.mockRestore();
     }
