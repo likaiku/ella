@@ -264,10 +264,16 @@ async function main() {
           },
         );
       } catch (error) {
-        const failedRuns = await handles.prisma.run.findMany({
-          where: { status: "failed" },
-          select: { id: true, error: true },
-        });
+        // Reading runs needs a system context, and a diagnostic that fails must not replace the
+        // Playwright failure it is meant to explain.
+        const failedRuns = await runAsSystem(
+          "read failed agent runs after a failed Playwright run",
+          () =>
+            handles.prisma.run.findMany({
+              where: { status: "failed" },
+              select: { id: true, error: true },
+            }),
+        ).catch(() => []);
         if (failedRuns.length) console.error("Failed agent runs:", failedRuns);
         throw error;
       }

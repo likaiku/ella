@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
+import { asSystem } from "../database/row-security.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -15,8 +16,9 @@ describePostgres("default Space membership trigger (PostgreSQL)", () => {
 
   afterAll(async () => {
     if (!prisma) return;
-    await prisma.organization.deleteMany({ where: { id: organizationId } });
-    await prisma.user.deleteMany({ where: { id: userId } });
+    const system = asSystem(prisma);
+    await system.organization.deleteMany({ where: { id: organizationId } });
+    await system.user.deleteMany({ where: { id: userId } });
     await close();
   });
 
@@ -29,7 +31,10 @@ describePostgres("default Space membership trigger (PostgreSQL)", () => {
     };
 
     const createdAt = new Date();
-    await prisma.user.create({
+    // Organizations, Spaces and their memberships are written by system work (signup, admin),
+    // never by a request in one Space, so the fixture takes the system context too.
+    const system = asSystem(prisma);
+    await system.user.create({
       data: {
         id: userId,
         name: "Trigger Test User",
@@ -37,7 +42,7 @@ describePostgres("default Space membership trigger (PostgreSQL)", () => {
         emailVerified: false,
       },
     });
-    await prisma.organization.create({
+    await system.organization.create({
       data: {
         id: organizationId,
         name: "Trigger Test Organization",
@@ -45,7 +50,7 @@ describePostgres("default Space membership trigger (PostgreSQL)", () => {
         createdAt,
       },
     });
-    await prisma.space.create({
+    await system.space.create({
       data: {
         id: spaceId,
         organizationId,
@@ -56,7 +61,7 @@ describePostgres("default Space membership trigger (PostgreSQL)", () => {
     });
 
     const memberId = `trigger-member-${suffix}`;
-    await prisma.member.create({
+    await system.member.create({
       data: {
         id: memberId,
         organizationId,
@@ -66,7 +71,7 @@ describePostgres("default Space membership trigger (PostgreSQL)", () => {
       },
     });
 
-    const membership = await prisma.spaceMember.findUnique({
+    const membership = await system.spaceMember.findUnique({
       where: { spaceId_userId: { spaceId, userId } },
     });
     expect(membership).toMatchObject({

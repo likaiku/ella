@@ -281,36 +281,40 @@ export async function auditLogAccess(
   db: Pick<PrismaClient, "member" | "authorizationRole">,
   actor: { userId: string; spaceId: string },
 ): Promise<{ organizationId: string; actorId: string | null } | null> {
-  const member = await db.member.findFirst({
-    where: {
-      userId: actor.userId,
-      role: { not: GUEST_ROLE },
-      organization: { spaces: { some: { id: actor.spaceId } } },
-    },
-    select: { id: true, organizationId: true, role: true },
+  // This is an HTTP route outside a request tenant, and the lookup spans the actor's own
+  // organizations, so it reads as the system with the actor's id as the only scope.
+  return runAsSystem("find the organization whose audit log the actor may read", async () => {
+    const member = await db.member.findFirst({
+      where: {
+        userId: actor.userId,
+        role: { not: GUEST_ROLE },
+        organization: { spaces: { some: { id: actor.spaceId } } },
+      },
+      select: { id: true, organizationId: true, role: true },
+    });
+    if (!member) return null;
+    const role = organizationRole(member.role);
+    const granted = organizationAuditRead(member.organizationId, actor.userId, role, []);
+    const custom = granted
+      ? []
+      : await db.authorizationRole.findMany({
+          where: {
+            organizationId: member.organizationId,
+            kind: "custom",
+            members: { some: { memberId: member.id } },
+          },
+          select: { permissions: { select: { permissionKey: true, scope: true } } },
+        });
+    const everyone =
+      granted ||
+      organizationAuditRead(
+        member.organizationId,
+        actor.userId,
+        role,
+        custom.flatMap((row) => row.permissions),
+      );
+    return { organizationId: member.organizationId, actorId: everyone ? null : actor.userId };
   });
-  if (!member) return null;
-  const role = organizationRole(member.role);
-  const granted = organizationAuditRead(member.organizationId, actor.userId, role, []);
-  const custom = granted
-    ? []
-    : await db.authorizationRole.findMany({
-        where: {
-          organizationId: member.organizationId,
-          kind: "custom",
-          members: { some: { memberId: member.id } },
-        },
-        select: { permissions: { select: { permissionKey: true, scope: true } } },
-      });
-  const everyone =
-    granted ||
-    organizationAuditRead(
-      member.organizationId,
-      actor.userId,
-      role,
-      custom.flatMap((row) => row.permissions),
-    );
-  return { organizationId: member.organizationId, actorId: everyone ? null : actor.userId };
 }
 
 /**
