@@ -114,6 +114,25 @@ describe("validateWorkflowDefinition", () => {
     expect(validateWorkflowDefinition(definition()).status).toBe("ok");
   });
 
+  it.each(["parallel", "join", "notification", "webhook"] as const)(
+    "blocks a %s node that the first phase does not execute",
+    (type) => {
+      const report = validateWorkflowDefinition(
+        definition({
+          nodes: [
+            { nodeKey: "start", type, config: {} },
+            { nodeKey: "end", type: "end", config: {} },
+          ],
+          edges: [{ source: "start", target: "end" }],
+        }),
+      );
+      expect(report.status).toBe("blocked");
+      expect(report.issues).toContainEqual(
+        expect.objectContaining({ code: "unsupported_node_type", path: ["nodes", 0, "type"] }),
+      );
+    },
+  );
+
   it("blocks a cycle", () => {
     const cyclic = definition({
       nodes: [

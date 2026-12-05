@@ -25,6 +25,22 @@ export const WORKFLOW_NODE_TYPES = [
 export type WorkflowNodeType = (typeof WORKFLOW_NODE_TYPES)[number];
 export const WorkflowNodeTypeSchema = z.enum(WORKFLOW_NODE_TYPES);
 
+/**
+ * Node types the first phase executes. Fan-out and fan-in are the DAG shape, so
+ * `parallel` and `join` are not runtime nodes; `notification` reuses the existing
+ * notification system and `webhook` is deferred to V10.
+ */
+export const WORKFLOW_EXECUTABLE_NODE_TYPES = [
+  "agent",
+  "tool",
+  "condition",
+  "transform",
+  "delay",
+  "approval",
+  "end",
+] as const;
+const EXECUTABLE_NODE_TYPES: ReadonlySet<string> = new Set(WORKFLOW_EXECUTABLE_NODE_TYPES);
+
 export const WORKFLOW_FAILURE_POLICIES = ["fail_fast", "continue", "retry", "compensate"] as const;
 export type WorkflowFailurePolicy = (typeof WORKFLOW_FAILURE_POLICIES)[number];
 
@@ -312,6 +328,15 @@ export function validateWorkflowDefinition(input: unknown): WorkflowDefinitionVa
   }
 
   const issues: WorkflowDefinitionIssue[] = [];
+
+  for (const [index, node] of definition.nodes.entries()) {
+    if (EXECUTABLE_NODE_TYPES.has(node.type)) continue;
+    issues.push({
+      code: "unsupported_node_type",
+      path: ["nodes", index, "type"],
+      message: `Workflow node type ${node.type} is not available in this phase`,
+    });
+  }
 
   for (const [index, node] of definition.nodes.entries()) {
     if (node.type !== "approval") continue;

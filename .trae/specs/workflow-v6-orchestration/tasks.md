@@ -104,10 +104,16 @@
 - **Notes**: 不新建 Run 状态字段；Run 内部重试沿用现有 Task/Run 生命周期。
 
 ## Task 5: CONDITION / TRANSFORM / DELAY / NOTIFICATION Executors
-- **Status**: `partial`
+- **Status**: `verified_complete`
 - **Priority**: medium
 - **Depends On**: Task 3
-- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
+- **Completion Evidence** (2026-12-05, 当前环境复跑):
+  - CONDITION：`workflow-expressions.ts` 只接受 `equals/not_equals/exists/contains/gt/gte/lt/lte/and/or/not`，无 `eval`/`new Function`；深度上限 8、步数 256、输入 64KiB、路径拒绝 `__proto__`/`constructor`/`prototype`；未选分支 `nodesToSkipAfterCondition` 标记 skipped。`workflow-expressions.test.ts` 13/13。
+  - TRANSFORM：仅复制字面量与单路径 `{{ path }}` 模板，字段名白名单、最多 32 字段、输入 64KiB；不执行代码。失败写 `workflow.transform.*` 错误码。
+  - DELAY：复用队列 `availableAt`（`workflow.schedule` 的 runAt），无新增 timer；`workflowDelaySchedule` 保持首次 ready 时刻并兼顾 timeout。真实 PG journey 的 9 分支延迟/唤醒/join 通过。
+  - NOTIFICATION：按已批准的首期节点清单（AGENT/TOOL/CONDITION/TRANSFORM/DELAY/APPROVAL/END）不作为 Workflow 节点执行器，复用现有通知系统；`webhook` 按 OQ-3 后置。为避免发布后运行时才发现无执行器，`validateWorkflowDefinition` 现对 `parallel`/`join`/`notification`/`webhook` 返回 `unsupported_node_type`（新增 4 个表驱动测试，contracts 25/25）。
+  - `packages/contracts` 与 `packages/core` `tsc --noEmit` 通过；workflow 单元 100 passed（1 个 PG 文件跳过）。
+  - 诚实边界：NOTIFICATION 的“通知内容/收件人”语义由现有通知系统定义，本任务未新增独立通知节点；未做 UI。
 - **Description**:
   - CONDITION：受限表达式引擎（equals/not_equals/exists/contains/gt/gte/lt/lte/and/or/not），禁 eval/new Function，深度与时间限制；未选分支 skipped。
   - TRANSFORM：受限 JSON 映射 / JSON Pointer / 模板插值，Schema 校验，限输入体积与执行时间，记录失败原因。
