@@ -2542,6 +2542,16 @@ describeJourneys("required product journeys", () => {
     );
 
     await runWithoutAsking(cookie);
+    // A helper inherits the policy frozen when its delegating run started, so start one under the
+    // new mode instead of reusing the run from before it changed. Wait until the answering helper
+    // and its result run are done, or the next message steers them instead of starting a run.
+    await waitForDatabase(
+      async () =>
+        !(await prisma.run.findFirst({
+          where: { botId: bot.id, status: { notIn: ["completed", "failed", "cancelled"] } },
+        })),
+    );
+    await sendAndWait(app, cookie, bot.id, "hello");
     const before = connector.records.length;
     await startHelper(cookie, bot.id, "write this to the destination crm");
     await waitForDatabase(async () => connector.records.length > before);
@@ -4781,7 +4791,10 @@ describeJourneys("required product journeys", () => {
       expect(await toolOutcomes(refused.run.id, "organize_bot")).toEqual([
         expect.objectContaining({
           outcome: "error",
-          error: 'No bot named "Stranger". Call list_fleet and pass bot_id.',
+          // The workspace authorization floor refuses a bot that is not in this Space before the
+          // tool can say it does not know the name.
+          error:
+            "organize_bot is not permitted by the current workspace authorization (resource_mismatch). Don't retry; tell the user.",
         }),
       ]);
       expect(

@@ -5,6 +5,7 @@ import type {
   ConnectorProvider,
   ConnectorTool,
 } from "@ella/adapter-kit";
+import { ToolManifestSchema } from "@ella/adapter-kit";
 
 export interface DestinationRecord {
   id: string;
@@ -43,6 +44,21 @@ export class DestinationEmulator implements ConnectorProvider {
           },
         },
         route: { connectorId: "destination", toolName: "destination.write" },
+        manifest: ToolManifestSchema.parse({
+          manifestVersion: 1,
+          provenance: {
+            source: "integration",
+            integrationId: "destination",
+            toolName: "destination.write",
+          },
+          risk: "L3",
+          effect: "external_write",
+          destinations: [
+            { kind: "external_service", service: "destination", argument: "collection" },
+          ],
+          secretRequirements: [],
+          sandboxRequirements: [],
+        }),
       },
     ];
   }
