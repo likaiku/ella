@@ -36,6 +36,7 @@ it("knows which frames are read changes", () => {
   expect(isReadChangeKind("runs")).toBe(true);
   expect(isReadChangeKind("routines")).toBe(true);
   expect(isReadChangeKind("workflows")).toBe(true);
+  expect(isReadChangeKind("approvals")).toBe(true);
   expect(isReadChangeKind("computerUpdates")).toBe(false);
   expect(isReadChangeKind("toString")).toBe(false);
 });
@@ -84,7 +85,7 @@ it("refreshes open workflow reads when a catch-up signal arrives", async () => {
   const stop = observer.subscribe(() => {});
   try {
     await vi.waitFor(() => expect(client.getQueryData(queryKey)).toEqual(["pending"]));
-    await spaceChanged("workflows", client);
+    await spaceChanged("approvals", client);
     expect(client.getQueryData(queryKey)).toEqual([]);
     expect(client.getQueryState(unrelated)?.isInvalidated).toBe(false);
   } finally {

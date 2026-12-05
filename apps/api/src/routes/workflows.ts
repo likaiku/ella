@@ -271,7 +271,7 @@ export function workflowsRoutes(ctx: RouterContext) {
           approval.workflowExecution.startedByUserId,
           input.approvalId,
         );
-        return decideWorkflowApproval(
+        const result = await decideWorkflowApproval(
           { prisma: deps.prisma, jobs: deps.jobs },
           {
             spaceId: context.actor.spaceId,
@@ -282,6 +282,8 @@ export function workflowsRoutes(ctx: RouterContext) {
             ...(input.comment !== undefined ? { comment: input.comment } : {}),
           },
         );
+        await deps.events.publishSpaceChange?.(context.actor.spaceId, "approvals");
+        return result;
       }),
     },
   };

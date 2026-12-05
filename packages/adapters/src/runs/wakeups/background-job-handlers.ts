@@ -388,6 +388,7 @@ export function createBackgroundJobHandlers(deps: {
         );
       } finally {
         await deps.events.publishSpaceChange?.(tenant.spaceId, "workflows");
+        await deps.events.publishSpaceChange?.(tenant.spaceId, "approvals");
       }
     }),
     "workflow.execute_node": asOwner(workflowNode, async (payload, _execution, tenant) => {
@@ -398,6 +399,7 @@ export function createBackgroundJobHandlers(deps: {
         );
       } finally {
         await deps.events.publishSpaceChange?.(tenant.spaceId, "workflows");
+        await deps.events.publishSpaceChange?.(tenant.spaceId, "approvals");
       }
     }),
     "memory.retain-turn": asOwner(

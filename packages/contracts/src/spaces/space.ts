@@ -149,6 +149,7 @@ export const SpaceChangeKind = z.enum([
   "mcpHealth",
   "nativeCalendar",
   "workflows",
+  "approvals",
   "messagingConversations",
 ]);
 export type SpaceChangeKind = z.infer<typeof SpaceChangeKind>;
