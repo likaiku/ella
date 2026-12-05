@@ -203,10 +203,17 @@
 - **Notes**: 与 Tool Approval 独立，互不替代（ADR §8）。
 
 ## Task 9: 读/写 API — Definition CRUD、Publish、Start Run、查询、取消、重试节点
-- **Status**: `implemented_needs_verification`
+- **Status**: `verified_complete`
 - **Priority**: high
 - **Depends On**: Task 2, Task 3
-- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
+- **Completion Evidence** (2026-12-05, 当前环境复跑):
+  - 13 个 handler 全部映射在现有 `workflows` router：list/validate/get/update/create/publish/execution/start/cancel/nodes/retry/pendingApprovals/decide（`workflows-rpc.ts` 输入输出均为 `.strict()`）。
+  - TR-9.1：每个 handler 先经 `access()` → `resolveAuthorizationContext` + `assertWorkflowAllowed`；manage 用于 create/update/validate/publish，run 用于 list/get/start/execution/cancel/nodes/retry，approval:decide 用于审批。跨 Space 统一按 `spaceId` 查询后 404；真实 PG journey 覆盖 outsider 404。
+  - TR-9.2：`startWorkflow` 只接受 `versionId` 并读回该版本 `definitionDigest`；`publishWorkflowDraft` 用 `updateMany({ id, status: draft, definitionDigest })` 做 CAS，冲突返回 `workflow.version.changed`。
+  - TR-9.3：取消走现有 `cancelRun` + workflow cancelling/cleanup；手动 retry 经 `latest attempt ordinal + 1` 创建新 ordinal（journey 验证）。
+  - TR-9.4：RPC 输入 `.strict()`，客户端提交 `compiledConfig`/`effectivePermissions` 等额外字段在 ORPC 校验阶段被拒绝；编译产物只由服务端生成。
+  - `@ella/api`/`@ella/contracts` 类型检查通过；journey 实际调用 create/update/publish/start/execution/nodes/retry/cancel/pendingApprovals/decide。
+  - 诚实边界：未逐一为 13 个 handler 写权限矩阵单测；依靠统一 `access()` 与 journey 端到端覆盖。
 - **Description**:
   - 遵循仓库现有 oRPC route 规范扩展：创建/列表/获取 Definition、更新 Draft、校验 Definition、发布 Revision、启动 Run、查询 Run 状态、查询 Node Execution、取消 Run、重试失败节点、查询待审批、提交审批结果。
   - API Handler 不散落权限判断，统一经 Policy Engine / Authorization Context；客户端身份不由请求体提供。
@@ -220,10 +227,15 @@
 - **Notes**: 不新增重复入口；映射到现有 Router。
 
 ## Task 10: Realtime 信号 — SpaceChangeKind 扩展 + 客户端失效重取
-- **Status**: `partial`
+- **Status**: `verified_complete`
 - **Priority**: medium
 - **Depends On**: Task 9
-- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
+- **Completion Evidence** (2026-12-05, 当前环境复跑):
+  - `SpaceChangeKind` 已含 `workflows` 与新增的 `approvals`；`workflow.schedule` / `workflow.execute_node` 提交后在 finally 中发布 `workflows` + `approvals`；审批决策 API 成功后发布 `approvals`。信号无内容，走既有 `publishSpaceChange` 的 DB 故障短重试与重连 catch-up。
+  - Web：`READS` 将 `approvals` 映射到 `workflows/pendingApprovals`，`workflows` 映射 list/get/execution/nodes；`TypeScript` 的 `Record<Exclude<SpaceChangeKind, "computerUpdates">, …>` 保证新增 kind 必须补映射。
+  - Mobile：`roster-signals` 收到 `approvals` 时重取 `workflows/pendingApprovals`。
+  - TR-10.1/10.2：`apps/web/src/lib/query/space-changes.test.ts` 8/8（含 `approvals` 失效重取、未关联查询不变、首次连接 catch-up 后重读）、`packages/db/src/spaces/space-changes.test.ts` 7/7（fanout 发布、重试、AB 隔离）。
+  - 无新增轮询；全部由既有 live stream 驱动。
 - **Description**:
   - 扩展 `SpaceChangeKind` 增加 `workflows` 与 `approvals`；提交后发布无内容窄信号。
   - 客户端通过既有 `followSpaceChanges` 失效查询并重读；首次连接与重连 catch-up；不增加定时轮询。
