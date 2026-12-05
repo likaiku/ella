@@ -77,6 +77,7 @@ type IdentityRecord = {
   address: string;
   dmThreadId: string | null;
   outboundSinceInbound: number;
+  trustLevel: string;
 };
 
 type Reply = { id: string; blocks: unknown[]; clientNonce?: string };
@@ -110,6 +111,7 @@ function createWorld() {
         address: "+15551234567",
         dmThreadId: "sendblue:dm-1",
         outboundSinceInbound: 0,
+        trustLevel: "VERIFIED_MEMBER",
       },
       {
         id: "mi-2",
@@ -120,6 +122,7 @@ function createWorld() {
         address: "+15553333333",
         dmThreadId: "sendblue:dm-2",
         outboundSinceInbound: 0,
+        trustLevel: "VERIFIED_MEMBER",
       },
     ] as IdentityRecord[],
     threads: [

@@ -546,6 +546,10 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     // a vendor 200 cannot race ahead of provision/enqueue, and surface sink
     // failures as 5xx so the vendor retries.
     const payload = parseJson(body);
+    // An adapter's own identity (a Telegram bot's user id scopes its redelivery
+    // markers) is resolved during initialization, so initialize before asking
+    // for keys that depend on it.
+    await chat.initialize();
     const drain = {
       pending: [] as Promise<unknown>[],
       failedKeys: [] as string[],

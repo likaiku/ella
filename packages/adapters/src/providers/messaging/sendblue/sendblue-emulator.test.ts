@@ -59,6 +59,8 @@ describe("emulated sendblue platform inbound", () => {
     expect(events[0]).toEqual({
       type: "message",
       provider: "sendblue",
+      direction: "INBOUND",
+      messageType: "TEXT",
       transport: "iMessage",
       handle: "handle-dm-1",
       threadId: expect.stringMatching(/^sendblue:/),
