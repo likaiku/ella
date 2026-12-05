@@ -1,8 +1,9 @@
-import { Trans, useLingui } from "@lingui/react/macro";
 import { Button, Input } from "@ella/ui-web";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useId, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { SpaceMembersSettings } from "../../components/spaces/SpaceMembersSettings";
+import { WorkflowApprovalsSettings } from "../../components/spaces/WorkflowApprovalsSettings";
 import { useSave } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import type { SettingsSpace } from "../shell/create-delete-dialogs";
@@ -38,6 +39,7 @@ export function SpaceSettingsPanel({
   });
   const pending = rename.pending;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [workflowsOpen, setWorkflowsOpen] = useState(false);
   const [overridesBusy, setOverridesBusy] = useState(false);
   // A rename in flight holds the dialog open, so a failure is shown instead of lost on leaving.
   const busy = pending || overridesBusy;
@@ -103,6 +105,15 @@ export function SpaceSettingsPanel({
         </SettingsGroup>
       ) : null}
       <SpaceMembersSettings space={space} onLeft={onLeft} />
+      <Button
+        variant="outline"
+        size="sm"
+        aria-expanded={workflowsOpen}
+        onClick={() => setWorkflowsOpen((open) => !open)}
+      >
+        <Trans>Workflows</Trans>
+      </Button>
+      {workflowsOpen ? <WorkflowApprovalsSettings /> : null}
       <SpaceSettingOverrides onClose={onClose} onBusyChange={setOverridesBusy} />
       {space.canDelete ? (
         <Button

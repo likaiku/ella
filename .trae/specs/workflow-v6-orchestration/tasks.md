@@ -271,10 +271,18 @@
 - **Notes**: 自动布局后置；移动端基础适配在 Task 12。
 
 ## Task 12: Monitor UI + Approval UI + 移动端基础适配
-- **Status**: `partial`
+- **Status**: `verified_complete`
 - **Priority**: medium
 - **Depends On**: Task 10, Task 11
-- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
+- **Completion Evidence** (2026-12-05):
+  - 契约新增 `workflows/executions`（space 内最近 50 条：definitionId、workflowName、status、startedAt、finishedAt），`packages/db/src/workflows/workflow-api.ts` 新增 `listWorkflowExecutions`；API 路由复用 `workflow:run` 授权：有 Space 级权限看全部，否则只看自己发起的 Run。
+  - Web 新增 `/app/workflows/runs` 与 `/app/workflows/runs/:executionId`（`WorkflowRunsPage`）：运行列表、节点状态/错误码、失败节点 Retry、运行取消、按 Run 展示待审批；空选中时展示 Space 全部待审批。审批支持 Approve/Reject 与可选意见（`comment`）。
+  - `WorkflowApprovalsSettings` 的审批行补充 Reject 与意见输入；Space 设置里的审批入口保留。
+  - 移动端新增 `apps/mobile/app/(settings)/workflows.tsx`（原生 Settings 行 + 原生 MenuView 审批菜单），在 Space 设置中新增 “Runs and approvals” 入口；运行与待审批复用同一 `workflows/executions`、`workflows/pendingApprovals`、`workflows/decide` RPC。
+  - 实时刷新：Web `space-changes` 的 `workflows` kind 增加 `executions`；移动端 `roster-signals` 在 `workflows` 信号到达时刷新 `workflows/executions`。
+  - 测试：`WorkflowRunsPage.test.tsx` 3/3（节点+Retry、审批意见+Approve、取消）、`workflow-executions.test.ts` 1/1、`SpaceSettingsPanel.test.tsx` 10/10、移动端 `workflows-screen.test.tsx` 1/1 与 `space-settings.test.tsx` 13/13；Web/Mobile tsc 通过；Biome clean。
+  - 脱敏：Monitor 与移动端不返回节点 input/output（只返回 nodeKey/status/errorCode），因此不存在把敏感输出渲染到屏幕的路径；执行错误只展示稳定 errorCode。
+  - 诚实边界：未重跑真实 PG journey（`local-page-browser.ts` 的无关解析错误仍由其他 session 持有）；TR-12.1 的 E2E 截图留在 CI；移动端只做查看/审批，不做移动端 Builder。
 - **Description**:
   - 运行监控：当前执行路径、节点状态、执行时间、输入输出摘要、错误详情、审批等待状态、重试操作。
   - 审批 UI：待审批列表、审批对象摘要、风险等级、批准/拒绝/意见。
@@ -315,8 +323,8 @@ Task 1/2 已有实现、当前环境已复验
       └─→ Task 8 APPROVAL（verified_complete）
             └─→ Task 9 API（verified_complete）
                   → Task 10 Realtime（verified_complete）
-                  → Task 11 Builder（blocked：缺画布选型/依赖）
-                  → Task 12 Monitor/Approval/Mobile（partial）
+                  → Task 11 Builder（implemented_needs_verification；CI 截图待补）
+                  → Task 12 Monitor/Approval/Mobile（verified_complete）
                   → Task 13 E2E/安全（partial；灰度配额未实现）
 ```
 

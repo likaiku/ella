@@ -66,6 +66,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("mcp/servers/forBot");
           }
           if (kind === "approvals") void refreshRpcQueries("workflows/pendingApprovals");
+          if (kind === "workflows") void refreshRpcQueries("workflows/executions");
           if (kind === "computerUpdates") computerUpdates.signalled();
           else for (const listener of spaceChangeListeners) listener(kind);
         },

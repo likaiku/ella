@@ -144,6 +144,13 @@ export default function SpaceSettings() {
           {row("confirmations", t`Approvals`)}
           {row("credentials", t`Vault`)}
         </SettingsGroup>
+        <SettingsGroup label={t`Workflows`}>
+          <SettingsRow
+            title={t`Runs and approvals`}
+            chevron="right"
+            onPress={() => router.push({ pathname: "/workflows", params: { spaceId: space } })}
+          />
+        </SettingsGroup>
         {overrides?.includes("confirmations") ? (
           <SettingsGroup>
             <ApprovalModeRow key="approvals" approvals={approvals} disabled={pending} />

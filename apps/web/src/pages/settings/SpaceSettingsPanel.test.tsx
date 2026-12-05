@@ -52,7 +52,23 @@ vi.mock("../../components/spaces/SpaceMembersSettings", () => ({
   SpaceMembersSettings: () => <div data-testid="space-members-settings" />,
 }));
 
-const client = vi.hoisted(() => ({ spaces: {} }));
+const client = vi.hoisted(() => ({
+  spaces: {},
+  workflows: {
+    list: vi.fn(),
+    get: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    publish: vi.fn(),
+    start: vi.fn(),
+    execution: vi.fn(),
+    nodes: vi.fn(),
+    cancel: vi.fn(),
+    retry: vi.fn(),
+    pendingApprovals: vi.fn(),
+    decide: vi.fn(),
+  },
+}));
 vi.mock("../../lib/query/rpc", () => ({
   rpc: client,
   rpcForSpace: () => client,
@@ -124,6 +140,9 @@ async function commit(key?: string) {
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  for (const method of Object.values(client.workflows)) method.mockReset();
+  client.workflows.list.mockResolvedValue([]);
+  client.workflows.pendingApprovals.mockResolvedValue([]);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -245,5 +264,36 @@ describe("SpaceSettingsPanel", () => {
     await render({});
     await click("Delete space");
     expect(container.querySelector("h2")?.textContent).toBe("Delete Support?");
+  });
+
+  it("loads workflows only when expanded and approves a pending request with its digest", async () => {
+    client.workflows.pendingApprovals.mockResolvedValue([
+      {
+        id: "approval-1",
+        executionId: "execution-1",
+        summary: "Send the weekly report",
+        requestDigest: "sha256:request",
+        riskLevel: "HIGH_RISK_WRITE",
+        decisionNote: null,
+      },
+    ]);
+    client.workflows.decide.mockResolvedValue({ status: "approved", decisionNote: null });
+    await render({});
+    expect(client.workflows.list).not.toHaveBeenCalled();
+    expect(client.workflows.pendingApprovals).not.toHaveBeenCalled();
+
+    await click("Workflows");
+    await vi.waitFor(() => expect(container.textContent).toContain("Send the weekly report"));
+    expect(client.workflows.list).toHaveBeenCalledOnce();
+    expect(client.workflows.pendingApprovals).toHaveBeenCalledOnce();
+
+    await click("Approve");
+    await vi.waitFor(() =>
+      expect(client.workflows.decide).toHaveBeenCalledWith({
+        approvalId: "approval-1",
+        decision: "approve",
+        presentedDigest: "sha256:request",
+      }),
+    );
   });
 });

@@ -107,6 +107,13 @@ export default function SettingsLayout() {
         }}
       />
       <Stack.Screen
+        name="workflows"
+        options={{
+          ...glassHeaderOptions(t`Workflows`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
+      <Stack.Screen
         name="approval-rule-add"
         options={{
           ...glassHeaderOptions(t`Add rule`),

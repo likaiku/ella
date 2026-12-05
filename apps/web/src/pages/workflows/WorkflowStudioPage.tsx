@@ -262,6 +262,12 @@ function WorkflowStudio() {
             </span>
           ) : null}
         </div>
+        <Link
+          to="/app/workflows/runs"
+          className={buttonVariants({ variant: "ghost", size: "sm", className: "app-no-drag" })}
+        >
+          <Trans>Runs</Trans>
+        </Link>
         <DropdownMenu>
           <DropdownMenuTrigger
             render={<Button variant="outline" size="sm" className="app-no-drag" />}

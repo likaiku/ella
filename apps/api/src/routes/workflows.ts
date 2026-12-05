@@ -8,6 +8,7 @@ import {
   decideWorkflowApproval,
   listPendingWorkflowApprovals,
   listWorkflowDefinitions,
+  listWorkflowExecutions,
   listWorkflowNodeExecutions,
   publishWorkflowDraft,
   readWorkflowDefinition,
@@ -77,6 +78,21 @@ export function workflowsRoutes(ctx: RouterContext) {
             ? rows
             : rows.filter((row) => row.createdByUserId === context.actor.userId);
         return visible.map(({ createdByUserId: _owner, ...row }) => row);
+      }),
+      executions: authed.workflows.executions.handler(async ({ context }) => {
+        const subject = await access(
+          ctx,
+          context.actor,
+          "workflow:run",
+          context.actor.userId,
+          context.actor.spaceId,
+        );
+        const rows = await listWorkflowExecutions(deps.prisma, context.actor.spaceId);
+        const visible =
+          subject && seesSpace(subject, "workflow:run")
+            ? rows
+            : rows.filter((row) => row.startedByUserId === context.actor.userId);
+        return visible.map(({ startedByUserId: _owner, ...row }) => row);
       }),
       validate: authed.workflows.validate.handler(async ({ context, input }) => {
         await access(ctx, context.actor, "workflow:manage", context.actor.userId, "validate");

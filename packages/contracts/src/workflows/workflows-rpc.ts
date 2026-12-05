@@ -22,6 +22,17 @@ const WorkflowExecutionView = z
   })
   .strict();
 
+const WorkflowExecutionSummaryView = z
+  .object({
+    id: Id,
+    workflowDefinitionId: Id,
+    workflowName: z.string(),
+    status: z.string(),
+    startedAt: z.string().nullable(),
+    finishedAt: z.string().nullable(),
+  })
+  .strict();
+
 const ValidationView = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true) }).strict(),
   z
@@ -35,6 +46,7 @@ const ValidationView = z.discriminatedUnion("ok", [
 export const workflowsRpc = {
   workflows: {
     list: oc.output(z.array(WorkflowDefinitionView)),
+    executions: oc.output(z.array(WorkflowExecutionSummaryView)),
     validate: oc.input(z.object({ definition: z.unknown() }).strict()).output(ValidationView),
     get: oc
       .input(z.object({ definitionId: Id }).strict())

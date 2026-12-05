@@ -190,7 +190,7 @@ it("follows the account until a setting is customized, then opens the same scree
   });
   for (const name of ["Models", "Voice", "Approvals", "Vault"])
     expect(control(`Customize ${name}`)?.checked).toBe(false);
-  expect(container.querySelector("button")).toBeNull();
+  expect(container.querySelector('[data-row="Approvals: Never ask"]')).toBeNull();
 
   await press(control("Customize Models")!);
   expect(state.rpc).toHaveBeenCalledWith(
@@ -223,7 +223,7 @@ it("follows the account until a setting is customized, then opens the same scree
 it("shows the Space's approval mode and rules right here once approvals are customized", async () => {
   const rows = () =>
     Array.from(container.querySelectorAll("[data-row]"), (row) => row.getAttribute("data-row"));
-  expect(rows()).toEqual(["Models", "Voice", "Approvals", "Vault"]);
+  expect(rows()).toEqual(["Models", "Voice", "Approvals", "Vault", "Runs and approvals"]);
   expect(state.rpc).not.toHaveBeenCalledWith("autoReview/get", expect.anything(), spaceContext);
 
   state.rules = [{ id: "rule-1" }];
@@ -241,18 +241,23 @@ it("shows the Space's approval mode and rules right here once approvals are cust
     "Voice",
     "Approvals",
     "Vault",
+    "Runs and approvals",
     "Approvals: Never ask",
     "Rules: 1",
   ]);
 
-  await act(async () => container.querySelector<HTMLElement>("button:not([data-menu])")!.click());
+  await act(async () =>
+    [...container.querySelectorAll<HTMLElement>("button")]
+      .find((node) => node.textContent === "Rules")!
+      .click(),
+  );
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/approvals",
     params: { spaceId: "space-other" },
   });
 
   await press(control("Customize Approvals")!);
-  expect(rows()).toEqual(["Models", "Voice", "Approvals", "Vault"]);
+  expect(rows()).toEqual(["Models", "Voice", "Approvals", "Vault", "Runs and approvals"]);
 });
 
 it("holds the Approvals switch while the Space's mode is saving", async () => {

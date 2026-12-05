@@ -112,6 +112,32 @@ export async function listWorkflowDefinitions(prisma: WorkflowApiDb, spaceId: st
   });
 }
 
+export async function listWorkflowExecutions(prisma: WorkflowApiDb, spaceId: string) {
+  const rows = await prisma.workflowExecution.findMany({
+    where: { spaceId },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    select: {
+      id: true,
+      workflowDefinitionId: true,
+      status: true,
+      startedByUserId: true,
+      startedAt: true,
+      finishedAt: true,
+      workflowDefinition: { select: { name: true } },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    workflowDefinitionId: row.workflowDefinitionId,
+    workflowName: row.workflowDefinition.name,
+    status: readExecutionStatus(row.status),
+    startedAt: row.startedAt?.toISOString() ?? null,
+    finishedAt: row.finishedAt?.toISOString() ?? null,
+    startedByUserId: row.startedByUserId,
+  }));
+}
+
 export async function createWorkflowDraft(
   prisma: WorkflowApiDb,
   input: { spaceId: string; userId: string; name: string; definition: unknown },

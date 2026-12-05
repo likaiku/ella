@@ -88,6 +88,9 @@ const BoardPage = lazyComponent(() =>
 const WorkflowStudioPage = lazyComponent(() =>
   import("./pages/workflows/WorkflowStudioPage").then((module) => module.WorkflowStudioPage),
 );
+const WorkflowRunsPage = lazyComponent(() =>
+  import("./pages/workflows/WorkflowRunsPage").then((module) => module.WorkflowRunsPage),
+);
 const AdminRoutes = lazyComponent(() =>
   import("./pages/admin/AdminRoutes").then((module) => module.AdminRoutes),
 );
@@ -335,6 +338,8 @@ function SessionApp() {
                   <Route path="/app/g/:groupId" element={<ShellPage />} />
                   <Route path="/app/:botId" element={<ShellPage />} />
                   <Route path="/app/workflows" element={<WorkflowStudioPage />} />
+                  <Route path="/app/workflows/runs" element={<WorkflowRunsPage />} />
+                  <Route path="/app/workflows/runs/:executionId" element={<WorkflowRunsPage />} />
                   <Route path="/app/workflows/:definitionId" element={<WorkflowStudioPage />} />
                   {boardEnabled ? (
                     <Route element={<CallLayout />}>
