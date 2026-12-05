@@ -1,6 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { onError } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import { listVaultItems } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
@@ -20,6 +18,8 @@ import {
   recordAuditEvent,
   runAsTenant,
 } from "@ella/db";
+import { onError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -754,7 +754,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     );
 
     // The invitee deletes their account first: their bot stays in the shared Space.
-    await expect(personalOrganizationIds(prisma, invitee.id)).resolves.toEqual([
+    await expect(personalOrganizationIds(system, invitee.id)).resolves.toEqual([
       invitee.organizationId,
     ]);
     await expect(leaveInvitedSpaces(prisma, invitee.id, async () => undefined)).resolves.toEqual([
@@ -767,7 +767,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const other = await person("other");
     await call(other.actor, "spaces/invites/accept", { token: await invite(owner, home) });
     await expect(leaveInvitedSpaces(prisma, owner.id, async () => undefined)).resolves.toEqual([]);
-    const ownedOrganizationIds = await personalOrganizationIds(prisma, owner.id);
+    const ownedOrganizationIds = await personalOrganizationIds(system, owner.id);
     expect(ownedOrganizationIds).toEqual([owner.organizationId]);
     await system.organization.deleteMany({ where: { id: { in: ownedOrganizationIds } } });
     await expect(system.space.findUnique({ where: { id: home } })).resolves.toBeNull();
@@ -794,7 +794,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
 
     const departures = await leaveInvitedSpaces(prisma, coOwner.id, async () => undefined);
 
-    await expect(personalOrganizationIds(prisma, coOwner.id)).resolves.not.toContain(
+    await expect(personalOrganizationIds(system, coOwner.id)).resolves.not.toContain(
       owner.organizationId,
     );
     expect(departures.map((departure) => departure.spaceId)).toEqual([home]);
@@ -1491,7 +1491,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       select: { computerId: true },
     });
     expect(new Set(computers.map((bot) => bot.computerId)).size).toBe(1);
-    const { spaceIds } = await claimSpacesLeavingWithAccount(prisma, leaver.id);
+    const { spaceIds } = await claimSpacesLeavingWithAccount(system, leaver.id);
     expect(spaceIds).toContain(guestsOnly);
     expect(spaceIds).not.toContain(shared);
   });

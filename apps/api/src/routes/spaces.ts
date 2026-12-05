@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import { spaceInvitationEmail } from "@ella/auth";
 import type { Actor, SpaceNavigation } from "@ella/contracts";
 import type { createGroupRepos, createRepos, PrismaClient } from "@ella/db";
@@ -27,6 +26,7 @@ import {
   setSpaceSettingOverride,
   spaceSettingOverrides,
 } from "@ella/db";
+import { ORPCError } from "@orpc/server";
 import { hasChatHistory } from "../account/first-bot.js";
 import { otherSpaceOfBot, otherSpaceOfGroup } from "../bots/bot-space.js";
 import { invitationRecipientKey, sendInvitationEmail } from "../email/invitation-email.js";
@@ -49,12 +49,17 @@ async function asMemberOf<T>(
   spaceId: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const member = await prisma.spaceMember.findFirst({
-    where: { spaceId, userId: actor.userId },
-    select: { id: true },
-  });
+  // The membership is read under the target Space: row-level security limits a request to its
+  // current Space, so checking from another of the actor's Spaces would hide their own row.
+  const tenant = { spaceId, userId: actor.userId };
+  const member = await runAsTenant(tenant, () =>
+    prisma.spaceMember.findFirst({
+      where: { spaceId, userId: actor.userId },
+      select: { id: true },
+    }),
+  );
   if (!member) throw new SpaceNotFoundError();
-  return runAsTenant({ spaceId, userId: actor.userId }, fn);
+  return runAsTenant(tenant, fn);
 }
 
 export function spacesRoutes(ctx: RouterContext) {
@@ -212,7 +217,9 @@ export function spacesRoutes(ctx: RouterContext) {
             );
             const activeSpaceId =
               input.spaceId === context.actor.spaceId
-                ? await fallbackSpaceForMember(deps.prisma, context.actor.userId)
+                ? await runAsSystem("find a member's fallback Space after they leave", () =>
+                    fallbackSpaceForMember(deps.prisma, context.actor.userId),
+                  )
                 : context.actor.spaceId;
             if (!activeSpaceId) throw new ORPCError("NOT_FOUND");
             return { ok: true as const, activeSpaceId };

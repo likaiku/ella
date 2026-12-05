@@ -345,31 +345,35 @@ async function findInvite(
   token: string,
   userId: string,
 ): Promise<{ invite: InviteRow; alreadyMember: boolean }> {
-  const invite = await db.spaceInvite.findUnique({
-    where: { tokenHash: hashInviteToken(token) },
-    select: {
-      id: true,
-      spaceId: true,
-      expiresAt: true,
-      acceptedAt: true,
-      acceptedByUserId: true,
-      createdBy: { select: { name: true } },
-      space: {
-        select: { name: true, organizationId: true, isDefault: true, deletingAt: true },
+  // The invitee does not belong to the Space yet, so row-level security would hide its Space
+  // (and leave the relation null) unless the lookup runs as the system, as accepting does.
+  return runAsSystem("read an invite link before its invitee belongs to the Space", async () => {
+    const invite = await db.spaceInvite.findUnique({
+      where: { tokenHash: hashInviteToken(token) },
+      select: {
+        id: true,
+        spaceId: true,
+        expiresAt: true,
+        acceptedAt: true,
+        acceptedByUserId: true,
+        createdBy: { select: { name: true } },
+        space: {
+          select: { name: true, organizationId: true, isDefault: true, deletingAt: true },
+        },
       },
-    },
+    });
+    if (!invite?.space || invite.space.deletingAt) throw new SpaceInviteNotFoundError();
+    const membership = await db.spaceMember.findUnique({
+      where: { spaceId_userId: { spaceId: invite.spaceId, userId } },
+      select: { id: true },
+    });
+    const alreadyMember = membership !== null;
+    const open = invite.acceptedAt === null && invite.expiresAt > new Date();
+    // The person who used a link can reopen it while they still belong to the space.
+    const usedBySelf = invite.acceptedByUserId === userId && alreadyMember;
+    if (!open && !usedBySelf) throw new SpaceInviteNotFoundError();
+    return { invite, alreadyMember };
   });
-  if (!invite || invite.space.deletingAt) throw new SpaceInviteNotFoundError();
-  const membership = await db.spaceMember.findUnique({
-    where: { spaceId_userId: { spaceId: invite.spaceId, userId } },
-    select: { id: true },
-  });
-  const alreadyMember = membership !== null;
-  const open = invite.acceptedAt === null && invite.expiresAt > new Date();
-  // The person who used a link can reopen it while they still belong to the space.
-  const usedBySelf = invite.acceptedByUserId === userId && alreadyMember;
-  if (!open && !usedBySelf) throw new SpaceInviteNotFoundError();
-  return { invite, alreadyMember };
 }
 
 export async function previewSpaceInvite(
@@ -508,36 +512,41 @@ export async function leaveInvitedSpaces(
   onDeparture: (departure: SpaceDeparture & { spaceId: string }) => Promise<void>,
   { deactivated = false }: { deactivated?: boolean } = {},
 ): Promise<Array<SpaceDeparture & { spaceId: string }>> {
-  const owned = new Set(await personalOrganizationIds(prisma, userId));
-  const memberships = await prisma.spaceMember.findMany({
-    where: { userId },
-    select: { spaceId: true, role: true, space: { select: { organizationId: true } } },
-  });
-  const departures: Array<SpaceDeparture & { spaceId: string }> = [];
-  for (const membership of memberships) {
-    // A Space in an organization that goes with the account goes with it.
-    if (owned.has(membership.space.organizationId)) continue;
-    const { spaceId } = membership;
-    if (deactivated && isOwnerRole(membership.role)) continue;
-    // Someone who left or was removed meanwhile has already departed: nothing is left to do. A
-    // deactivated account made owner meanwhile keeps the Space. A deleted owner that cannot hand
-    // it over stays, so its things there go with the account.
-    const departure = await departSpace(prisma, {
-      spaceId,
-      userId,
-      ...(deactivated ? { leaving: true, deactivated } : { handOver: true }),
-    }).catch((error: unknown) => {
-      if (error instanceof SpaceMemberNotFoundError) return null;
-      if (error instanceof SpaceOwnerCannotLeaveError) return null;
-      if (error instanceof AccountReactivatedError) return "reactivated" as const;
-      throw error;
-    });
-    if (departure === "reactivated") break;
-    if (!departure) continue;
-    departures.push({ spaceId, ...departure });
-    await onDeparture({ spaceId, ...departure });
-  }
-  return departures;
+  return runAsSystem(
+    "leave every invited Space before deleting or deactivating an account",
+    async () => {
+      const owned = new Set(await personalOrganizationIds(prisma, userId));
+      const memberships = await prisma.spaceMember.findMany({
+        where: { userId },
+        select: { spaceId: true, role: true, space: { select: { organizationId: true } } },
+      });
+      const departures: Array<SpaceDeparture & { spaceId: string }> = [];
+      for (const membership of memberships) {
+        // A Space in an organization that goes with the account goes with it.
+        if (owned.has(membership.space.organizationId)) continue;
+        const { spaceId } = membership;
+        if (deactivated && isOwnerRole(membership.role)) continue;
+        // Someone who left or was removed meanwhile has already departed: nothing is left to do. A
+        // deactivated account made owner meanwhile keeps the Space. A deleted owner that cannot hand
+        // it over stays, so its things there go with the account.
+        const departure = await departSpace(prisma, {
+          spaceId,
+          userId,
+          ...(deactivated ? { leaving: true, deactivated } : { handOver: true }),
+        }).catch((error: unknown) => {
+          if (error instanceof SpaceMemberNotFoundError) return null;
+          if (error instanceof SpaceOwnerCannotLeaveError) return null;
+          if (error instanceof AccountReactivatedError) return "reactivated" as const;
+          throw error;
+        });
+        if (departure === "reactivated") break;
+        if (!departure) continue;
+        departures.push({ spaceId, ...departure });
+        await onDeparture({ spaceId, ...departure });
+      }
+      return departures;
+    },
+  );
 }
 
 /**
