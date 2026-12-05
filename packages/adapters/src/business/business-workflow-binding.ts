@@ -5,6 +5,7 @@ import {
   isPublishedWorkflowVersion,
   JsonColumnMismatchError,
   readJsonColumn,
+  readWorkflowQuota,
   reportJsonColumnOnce,
   StoredWorkflowDefinitionSchema,
   startWorkflow,
@@ -219,5 +220,6 @@ export async function startBoundBusinessWorkflow(
     versionId: approved.workflowVersionId,
     input: input.input,
     sourceRunId: input.runId,
+    quota: await readWorkflowQuota(deps.prisma, input.spaceId),
   });
 }

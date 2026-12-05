@@ -11,9 +11,15 @@ import {
   WORKFLOW_EXECUTION_STARTED_KIND,
   WORKFLOW_SCHEDULE_EVENT_KIND,
 } from "@ella/contracts";
+import type { WorkflowQuota } from "@ella/core";
 import {
+  ACTIVE_WORKFLOW_EXECUTION_STATUSES,
+  assertWorkflowDefinitionWithinQuota,
   assertWorkflowExecutionTransition,
   assertWorkflowNodeExecutionTransition,
+  assertWorkflowPayloadWithinQuota,
+  assertWorkflowRunConcurrency,
+  DEFAULT_WORKFLOW_QUOTA,
   evaluateAuthorization,
   planWorkflowDelayWake,
   readyWorkflowNodeKeys,
@@ -49,6 +55,7 @@ import {
   storedApprovalStatus,
   storedApprovalStatusFilter,
   storedExecutionStatus,
+  storedExecutionStatusFilter,
   storedNodeStatus,
   workflowApprovalRequestDigest,
   workflowNodeErrorJson,
@@ -70,6 +77,7 @@ type WorkflowDb = Pick<
 
 type WorkflowTx = Pick<
   Prisma.TransactionClient,
+  | "$queryRaw"
   | "workflowVersion"
   | "workflowExecution"
   | "workflowNodeExecution"
@@ -91,6 +99,8 @@ export type CreateWorkflowExecutionInput = {
   definitionDigest?: string;
   /** Business run that started this execution. A repeat returns the same row. */
   sourceRunId?: string;
+  /** The Space's resolved limits; defaults keep internal callers bounded too. */
+  quota?: WorkflowQuota;
 };
 
 /** Links one business run to the published version it started. */
@@ -128,6 +138,8 @@ export async function createWorkflowExecution(
 ): Promise<{ executionId: string; transitionKey: string; definitionDigest: string }> {
   rejectSecretInput(input.input);
   if (input.input !== undefined) WorkflowExecutionInputSchema.parse(input.input);
+  const quota = input.quota ?? DEFAULT_WORKFLOW_QUOTA;
+  assertWorkflowPayloadWithinQuota(input.input, quota, "workflow.quota.payload");
 
   return deps.prisma.$transaction(async (tx) => {
     const version = await tx.workflowVersion.findFirst({
@@ -176,6 +188,17 @@ export async function createWorkflowExecution(
       versionRowRef(version.id),
       "reject",
     );
+    assertWorkflowDefinitionWithinQuota(definition, quota);
+    // Starts in this Space serialize on its row, so simultaneous starts cannot both pass the
+    // concurrency check and exceed the limit.
+    await tx.$queryRaw`SELECT id FROM "spaces" WHERE id = ${input.spaceId} FOR UPDATE`;
+    const activeRuns = await tx.workflowExecution.count({
+      where: {
+        spaceId: input.spaceId,
+        status: { in: storedExecutionStatusFilter(ACTIVE_WORKFLOW_EXECUTION_STATUSES) },
+      },
+    });
+    assertWorkflowRunConcurrency(activeRuns, quota);
     const executionId = randomUUID();
     await tx.workflowExecution.create({
       data: {

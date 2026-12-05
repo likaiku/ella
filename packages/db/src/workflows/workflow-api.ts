@@ -7,10 +7,13 @@ import {
   validateWorkflowDefinition,
   WorkflowDefinitionValidationError,
 } from "@ella/contracts";
+import type { WorkflowQuota } from "@ella/core";
 import {
   ACTIVE_RUN_STATUSES,
+  assertWorkflowDefinitionWithinQuota,
   assertWorkflowExecutionTransition,
   assertWorkflowNodeExecutionTransition,
+  DEFAULT_WORKFLOW_QUOTA,
   evaluateAuthorization,
   WORKFLOW_AGENT_RUN_TRIGGER,
   WORKFLOW_TOOL_RUN_TRIGGER,
@@ -140,9 +143,16 @@ export async function listWorkflowExecutions(prisma: WorkflowApiDb, spaceId: str
 
 export async function createWorkflowDraft(
   prisma: WorkflowApiDb,
-  input: { spaceId: string; userId: string; name: string; definition: unknown },
+  input: {
+    spaceId: string;
+    userId: string;
+    name: string;
+    definition: unknown;
+    quota?: WorkflowQuota;
+  },
 ) {
   const draft = parseDraft(input.definition);
+  assertWorkflowDefinitionWithinQuota(draft.parsed, input.quota ?? DEFAULT_WORKFLOW_QUOTA);
   return prisma.$transaction(async (tx) => {
     const definition = await tx.workflowDefinition.create({
       data: {
@@ -188,7 +198,7 @@ export function validateWorkflowDraft(definition: unknown) {
 
 export async function publishWorkflowDraft(
   prisma: WorkflowApiDb,
-  input: { spaceId: string; definitionId: string },
+  input: { spaceId: string; definitionId: string; quota?: WorkflowQuota },
 ) {
   const version = await prisma.workflowVersion.findFirst({
     where: { spaceId: input.spaceId, workflowDefinitionId: input.definitionId },
@@ -202,6 +212,10 @@ export async function publishWorkflowDraft(
       "workflow.version.immutable",
     );
   }
+  assertWorkflowDefinitionWithinQuota(
+    parseWorkflowDefinition(version.definition),
+    input.quota ?? DEFAULT_WORKFLOW_QUOTA,
+  );
   const updated = await prisma.workflowVersion.updateMany({
     where: {
       id: version.id,
@@ -349,6 +363,7 @@ export async function startWorkflow(
     versionId: string;
     input?: unknown;
     sourceRunId?: string;
+    quota?: WorkflowQuota;
   },
 ) {
   const version = await deps.prisma.workflowVersion.findFirst({
@@ -366,6 +381,7 @@ export async function startWorkflow(
       startedByUserId: input.userId,
       input: input.input,
       ...(input.sourceRunId ? { sourceRunId: input.sourceRunId } : {}),
+      ...(input.quota ? { quota: input.quota } : {}),
     });
   } catch (error) {
     if (error instanceof ZodError) {
@@ -511,7 +527,13 @@ export async function readWorkflowDefinition(
 
 export async function updateWorkflowDraft(
   prisma: WorkflowApiDb,
-  input: { spaceId: string; definitionId: string; name?: string; definition?: unknown },
+  input: {
+    spaceId: string;
+    definitionId: string;
+    name?: string;
+    definition?: unknown;
+    quota?: WorkflowQuota;
+  },
 ) {
   if (input.name === undefined && input.definition === undefined) {
     throw new WorkflowExecutionError(
@@ -539,6 +561,7 @@ export async function updateWorkflowDraft(
     let digest = version.definitionDigest;
     if (input.definition !== undefined) {
       const draft = parseDraft(input.definition);
+      assertWorkflowDefinitionWithinQuota(draft.parsed, input.quota ?? DEFAULT_WORKFLOW_QUOTA);
       digest = draft.digest;
       const body = workflowJson(draft.parsed);
       await tx.workflowVersion.update({

@@ -299,7 +299,12 @@
 - **Status**: `partial`
 - **Priority**: high
 - **Depends On**: Task 4–Task 12
-- **Verification Boundary**: 2026-12-05 真实 PG journey 11/11 覆盖 AC-1–AC-9 主链路（agent/tool/condition/transform/delay/parallel/join/approval/cancel/cleanup）与故障恢复（重复投递、Reconciler、cleanup 延迟）；`workflow-schema.postgres.test.ts` 5/5 覆盖跨 Space/RLS/FK/审批不可改写；单测覆盖伪装审批人、非成员、Tool 输出脱敏。**未覆盖**：TR-13.1 中的 `notification` 节点（按首期节点清单不是 Workflow 节点，已由 Task 5 校验拒绝）；灰度按 Space/Organization 的节点数/并发/时长/payload 配额尚未实现；未跑 GitHub CI/Web E2E/移动端 E2E。
+- **Completion Evidence** (2026-12-05, 灰度配额部分):
+  - `packages/core/src/workflows/workflow-quota.ts`：`WorkflowQuotaSchema`、`DEFAULT_WORKFLOW_QUOTA`（40 节点 / 3 并发 / 30 分钟 / 256 KiB）、`resolveWorkflowQuota`（Space > Organization > 默认）、节点数/声明时长/payload/并发断言。
+  - `Organization.workflowQuota` 与 `Space.workflowQuota` 两个可空 JSON 列 + additive 迁移 `20270102320000_workflow_quota`；`readWorkflowQuota` 用 `readJsonColumn` 读取（非法覆盖回退到下一层，不信任其形状）。
+  - 强制点：`createWorkflowDraft` / `updateWorkflowDraft` / `publishWorkflowDraft`（节点数、声明时长、definition payload）、`startWorkflow`（input payload、definition 复核、并发）；`createWorkflowExecution` 在事务内对 Space 行 `FOR UPDATE` 后统计非终态 Run，保证并发上限在竞态下仍成立。API 路由与 business run 绑定都解析并传入真实配额。
+  - 测试：core `workflow-quota.test.ts` 6/6、db `workflow-quota.test.ts` 3/3、`workflow-persistence.test.ts` 30/30（含 payload 与并发拒绝）、`workflow-draft.test.ts` 5/5；core/db/api tsc 无新增错误；Biome clean。
+- **Verification Boundary**: 2026-12-05 真实 PG journey 11/11 覆盖 AC-1–AC-9 主链路（agent/tool/condition/transform/delay/parallel/join/approval/cancel/cleanup）与故障恢复（重复投递、Reconciler、cleanup 延迟）；`workflow-schema.postgres.test.ts` 5/5 覆盖跨 Space/RLS/FK/审批不可改写；单测覆盖伪装审批人、非成员、Tool 输出脱敏。**未覆盖**：TR-13.1 中的 `notification` 节点（按首期节点清单不是 Workflow 节点，已由 Task 5 校验拒绝）；端到端 journey 本轮未复跑（`packages/adapters/src/computers/host/local-page-browser.ts` 仍有其他 session 负责的解析错误，按约定不修改该文件）；未跑 GitHub CI/Web E2E/移动端 E2E。灰度配额已实现并有单测，真实 PG 下的配额竞态未跑。
 - **Description**:
   - DAG 校验、环检测、节点 Schema、条件表达式、并行与 Join、Worker 重启恢复、重试幂等、审批超时、权限撤销、跨 Workspace 访问、取消与超时、外部副作用重复执行防护——全覆盖。
   - 灰度：按 Space/Organization 限制节点数、并发、时长与 payload，限制新入口写入。
@@ -325,7 +330,7 @@ Task 1/2 已有实现、当前环境已复验
                   → Task 10 Realtime（verified_complete）
                   → Task 11 Builder（implemented_needs_verification；CI 截图待补）
                   → Task 12 Monitor/Approval/Mobile（verified_complete）
-                  → Task 13 E2E/安全（partial；灰度配额未实现）
+                  → Task 13 E2E/安全（partial；灰度配额已实现并单测，端到端 journey 待外部修复后复跑）
 ```
 
 - OQ-1..OQ-5 已批准，不再阻塞 Task 3–13。OQ-2 固定 DAG 表达；OQ-3 固定 WEBHOOK 首期不做；OQ-4 固定首期 Published 配置 digest；OQ-5 是推进节奏，不是实现许可闸门。

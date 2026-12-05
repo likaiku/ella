@@ -13,6 +13,7 @@ import {
   publishWorkflowDraft,
   readWorkflowDefinition,
   readWorkflowExecution,
+  readWorkflowQuota,
   resolveAuthorizationContext,
   retryWorkflowNode,
   startWorkflow,
@@ -124,6 +125,7 @@ export function workflowsRoutes(ctx: RouterContext) {
           definitionId: input.definitionId,
           name: input.name,
           definition: input.definition,
+          quota: await readWorkflowQuota(deps.prisma, context.actor.spaceId),
         });
       }),
       create: authed.workflows.create.handler(async ({ context, input }) => {
@@ -133,6 +135,7 @@ export function workflowsRoutes(ctx: RouterContext) {
           userId: context.actor.userId,
           name: input.name,
           definition: input.definition,
+          quota: await readWorkflowQuota(deps.prisma, context.actor.spaceId),
         });
       }),
       publish: authed.workflows.publish.handler(async ({ context, input }) => {
@@ -147,6 +150,7 @@ export function workflowsRoutes(ctx: RouterContext) {
         return publishWorkflowDraft(deps.prisma, {
           spaceId: context.actor.spaceId,
           definitionId: input.definitionId,
+          quota: await readWorkflowQuota(deps.prisma, context.actor.spaceId),
         });
       }),
       execution: authed.workflows.execution.handler(async ({ context, input }) => {
@@ -184,6 +188,7 @@ export function workflowsRoutes(ctx: RouterContext) {
             userId: context.actor.userId,
             versionId: input.versionId,
             input: input.input,
+            quota: await readWorkflowQuota(deps.prisma, context.actor.spaceId),
           },
         );
         return {

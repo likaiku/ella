@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_WORKFLOW_QUOTA } from "@ella/core";
 import { describe, expect, it } from "vitest";
 import {
   createWorkflowDraft,
@@ -225,6 +226,21 @@ describe("workflow draft create, read, update, and publish", () => {
       latestStatus: "draft",
       digest: created.digest,
     });
+  });
+
+  it("refuses a draft with more nodes than the Space allows", async () => {
+    const store = draftStore();
+    await expect(
+      createWorkflowDraft(store.prisma as never, {
+        spaceId: "space-1",
+        userId: "user-1",
+        name: "Too large",
+        definition,
+        quota: { ...DEFAULT_WORKFLOW_QUOTA, maxNodes: 1 },
+      }),
+    ).rejects.toMatchObject({ code: "workflow.quota.nodes" });
+    expect(store.definitions).toHaveLength(0);
+    expect(store.versions).toHaveLength(0);
   });
 
   it("updates a draft in both committed copies and publishes without rewriting the snapshot", async () => {

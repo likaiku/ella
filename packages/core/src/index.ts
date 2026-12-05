@@ -174,5 +174,6 @@ export * from "./workflows/workflow-approval.js";
 export * from "./workflows/workflow-execution.js";
 export * from "./workflows/workflow-expressions.js";
 export * from "./workflows/workflow-graph.js";
+export * from "./workflows/workflow-quota.js";
 export * from "./workflows/workflow-run-terminal.js";
 export * from "./workflows/workflow-tool-node.js";

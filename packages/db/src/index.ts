@@ -141,6 +141,7 @@ export * from "./workflows/workflow-api.js";
 export * from "./workflows/workflow-approval.js";
 export * from "./workflows/workflow-columns.js";
 export * from "./workflows/workflow-execution.js";
+export * from "./workflows/workflow-quota.js";
 export * from "./workflows/workflow-row.js";
 export * from "./workflows/workflow-run-terminal.js";
 export * from "./workflows/workflow-run-terminal-jobs.js";

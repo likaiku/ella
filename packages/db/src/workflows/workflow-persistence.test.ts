@@ -1,5 +1,6 @@
 import { workflowExecuteNodeJob } from "@ella/adapter-kit";
 import { WORKFLOW_APPROVAL_COMMENT_MAX, WORKFLOW_APPROVAL_DECIDED_KIND } from "@ella/contracts";
+import { DEFAULT_WORKFLOW_QUOTA } from "@ella/core";
 import { describe, expect, it, vi } from "vitest";
 import { listPendingWorkflowApprovals } from "./workflow-api.js";
 import { resumeWorkflowApproval, workflowApproverGroupIdForSpace } from "./workflow-approval.js";
@@ -61,6 +62,41 @@ describe("createWorkflowExecution committed rows", () => {
       ),
     ).rejects.toMatchObject({ code: "workflow.version.unpublished" });
     expect(archived.tx.workflowExecution.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses an input larger than the Space payload limit", async () => {
+    const harness = versionPrisma("PUBLISHED");
+    await expect(
+      createWorkflowExecution(
+        { prisma: harness.prisma as never, jobs: harness.jobs },
+        {
+          spaceId: "space-1",
+          workflowVersionId: "ver-1",
+          startedByUserId: "user-1",
+          input: { text: "x".repeat(200) },
+          quota: { ...DEFAULT_WORKFLOW_QUOTA, maxPayloadBytes: 50 },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "workflow.quota.payload" });
+    expect(harness.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a start that would exceed the Space's concurrent runs", async () => {
+    const harness = versionPrisma("PUBLISHED");
+    harness.tx.workflowExecution.count.mockResolvedValue(2);
+    await expect(
+      createWorkflowExecution(
+        { prisma: harness.prisma as never, jobs: harness.jobs },
+        {
+          spaceId: "space-1",
+          workflowVersionId: "ver-1",
+          startedByUserId: "user-1",
+          quota: { ...DEFAULT_WORKFLOW_QUOTA, maxConcurrentRuns: 2 },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "workflow.quota.concurrency" });
+    expect(harness.tx.$queryRaw).toHaveBeenCalled();
+    expect(harness.tx.workflowExecution.create).not.toHaveBeenCalled();
   });
 });
 
@@ -808,6 +844,7 @@ describe("resumeWorkflowApproval committed rows", () => {
 
 function versionPrisma(status: string) {
   const tx = {
+    $queryRaw: vi.fn(async () => []),
     workflowVersion: {
       findFirst: vi.fn(async () => ({
         id: "ver-1",
@@ -817,7 +854,10 @@ function versionPrisma(status: string) {
         status,
       })),
     },
-    workflowExecution: { create: vi.fn(async () => undefined) },
+    workflowExecution: {
+      create: vi.fn(async () => undefined),
+      count: vi.fn(async () => 0),
+    },
     workflowNodeExecution: { createMany: vi.fn(async () => ({ count: 2 })) },
     workflowExecutionEvent: { create: vi.fn(async () => undefined) },
   };
