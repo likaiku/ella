@@ -11,6 +11,7 @@ import { billingRpc } from "../billing/billing-rpc.js";
 import { botsRpc } from "../bots/bots-rpc.js";
 import { businessRpc } from "../business/business-metrics.js";
 import { satisfactionRpc } from "../business/business-satisfaction.js";
+import { businessSettingsRpc } from "../business/business-settings.js";
 import { serverRpc } from "../clients/server-rpc.js";
 import { computersRpc } from "../computers/computers-rpc.js";
 import { integrationsRpc } from "../integrations/integrations-rpc.js";
@@ -28,7 +29,11 @@ export const appContract = {
   ...accountRpc,
   ...adminRpc,
   ...billingRpc,
-  business: { ...businessRpc.business, satisfaction: satisfactionRpc },
+  business: {
+    ...businessRpc.business,
+    satisfaction: satisfactionRpc,
+    settings: businessSettingsRpc.settings,
+  },
   ...spacesRpc,
   ...serverRpc,
   ...computersRpc,

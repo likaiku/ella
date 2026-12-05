@@ -1,7 +1,7 @@
 import { ChatMarkdown } from "@ella/chat-ui/web";
 import type { Bot, BotTemplateListing, ConnectionCatalogItem } from "@ella/contracts";
 import { isBotTemplateChanged } from "@ella/contracts";
-import { botTemplateApps, formatCron } from "@ella/core";
+import { botTemplateApps, businessDomainLabel, formatCron } from "@ella/core";
 import {
   BeuiButton,
   BeuiCollapsibleIndicator,
@@ -140,6 +140,11 @@ export function BotTemplatesDialog({
                   >
                     {summary}
                   </span>
+                  {template.business ? (
+                    <span className="mt-1 block text-label text-muted-foreground">
+                      {businessDomainLabel(template.business.businessDomain)}
+                    </span>
+                  ) : null}
                 </span>
               </span>
               {/* A glimpse of the example; the template's page shows all of it. */}

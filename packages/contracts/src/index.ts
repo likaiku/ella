@@ -56,6 +56,7 @@ export * from "./business/business-metrics.js";
 export * from "./business/business-profile.js";
 export * from "./business/business-risk.js";
 export * from "./business/business-satisfaction.js";
+export * from "./business/business-settings.js";
 export * from "./clients/client-build.js";
 export * from "./clients/desktop.js";
 export * from "./clients/local-settings.js";

@@ -33,6 +33,27 @@ vi.mock("../../../lib/query/rpc", () => {
     me: vi.fn().mockResolvedValue(null),
     // The bot reaches no MCP server in these tests.
     mcp: { servers: { forBot: vi.fn(async () => ({ servers: [] })) } },
+    // Not a business bot, so the business section stays out of the panel.
+    business: {
+      settings: {
+        get: vi.fn(async () => ({
+          profile: null,
+          approvalModes: {
+            READ_ONLY: "AUTO",
+            LOW_RISK_WRITE: "AUTO",
+            HIGH_RISK_WRITE: "SINGLE",
+            FINANCIAL: "SINGLE",
+            EXTERNAL_COMMUNICATION: "SINGLE",
+          },
+          capabilities: [],
+          unavailableActions: [],
+          canEditProfile: false,
+          canEditPolicy: false,
+          canReadMetrics: false,
+        })),
+      },
+      metrics: vi.fn(),
+    },
   };
   return {
     rpc,

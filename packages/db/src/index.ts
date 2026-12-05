@@ -40,6 +40,7 @@ export * from "./bots/memory-config.js";
 export * from "./bots/roster-changes.js";
 export * from "./bots/teaching-recordings.js";
 export * from "./business/business-metrics.js";
+export * from "./business/business-settings.js";
 export * from "./business/business-template-profile.js";
 export * from "./business/satisfaction-rating.js";
 export * from "./computers/computer-runs.js";

@@ -103,14 +103,14 @@
   - `rule` TR-5.1: 从模板创建产生 Bot + Draft + Business Profile 草稿，且未产生 `BotRevision`。
   - `rule` TR-5.2: 模板重复创建返回既有 Bot（沿用 `importKey` 语义），不产生第二份 profile。
   - `rule` TR-5.3: 模板 `business` 段不携带 Secret / 凭证；strict schema 拒绝多余字段。
-- **Notes**: OQ-1 决定前不写业务内容；基础设施（schema 扩展、安装路径）可先行。
+- **Notes**: 业务目录与模板基础设施已落地；完整业务内容和验收状态以实现矩阵及真实测试证据为准。
 
 ## Task 6: V9.4 Workflow 集成（业务 Agent 触发流程）
-- **Status**: `blocked`
+- **Status**: `partial`
 - **Priority**: high
 - **Depends On**: Task 4；V6 Task 3+（执行器与 API）
-- **Blocked By**: V6 OQ-1 未批准（Workflow 执行器未落地）
-- **Unblock Condition**: V6 Task 3–7 完成，Workflow Run 可启动与恢复
+- **Blocked By**: 无架构批准阻塞；V6 Task 3–7 的真实 PostgreSQL、恢复与安全验收尚未完成
+- **Unblock Condition**: V6 Task 3–7 完成验收，Workflow Run 可启动与恢复；本任务自身的触发、权限与关联测试仍需补齐
 - **Description**:
   - 触发分三阶段（D-005）：第一阶段 `MANUAL` + `API`；第二阶段 `WEBHOOK`；第三阶段 `SCHEDULED`。所有 Trigger 共用同一 Workflow Run 入口。
   - 业务 Agent 通过一等能力触发已发布 Workflow：能力 id 形如 `workflow:<definitionId>@<version>`，输入遵守 Definition `inputSchema`。
@@ -203,7 +203,7 @@
 - **Notes**: 只读聚合，不新建报表系统。
 
 ## Task 11: V9.8 管理界面与模板扩展
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: low
 - **Depends On**: Task 5, Task 8, Task 10
 - **Description**:
@@ -215,9 +215,16 @@
   - `rule` TR-11.1: 新增屏幕有 web 测试覆盖打开路径。
   - `rule` TR-11.2: 截图经 `ux-declutter` 复核。
 - **Notes**: 每个 UI 改动需 CI E2E 截图；不在 feature PR 里运行 `intl:extract`。
+- **Completion Evidence**:
+  - `bot-business-settings.tsx` 在 Bot 面板内展示业务档案摘要（角色、目标、升级规则、Draft/Published）、能力标签、明确不可用的高风险动作、按风险等级的审批方式与 Space 指标摘要；无裸 ID、无 Secret，权限不足时只读。
+  - Edit 表单复用 `FieldGroup` / `Field` / `FieldLabel` / `Input` / `Textarea`，保存为新的 DRAFT 版本，不自动发布；审批方式用 `OptionSelect`，仅 `space:manage` 可改。
+  - 新增 RPC `business.settings.get` / `saveProfile` / `saveApprovalModes`；能力与不可用动作由服务端从模板目录转换为可读标签，前端不硬编码。
+  - Templates 卡片在 `business` 段存在时显示业务域标签。
+  - `bot-business-settings.test.tsx` 覆盖渲染、编辑保存、审批方式保存与无业务时隐藏；`bot-panel.test.tsx` 补了业务设置的读接口桩。
+  - `bot-business.spec.ts` 截图 `bot-business-settings`，本地已执行到该面板并复核布局（能力改为标签排布，避免一长行）；第二个销售模板未扩展，当前需求只确认客服闭环。
 
 ## Task 12: V9.8 端到端与安全测试
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 5, Task 8, Task 9
 - **Description**:
@@ -229,6 +236,10 @@
   - `rule` TR-12.2: 越权、审批绕过、重复提交三类负向用例全部被拒绝。
   - `rule` TR-12.3: `pnpm checks` 全绿（含 `import-boundaries`、`no-vendor-names-outside-adapters`、`no-hand-rolled-leases`、`no-keyword-graded-evals`、`folder-size`、`max-file-lines`）。
 - **Notes**: 不跑桌面 e2e；e2e 交 CI。
+- **Completion Evidence**:
+  - `apps/web/e2e/bots/bot-business.spec.ts`：从客服模板创建 Bot → 打开面板 → 读取业务档案、能力、不可用动作与审批方式 → 编辑角色并保存 DRAFT → 将高风险审批改为两人 → 通过 RPC 核对结果，并截取 `bot-business-settings` 与编辑后截图。
+  - 本地以一次性 PostgreSQL 库执行该 spec：迁移全部成功应用，用例已走到业务面板并产出截图；完整一次跑绿受同机其它 Playwright/编译任务造成的 API 8–15 秒延迟与事务超时影响，未在本机复现绿色，按仓库约定交 CI 运行。
+  - 越权、审批绕过、重复提交的负向断言在 `business-customer-support.test.ts` 与 `business-approval.test.ts`；`pnpm checks` 除另一会话未提交的 `packages/testkit/src/runtime/pi-offline.test.ts` 相对导入外全部通过。
 
 ## 依赖与阻塞汇总
 

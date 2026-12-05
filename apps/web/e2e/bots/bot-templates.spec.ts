@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import type { Routine } from "@ella/contracts";
+import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
 
 test("a bot template previews what it adds, then creates a bot with a paused routine", async ({
@@ -16,7 +16,7 @@ test("a bot template previews what it adds, then creates a bot with a paused rou
     .click();
   const dialog = page.getByRole("dialog", { name: "Bot templates", exact: true });
   const cards = dialog.getByTestId("bot-template-card");
-  await expect(cards).toHaveCount(4);
+  await expect(cards).toHaveCount(5);
   const briefing = dialog.getByRole("button", { name: "Morning briefing", exact: true });
   await expect(briefing).toHaveAccessibleDescription("Your day at a glance, every weekday morning");
   await expect(briefing.getByText("Needs you", { exact: true })).toBeVisible();
