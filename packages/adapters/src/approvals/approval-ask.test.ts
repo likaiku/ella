@@ -36,6 +36,30 @@ describe("buildApprovalAskBlock", () => {
     expect(JSON.stringify(block)).not.toContain("token-secret");
   });
 
+  it("shows only the summary and target for a two-person approval", () => {
+    const block = buildApprovalAskBlock(
+      "effect-2",
+      "gmail_send_email",
+      { to: "person@example.test", body: "the whole long body token-secret" },
+      ["token-secret"],
+      {
+        summary: { title: "Send email → person@example.test", lines: [] },
+        onceOnly: true,
+      },
+    );
+    expect(block).toMatchObject({
+      kind: "ask",
+      text: "Send email → person@example.test",
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "deny", label: "Deny" },
+      ],
+    });
+    expect((block as { detail?: string }).detail ?? "").toBe("");
+    expect(JSON.stringify(block)).not.toContain("the whole long body");
+    expect(JSON.stringify(block)).not.toContain("token-secret");
+  });
+
   it("shows an editable draft only when the full outgoing message fits on the card", () => {
     const args = { channel: "#general", text: "Review the report" };
     const entry = { action: "send", arguments: args };

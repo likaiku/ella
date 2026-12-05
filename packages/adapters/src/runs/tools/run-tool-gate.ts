@@ -1,4 +1,8 @@
-import type { AgentToolExecutionObserver, RunToolPolicySnapshot } from "@ella/adapter-kit";
+import type {
+  AgentToolExecutionObserver,
+  RunToolPolicySnapshot,
+  ToolBatch,
+} from "@ella/adapter-kit";
 import {
   APPROVED_ACTION_NOT_RUN_ERROR,
   approvalModeFromPreference,
@@ -13,6 +17,7 @@ import {
   outsideRunToolRequiresApproval,
   ownComputerActionNeedsReview,
   planActionGate,
+  redactSecrets,
   repeatsDeniedAction,
   resolveActionApprovalForTools,
   SITE_SENDING_TOOLS,
@@ -33,7 +38,12 @@ import {
   readRunToolPolicy,
   runSecretKind,
 } from "@ella/db";
-import { MAX_FETCH_URL_LENGTH } from "../../approvals/approval-ask.js";
+import {
+  approvalActionName,
+  MAX_APPROVAL_SUMMARY_LENGTH,
+  MAX_FETCH_URL_LENGTH,
+  truncate,
+} from "../../approvals/approval-ask.js";
 import {
   boundDirectApprovalDetails,
   DENIED_ACTION_ERROR,
@@ -42,6 +52,10 @@ import {
 } from "../../approvals/approval-effect.js";
 import { isAutoReviewCheckerConfigured } from "../../approvals/auto-review.js";
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
+import {
+  effectApprovalRequirements,
+  loadBusinessApprovalModes,
+} from "../../business/business-approval-policy.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
 import { PURCHASE_CHECKED_TOOLS, purchaseApprovalOf } from "../../payments/purchase-gate.js";
@@ -59,6 +73,7 @@ import {
   pauseForSecret,
 } from "../assembly/run-context.js";
 import { connectorTrustKeys } from "../assembly/run-trust.js";
+import type { EffectApprovalRequirements } from "../lifecycle/run-effects.js";
 import { CATALOG_APPROVAL_TOOL, recordEffect } from "../lifecycle/run-effects.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { runToolApprovalBinding } from "./run-tool-approval-binding.js";
@@ -88,6 +103,33 @@ export type { AppliedEffect, ToolCall } from "./run-tool-call.js";
 
 export type ToolHandler = (ctx: RunContext, call: ToolCall) => Promise<unknown>;
 export type ToolHandlers = Record<string, ToolHandler>;
+
+/**
+ * What the Space's policy says about this card: the risk comes from the manifest, and the
+ * summary names the action and target only, never the request body.
+ */
+async function effectApprovalRequirementsFor(
+  ctx: RunContext,
+  run: { spaceId: string },
+  manifest: Parameters<typeof effectApprovalRequirements>[1],
+  name: string,
+  args: Record<string, unknown>,
+  batch: ToolBatch | undefined,
+  destination: string,
+): Promise<EffectApprovalRequirements> {
+  const modes = await loadBusinessApprovalModes(ctx.deps.prisma, run.spaceId);
+  const { requiredApprovals } = effectApprovalRequirements(modes, manifest);
+  const secrets = ctx.secrets ?? [];
+  const action = approvalActionName(name, args, batch, secrets);
+  const target = redactSecrets(destination, secrets).trim();
+  return {
+    requiredApprovals,
+    approvalSummary: truncate(
+      target ? `${action} → ${target}` : action,
+      MAX_APPROVAL_SUMMARY_LENGTH,
+    ),
+  };
+}
 
 type GateOutcome = { result: unknown; replayed?: true } | { call: ToolCall };
 
@@ -637,6 +679,18 @@ export async function gateToolCall(
         ));
   // Connector read-only hints must not bypass approval, review, or replay decisions.
   // A fetch to a new site is gated like any action, so it needs an effect to approve.
+  const approvalRequirements =
+    needsApprovalEarly || policyAsk || gated
+      ? await effectApprovalRequirementsFor(
+          ctx,
+          run,
+          manifest,
+          name,
+          args,
+          connectorTool?.batch,
+          policy.destination,
+        )
+      : undefined;
   const writeStage = toolStageWriter(ctx, name, boundAudit, effectKey);
   const applied =
     READ_ONLY_AGENT_TOOLS.has(name) &&
@@ -657,6 +711,7 @@ export async function gateToolCall(
           batch && (batch.complete ? batch.actions : []),
           approvalBinding,
           (tx) => writeStage(tx, "tool.requested"),
+          approvalRequirements,
         );
 
   // Refuse a repeat of a tool the user denied earlier in this run. Refusals carry a result,
@@ -794,9 +849,12 @@ export async function gateToolCall(
   });
   const card = {
     reviewReason,
-    summary: request.fleetSummary,
+    summary:
+      (approvalRequirements?.requiredApprovals ?? 1) > 1 && approvalRequirements?.approvalSummary
+        ? { title: approvalRequirements.approvalSummary, lines: [] }
+        : request.fleetSummary,
     batch: connectorTool?.batch,
-    onceOnly: asksEveryTime,
+    onceOnly: asksEveryTime || (approvalRequirements?.requiredApprovals ?? 1) > 1,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&

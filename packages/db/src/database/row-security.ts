@@ -229,6 +229,9 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "SatisfactionRating",
   "BotRevisionBusinessProfile",
   "BusinessAgentWorkflow",
+  "BusinessApprovalPolicy",
+  "ExternalEffectApproval",
+  "BusinessEvaluationProfile",
 ]);
 
 /**

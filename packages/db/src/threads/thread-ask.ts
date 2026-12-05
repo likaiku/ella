@@ -10,7 +10,6 @@ import {
   BOT_SECRET_VALUE_MAX_LENGTH,
   encodeLoginSecret,
   loginAnswerValue,
-  MessageBlock as MessageBlockSchema,
   normalizeOneTimeCode,
 } from "@ella/contracts";
 import {
@@ -46,6 +45,8 @@ import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
 import { changeMessageBlocks, readMessageBlocks } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
+import { recordMultiApprovalAnswer } from "./thread-ask-approval.js";
+import { findPendingAsk, pendingAskIn } from "./thread-ask-pending.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
 
 export const STRATEGIC_INITIATIVE_NONCE_PREFIX = "strategic-initiative";
@@ -177,43 +178,6 @@ export interface RunSecretWriter {
   }): Promise<void>;
 }
 
-/**
- * The first unanswered ask in one stored message, read entry by entry so a sibling block the current
- * schema rejects cannot hide the card. `entry` is the row's own object, so a write-back can replace
- * exactly that block with `changeMessageBlocks` and leave the rest as they were stored.
- */
-function pendingAskIn(message: { id: string; blocks: unknown }) {
-  for (const block of readMessageBlocks(message).blocks) {
-    if (block.kind !== "ask" || block.status === "answered") continue;
-    const parsed = MessageBlockSchema.safeParse(block);
-    if (parsed.success && parsed.data.kind === "ask") {
-      return { entry: block, ask: parsed.data };
-    }
-  }
-  return undefined;
-}
-
-async function findPendingAsk(
-  tx: Prisma.TransactionClient,
-  input: { threadId: string; runId: string },
-) {
-  const messages = await tx.message.findMany({
-    where: {
-      threadId: input.threadId,
-      runId: input.runId,
-      role: "bot",
-    },
-    orderBy: { seq: "desc" },
-    take: 50,
-    select: { id: true, blocks: true },
-  });
-  for (const message of messages) {
-    const pendingAsk = pendingAskIn(message);
-    if (pendingAsk) return { messageId: message.id, pendingAsk: pendingAsk.ask };
-  }
-  return null;
-}
-
 async function commitAnswerRunInput(
   tx: Prisma.TransactionClient,
   input: AnswerRunInput,
@@ -251,8 +215,10 @@ async function commitAnswerRunInput(
     },
   });
   // An answer resumes the run with its user's credentials and rules, so in a shared space only
-  // that user answers its cards; anyone else's message starts a run of their own.
-  if (!run || run.userId !== input.answeredByUserId) return null;
+  // that user answers its cards. A multi-person approval is the exception: another member with
+  // the approval permission answers it below.
+  if (!run) return null;
+  const answeringOtherUser = run.userId !== input.answeredByUserId;
   const message = await tx.message.findFirst({
     where: {
       id: input.messageId,
@@ -267,6 +233,7 @@ async function commitAnswerRunInput(
   const approvalAsk = isApprovalAskBlock(pendingAsk);
   const secretAsk = isSecretAskBlock(pendingAsk);
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
+  if (!approvalAsk && answeringOtherUser) return null;
   const selectedChoice = choiceAsk ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
   const dismissed = Boolean(input.dismiss);
   // A secret request can be turned down; every other card needs an answer.
@@ -312,6 +279,7 @@ async function commitAnswerRunInput(
     approvalRequestedManifestVersion: number | null;
     approvalRequestHash: string | null;
     approvalDestination: string | null;
+    requiredApprovals: number;
   } | null = null;
   let editedInstructions: string | undefined;
   let editedDraft: ReturnType<typeof editOutgoingDraft>;
@@ -377,6 +345,15 @@ async function commitAnswerRunInput(
       return null;
   }
 
+  const requiredApprovals = Math.max(1, approvalEffect?.requiredApprovals ?? 1);
+  const multiApproval = Boolean(approvalAsk && !expired && requiredApprovals > 1);
+  if (answeringOtherUser && requiredApprovals <= 1) return null;
+  if (multiApproval) {
+    // Two people means two answers from people other than the one who asked.
+    if (approvalAnswer === "always") return null;
+    if (approvalAnswer === "allow" && input.answeredByUserId === run.userId) return null;
+  }
+
   if (approvalAsk && !expired) {
     await authorizeApprovalDecision(
       tx,
@@ -389,6 +366,24 @@ async function commitAnswerRunInput(
       },
       approvalAnswer as "allow" | "always" | "deny",
     );
+  }
+
+  if (multiApproval) {
+    const multi = await recordMultiApprovalAnswer(tx, {
+      spaceId: input.spaceId,
+      threadId: input.threadId,
+      runId: input.runId,
+      botId: run.botId,
+      answeredByUserId: input.answeredByUserId,
+      requesterUserId: run.userId,
+      answer: approvalAnswer as "allow" | "always" | "deny",
+      requiredApprovals,
+      effect: approvalEffect!,
+      message,
+      pendingBlock: pendingAskEntry,
+    });
+    if (multi.status === "missing") return null;
+    if (multi.status === "pending") return multi.result;
   }
 
   // Answering the creation intro's or a daily check-in's question resumes as the user's

@@ -67,6 +67,29 @@ describe("preflightBotRevision", () => {
     expect(report.issues.map((issue) => issue.code)).toContain("business_profile_missing");
   });
 
+  it("resolves an approval profile to a policy in the same space", async () => {
+    const config = {
+      ...createDefaultAgentBehaviorConfig(),
+      safety: { requestedPermissions: [], approvalProfileRef: "policy-1", networkProfileRef: null },
+    };
+    const db = {
+      businessApprovalPolicy: {
+        findFirst: async (args: { where: { id: string; spaceId: string } }) =>
+          args.where.id === "policy-1" && args.where.spaceId === "space-1"
+            ? { id: "policy-1" }
+            : null,
+      },
+    };
+    const valid = await preflightStored(db, config);
+    expect(valid.issues).toEqual([]);
+
+    const missing = await preflightStored(db, {
+      ...config,
+      safety: { ...config.safety, approvalProfileRef: "policy-missing" },
+    });
+    expect(missing.issues.map((issue) => issue.code)).toContain("resource_missing");
+  });
+
   it("blocks draft and cross-space profile versions", () => {
     const draft = preflightBotRevision(
       businessAgentContext({

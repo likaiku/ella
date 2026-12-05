@@ -149,6 +149,12 @@ export function isSubagentToolExecution(executionId: string): boolean {
   return agent !== undefined && agent !== "main";
 }
 
+/** What a policy says about the card for one effect: how many people, and what it names. */
+export type EffectApprovalRequirements = {
+  requiredApprovals: number;
+  approvalSummary?: string;
+};
+
 export async function recordEffect(
   deps: ExecutorDeps,
   run: { id: string; spaceId: string; threadId: string; botId: string },
@@ -161,6 +167,7 @@ export async function recordEffect(
   approvalBinding?: ToolApprovalRequestBinding,
   /** Joins the effect's creation: a record that must commit with the request it describes. */
   onRecorded?: (tx: Prisma.TransactionClient) => Promise<void>,
+  approvalRequirements?: EffectApprovalRequirements,
 ) {
   if (kind === RUN_TURN_CHECKPOINT_KIND) throw new Error("Unsupported tool effect kind");
   const existing = await deps.prisma.externalEffect.findUnique({
@@ -287,6 +294,14 @@ export async function recordEffect(
         status: "intended",
         request: request as never,
         ...(batchActions ? { batchActions } : {}),
+        ...(approvalRequirements
+          ? {
+              requiredApprovals: approvalRequirements.requiredApprovals,
+              ...(approvalRequirements.approvalSummary
+                ? { approvalSummary: approvalRequirements.approvalSummary }
+                : {}),
+            }
+          : {}),
         ...(approvalBinding
           ? {
               approvalBotId: approvalBinding.botId,

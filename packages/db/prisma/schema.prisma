@@ -23,6 +23,7 @@ model AiDataConsent {
 
 model User {
   satisfactionRatings SatisfactionRating[]
+  externalEffectApprovals ExternalEffectApproval[]
   meetingSessions MeetingSession[]
   nativeCalendarRequests NativeCalendarRequest[]
   aiDataConsents AiDataConsent[]
@@ -866,6 +867,9 @@ model Space {
   businessProfileVersions BusinessProfileVersion[]
   botRevisionBusinessProfiles BotRevisionBusinessProfile[]
   businessAgentWorkflows BusinessAgentWorkflow[]
+  businessApprovalPolicies BusinessApprovalPolicy[]
+  externalEffectApprovals ExternalEffectApproval[]
+  businessEvaluationProfiles BusinessEvaluationProfile[]
 }
 
 /// A space's data encryption key, wrapped by a master key. There is no foreign key:
@@ -1284,6 +1288,7 @@ model Bot {
   messagingInstallSessions MessagingInstallSession[]
   businessProfile BusinessProfile?
   businessAgentWorkflows BusinessAgentWorkflow[]
+  businessEvaluationProfiles BusinessEvaluationProfile[]
 }
 
 model BotDraft {
@@ -1960,6 +1965,10 @@ model ExternalEffect {
   approvedByUserId String?
   approvedAt     DateTime?
   expiresAt      DateTime?
+  /// How many distinct approvals an answer needs. One keeps the single-approver behavior.
+  requiredApprovals Int    @default(1)
+  /// A human-readable action and target for the approval card; never the request body.
+  approvalSummary String?
   approvalBotId   String?
   approvalToolName String?
   approvalManifestVersion Int?
@@ -1971,14 +1980,66 @@ model ExternalEffect {
   approvalRequestedManifestVersion Int?
   approvalRequestHash String?
   approvalDestination String?
+  approvals      ExternalEffectApproval[]
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   @@unique([idempotencyKey])
+  @@unique([id, spaceId])
   @@index([runId, status])
   @@index([spaceId, kind, status])
   @@index([kind, status, updatedAt])
   @@map("external_effects")
+}
+
+/// One person's approval of an effect that needs more than one. Rows are distinct per effect.
+model ExternalEffectApproval {
+  id             String   @id @default(cuid())
+  spaceId        String
+  space          Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  effectId       String
+  effect         ExternalEffect @relation(fields: [effectId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  approverUserId String
+  approver       User     @relation(fields: [approverUserId], references: [id], onDelete: Restrict)
+  decision       String
+  comment        String?
+  createdAt      DateTime @default(now())
+
+  @@unique([effectId, approverUserId])
+  @@index([spaceId, effectId])
+  @@map("external_effect_approvals")
+}
+
+/// A Space's business approval modes. The tool policy still decides whether a call asks.
+model BusinessApprovalPolicy {
+  id            String   @id @default(cuid())
+  spaceId       String   @unique
+  space         Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  version       Int      @default(1)
+  approvalModes Json
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([spaceId])
+  @@map("business_approval_policies")
+}
+
+/// Which reviewed business evaluation suite grades a bot, and which rubric version applies.
+model BusinessEvaluationProfile {
+  id            String   @id @default(cuid())
+  spaceId       String
+  space         Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId         String
+  bot           Bot      @relation(fields: [botId, spaceId], references: [id, spaceId], onDelete: Cascade)
+  suiteId       String
+  rubricVersion String
+  enabled       Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([botId, suiteId])
+  @@index([spaceId, suiteId])
+  @@map("business_evaluation_profiles")
 }
 
 model Routine {

@@ -15,7 +15,7 @@
 - **Acceptance Criteria Addressed**: AC-8（现状确认部分）
 
 ## Task 1: V9.1 BusinessProfileV1 Schema 与确定性渲染器
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 0
 - **Description**:
@@ -32,7 +32,7 @@
 - **Notes**: TDD：先写失败测试观察 RED。不把任何字段写入 `AgentBehaviorConfigV1`。
 
 ## Task 2: V9.1 BusinessProfile 持久化 + RLS + additive 迁移
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 1
 - **Description**:
@@ -49,7 +49,7 @@
 - **Notes**: 不新增 `attempt`/`lease`/`claim` 列。
 
 ## Task 3: V9.2 业务能力目录与业务风险等级映射
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 0
 - **Description**:
@@ -71,7 +71,7 @@
 - **Notes**: 风险映射不得读取 Business Profile 或模型输出。
 
 ## Task 4: V9.1/V9.2 编译与发布集成（Business Profile 绑定 + Workflow 引用）
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 2, Task 3
 - **Description**:
@@ -89,7 +89,7 @@
 - **Notes**: 全部 additive；不改 `AgentBehaviorConfigV1Schema`。
 
 ## Task 5: V9.3 客服业务模板（首个闭环）
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 4
 - **Unblocked By**: D-003（首个闭环 = AI 客服，2026-12-01）
@@ -125,7 +125,7 @@
 - **Notes**: 依赖未满足前不写实现，避免与 V6 平行造第二套执行路径。
 
 ## Task 7: V9.5 知识与连接器集成校验
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: medium
 - **Depends On**: Task 4
 - **Description**:
@@ -141,7 +141,7 @@
 - **Notes**: 若现状已满足，则以测试固化现状，不新增抽象。
 
 ## Task 8: V9.6 Policy References 与多级审批
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: high
 - **Depends On**: Task 4
 - **Unblocked By**: D-004（审批人复用 Workspace/Space 成员：指定用户、指定角色、资源负责人）
@@ -161,9 +161,15 @@
   - `rule` TR-8.5: `approvalProfileRef` 指向不存在或跨 Space 的 policy 时 preflight `blocked`；指向有效 policy 时不再 `blocked`。
   - `rule` TR-8.6: 审批卡只含摘要与目标对象，不含 Secret / 正文全文。
 - **Notes**: 不新增第二套审批系统——扩展 `ExternalEffect` 主链路。
+- **Completion Evidence**:
+  - 契约 `packages/contracts/src/business/business-approval-policy.ts`：每个业务风险等级映射 `AUTO | SINGLE | DUAL`，strict 且必须完整。
+  - 迁移 `20270102290000_business_approval_policy`：新增 `business_approval_policies` 与 `external_effect_approvals`（复合外键 + RLS），`external_effects` additive 增加 `requiredApprovals` / `approvalSummary`。
+  - `preflightBotRevision` 将 `safety.approvalProfileRef` 解析到同 Space 的 policy；缺失仍以 `resource_missing` 阻断。
+  - 工具门在记录效果时按 ToolManifest 推导的风险与 Space policy 写入审批人数；审批答案由 `recordEffectApproval` 去重计数，发起人不能计入 DUAL。
+  - 测试：`business-approval-policy.test.ts`（契约 + 适配器）、`business-approval.test.ts`（DUAL/REJECT/去重/发起人/跨 Space）、`approval-ask.test.ts`（审批卡只含摘要与目标）、`bot-revision-preflight.test.ts`（policy 引用）。
 
 ## Task 9: V9.7 业务评估配置与场景测试集
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: medium
 - **Depends On**: Task 5
 - **Description**:
@@ -176,9 +182,13 @@
   - `rule` TR-9.2: judge 失败/超时被记录为 unqualified，不计为 pass。
   - `rule` TR-9.3: 越权与审批绕过场景在测试中稳定失败（即被系统拒绝），构成负向断言。
 - **Notes**: 按仓库规则新增 eval 文件放 `packages/testkit/src/evals/`。
+- **Completion Evidence**:
+  - 迁移 `20270102300000_business_evaluation_profile` 新增 `business_evaluation_profiles`（bot 同 Space 复合外键 + RLS），注册 `ROW_SECURITY_MODELS`。
+  - `packages/testkit/src/evals/suites/business-customer-support.ts` 提供 11 类 reviewed 场景、版本化 rubric 与判定：可观察效果确定性断言，回复语义交给 `EvalJudge`；judge 缺失/抛错为 `unqualified`，不计为通过。
+  - `business-customer-support.test.ts` 覆盖类别齐全、strict 解析、judge 失败、越权/审批绕过负向、重复提交与缺失拒绝。
 
 ## Task 10: V9.7 运营指标只读聚合
-- **Status**: `pending`
+- **Status**: `completed`
 - **Priority**: medium
 - **Depends On**: Task 8
 - **Description**:

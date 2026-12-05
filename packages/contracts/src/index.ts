@@ -49,6 +49,7 @@ export * from "./bots/bot-template.js";
 export * from "./bots/builtin-tools.js";
 export * from "./bots/scratchpad.js";
 export * from "./business/bot-template-business.js";
+export * from "./business/business-approval-policy.js";
 export * from "./business/business-capability.js";
 export * from "./business/business-knowledge-preflight.js";
 export * from "./business/business-metrics.js";

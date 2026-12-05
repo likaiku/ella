@@ -249,10 +249,16 @@ async function resolveResourceSpaceId(
       });
       return space?.id === scope.spaceId ? scope.spaceId : null;
     }
+    case "approvalProfile": {
+      const policy = await db.businessApprovalPolicy.findFirst({
+        where: { id: resourceId, spaceId: scope.spaceId },
+        select: { id: true },
+      });
+      return policy ? scope.spaceId : null;
+    }
     case "memoryPolicy":
     case "ragConfig":
     case "voice":
-    case "approvalProfile":
     case "networkProfile":
       return null;
   }
