@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { buttonVariants } from "@ella/ui-web";
-import { MessagesSquare, SquareKanban } from "lucide-react";
+import { MessagesSquare, SquareKanban, Workflow } from "lucide-react";
 import type { ReactNode } from "react";
 import { createContext, Suspense, use } from "react";
 import { Link, Outlet, useMatch } from "react-router-dom";
@@ -38,6 +38,8 @@ function AppRail() {
   const { t } = useLingui();
   // Matched like the route itself, so a trailing slash still marks the Board.
   const onBoard = useMatch("/app/board") !== null;
+  const onWorkflows =
+    useMatch("/app/workflows") !== null || useMatch("/app/workflows/:definitionId") !== null;
   return (
     <nav
       data-testid="app-rail"
@@ -45,11 +47,14 @@ function AppRail() {
       className="app-drag hidden w-18 shrink-0 flex-col items-center gap-2 border-e border-sidebar-border bg-sidebar pt-4 pb-3 md:flex"
     >
       {desktopBridge() ? <WindowChrome className="mb-2" /> : null}
-      <RailLink to="/app" label={t`Chats`} active={!onBoard}>
+      <RailLink to="/app" label={t`Chats`} active={!onBoard && !onWorkflows}>
         <MessagesSquare strokeWidth={1.75} />
       </RailLink>
       <RailLink to="/app/board" label={t`Board`} active={onBoard}>
         <SquareKanban strokeWidth={1.75} />
+      </RailLink>
+      <RailLink to="/app/workflows" label={t`Workflows`} active={onWorkflows}>
+        <Workflow strokeWidth={1.75} />
       </RailLink>
     </nav>
   );

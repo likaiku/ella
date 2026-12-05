@@ -246,12 +246,18 @@
 - **Notes**: 复用 `publishSpaceChange` / `followSpaceChanges`。
 
 ## Task 11: Builder UI — 画布编辑器 + 节点配置侧栏
-- **Status**: `blocked`
+- **Status**: `implemented_needs_verification`
 - **Priority**: medium
 - **Depends On**: Task 9
-- **Verification Boundary**: 仓库当前没有任何 DAG 画布实现或画布依赖（无 reactflow/@xyflow/dagre），`packages/ui-web` 也没有图编辑原语；本轮未新增第三方画布依赖。服务端 Definition 校验与 CRUD/publish API 已就绪（Task 9），可直接作为 Builder 的唯一可信验证方。
-- **Blocking Reason**: 完整画布（拖拽、连线、缩放、诊断定位、配置侧栏、`SubscriptionGate`/`AppRailLayout` 挂载、Web 测试与截图）是一个独立前端特性；在没有画布库选型与路由/设计确认前，写一个一次性 SVG 编辑器既超出本任务的可验证范围，也会违反“避免过度设计/不新增无谓依赖”的仓库规则。
-- **Next**: 先决定画布依赖（如 `@xyflow/react`）与入口路由，再按 TR-11.1/11.2 做 walking skeleton；本任务的服务端契约已可用。
+- **Completion Evidence** (2026-12-05):
+  - 新增 `apps/web/src/pages/workflows/`：`WorkflowStudioPage`（画布 + 定义列表 + 工具栏 + 新建对话框）、`workflow-inspector`（节点/连线配置与 Checks 列表）、`workflow-canvas-model`（Definition ↔ React Flow 的纯映射、nodeKey 生成、诊断定位）、`workflow-canvas-node`、`workflow-labels`。
+  - 画布依赖 `@xyflow/react@13.0.3`（仅由懒加载的 Builder chunk 引入；初始 bundle 不含）。支持拖拽、连线、缩放、删除节点/连线、新增节点菜单；连线可选 condition 分支（true/false）与 join 策略。
+  - 节点配置：类型、Agent（bot 选择）、Tool 名称、Condition/Transform JSON、Delay、Approval 风险/摘要/过期时间、超时、重试、失败策略、输入/输出映射；不展示 Secret 或数据库原始 id。
+  - 即时校验直接复用 `@ella/contracts` 的 `validateWorkflowDefinition`；Checks 项可点击并用 `setCenter` 定位到对应节点。Save/Publish 按钮在本地校验不通过时禁用。
+  - Publish 先调用服务端 `workflows.validate`，失败即不调用 `workflows.publish`；服务端 `updateWorkflowDraft` 本身已用同一校验拒绝非法 Definition，因此不会存在非法可发布草稿。
+  - 路由 `/app/workflows` 与 `/app/workflows/:definitionId` 挂在认证后的 `AppRailLayout` 内；AppRail 新增 Workflows 入口。已发布版本只读（服务端没有“从已发布版本开新草稿”的 API，Task 11 未新增）。
+  - 测试：`workflow-canvas-model.test.ts` 4/4、`WorkflowStudioPage.test.tsx` 3/3（打开画布→新增节点→连线→保存 Draft；服务端 validate 失败不 publish；新建工作流）；`app-rail.test.tsx` 与 `SpaceSettingsPanel.test.tsx` 通过；`@ella/web` tsc 通过；Biome clean。
+  - 诚实边界：TR-11.3 的 CI 截图未采集（本环境不跑 CI/E2E）；无自动布局；移动端画布在 Task 12 只做查看/审批，不是编辑器。
 - **Description**:
   - Web 画布：节点拖拽、连接、缩放定位、错误节点定位、节点配置侧栏。
   - 节点配置：类型、输入输出映射、Agent/Tool 选择、条件表达式、并行配置、重试策略、超时、权限风险提示。

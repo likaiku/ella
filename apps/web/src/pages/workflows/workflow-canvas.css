@@ -1,0 +1,38 @@
+/* React Flow's defaults are a light theme; the canvas takes the app's semantic tokens instead. */
+.workflow-canvas .react-flow__edge-path {
+  stroke: var(--border);
+}
+
+.workflow-canvas .react-flow__edge.selected .react-flow__edge-path {
+  stroke: var(--primary);
+}
+
+.workflow-canvas .react-flow__edge-text {
+  fill: var(--muted-foreground);
+}
+
+.workflow-canvas .react-flow__edge-textbg {
+  fill: var(--background);
+}
+
+.workflow-canvas .react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+
+.workflow-canvas .react-flow__controls-button {
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  fill: var(--foreground);
+}
+
+.workflow-canvas .react-flow__controls-button:hover {
+  background: var(--accent);
+}
+
+.workflow-canvas .react-flow__attribution {
+  background: transparent;
+  color: var(--muted-foreground);
+}
