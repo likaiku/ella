@@ -1363,14 +1363,26 @@ describeMessaging("messaging surface journeys", () => {
       groupId,
       participants: [owner, uniqueNumber(), emulator.phoneNumber],
     });
-    await text("stop", `stop-media-${stamp}`, { mediaUrl: "https://cdn.example.test/photo.jpg" });
-    await waitForDatabase(async () =>
-      Boolean(
-        await prisma.message.findFirst({
-          where: { threadId: thread.id, clientNonce: `messaging:sendblue:stop-media-${stamp}` },
-        }),
-      ),
-    );
+    // A media stop is delivered as a message; serve its file locally so the message settles
+    // without resolving a real host, as the download keeps the next command waiting.
+    const mediaUrl = "https://cdn.example.test/photo.jpg";
+    const fetch = globalThis.fetch;
+    const media = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      return url === mediaUrl ? Promise.resolve(new Response("photo")) : fetch(input, init);
+    });
+    try {
+      await text("stop", `stop-media-${stamp}`, { mediaUrl });
+      await waitForDatabase(async () =>
+        Boolean(
+          await prisma.message.findFirst({
+            where: { threadId: thread.id, clientNonce: `messaging:sendblue:stop-media-${stamp}` },
+          }),
+        ),
+      );
+    } finally {
+      media.mockRestore();
+    }
     expect(await runStatus(first.id)).toBe("running");
 
     expect((await text("STOP.", `stop-dm-${stamp}`)).status).toBe(200);
