@@ -1,3 +1,4 @@
+import { workflowExecuteNodeJob } from "@ella/adapter-kit";
 import { WORKFLOW_APPROVAL_COMMENT_MAX, WORKFLOW_APPROVAL_DECIDED_KIND } from "@ella/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { listPendingWorkflowApprovals } from "./workflow-api.js";
@@ -307,6 +308,127 @@ describe("applyWorkflowSchedule committed rows", () => {
         model: "node",
         id: "done",
         data: expect.objectContaining({ status: "CANCELLED" }),
+      }),
+    );
+  });
+
+  it("automatically retries a failed side-effect-free node while budget remains", async () => {
+    const harness = scheduleHarness({
+      id: "exec-1",
+      spaceId: "space-1",
+      status: "RUNNING",
+      workflowVersion: {
+        id: "ver-1",
+        definition: {
+          schemaVersion: 1,
+          nodes: [
+            { nodeKey: "check", type: "condition", config: {}, retry: { maxRetries: 1 } },
+            { nodeKey: "end", type: "end", config: {} },
+          ],
+          edges: [{ source: "check", target: "end" }],
+        },
+        definitionDigest: "sha256:from-version",
+      },
+      nodeExecutions: [
+        { id: "check", nodeKey: "check", status: "FAILED", nextRunAt: null, currentOrdinal: 1 },
+        { id: "end", nodeKey: "end", status: "PENDING", nextRunAt: null },
+      ],
+      approvals: [],
+    });
+    await applyWorkflowSchedule(
+      { prisma: harness.prisma as never, jobs: harness.jobs },
+      { spaceId: "space-1", executionId: "exec-1", transitionKey: "7" },
+    );
+    expect(harness.updates).toContainEqual(
+      expect.objectContaining({
+        model: "node",
+        id: "check",
+        data: expect.objectContaining({ status: "QUEUED" }),
+      }),
+    );
+    expect(harness.jobs.enqueueIn).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        ...workflowExecuteNodeJob("check", 2),
+        replaceKey: "workflow:node:check:2",
+      }),
+    );
+    expect(harness.updates).not.toContainEqual(
+      expect.objectContaining({
+        model: "execution",
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+  });
+
+  it("stops automatic retries once the node budget is spent", async () => {
+    const harness = scheduleHarness({
+      id: "exec-1",
+      spaceId: "space-1",
+      status: "RUNNING",
+      workflowVersion: {
+        id: "ver-1",
+        definition: {
+          schemaVersion: 1,
+          nodes: [
+            { nodeKey: "check", type: "condition", config: {}, retry: { maxRetries: 1 } },
+            { nodeKey: "end", type: "end", config: {} },
+          ],
+          edges: [{ source: "check", target: "end" }],
+        },
+        definitionDigest: "sha256:from-version",
+      },
+      nodeExecutions: [
+        { id: "check", nodeKey: "check", status: "FAILED", nextRunAt: null, currentOrdinal: 2 },
+        { id: "end", nodeKey: "end", status: "PENDING", nextRunAt: null },
+      ],
+      approvals: [],
+    });
+    await applyWorkflowSchedule(
+      { prisma: harness.prisma as never, jobs: harness.jobs },
+      { spaceId: "space-1", executionId: "exec-1", transitionKey: "8" },
+    );
+    expect(harness.jobs.enqueue).not.toHaveBeenCalled();
+    expect(harness.updates).toContainEqual(
+      expect.objectContaining({
+        model: "execution",
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+  });
+
+  it("never retries a failed Tool node without a person asking for it", async () => {
+    const harness = scheduleHarness({
+      id: "exec-1",
+      spaceId: "space-1",
+      status: "RUNNING",
+      workflowVersion: {
+        id: "ver-1",
+        definition: {
+          schemaVersion: 1,
+          nodes: [
+            { nodeKey: "call", type: "tool", config: {}, retry: { maxRetries: 5 } },
+            { nodeKey: "end", type: "end", config: {} },
+          ],
+          edges: [{ source: "call", target: "end" }],
+        },
+        definitionDigest: "sha256:from-version",
+      },
+      nodeExecutions: [
+        { id: "call", nodeKey: "call", status: "FAILED", nextRunAt: null, currentOrdinal: 1 },
+        { id: "end", nodeKey: "end", status: "PENDING", nextRunAt: null },
+      ],
+      approvals: [],
+    });
+    await applyWorkflowSchedule(
+      { prisma: harness.prisma as never, jobs: harness.jobs },
+      { spaceId: "space-1", executionId: "exec-1", transitionKey: "9" },
+    );
+    expect(harness.jobs.enqueue).not.toHaveBeenCalled();
+    expect(harness.updates).toContainEqual(
+      expect.objectContaining({
+        model: "execution",
+        data: expect.objectContaining({ status: "FAILED" }),
       }),
     );
   });

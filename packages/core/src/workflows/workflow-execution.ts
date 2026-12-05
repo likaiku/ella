@@ -197,6 +197,34 @@ export function workflowScheduleJobKey(executionId: string, transitionKey: strin
   return `workflow:schedule:${executionId}:${transitionKey}`;
 }
 
+const AUTOMATIC_RETRY_NODE_TYPES: ReadonlySet<string> = new Set([
+  "condition",
+  "transform",
+  "delay",
+  "end",
+]);
+
+/**
+ * Only nodes without a durable external side effect retry by themselves. A Tool
+ * or Agent node is retried by a person, so a new attempt cannot repeat an
+ * effect that already left the product under a new idempotency key.
+ */
+export function workflowNodeAllowsAutomaticRetry(type: string): boolean {
+  return AUTOMATIC_RETRY_NODE_TYPES.has(type.toLowerCase());
+}
+
+/** The next business ordinal for an automatic retry, or null when the budget is spent. */
+export function workflowAutomaticRetryOrdinal(input: {
+  maxRetries: number | undefined;
+  currentOrdinal: number | null;
+}): number | null {
+  const maxRetries = input.maxRetries ?? 0;
+  if (maxRetries <= 0) return null;
+  const current = input.currentOrdinal ?? 1;
+  if (current > maxRetries) return null;
+  return current + 1;
+}
+
 export function workflowExecuteNodeJobKey(nodeExecutionId: string, ordinal: number): string {
   return `workflow:node:${nodeExecutionId}:${ordinal}`;
 }

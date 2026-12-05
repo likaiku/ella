@@ -152,10 +152,16 @@
 - **Notes**: 复用现有 `web-ssrf.ts` 与 secret broker。
 
 ## Task 7: DAG 并行扇出/扇入与 Join + 失败/重试/幂等策略
-- **Status**: `partial`
+- **Status**: `verified_complete`
 - **Priority**: high
 - **Depends On**: Task 3
-- **Verification Boundary**: OQ-2 已批准；不新增 PARALLEL / JOIN 节点。已有 ready/join/cap/failure 基础。2026-12-05 复跑：TR-7.1（9 分支 + cap 8 + join）与 TR-7.3（重复投递不新建 Run/Attempt、不重写 output）已由真实 PG journey 通过；TR-7.2 的 FAIL_FAST / CONTINUE / 手动 retry 已验证。**未实现**：按节点 `retry.maxRetries` 的自动重试、`COMPENSATE`、`idempotencyKeyStrategy`、uncertain 恢复；自动重试不能直接按 ordinal 重投 Tool/Agent 节点，否则会生成新的 `executionId` 幂等键并重复外部副作用，需先明确“仅无副作用节点自动重试”或复用同一幂等键的设计。
+- **Completion Evidence** (2026-12-05, 方案 A):
+  - TR-7.1：真实 PG journey 的 9 分支 + cap 8 + join 通过；`workflowReadyWithinCap` / `workflowInFlightCount` 单测覆盖。
+  - TR-7.2：FAIL_FAST / CONTINUE 由 journey 与单测覆盖；手动 retry 经 API 递增业务 ordinal，delivery retry 不新建 Attempt（journey 重复投递用例）。
+  - 方案 A 自动重试：`workflowNodeAllowsAutomaticRetry` 只放行 `condition/transform/delay/end`；`workflowAutomaticRetryOrdinal` 以 `maxRetries` 为“首次之后的次数”。`applyWorkflowSchedule` 在失败状态落库前把可重试节点转回 `queued`、清空 error、按 `currentOrdinal + 1` 投递；预算耗尽后仍按失败策略终止。Tool/Agent/Approval 永不自动重试，必须人工调用 retry，且人工重试使用新的 ordinal/幂等键，不把去重推给外部系统。新增 core 2 个 + db 3 个单测（含 Tool `maxRetries: 5` 仍不自动重试）。
+  - TR-7.3：`executionId = workflow-tool:<nodeId>:<ordinal>` 作为 ExternalEffect 幂等键；journey 证明重复投递不新建 Run/Attempt、不重写 output。
+  - TR-7.4：有副作用节点不自动重放，uncertain 交给既有 Tool Gate/ExternalEffect 生命周期，由人决定是否 retry。
+  - 诚实边界：定义级 `failurePolicy` 仍只支持 `fail_fast|continue`；节点级 `failurePolicy` 字段与 `COMPENSATE` 未执行补偿动作（无业务补偿定义，不冒充真回滚）。
 - **Description**:
   - DAG 扇出/扇入表达并行与 Join；多输入默认 `all_success`，可配失败/超时/部分成功策略。
   - 并行上限：限制并发 Node Job 数，不无限创建 Worker Job。

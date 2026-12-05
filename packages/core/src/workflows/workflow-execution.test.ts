@@ -5,8 +5,10 @@ import {
   assertWorkflowNodeExecutionTransition,
   readyWorkflowNodeKeys,
   WorkflowExecutionError,
+  workflowAutomaticRetryOrdinal,
   workflowFailureStopsRun,
   workflowInFlightCount,
+  workflowNodeAllowsAutomaticRetry,
   workflowReadyWithinCap,
 } from "./workflow-execution.js";
 
@@ -145,5 +147,23 @@ describe("workflow run limits", () => {
     expect(workflowInFlightCount(["running", "queued", "pending", "succeeded"])).toBe(2);
     expect(workflowReadyWithinCap(["a", "b", "c"], 7, 8)).toEqual(["a"]);
     expect(workflowReadyWithinCap(["a", "b"], 8, 8)).toEqual([]);
+  });
+});
+
+describe("automatic retry policy", () => {
+  it("retries only nodes without an external side effect", () => {
+    for (const type of ["condition", "transform", "delay", "end"]) {
+      expect(workflowNodeAllowsAutomaticRetry(type)).toBe(true);
+    }
+    for (const type of ["agent", "tool", "approval"]) {
+      expect(workflowNodeAllowsAutomaticRetry(type)).toBe(false);
+    }
+  });
+
+  it("counts maxRetries as retries after the first attempt", () => {
+    expect(workflowAutomaticRetryOrdinal({ maxRetries: 0, currentOrdinal: 1 })).toBeNull();
+    expect(workflowAutomaticRetryOrdinal({ maxRetries: 1, currentOrdinal: 1 })).toBe(2);
+    expect(workflowAutomaticRetryOrdinal({ maxRetries: 1, currentOrdinal: 2 })).toBeNull();
+    expect(workflowAutomaticRetryOrdinal({ maxRetries: 3, currentOrdinal: null })).toBe(2);
   });
 });

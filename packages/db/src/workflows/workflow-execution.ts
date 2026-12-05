@@ -19,13 +19,16 @@ import {
   readyWorkflowNodeKeys,
   WorkflowExecutionError,
   workflowApprovalActorHasGroup,
+  workflowAutomaticRetryOrdinal,
   workflowFailureStopsRun,
   workflowInFlightCount,
+  workflowNodeAllowsAutomaticRetry,
   workflowReadyWithinCap,
 } from "@ella/core";
 import { resolveAuthorizationContext } from "../authorization/context.js";
 import { readJsonColumn } from "../database/json-column.js";
-import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import type { PrismaClient } from "../generated/prisma/client.js";
+import { Prisma } from "../generated/prisma/client.js";
 import {
   StoredWorkflowDefinitionSchema,
   WorkflowExecutionEventPayloadSchema,
@@ -535,6 +538,23 @@ export async function applyWorkflowSchedule(
       stateMap.set(node.nodeKey, expired);
     }
     const queuedJobs: BackgroundJob[] = [];
+    for (const row of execution.nodeExecutions) {
+      if (stateMap.get(row.nodeKey) !== "failed") continue;
+      const node = definition.nodes.find((candidate) => candidate.nodeKey === row.nodeKey);
+      if (!node || !workflowNodeAllowsAutomaticRetry(node.type)) continue;
+      const ordinal = workflowAutomaticRetryOrdinal({
+        maxRetries: node.retry?.maxRetries,
+        currentOrdinal: row.currentOrdinal,
+      });
+      if (ordinal === null) continue;
+      const queued = assertWorkflowNodeExecutionTransition("failed", "queued");
+      await tx.workflowNodeExecution.update({
+        where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
+        data: { ...nodeStatusWrite(queued), error: Prisma.DbNull, nextRunAt: null },
+      });
+      stateMap.set(row.nodeKey, queued);
+      queuedJobs.push(workflowExecuteNodeJob(row.id, ordinal));
+    }
     if (workflowFailureStopsRun(failurePolicyOf(definition), stateMap.values())) {
       executionStatus = assertWorkflowExecutionTransition(executionStatus, "failed");
       await tx.workflowExecution.update({
