@@ -1,7 +1,7 @@
 import { readWorkflowToolPrompt, workflowToolActionPrompt } from "@ella/contracts";
 import { describe, expect, it } from "vitest";
 import { approvalPausedToolResult } from "../../approvals/approval-effect.js";
-import { workflowToolResultDisposition } from "./run-workflow-tool.js";
+import { durableToolOutput, workflowToolResultDisposition } from "./run-workflow-tool.js";
 import { refusal } from "./tool-refusal.js";
 
 describe("workflow tool action", () => {
@@ -21,5 +21,31 @@ describe("workflow tool action", () => {
     expect(workflowToolResultDisposition(refusal("authorization_denied", "no"))).toBe("fail");
     expect(workflowToolResultDisposition(approvalPausedToolResult())).toBe("pause");
     expect(workflowToolResultDisposition({ ticketId: "T-1" })).toBe("complete");
+  });
+});
+
+describe("durableToolOutput", () => {
+  it("stores an ordinary result unchanged", () => {
+    expect(durableToolOutput({ ticketId: "T-1", count: 2 })).toEqual({
+      ticketId: "T-1",
+      count: 2,
+    });
+  });
+
+  it("redacts a result that carries a secret-shaped field", () => {
+    expect(durableToolOutput({ token: "sk-live", nested: { apiKey: "x" } })).toEqual({
+      redacted: true,
+    });
+    expect(durableToolOutput({ headers: { authorization: "Bearer x" } })).toEqual({
+      redacted: true,
+    });
+  });
+
+  it("redacts a value that cannot be stored as JSON", () => {
+    expect(durableToolOutput(undefined)).toEqual({ redacted: true });
+    expect(durableToolOutput(() => undefined)).toEqual({ redacted: true });
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    expect(durableToolOutput(cyclic)).toEqual({ redacted: true });
   });
 });

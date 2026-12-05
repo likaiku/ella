@@ -61,7 +61,7 @@ export async function runWorkflowToolAction(ctx: RunContext, model: ToolRunModel
   await completeRun(ctx);
 }
 
-function durableToolOutput(result: unknown) {
+export function durableToolOutput(result: unknown) {
   try {
     const encoded = JSON.parse(JSON.stringify(result)) as unknown;
     if (encoded === undefined || encoded === null || findSensitivePayloadKey(encoded)) {

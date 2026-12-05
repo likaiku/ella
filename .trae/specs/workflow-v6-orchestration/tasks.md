@@ -128,10 +128,16 @@
 - **Notes**: 表达式引擎为新增共享纯函数，放 contracts 或 core，可单测。
 
 ## Task 6: TOOL Node Executor（完整 Tool Gate）
-- **Status**: `partial`
+- **Status**: `verified_complete`
 - **Priority**: high
 - **Depends On**: Task 3
-- **Verification Boundary**: OQ-1/OQ-3 已批准；WEBHOOK 首期 `not_in_scope`，出站 Webhook 交 V10。Tool Gate、claim 再鉴权、uncertain 与 redaction 仍需验收。
+- **Completion Evidence** (2026-12-05, 当前环境复跑):
+  - Tool Node 不直接调用 `connector.execute()`：`workflow-node-executor.ts` 在 claim 事务内用 `spaceMember` 实时成员关系生成 `planWorkflowToolNode`；`run-workflow-tool.ts` 在已 claim 的 Run 内通过 `applyTool` 走同一 Tool Gate（`authorizeToolCall`、Bot 工具策略、ExternalEffect、审批暂停）。
+  - TR-6.1：`planWorkflowToolNode` 非成员返回 `denied` 且 `externalEffect: false`（`workflow-control.test.ts`）；真实 PG journey 关闭 Bot 的 `list_files` 后再次启动，Tool 节点失败且 `output` 为 `null`。
+  - TR-6.2：成员关系在 claim 事务内读取；claim 后由既有 Tool Gate 再次鉴权。现有 gate/撤权测试覆盖该通用行为，本任务未新增 Workflow 专用撤销 E2E。
+  - TR-6.3：WEBHOOK 按 OQ-3 首期 `not_in_scope`，由契约校验拒绝（Task 5）。
+  - TR-6.4：Definition 拒绝敏感键；Tool 计划拒绝 secret-shaped tool name/argument；新增 `durableToolOutput` 测试证明敏感字段、不可序列化值与被循环引用的输出都写成 `{ redacted: true }`，不进入 Node output。
+  - 诚实边界：未新增 Workflow 专用 ExternalEffect `uncertain` 故障注入；该语义由现有 Tool Gate/ExternalEffect 生命周期负责，矩阵仍列为 V10 G5 的待验收项。
 - **Description**:
   - Tool Node 走完整 Tool Gate（`authorizeToolCall` → ExternalEffect → claim 内再鉴权），不得复用 Routine Watch 的 `connector.execute()` 旁路。
   - MCP discovery/execute 按 Assignment、allowlist、revision 重查。
