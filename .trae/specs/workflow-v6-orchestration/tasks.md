@@ -176,10 +176,17 @@
 - **Notes**: 业务 Attempt 与 Graphile delivery attempt 分离。
 
 ## Task 8: APPROVAL Node + 权限重验 + 审批 API
-- **Status**: `partial`
+- **Status**: `verified_complete`
 - **Priority**: high
 - **Depends On**: Task 3
-- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
+- **Completion Evidence** (2026-12-05, 当前环境复跑):
+  - TR-8.1：真实 PG journey 中 Approval 节点进入 `waiting_approval`，审批通过只写 resume intent + `workflow.schedule`，下游在 schedule 中推进。
+  - TR-8.2：`planWorkflowApprovalResume` 每次恢复重验成员关系、审批组（角色 id 必须仍在 actor 的 live roles 中）、execution 状态与 digest；journey 覆盖撤权、组撤销、Space 外成员 404。
+  - TR-8.3：审批人只取服务端授权上下文；请求体若带 `claimedUserId` 且与 actor 不一致，返回 `workflow.approval.actor`（`workflow-approval.test.ts`）。
+  - TR-8.4：`startedByUserId === actorUserId` 返回 `workflow.approval.creator`，创建者不能审批自己的执行；过期由 schedule 写 `expired` 并投递，journey 覆盖。
+  - TR-8.5：真实 PG `workflow-schema.postgres.test.ts` 5/5，覆盖跨 Space 读/写隔离、复合 FK 拒绝伪造父行、审批决策后普通 UPDATE 被触发器拒绝（`Workflow approval decision is immutable`）。
+  - 并发决策：`workflowApproval.updateMany({ id, status: PENDING })` 条件更新 + count 判定，`workflow-persistence.test.ts` 覆盖“不重写已完成决策”。
+  - 诚实边界：审批列表对无 `approval:decide` 的人只返回自己发起的执行；未新增独立审批通知（沿用现有通知/实时信号）。
 - **Description**:
   - Approval Node 暂停 Workflow，写 `WorkflowApproval`（审批对象、审批人/组、摘要、风险等级、过期时间、结果、意见、时间）。
   - 审批前与恢复前重新鉴权；撤权 / Space 成员变化 / 目标资源变化阻止恢复。
