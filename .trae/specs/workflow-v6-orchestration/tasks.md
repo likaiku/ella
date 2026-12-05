@@ -155,7 +155,7 @@
 - **Status**: `partial`
 - **Priority**: high
 - **Depends On**: Task 3
-- **Verification Boundary**: OQ-2 已批准；不新增 PARALLEL / JOIN 节点。已有 ready/join/cap/failure 基础，策略矩阵、补偿与 uncertain 处理待验收。
+- **Verification Boundary**: OQ-2 已批准；不新增 PARALLEL / JOIN 节点。已有 ready/join/cap/failure 基础。2026-12-05 复跑：TR-7.1（9 分支 + cap 8 + join）与 TR-7.3（重复投递不新建 Run/Attempt、不重写 output）已由真实 PG journey 通过；TR-7.2 的 FAIL_FAST / CONTINUE / 手动 retry 已验证。**未实现**：按节点 `retry.maxRetries` 的自动重试、`COMPENSATE`、`idempotencyKeyStrategy`、uncertain 恢复；自动重试不能直接按 ordinal 重投 Tool/Agent 节点，否则会生成新的 `executionId` 幂等键并重复外部副作用，需先明确“仅无副作用节点自动重试”或复用同一幂等键的设计。
 - **Description**:
   - DAG 扇出/扇入表达并行与 Join；多输入默认 `all_success`，可配失败/超时/部分成功策略。
   - 并行上限：限制并发 Node Job 数，不无限创建 Worker Job。
