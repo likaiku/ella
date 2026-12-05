@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Site with Ella web chat</title>
+    <!--
+      A host page for a bot's embeddable chat.
+
+      Replace ella.example.com with the deployment origin and <connection-id> with the id shown in
+      Settings → Messaging → Web chat. This page's origin (scheme, host and port) must be listed
+      under Sites; the frame allows exactly those saved origins as its ancestors.
+
+      If this page sends its own CSP, allow the deployment origin for the script and the frame:
+      <meta http-equiv="Content-Security-Policy"
+            content="script-src 'self' https://ella.example.com; frame-src https://ella.example.com" />
+    -->
+    <script
+      src="https://ella.example.com/api/v1/messaging/widget/embed.js"
+      data-connection="<connection-id>"
+      async
+    ></script>
+  </head>
+  <body>
+    <h1>Your page</h1>
+    <p>The chat opens from the button the script adds.</p>
+  </body>
+</html>

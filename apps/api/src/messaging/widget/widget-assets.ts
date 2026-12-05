@@ -1,8 +1,9 @@
 /**
  * The page-side script a site pastes in. It carries no connection id of its own: the snippet's
  * `data-connection` names the bot, and the script reads it from its own tag so one file serves every
- * site and stays cacheable. It holds the visitor's token in memory only, and every call it makes is
- * a cross-origin request whose real `Origin` the server checks against the connection's allowlist.
+ * site and stays cacheable. It keeps the visitor's token for this tab only, so a reload continues
+ * the same conversation, and every call it makes is a cross-origin request whose real `Origin` the
+ * server checks against the connection's allowlist.
  */
 export const WIDGET_EMBED_SCRIPT = `(function () {
   "use strict";
@@ -16,11 +17,19 @@ export const WIDGET_EMBED_SCRIPT = `(function () {
   if (!base || base === script.src) return;
   var frameOrigin = new URL(base).origin;
   var frameUrl = base + "/" + encodeURIComponent(connection) + "/frame";
+  var storageKey = "ella-widget-session:" + connection;
   var token = null;
+  var starting = null;
   var cursor = 0;
   var open = false;
   var iframe = null;
   var stream = null;
+
+  try {
+    token = window.sessionStorage.getItem(storageKey);
+  } catch (error) {
+    token = null;
+  }
 
   var host = document.createElement("div");
   host.style.cssText =
@@ -59,42 +68,77 @@ export const WIDGET_EMBED_SCRIPT = `(function () {
     show(true);
   }
 
+  function remember(next) {
+    token = next;
+    try {
+      if (next) window.sessionStorage.setItem(storageKey, next);
+      else window.sessionStorage.removeItem(storageKey);
+    } catch (error) {
+      // Storage can be off; this tab still keeps the token in memory.
+    }
+  }
+
+  function restart() {
+    // The server no longer knows this session, so forget it and open a new conversation.
+    remember(null);
+    starting = null;
+    if (stream) {
+      stream.abort();
+      stream = null;
+    }
+  }
+
   function session() {
-    if (token) return Promise.resolve();
-    return fetch(base + "/" + encodeURIComponent(connection) + "/session", {
+    if (starting) return starting;
+    var headers = { "content-type": "application/json" };
+    // A token from this tab continues its conversation; the server replaces an expired one.
+    if (token) headers.authorization = "Bearer " + token;
+    starting = fetch(base + "/" + encodeURIComponent(connection) + "/session", {
       method: "POST",
       mode: "cors",
       credentials: "omit",
-      headers: { "content-type": "application/json" },
+      headers: headers,
       body: "{}"
     }).then(function (response) {
       if (!response.ok) throw new Error("unavailable");
       return response.json();
     }).then(function (grant) {
-      token = grant.token;
+      remember(grant.token);
       post({ type: "greeting", name: grant.botName });
       listen();
+      return grant;
+    }).catch(function (error) {
+      starting = null;
+      throw error;
     });
+    return starting;
   }
 
   function send(text) {
-    session().then(function () {
-      var nonce = "w" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-      return fetch(base + "/" + encodeURIComponent(connection) + "/messages", {
-        method: "POST",
-        mode: "cors",
-        credentials: "omit",
-        headers: {
-          "authorization": "Bearer " + token,
-          "content-type": "application/json"
-        },
-        body: JSON.stringify({ clientNonce: nonce, content: text })
+    function attempt(again) {
+      return session().then(function () {
+        var nonce = "w" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+        return fetch(base + "/" + encodeURIComponent(connection) + "/messages", {
+          method: "POST",
+          mode: "cors",
+          credentials: "omit",
+          headers: {
+            "authorization": "Bearer " + token,
+            "content-type": "application/json"
+          },
+          body: JSON.stringify({ clientNonce: nonce, content: text })
+        });
+      }).then(function (response) {
+        if (response.status === 401 && !again) {
+          restart();
+          return attempt(true);
+        }
+        if (!response.ok) throw new Error("unavailable");
+      }).catch(function () {
+        post({ type: "error" });
       });
-    }).then(function (response) {
-      if (!response.ok) throw new Error("unavailable");
-    }).catch(function () {
-      post({ type: "error" });
-    });
+    }
+    attempt(false);
   }
 
   function rate(answers) {
@@ -124,6 +168,10 @@ export const WIDGET_EMBED_SCRIPT = `(function () {
         signal: controller.signal
       }
     ).then(function (response) {
+      if (response.status === 401) {
+        restart();
+        throw new Error("expired");
+      }
       if (!response.ok || !response.body) throw new Error("unavailable");
       var reader = response.body.getReader();
       var decoder = new TextDecoder();
@@ -142,7 +190,14 @@ export const WIDGET_EMBED_SCRIPT = `(function () {
     }).catch(function () {
       if (stream === controller) stream = null;
       if (!open) return;
-      setTimeout(listen, 3000);
+      // A dropped stream reopens; a forgotten session is renewed first.
+      setTimeout(function () {
+        if (token) listen();
+        else
+          session().then(listen).catch(function () {
+            post({ type: "error" });
+          });
+      }, 3000);
     });
   }
 
@@ -170,7 +225,7 @@ export const WIDGET_EMBED_SCRIPT = `(function () {
       return;
     }
     openFrame();
-    session().catch(function () {
+    session().then(listen).catch(function () {
       post({ type: "error" });
     });
   });

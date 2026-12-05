@@ -263,7 +263,12 @@ describe("widget routes", () => {
     const snippet = await app.request(`${MESSAGING_WIDGET_BASE_PATH}/embed.js`);
     expect(snippet.status).toBe(200);
     expect(snippet.headers.get("content-type")).toContain("text/javascript");
-    expect(await snippet.text()).toContain("data-connection");
+    const embed = await snippet.text();
+    expect(embed).toContain("data-connection");
+    // A reload continues the tab's conversation; an expired session starts a new one.
+    expect(embed).toContain("ella-widget-session:");
+    expect(embed).toContain("sessionStorage");
+    expect(embed).toContain("restart");
 
     const script = await app.request(`${MESSAGING_WIDGET_BASE_PATH}/frame.js`);
     expect(script.status).toBe(200);

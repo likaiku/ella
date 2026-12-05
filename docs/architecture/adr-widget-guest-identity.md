@@ -98,6 +98,7 @@ Task 2 要求匿名访客能完成双向消息闭环，且**绝不映射为企�
 - **授权由归属决定**：bot 必须属于调用者（`userId`）且在调用者当前 Space（`spaceId`），否则按 `NOT_FOUND` 拒绝；已存在的行若不是同 Space 同用户，也按 `NOT_FOUND` 拒绝而不接管。这与既有 `messaging.installations.remove` 的归属语义一致，未新增权限分支。
 - **列放宽**：widget 连接没有厂商凭据，`messaging_installations.ciphertext` 由 `NOT NULL` 放宽为可空（普通迁移，正向安全：旧发布永远写非空值）。`MessagingInstallations.load` 对无凭据的行返回 `null`——没有可出示凭据的连接对厂商不可用；删除该行时跳过 secret 清理。
 - **嵌入页的信任边界**：`embed.js` 运行在站点页面上，由它持有访客 token 并发出全部请求，因此每个请求携带的是访客浏览器的真实 `Origin`；iframe 只渲染，不持有 token、不访问 API（`connect-src 'none'`）。frame 用 `frame-ancestors <该连接 allowlist>` 限定可嵌入页面，连接不存在时返回 404。
+- **同一标签页的会话续接**：`embed.js` 按连接把访客 token 存在该页面的 `sessionStorage` 中，刷新或重新打开聊天时把它作为 `Authorization` 发给 `POST …/session`，服务端据此续用同一会话。来源、连接归属和绝对过期仍由服务端校验；无法再用的 token 会换发新会话，而不是把过期错误显示给访客。
 - **CORS 不是鉴权**：仅当连接 allowlist 含该 origin 时才回写 `Access-Control-Allow-Origin`（含预检），使页面能读到拒绝原因；所有拒绝仍在服务端判定。
 - **回复不靠轮询**：`GET …/messages/stream` 是一次保持住的应答（SSE），订阅该访客自己 thread 的既有 fanout 话题 `thread:<id>`；提交即唤醒并重读，唤醒但无新内容不发空帧，25 秒无变化发心跳。fanout 不可用时退化为同一 25 秒唤醒后重读（与既有 `followIncomingCallSignals` 的兜底一致）。
 - **仍未实现**：访客附件（Phase 2 明示推迟）、需要 PostgreSQL 的端到端集成测试（本阶段未新建本地测试库，相关用例标记 NOT RUN）。
