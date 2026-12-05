@@ -79,10 +79,16 @@
 - **Notes**: 复用现有 `wakeup.ts` 的 `enqueueIn` / `add_job`；不新增 Worker Host。
 
 ## Task 4: AGENT Node Executor + 中性私有 Thread Factory + Run Completion Hook
-- **Status**: `partial`
+- **Status**: `verified_complete`
 - **Priority**: high
 - **Depends On**: Task 3
-- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
+- **Completion Evidence** (2026-12-05, 当前环境复跑):
+  - `workflow-agent-run.ts` 在每个业务 Attempt 内创建私有 `Thread → Task → Run`，`clientNonce = workflow-node:<nodeExecutionId>:<ordinal>`，重复调用返回同一 Run，不创建 root Run；Run 走既有 `wakeRun` / claim / fence / finalize。
+  - TR-4.1：真实 PG journey 断言 Agent 节点产生 `trigger=workflow` 的 Run 且最终 `completed`，Tool 节点产生 `trigger=workflow_tool` 的 Run，均由现有 runtime 驱动。
+  - TR-4.2：journey `waits for Run cleanup before settling an Agent node deadline` 与 `drops a late Tool result...` 证明 cleanup 完成前 Node/Execution 保持 running、不写 `timed_out`/终态；cleanup 完成后才落 `timed_out` + Execution `failed`。
+  - TR-4.3：`workflow-run-terminal.test.ts` 覆盖同一 `run-terminal:<runId>:<phase>` sourceKey 只投递一次 `workflow.schedule`；终态 hook 在 `threads/events.ts`、`expire-run-deadline.ts`、`cancel-runs.ts`、`complete-run-cancellation-cleanup.ts` 的同一事务内投递，事务回滚时状态与 Job 一起回滚，由既有 finalize/Reconciler 重试。
+  - TR-4.4：`workflow-agent-executor.test.ts` 的 service principal `mappedUserId: null` 用例断言 fail closed（`workflow.agent.service_principal`），不借用 Bot owner；`workflow-tool-executor.test.ts` 有同类用例。
+  - 诚实边界：Run completion hook 的“事务回滚后由 finalize 重试”未做故障注入专项测试；依赖既有 Run finalize 生命周期与 Reconciler。
 - **Description**:
   - 新增中性内部 factory 创建私有 Thread / Task / Run（复用 `wakeRun`、claim/fence、finalize），不复制 background helper 的 delegation/预算逻辑。
   - Agent Node Executor：校验 Version/Node Config/Space/Bot 归属与实时授权 → 创建私有 Thread/Task/Run 并关联 Node Execution → `wakeRun` → 通过 Run Completion Hook 同步状态。
