@@ -23,7 +23,6 @@ model AiDataConsent {
 
 model User {
   satisfactionRatings SatisfactionRating[]
-  externalEffectApprovals ExternalEffectApproval[]
   meetingSessions MeetingSession[]
   nativeCalendarRequests NativeCalendarRequest[]
   aiDataConsents AiDataConsent[]
@@ -2000,7 +1999,6 @@ model ExternalEffectApproval {
   effectId       String
   effect         ExternalEffect @relation(fields: [effectId, spaceId], references: [id, spaceId], onDelete: Cascade)
   approverUserId String
-  approver       User     @relation(fields: [approverUserId], references: [id], onDelete: Restrict)
   decision       String
   comment        String?
   createdAt      DateTime @default(now())

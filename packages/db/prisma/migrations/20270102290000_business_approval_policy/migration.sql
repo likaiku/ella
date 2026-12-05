@@ -40,7 +40,6 @@ CREATE INDEX "external_effect_approvals_spaceId_effectId_idx" ON "external_effec
 ALTER TABLE "business_approval_policies" ADD CONSTRAINT "business_approval_policies_spaceId_fkey" FOREIGN KEY ("spaceId") REFERENCES "spaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "external_effect_approvals" ADD CONSTRAINT "external_effect_approvals_spaceId_fkey" FOREIGN KEY ("spaceId") REFERENCES "spaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "external_effect_approvals" ADD CONSTRAINT "external_effect_approvals_effectId_spaceId_fkey" FOREIGN KEY ("effectId", "spaceId") REFERENCES "external_effects"("id", "spaceId") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "external_effect_approvals" ADD CONSTRAINT "external_effect_approvals_approverUserId_fkey" FOREIGN KEY ("approverUserId") REFERENCES "user"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 ALTER TABLE "business_approval_policies" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY business_approval_policies_tenant ON "business_approval_policies"
