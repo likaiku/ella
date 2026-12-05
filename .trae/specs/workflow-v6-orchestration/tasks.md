@@ -1,9 +1,9 @@
 # Workflow V6 Orchestration - Implementation Plan
 
-> 状态说明：E0（审计 + ADR，已提交）已完成。OQ-1 已随用户批准 spec/tasks 视为通过，按 TDD 逐项推进。Task 1 已完成。未提交的 V7 改动与无关工作树改动保持不动，不混入本次工作。
+> 状态说明（2026-12-05 只读审计校准）：OQ-1..OQ-5 均已批准，不再是阻塞项；WEBHOOK 首期不实现。旧 `completed` 统一映射为 `implemented_needs_verification`（有历史实现/测试记录，但本轮未复跑）；已有部分实现但仍有明确缺口的标 `partial`；未发现完整实现的标 `pending`。真实 PostgreSQL、跨 Space、撤权、uncertain 与 E2E 的未验证边界见 `docs/audit/ella-v5-v12-implementation-matrix.md` 和 `docs/audit/ella-security-and-test-gaps.md`。未提交的 V7 改动与无关工作树改动保持不动。
 
 ## Task 1: Contracts — Definition / Node / Edge Schema 与 Graph Compiler
-- **Status**: `completed`
+- **Status**: `implemented_needs_verification`
 - **Priority**: high
 - **Depends On**: None
 - **Completion Evidence**:
@@ -25,7 +25,7 @@
 - **Notes**: TDD：先写编译/校验失败测试，观察红，再实现。严格拒绝未知字段（Zod strict）。
 
 ## Task 2: Prisma Models + RLS + Additive Migration
-- **Status**: `completed`
+- **Status**: `implemented_needs_verification`
 - **Priority**: high
 - **Depends On**: Task 1
 - **Completion Evidence**:
@@ -55,11 +55,14 @@
 - **Notes**: JSON 列经 `readJsonColumn`；关键值 `reject`。迁移文件命名遵循现有时间戳约定。
 
 ## Task 3: Execution / Node Service + Scheduler + 两个 Job Kind + Reconciler
-- **Status**: `blocked`
+- **Status**: `verified_complete`
 - **Priority**: high
 - **Depends On**: Task 2
-- **Blocked By**: OQ-1 未批准
-- **Unblock Condition**: OQ-1 批准
+- **Completion Evidence** (2026-12-05, 当前环境复跑):
+  - 单元：`packages/core/src/workflows`（执行/节点状态机、ready/join/cap/failure）+ `packages/db/src/workflows` + `packages/adapters/src/workflows` + `packages/adapter-kit/src/background-jobs.test.ts` 共 116 passed；新增 `packages/adapters/src/workflows/workflow-reconcile.test.ts` 3/3 覆盖 TR-3.3（queued 节点按 `currentOrdinal + 1` 重投、按最后 `schedule.transition` 的 `seq + 1` 重投、仅扫描 queued/未完成状态，不创建业务 Attempt）。
+  - 真实 PostgreSQL：一次性库 `ella_wf_v6_verify`（`pnpm db:migrate` 应用全部迁移 + `provisionRuntimeRole` 启用 RLS runtime 登录）上 `packages/testkit/src/product/workflow-journey.postgres.test.ts` **11/11 passed**（真实 HTTP RPC + Graphile Worker）：草稿→发布→start→condition/transform→end；重复投递 completed node 不重写 Run/Attempt/output；手动 retry 产生新 ordinal；Reconciler 恢复 queued retry；并行 9 分支 + join；approval 过期/撤权/改输入；cleanup 前不落终态。
+  - `workflow.schedule` / `workflow.execute_node` 已在 `adapter-kit` 注册 payload 与 `replaceKey`，并在 `background-job-handlers.ts` 接入；`createWorkflowReconciler` 经 `run-runtime.ts` 注册到现有 housekeeping。
+  - 诚实边界：未跑 `pnpm checks` 全量；未在 CI 虚拟显示环境复跑。
 - **Description**:
   - Domain Service 控制 WorkflowExecution 与 NodeExecution 状态机迁移。
   - 新增 `workflow.schedule` 与 `workflow.execute_node` 两个 BackgroundJob Kind（在 `background-jobs.ts` 注册 Zod payload，在 handlers 注册），接入 maintenance lane。
@@ -76,11 +79,10 @@
 - **Notes**: 复用现有 `wakeup.ts` 的 `enqueueIn` / `add_job`；不新增 Worker Host。
 
 ## Task 4: AGENT Node Executor + 中性私有 Thread Factory + Run Completion Hook
-- **Status**: `blocked`
+- **Status**: `partial`
 - **Priority**: high
 - **Depends On**: Task 3
-- **Blocked By**: OQ-1 未批准
-- **Unblock Condition**: OQ-1 批准
+- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
 - **Description**:
   - 新增中性内部 factory 创建私有 Thread / Task / Run（复用 `wakeRun`、claim/fence、finalize），不复制 background helper 的 delegation/预算逻辑。
   - Agent Node Executor：校验 Version/Node Config/Space/Bot 归属与实时授权 → 创建私有 Thread/Task/Run 并关联 Node Execution → `wakeRun` → 通过 Run Completion Hook 同步状态。
@@ -96,11 +98,10 @@
 - **Notes**: 不新建 Run 状态字段；Run 内部重试沿用现有 Task/Run 生命周期。
 
 ## Task 5: CONDITION / TRANSFORM / DELAY / NOTIFICATION Executors
-- **Status**: `blocked`
+- **Status**: `partial`
 - **Priority**: medium
 - **Depends On**: Task 3
-- **Blocked By**: OQ-1 未批准
-- **Unblock Condition**: OQ-1 批准
+- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
 - **Description**:
   - CONDITION：受限表达式引擎（equals/not_equals/exists/contains/gt/gte/lt/lte/and/or/not），禁 eval/new Function，深度与时间限制；未选分支 skipped。
   - TRANSFORM：受限 JSON 映射 / JSON Pointer / 模板插值，Schema 校验，限输入体积与执行时间，记录失败原因。
@@ -114,12 +115,11 @@
   - `rule` TR-5.4: delay 到期前不推进；到期通过 schedule 恢复（不新增 Job Kind）
 - **Notes**: 表达式引擎为新增共享纯函数，放 contracts 或 core，可单测。
 
-## Task 6: TOOL Node Executor（完整 Tool Gate）+ 出站 Webhook SSRF Dispatcher
-- **Status**: `blocked`
+## Task 6: TOOL Node Executor（完整 Tool Gate）
+- **Status**: `partial`
 - **Priority**: high
 - **Depends On**: Task 3
-- **Blocked By**: OQ-1 未批准（含 OQ-3 webhook 范围确认）
-- **Unblock Condition**: OQ-1 批准；OQ-3 明确 webhook 是否首期
+- **Verification Boundary**: OQ-1/OQ-3 已批准；WEBHOOK 首期 `not_in_scope`，出站 Webhook 交 V10。Tool Gate、claim 再鉴权、uncertain 与 redaction 仍需验收。
 - **Description**:
   - Tool Node 走完整 Tool Gate（`authorizeToolCall` → ExternalEffect → claim 内再鉴权），不得复用 Routine Watch 的 `connector.execute()` 旁路。
   - MCP discovery/execute 按 Assignment、allowlist、revision 重查。
@@ -133,12 +133,11 @@
   - `rule` TR-6.4: Secret 不进入 tool config / event / 日志（NFR-3）
 - **Notes**: 复用现有 `web-ssrf.ts` 与 secret broker。
 
-## Task 7: PARALLEL / JOIN 语义 + 失败/重试/幂等策略
-- **Status**: `blocked`
+## Task 7: DAG 并行扇出/扇入与 Join + 失败/重试/幂等策略
+- **Status**: `partial`
 - **Priority**: high
 - **Depends On**: Task 3
-- **Blocked By**: OQ-1 未批准（含 OQ-2 表达方式确认）
-- **Unblock Condition**: OQ-1 批准；OQ-2 确认
+- **Verification Boundary**: OQ-2 已批准；不新增 PARALLEL / JOIN 节点。已有 ready/join/cap/failure 基础，策略矩阵、补偿与 uncertain 处理待验收。
 - **Description**:
   - DAG 扇出/扇入表达并行与 Join；多输入默认 `all_success`，可配失败/超时/部分成功策略。
   - 并行上限：限制并发 Node Job 数，不无限创建 Worker Job。
@@ -153,11 +152,10 @@
 - **Notes**: 业务 Attempt 与 Graphile delivery attempt 分离。
 
 ## Task 8: APPROVAL Node + 权限重验 + 审批 API
-- **Status**: `blocked`
+- **Status**: `partial`
 - **Priority**: high
 - **Depends On**: Task 3
-- **Blocked By**: OQ-1 未批准
-- **Unblock Condition**: OQ-1 批准
+- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
 - **Description**:
   - Approval Node 暂停 Workflow，写 `WorkflowApproval`（审批对象、审批人/组、摘要、风险等级、过期时间、结果、意见、时间）。
   - 审批前与恢复前重新鉴权；撤权 / Space 成员变化 / 目标资源变化阻止恢复。
@@ -174,11 +172,10 @@
 - **Notes**: 与 Tool Approval 独立，互不替代（ADR §8）。
 
 ## Task 9: 读/写 API — Definition CRUD、Publish、Start Run、查询、取消、重试节点
-- **Status**: `blocked`
+- **Status**: `implemented_needs_verification`
 - **Priority**: high
 - **Depends On**: Task 2, Task 3
-- **Blocked By**: OQ-1 未批准
-- **Unblock Condition**: OQ-1 批准
+- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
 - **Description**:
   - 遵循仓库现有 oRPC route 规范扩展：创建/列表/获取 Definition、更新 Draft、校验 Definition、发布 Revision、启动 Run、查询 Run 状态、查询 Node Execution、取消 Run、重试失败节点、查询待审批、提交审批结果。
   - API Handler 不散落权限判断，统一经 Policy Engine / Authorization Context；客户端身份不由请求体提供。
@@ -192,11 +189,10 @@
 - **Notes**: 不新增重复入口；映射到现有 Router。
 
 ## Task 10: Realtime 信号 — SpaceChangeKind 扩展 + 客户端失效重取
-- **Status**: `blocked`
+- **Status**: `partial`
 - **Priority**: medium
 - **Depends On**: Task 9
-- **Blocked By**: OQ-1 未批准
-- **Unblock Condition**: OQ-1 批准
+- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
 - **Description**:
   - 扩展 `SpaceChangeKind` 增加 `workflows` 与 `approvals`；提交后发布无内容窄信号。
   - 客户端通过既有 `followSpaceChanges` 失效查询并重读；首次连接与重连 catch-up；不增加定时轮询。
@@ -207,11 +203,10 @@
 - **Notes**: 复用 `publishSpaceChange` / `followSpaceChanges`。
 
 ## Task 11: Builder UI — 画布编辑器 + 节点配置侧栏
-- **Status**: `blocked`
+- **Status**: `pending`
 - **Priority**: medium
 - **Depends On**: Task 9
-- **Blocked By**: OQ-1 未批准
-- **Unblock Condition**: OQ-1 批准
+- **Verification Boundary**: 本轮未核实到完整 DAG Builder；已有 Definition/API 可复用，不另建 DSL。
 - **Description**:
   - Web 画布：节点拖拽、连接、缩放定位、错误节点定位、节点配置侧栏。
   - 节点配置：类型、输入输出映射、Agent/Tool 选择、条件表达式、并行配置、重试策略、超时、权限风险提示。
@@ -225,11 +220,10 @@
 - **Notes**: 自动布局后置；移动端基础适配在 Task 12。
 
 ## Task 12: Monitor UI + Approval UI + 移动端基础适配
-- **Status**: `blocked`
+- **Status**: `partial`
 - **Priority**: medium
 - **Depends On**: Task 10, Task 11
-- **Blocked By**: OQ-1 未批准
-- **Unblock Condition**: OQ-1 批准
+- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
 - **Description**:
   - 运行监控：当前执行路径、节点状态、执行时间、输入输出摘要、错误详情、审批等待状态、重试操作。
   - 审批 UI：待审批列表、审批对象摘要、风险等级、批准/拒绝/意见。
@@ -243,11 +237,10 @@
 - **Notes**: 复用现有 shared primitives；UI 不接触 Secret。
 
 ## Task 13: 端到端与安全测试 + 灰度限制
-- **Status**: `blocked`
+- **Status**: `partial`
 - **Priority**: high
 - **Depends On**: Task 4–Task 12
-- **Blocked By**: OQ-1 未批准
-- **Unblock Condition**: OQ-1 批准
+- **Verification Boundary**: OQ-1 已批准；已有实现，真实 PostgreSQL、故障恢复与安全验收按矩阵补齐。
 - **Description**:
   - DAG 校验、环检测、节点 Schema、条件表达式、并行与 Join、Worker 重启恢复、重试幂等、审批超时、权限撤销、跨 Workspace 访问、取消与超时、外部副作用重复执行防护——全覆盖。
   - 灰度：按 Space/Organization 限制节点数、并发、时长与 payload，限制新入口写入。
@@ -259,21 +252,23 @@
   - `rubric` TR-13.4: 全链路可观测性；scale 1-5；anchors 1=无审计/3=事件可查/5=完整时间线+指标；threshold >=4
 - **Notes**: 不跑全仓 e2e 作为本地例行验证；CI 负责。报告真实执行与未执行项。
 
-## 依赖图与决策门禁（2026-12-01 更新）
+## 依赖图与决策门禁（2026-12-05 校准）
 
 ```
-Task 1 (completed) → Task 2 (completed)
-                        └─[OQ-1 总闸]─→ Task 3 Execution/Scheduler
-                                          ├─→ Task 4 AGENT Node      (+OQ-4 配置来源)
-                                          ├─→ Task 5 CONDITION/TRANSFORM/DELAY/NOTIFICATION
-                                          ├─→ Task 6 TOOL Node       (+OQ-3 是否含 webhook)
-                                          ├─→ Task 7 PARALLEL/JOIN   (+OQ-2 图形表达)
-                                          └─→ Task 8 APPROVAL
-                                                └─→ Task 9 API → Task 10 Realtime
-                                                      → Task 11 Builder UI → Task 12 Monitor UI
-                                                      → Task 13 E2E
+Task 1/2 已有实现、待当前环境复验
+  → Task 3 Scheduler（partial）
+      ├─→ Task 4 AGENT（partial）
+      ├─→ Task 5 普通节点/通知（partial）
+      ├─→ Task 6 TOOL（partial；WEBHOOK 不做）
+      ├─→ Task 7 DAG 扇出/扇入（partial；无 PARALLEL/JOIN 节点）
+      └─→ Task 8 APPROVAL（partial）
+            └─→ Task 9 API（已有实现、待验收）
+                  → Task 10 Realtime（partial）
+                  → Task 11 Builder（pending）
+                  → Task 12 Monitor/Approval/Mobile（partial）
+                  → Task 13 E2E/安全（partial）
 ```
 
-- **OQ-1** 是唯一总闸：阻塞 Task 3–13。**OQ-2** 收窄 Task 7/11；**OQ-3** 收窄 Task 6；**OQ-4** 只影响 Task 4 的配置来源；**OQ-5** 只影响推进节奏。
-- 依据用户决策记录 §3，**未获最终决策前不修改受影响实现**。
-- 逐项备选方案、对 Schema / API / Runtime / Worker / UI 的影响、兼容与迁移方案见 [workflow-v6-open-questions.md](file:///Users/likai/Desktop/Ella/ella/docs/architecture/workflow-v6-open-questions.md)。
+- OQ-1..OQ-5 已批准，不再阻塞 Task 3–13。OQ-2 固定 DAG 表达；OQ-3 固定 WEBHOOK 首期不做；OQ-4 固定首期 Published 配置 digest；OQ-5 是推进节奏，不是实现许可闸门。
+- 后续只能依据真实测试证据逐项转为 `verified_complete`；不得仅凭文件存在或历史任务记录转换。
+- 逐项历史备选方案见 [workflow-v6-open-questions.md](../../../../docs/architecture/workflow-v6-open-questions.md)；当前执行矩阵见 [ella-v5-v12-implementation-matrix.md](../../../../docs/audit/ella-v5-v12-implementation-matrix.md)。
