@@ -44,6 +44,11 @@ export const ToolManifestProvenanceSchema = z.discriminatedUnion("source", [
   }),
 ]);
 
+const ToolDestinationOmitWhenSchema = z.strictObject({
+  argument: identifier,
+  values: z.array(identifier).min(1),
+});
+
 export const ToolDestinationSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("none") }),
   z.strictObject({
@@ -62,12 +67,14 @@ export const ToolDestinationSchema = z.discriminatedUnion("kind", [
     ]),
     id: identifier.optional(),
     argument: identifier.optional(),
+    omitWhen: ToolDestinationOmitWhenSchema.optional(),
   }),
   z.strictObject({
     kind: z.literal("external_service"),
     service: identifier,
     id: identifier.optional(),
     argument: identifier.optional(),
+    omitWhen: ToolDestinationOmitWhenSchema.optional(),
   }),
 ]);
 

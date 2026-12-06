@@ -27,6 +27,34 @@ function request(overrides: Partial<ToolPolicyRequest> = {}): ToolPolicyRequest 
   };
 }
 
+const requestSecretAlternatives: NonNullable<ToolPolicyRequest["destinationAlternatives"]> = [
+  [
+    { kind: "secret", argument: "credential.name" },
+    {
+      kind: "external_service",
+      service: "web",
+      argument: "credential.origin",
+      omitWhen: {
+        argument: "credential.auth.type",
+        values: ["command", "card", "contact"],
+      },
+    },
+  ],
+  [{ kind: "connection", argument: "connectionId" }],
+  [{ kind: "external_service", service: "web", argument: "oneTimeCode.origin" }],
+];
+
+function requestSecret(args: Record<string, unknown>): ToolPolicyRequest {
+  return request({
+    toolName: "request_secret",
+    risk: "L4",
+    effect: "secret_access",
+    destinations: [],
+    destinationAlternatives: requestSecretAlternatives,
+    args,
+  });
+}
+
 describe("unified tool policy", () => {
   it("allows ordinary workspace writes from a frozen Run policy", () => {
     expect(evaluateToolPolicy(snapshot(), request())).toEqual({
@@ -194,6 +222,33 @@ describe("unified tool policy", () => {
     ).toMatchObject({ decision: "allow", destination: "workspace" });
   });
 
+  it("treats an explicitly empty workspace path as the base scope", () => {
+    expect(
+      evaluateToolPolicy(
+        snapshot(),
+        request({
+          toolName: "list_files",
+          effect: "read",
+          risk: "L0",
+          destinations: [{ kind: "workspace", argument: "path" }],
+          args: { path: "" },
+        }),
+      ),
+    ).toMatchObject({ decision: "allow", destination: "workspace" });
+    expect(
+      evaluateToolPolicy(
+        snapshot(),
+        request({
+          toolName: "list_files",
+          effect: "read",
+          risk: "L0",
+          destinations: [{ kind: "workspace", argument: "path" }],
+          args: { path: "   " },
+        }),
+      ),
+    ).toMatchObject({ decision: "allow", destination: "workspace" });
+  });
+
   it("resolves a resource that carries no revision to its connector identity", () => {
     expect(
       evaluateToolPolicy(
@@ -317,27 +372,52 @@ describe("unified tool policy", () => {
       args: { oneTimeCode: { origin: "https://example.com" } },
       destination: "web/https://example.com",
     },
+    ...(["command", "card", "contact"] as const).map((type) => ({
+      args: { credential: { name: "deploy_key", auth: { type } } },
+      destination: "secret/deploy_key",
+    })),
   ])("resolves the destination selected by request_secret arguments", ({ args, destination }) => {
-    expect(
-      evaluateToolPolicy(
-        snapshot(),
-        request({
-          toolName: "request_secret",
-          risk: "L4",
-          effect: "secret_access",
-          destinations: [],
-          destinationAlternatives: [
-            [
-              { kind: "secret", argument: "credential.name" },
-              { kind: "external_service", service: "web", argument: "credential.origin" },
-            ],
-            [{ kind: "connection", argument: "connectionId" }],
-            [{ kind: "external_service", service: "web", argument: "oneTimeCode.origin" }],
-          ],
-          args,
-        }),
-      ),
-    ).toMatchObject({ decision: "allow", destination });
+    expect(evaluateToolPolicy(snapshot(), requestSecret(args))).toMatchObject({
+      decision: "allow",
+      destination,
+    });
+  });
+
+  it.each(["command", "card", "contact"] as const)(
+    "omits only the missing site for a siteless %s credential",
+    (type) => {
+      expect(
+        evaluateToolPolicy(
+          snapshot(),
+          requestSecret({ credential: { name: "deploy_key", origin: "", auth: { type } } }),
+        ),
+      ).toMatchObject({ decision: "allow", destination: "secret/deploy_key" });
+      const origin = "https://example.com";
+      expect(
+        evaluateToolPolicy(
+          snapshot(),
+          requestSecret({ credential: { name: "deploy_key", origin, auth: { type } } }),
+        ),
+      ).toMatchObject({
+        decision: "allow",
+        destination: `secret/deploy_key,web/${origin}`,
+      });
+    },
+  );
+
+  it.each([
+    { name: "login without a site", credential: { name: "site", auth: { type: "login" } } },
+    {
+      name: "API credential without a site",
+      credential: { name: "api", auth: { type: "bearer" } },
+    },
+    { name: "unknown auth", credential: { name: "other", auth: { type: "invalid" } } },
+    { name: "missing auth and site", credential: { name: "other" } },
+  ])("fails closed for $name", ({ credential }) => {
+    expect(evaluateToolPolicy(snapshot(), requestSecret({ credential }))).toMatchObject({
+      decision: "deny",
+      reasonCode: "destination_missing",
+    });
   });
 
   it("rejects arguments that select no declared destination alternative", () => {

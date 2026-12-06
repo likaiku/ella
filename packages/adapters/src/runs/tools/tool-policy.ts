@@ -28,7 +28,7 @@ function resolveDestinationGroup(
 ): string | null {
   if (destinations.length === 0) return "none";
   if (destinations.length === 1 && destinations[0]?.kind === "none") return "none";
-  const resolved = destinations.map((destination) => {
+  const resolved = destinations.map((destination): string | null | undefined => {
     if (destination.kind === "none") return null;
     const name = destination.kind === "external_service" ? destination.service : destination.kind;
     if (!name) return null;
@@ -39,14 +39,30 @@ function resolveDestinationGroup(
     // are selection paths, so a group whose choosing argument is absent was not selected.
     if (destination.argument) {
       const raw = argumentValue(args, destination.argument);
-      if (raw === undefined || raw === null) return allowOmittedArgument ? name : null;
+      // A conditional dimension belongs only to the other variants. Its absence, or an empty
+      // value under the matching condition, is omitted rather than making the whole group
+      // unresolved. A non-empty value still resolves and is bound to the call.
+      const omitWhen = destination.omitWhen;
+      const conditionValue = omitWhen ? argumentValue(args, omitWhen.argument) : undefined;
+      const omittedUnderCondition =
+        omitWhen !== undefined &&
+        typeof conditionValue === "string" &&
+        omitWhen.values.includes(conditionValue);
+      if (raw === undefined || raw === null) {
+        if (allowOmittedArgument) return name;
+        return omittedUnderCondition ? undefined : null;
+      }
+      if (omittedUnderCondition && typeof raw === "string" && !raw.trim()) return undefined;
+      if (destination.kind === "workspace" && typeof raw === "string" && !raw.trim()) return name;
       const target = destinationTarget(raw);
       return target ? `${name}/${target}` : null;
     }
     const target = destinationTarget(destination.id);
     return target ? `${name}/${target}` : name;
   });
-  return resolved.every((value) => value !== null) ? resolved.join(",") : null;
+  if (resolved.some((value) => value === null)) return null;
+  const targets = resolved.filter((value): value is string => value !== undefined);
+  return targets.length > 0 ? targets.join(",") : null;
 }
 
 function resolvedDestination(request: ToolPolicyRequest): string | null {

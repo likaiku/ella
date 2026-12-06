@@ -98,7 +98,15 @@ const serverOwnedBoundaries = {
     destinationAlternatives: [
       [
         { kind: "secret", argument: "credential.name" },
-        { kind: "external_service", service: "web", argument: "credential.origin" },
+        {
+          kind: "external_service",
+          service: "web",
+          argument: "credential.origin",
+          omitWhen: {
+            argument: "credential.auth.type",
+            values: ["command", "card", "contact"],
+          },
+        },
       ],
       [{ kind: "connection", argument: "connectionId" }],
       [{ kind: "external_service", service: "web", argument: "oneTimeCode.origin" }],
