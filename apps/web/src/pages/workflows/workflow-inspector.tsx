@@ -502,13 +502,14 @@ export function WorkflowInspector({
           <ul className="space-y-1.5">
             {issues.map((issue, index) => (
               <li key={`${issue.code}-${index}`}>
-                <button
-                  type="button"
-                  className="text-start text-body-sm text-destructive underline-offset-2 hover:underline"
+                <Button
+                  variant="link"
+                  size="inline"
+                  className="whitespace-normal text-start text-body-sm text-destructive underline-offset-2"
                   onClick={() => onFocusIssue(issue.path)}
                 >
                   {issue.message}
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
