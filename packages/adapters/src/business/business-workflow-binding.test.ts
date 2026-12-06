@@ -209,12 +209,14 @@ function createHarness(rows: WorkflowBinding[]) {
     return { ...found, workflowVersion: { definitionDigest: version.definitionDigest } };
   };
   const tx = {
+    $queryRaw: async () => [{ id: "space-1" }],
     workflowVersion: {
       findFirst: async ({ where }: { where: { id?: string; spaceId?: string } }) =>
         where.id === version.id && where.spaceId === version.spaceId ? version : null,
     },
     workflowExecution: {
       findFirst: executionFind,
+      count: async () => 0,
       create: async ({ data }: { data: Record<string, unknown> }) => {
         executions.push(data);
         return data;
@@ -229,6 +231,12 @@ function createHarness(rows: WorkflowBinding[]) {
     },
   };
   const prisma = {
+    space: {
+      findUnique: async () => ({
+        workflowQuota: {},
+        organization: { id: "org-1", workflowQuota: {} },
+      }),
+    },
     businessAgentWorkflow: {
       findFirst: async ({ where }: { where: Record<string, unknown> }) => {
         queries.push(where);
