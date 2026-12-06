@@ -21,6 +21,7 @@ import {
   assertWorkflowRunConcurrency,
   DEFAULT_WORKFLOW_QUOTA,
   evaluateAuthorization,
+  failedBySkippedPredecessorKeys,
   planWorkflowDelayWake,
   readyWorkflowNodeKeys,
   WorkflowExecutionError,
@@ -52,6 +53,7 @@ import {
   readApprovalStatus,
   readExecutionStatus,
   readNodeStatus,
+  readWorkflowNodeErrorCode,
   storedApprovalStatus,
   storedApprovalStatusFilter,
   storedExecutionStatus,
@@ -73,6 +75,7 @@ type WorkflowDb = Pick<
   | "workflowNodeAttempt"
   | "workflowExecutionEvent"
   | "workflowApproval"
+  | "message"
 >;
 
 type WorkflowTx = Pick<
@@ -357,6 +360,7 @@ export async function applyWorkflowSchedule(
             input: true,
             nextRunAt: true,
             currentOrdinal: true,
+            error: true,
           },
         },
         approvals: {
@@ -560,9 +564,26 @@ export async function applyWorkflowSchedule(
       });
       stateMap.set(node.nodeKey, expired);
     }
+    for (const nodeKey of failedBySkippedPredecessorKeys(definition, stateMap)) {
+      const row = execution.nodeExecutions.find((candidate) => candidate.nodeKey === nodeKey);
+      if (!row) continue;
+      const failed = assertWorkflowNodeExecutionTransition("pending", "failed");
+      await tx.workflowNodeExecution.update({
+        where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
+        data: {
+          ...nodeStatusWrite(failed),
+          error: workflowNodeErrorJson("workflow.context.skipped"),
+        },
+      });
+      stateMap.set(nodeKey, failed);
+    }
     const queuedJobs: BackgroundJob[] = [];
     for (const row of execution.nodeExecutions) {
       if (stateMap.get(row.nodeKey) !== "failed") continue;
+      const errorCode = readWorkflowNodeErrorCode(row.id, row.error);
+      if (errorCode?.startsWith("workflow.context.") || errorCode?.startsWith("workflow.output.")) {
+        continue;
+      }
       const node = definition.nodes.find((candidate) => candidate.nodeKey === row.nodeKey);
       if (!node || !workflowNodeAllowsAutomaticRetry(node.type)) continue;
       const ordinal = workflowAutomaticRetryOrdinal({

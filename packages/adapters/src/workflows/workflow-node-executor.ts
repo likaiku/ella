@@ -10,11 +10,15 @@ import {
 import {
   applyWorkflowTransform,
   assertWorkflowNodeExecutionTransition,
+  createWorkflowNodeContext,
   evaluateWorkflowCondition,
   nodesToSkipAfterCondition,
   planWorkflowToolNode,
+  projectWorkflowNodeOutput,
+  readWorkflowIoPath,
   WorkflowExecutionError,
   workflowDelaySchedule,
+  workflowIoPrompt,
 } from "@ella/core";
 import type { PrismaClient } from "@ella/db";
 import {
@@ -27,10 +31,12 @@ import {
   readNodeStatus,
   StoredWorkflowDefinitionSchema,
   storedApprovalStatus,
+  WorkflowExecutionInputSchema,
   WorkflowNodeInputSchema,
   withLease,
   workflowApprovalRequestDigest,
   workflowApproverGroupIdForSpace,
+  workflowJson,
   workflowNodeErrorJson,
   workflowNodeTypeIs,
 } from "@ella/db";
@@ -181,6 +187,55 @@ export async function executeWorkflowNode(
       ) {
         return;
       }
+      let ioContext: ReturnType<typeof createWorkflowNodeContext> | undefined;
+      let agentPrompt: string | undefined;
+      let ioError: string | undefined;
+      if (definition.ioVersion === 2) {
+        const predecessorKeys = definition.edges
+          .filter((edge) => edge.target === row.nodeKey)
+          .map((edge) => edge.source);
+        const predecessorRows = predecessorKeys.length
+          ? await tx.workflowNodeExecution.findMany({
+              where: {
+                workflowExecutionId: row.workflowExecutionId,
+                spaceId: input.spaceId,
+                nodeKey: { in: predecessorKeys },
+              },
+              select: { nodeKey: true, status: true, output: true, currentOrdinal: true },
+            })
+          : [];
+        try {
+          const runInput = readJsonColumn(
+            WorkflowExecutionInputSchema.nullable(),
+            row.workflowExecution.input,
+            {
+              table: "workflow_executions",
+              column: "input",
+              id: row.workflowExecutionId,
+            },
+            "reject",
+          );
+          ioContext = createWorkflowNodeContext({
+            definition,
+            nodeKey: row.nodeKey,
+            runInput,
+            predecessors: predecessorRows.map((predecessor) => ({
+              nodeKey: predecessor.nodeKey,
+              status: readNodeStatus(predecessor.status),
+              output: predecessor.output,
+              currentOrdinal: predecessor.currentOrdinal,
+            })),
+          });
+          if (workflowNodeTypeIs(nodeDef.type, "agent")) {
+            agentPrompt = workflowIoPrompt(nodeDef.inputMapping, ioContext);
+          }
+        } catch (error) {
+          if (!(error instanceof WorkflowExecutionError) || error.kind !== "BAD_REQUEST") {
+            throw error;
+          }
+          ioError = error.code ?? "workflow.context.invalid";
+        }
+      }
       const attempt = await ensureNodeAttempt(tx, {
         spaceId: input.spaceId,
         nodeExecutionId: input.nodeExecutionId,
@@ -192,6 +247,32 @@ export async function executeWorkflowNode(
         where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
         data: { ...nodeStatusWrite(running), currentOrdinal: input.ordinal },
       });
+
+      if (ioError || (definition.ioVersion === 2 && !ioContext)) {
+        await finishNodeAttempt(tx, {
+          spaceId: input.spaceId,
+          nodeExecutionId: row.id,
+          ordinal: input.ordinal,
+          from: running,
+          to: "failed",
+        });
+        if (ioError) {
+          await tx.workflowNodeExecution.update({
+            where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
+            data: { error: workflowNodeErrorJson(ioError) },
+          });
+        }
+        const transitionKey = await nextWorkflowScheduleTransitionKey(
+          tx,
+          row.workflowExecutionId,
+          input.spaceId,
+        );
+        await deps.jobs.enqueueIn(
+          tx as JobTransaction,
+          workflowScheduleJob(row.workflowExecutionId, transitionKey),
+        );
+        return;
+      }
 
       if (workflowNodeTypeIs(nodeDef.type, "tool")) {
         const member = await tx.spaceMember.findUnique({
@@ -210,6 +291,7 @@ export async function executeWorkflowNode(
           runtimeInput: row.input ?? row.workflowExecution.input,
           mapping: nodeDef.inputMapping,
           executionId: workflowToolExecutionId(row.id, input.ordinal),
+          readPathValue: ioContext ? (path) => readWorkflowIoPath(ioContext, path) : undefined,
         });
         if (decision.outcome !== "ready") {
           await finishNodeAttempt(tx, {
@@ -276,6 +358,7 @@ export async function executeWorkflowNode(
             versionDefinitionDigest: row.workflowExecution.workflowVersion.definitionDigest,
             startedByUserId: row.workflowExecution.startedByUserId,
             node: nodeDef,
+            ...(agentPrompt === undefined ? {} : { prompt: agentPrompt }),
           },
           definition,
         );
@@ -296,8 +379,32 @@ export async function executeWorkflowNode(
         );
         let status: "succeeded" | "failed" = "succeeded";
         try {
+          let output: Record<string, unknown>;
+          let matched: boolean | undefined;
           if (workflowNodeTypeIs(nodeDef.type, "condition")) {
-            const matched = evaluateWorkflowCondition(nodeDef.config.when as never, nodeInput);
+            matched = evaluateWorkflowCondition(
+              nodeDef.config.when as never,
+              nodeInput,
+              ioContext ? (path) => readWorkflowIoPath(ioContext, path) : undefined,
+            );
+            output = { matched };
+          } else {
+            output = applyWorkflowTransform(
+              nodeDef.config.set as never,
+              nodeInput,
+              ioContext ? (path) => readWorkflowIoPath(ioContext, path) : undefined,
+            );
+          }
+          const projected = projectWorkflowNodeOutput(
+            nodeDef,
+            output,
+            definition.ioVersion === 2 ? 2 : 1,
+          );
+          await tx.workflowNodeExecution.update({
+            where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
+            data: { output: workflowJson(projected ?? output) },
+          });
+          if (matched !== undefined) {
             const skipKeys = nodesToSkipAfterCondition(definition, row.nodeKey, matched);
             if (skipKeys.length > 0) {
               await tx.workflowNodeExecution.updateMany({
@@ -310,16 +417,6 @@ export async function executeWorkflowNode(
                 data: nodeStatusWrite("skipped"),
               });
             }
-            await tx.workflowNodeExecution.update({
-              where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
-              data: { output: { matched } },
-            });
-          } else {
-            const output = applyWorkflowTransform(nodeDef.config.set as never, nodeInput);
-            await tx.workflowNodeExecution.update({
-              where: { id_spaceId: { id: row.id, spaceId: input.spaceId } },
-              data: { output },
-            });
           }
         } catch (error) {
           if (!(error instanceof WorkflowExecutionError) || error.kind !== "BAD_REQUEST") {

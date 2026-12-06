@@ -363,6 +363,48 @@ describe("workflow draft create, read, update, and publish", () => {
     expect(store.versionUpdates).toHaveLength(0);
   });
 
+  it("rejects a v2 reference to an ancestor when publishing", async () => {
+    const store = draftStore();
+    const v2 = {
+      ...definition,
+      ioVersion: 2 as const,
+      nodes: [
+        definition.nodes[0]!,
+        {
+          nodeKey: "middle",
+          type: "transform",
+          config: { set: { value: "{{ run.input.customer }}" } },
+        },
+        {
+          nodeKey: "last",
+          type: "transform",
+          config: { set: { value: "{{ nodes.start.output.text }}" } },
+        },
+      ],
+      edges: [
+        { source: "start", target: "middle" },
+        { source: "middle", target: "last" },
+      ],
+    };
+    const created = await createWorkflowDraft(store.prisma as never, {
+      spaceId: "space-1",
+      userId: "user-1",
+      name: "Intake",
+      definition: v2,
+    });
+    store.versions[0]!.definition = v2;
+
+    await expect(
+      publishWorkflowDraft(store.prisma as never, {
+        spaceId: "space-1",
+        definitionId: created.id,
+      }),
+    ).rejects.toMatchObject({
+      code: "workflow.definition.invalid",
+      message: expect.stringContaining("direct predecessor"),
+    });
+  });
+
   it("publishes only once when two requests read the same draft", async () => {
     const store = draftStore();
     const created = await createWorkflowDraft(store.prisma as never, {

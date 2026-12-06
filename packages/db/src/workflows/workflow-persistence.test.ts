@@ -144,6 +144,80 @@ describe("applyWorkflowSchedule committed rows", () => {
     expect(done.updates).toEqual([]);
   });
 
+  it("fails a v2 node with a skipped direct predecessor", async () => {
+    const v2 = {
+      ...definition,
+      ioVersion: 2 as const,
+      nodes: [
+        { nodeKey: "branch", type: "condition", config: {} },
+        { nodeKey: "done", type: "end", config: {} },
+      ],
+      edges: [{ source: "branch", target: "done", when: "false" }],
+    };
+    const harness = scheduleHarness({
+      id: "exec-1",
+      spaceId: "space-1",
+      status: "RUNNING",
+      workflowVersion: { id: "ver-1", definition: v2, definitionDigest: "sha256:from-version" },
+      nodeExecutions: [
+        { id: "n1", nodeKey: "branch", status: "SKIPPED", nextRunAt: null },
+        { id: "n2", nodeKey: "done", status: "PENDING", nextRunAt: null },
+      ],
+      approvals: [],
+    });
+
+    await applyWorkflowSchedule(
+      { prisma: harness.prisma as never, jobs: harness.jobs },
+      { spaceId: "space-1", executionId: "exec-1", transitionKey: "2" },
+    );
+
+    expect(harness.updates).toContainEqual({
+      model: "node",
+      id: "n2",
+      data: expect.objectContaining({
+        status: "FAILED",
+        error: { code: "workflow.context.skipped" },
+      }),
+    });
+  });
+
+  it("keeps legacy v1 readiness for a skipped predecessor", async () => {
+    const v1 = {
+      ...definition,
+      nodes: [
+        { nodeKey: "branch", type: "condition", config: {} },
+        { nodeKey: "done", type: "end", config: {} },
+      ],
+      edges: [{ source: "branch", target: "done", when: "false" }],
+    };
+    const harness = scheduleHarness({
+      id: "exec-1",
+      spaceId: "space-1",
+      status: "RUNNING",
+      workflowVersion: { id: "ver-1", definition: v1, definitionDigest: "sha256:from-version" },
+      nodeExecutions: [
+        { id: "n1", nodeKey: "branch", status: "SKIPPED", nextRunAt: null },
+        { id: "n2", nodeKey: "done", status: "PENDING", nextRunAt: null },
+      ],
+      approvals: [],
+    });
+
+    await applyWorkflowSchedule(
+      { prisma: harness.prisma as never, jobs: harness.jobs },
+      { spaceId: "space-1", executionId: "exec-1", transitionKey: "2" },
+    );
+
+    expect(
+      harness.updates.find((update) => update.model === "node" && update.id === "n2")?.data,
+    ).toEqual({ status: "QUEUED" });
+    expect(
+      harness.updates.some(
+        (update) =>
+          update.id === "n2" && JSON.stringify(update.data).includes("workflow.context.skipped"),
+      ),
+    ).toBe(false);
+  });
+
   it("finishes a WAITING delay from nextRunAt and expires a PENDING approval", async () => {
     const due = new Date(Date.now() - 1000);
     const harness = scheduleHarness({

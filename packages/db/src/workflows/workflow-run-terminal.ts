@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { JobPublisher, JobTransaction } from "@ella/adapter-kit";
 import { workflowScheduleJob } from "@ella/adapter-kit";
 import {
+  parseWorkflowDefinition,
   WORKFLOW_RUN_TERMINAL_HOOK_KIND,
   WorkflowRunTerminalHookPayloadSchema,
   workflowRunTerminalSourceKey,
@@ -10,11 +11,18 @@ import {
   assertWorkflowNodeExecutionTransition,
   parseWorkflowRunTerminalSourceKey,
   planWorkflowRunSettlement,
+  projectWorkflowNodeOutput,
+  WorkflowExecutionError,
   workflowRunTerminalScheduleKey,
 } from "@ella/core";
-import type { Prisma, PrismaClient } from "../database/client.js";
+import type { PrismaClient } from "../database/client.js";
+import { Prisma } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
-import { WorkflowRunTerminalHookPayloadSchema as StoredHookSchema } from "./workflow-columns.js";
+import { readMessageBlocks } from "../threads/message-blocks.js";
+import {
+  WorkflowRunTerminalHookPayloadSchema as StoredHookSchema,
+  workflowJson,
+} from "./workflow-columns.js";
 import {
   attemptStatusWrite,
   nodeStatusWrite,
@@ -29,6 +37,8 @@ type WorkflowRunSettlementDb = Pick<
   | "workflowExecutionEvent"
   | "run"
   | "workflowNodeAttempt"
+  | "workflowExecution"
+  | "message"
 >;
 
 export type WorkflowRunTerminalHookInput = {
@@ -46,7 +56,65 @@ type TerminalHookTx = Pick<
   | "run"
   | "workflowExecution"
   | "workflowNodeAttempt"
+  | "message"
 >;
+
+async function workflowRunOutput(
+  tx: TerminalHookTx,
+  input: {
+    spaceId: string;
+    executionId: string;
+    runId: string;
+    node: { nodeKey: string; nodeType: string; output: unknown };
+  },
+): Promise<unknown> {
+  const execution = await tx.workflowExecution.findFirst({
+    where: { id: input.executionId, spaceId: input.spaceId },
+    select: { workflowVersion: { select: { definition: true } } },
+  });
+  if (!execution) return undefined;
+  const definition = parseWorkflowDefinition(execution.workflowVersion.definition);
+  if (definition.ioVersion !== 2) return undefined;
+  const node = definition.nodes.find((candidate) => candidate.nodeKey === input.node.nodeKey);
+  if (!node) return undefined;
+  let output = input.node.output;
+  if (input.node.nodeType === "agent") {
+    const messages = await tx.message.findMany({
+      where: { runId: input.runId, role: "bot" },
+      orderBy: { seq: "desc" },
+      take: 1,
+      select: { id: true, blocks: true },
+    });
+    const message = messages[0];
+    if (!message) {
+      throw new WorkflowExecutionError(
+        "BAD_REQUEST",
+        "Workflow agent final message is missing",
+        "workflow.output.agent_text",
+      );
+    }
+    const blocks = readMessageBlocks(message);
+    if (!blocks.intact) {
+      throw new WorkflowExecutionError(
+        "BAD_REQUEST",
+        "Workflow agent message blocks are incomplete",
+        "workflow.output.agent_text",
+      );
+    }
+    const text = blocks.blocks
+      .flatMap((block) => (block.kind === "text" ? [block.text] : []))
+      .join("");
+    if (!text) {
+      throw new WorkflowExecutionError(
+        "BAD_REQUEST",
+        "Workflow agent final text is missing",
+        "workflow.output.agent_text",
+      );
+    }
+    output = { text };
+  }
+  return projectWorkflowNodeOutput(node, output, 2) ?? output;
+}
 
 async function terminalHookSeen(
   tx: TerminalHookTx,
@@ -86,6 +154,7 @@ async function findWorkflowNodeForRun(
   spaceId: string,
   runId: string,
 ): Promise<{
+  runId: string;
   runStatus: string;
   ordinal: number;
   deadlineAt: Date | null;
@@ -95,6 +164,9 @@ async function findWorkflowNodeForRun(
     spaceId: string;
     status: string;
     nextRunAt: Date | null;
+    nodeKey: string;
+    nodeType: string;
+    output: unknown;
   };
 } | null> {
   const run = await tx.run.findFirst({
@@ -111,10 +183,19 @@ async function findWorkflowNodeForRun(
       spaceId: true,
       status: true,
       nextRunAt: true,
+      nodeKey: true,
+      nodeType: true,
+      output: true,
     },
   });
   if (!node) return null;
-  return { runStatus: run.status, ordinal: parsed.ordinal, deadlineAt: run.deadlineAt, node };
+  return {
+    runId,
+    runStatus: run.status,
+    ordinal: parsed.ordinal,
+    deadlineAt: run.deadlineAt,
+    node,
+  };
 }
 
 /** Transaction hook: idempotent enqueue of workflow.schedule for a linked agent run. */
@@ -207,17 +288,43 @@ export async function applyWorkflowRunTerminalSettlement(
       nodeStatus: readNodeStatus(link.status, link.nextRunAt),
     });
     if (plan.action !== "advance_node") return;
-    const next = assertWorkflowNodeExecutionTransition(
+    let output: unknown;
+    let outputErrorCode: string | undefined;
+    if (plan.to === "succeeded") {
+      try {
+        output = await workflowRunOutput(tx, {
+          spaceId: input.spaceId,
+          executionId: input.executionId,
+          runId: linked.runId,
+          node: link,
+        });
+      } catch (error) {
+        if (!(error instanceof WorkflowExecutionError) || error.kind !== "BAD_REQUEST") {
+          throw error;
+        }
+        outputErrorCode = error.code ?? "workflow.output.invalid";
+      }
+    }
+    const settlementStatus = outputErrorCode ? "failed" : plan.to;
+    const finished = assertWorkflowNodeExecutionTransition(
       readNodeStatus(link.status, link.nextRunAt),
-      plan.to,
+      settlementStatus,
     );
     await tx.workflowNodeExecution.update({
       where: { id_spaceId: { id: link.id, spaceId: input.spaceId } },
-      data: nodeStatusWrite(next),
+      data: {
+        ...nodeStatusWrite(finished),
+        ...(output === undefined ? {} : { output: workflowJson(output) }),
+        ...(outputErrorCode
+          ? { error: { code: outputErrorCode } }
+          : output !== undefined
+            ? { error: Prisma.DbNull }
+            : {}),
+      },
     });
     await tx.workflowNodeAttempt.updateMany({
       where: { nodeExecutionId: link.id, spaceId: input.spaceId, ordinal: linked.ordinal },
-      data: attemptStatusWrite(plan.to === "succeeded" ? "succeeded" : "failed"),
+      data: attemptStatusWrite(finished === "succeeded" ? "succeeded" : "failed"),
     });
   });
   return true;

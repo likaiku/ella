@@ -51,6 +51,7 @@ export type ExecuteWorkflowAgentNodeInput = {
   versionDefinitionDigest: string;
   startedByUserId: string;
   node: AgentNode;
+  prompt?: string;
 };
 
 export type ExecuteWorkflowAgentNodeResult = {
@@ -148,7 +149,7 @@ export async function executeWorkflowAgentNode(
       userId: runUserId,
       nodeExecutionId: input.nodeExecutionId,
       ordinal: input.ordinal,
-      prompt: `Workflow node ${input.node.nodeKey}`,
+      prompt: input.prompt ?? `Workflow node ${input.node.nodeKey}`,
       timeoutMs: input.node.timeoutMs,
     }),
   );

@@ -15,6 +15,7 @@ import {
   assertWorkflowNodeExecutionTransition,
   DEFAULT_WORKFLOW_QUOTA,
   evaluateAuthorization,
+  validateWorkflowIoReferences,
   validateWorkflowNodeExpressions,
   WORKFLOW_AGENT_RUN_TRIGGER,
   WORKFLOW_TOOL_RUN_TRIGGER,
@@ -190,11 +191,12 @@ export async function createWorkflowDraft(
 
 export function validateWorkflowDraft(definition: unknown) {
   const report = validateWorkflowDefinition(definition);
-  const expressionIssues =
-    report.status === "ok"
-      ? validateWorkflowNodeExpressions(parseWorkflowDefinition(definition))
-      : [];
-  const issues = [...report.issues, ...expressionIssues];
+  const parsedDefinition = report.status === "ok" ? parseWorkflowDefinition(definition) : undefined;
+  const expressionIssues = parsedDefinition
+    ? validateWorkflowNodeExpressions(parsedDefinition)
+    : [];
+  const ioIssues = parsedDefinition ? validateWorkflowIoReferences(parsedDefinition) : [];
+  const issues = [...report.issues, ...expressionIssues, ...ioIssues];
   if (issues.length === 0) return { ok: true as const };
   return {
     ok: false as const,
@@ -491,6 +493,9 @@ function parseDraft(definition: unknown, options: { requireExpressions?: boolean
     ...validation.issues,
     ...(validation.status === "ok" && options.requireExpressions
       ? validateWorkflowNodeExpressions(parsed)
+      : []),
+    ...(validation.status === "ok" && options.requireExpressions
+      ? validateWorkflowIoReferences(parsed)
       : []),
   ];
   if (issues.length > 0) {
