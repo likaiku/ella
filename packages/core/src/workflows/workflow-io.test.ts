@@ -65,10 +65,32 @@ describe("workflow v2 outputMapping", () => {
     ).toBeUndefined();
   });
 
-  it("fails on an absent output field", () => {
+  it("fails on absent and inherited output fields", () => {
     expect(() =>
       projectWorkflowNodeOutput({ outputMapping: { title: "{{ output.missing }}" } }, {}),
     ).toThrowError(expect.objectContaining({ code: "workflow.context.missing" }));
+    expect(() =>
+      projectWorkflowNodeOutput({ outputMapping: { title: "{{ output.toString }}" } }, {}),
+    ).toThrowError(expect.objectContaining({ code: "workflow.context.missing" }));
+  });
+
+  it("rejects run-input references in an output mapping at publish time", () => {
+    const graph = definition(
+      [
+        {
+          ...node("tool", "tool"),
+          outputMapping: { title: "{{ run.input.title }}" },
+        },
+      ],
+      [],
+    );
+
+    expect(validateWorkflowIoReferences(graph)).toEqual([
+      expect.objectContaining({
+        code: "workflow.context.reference",
+        path: ["nodes", 0, "outputMapping"],
+      }),
+    ]);
   });
 });
 
@@ -88,6 +110,9 @@ describe("workflow direct-predecessor I/O", () => {
       expect.objectContaining({ code: "workflow.context.missing" }),
     );
     expect(() => readWorkflowIoPath(state, "nodes.fetch.output.customer.name")).toThrowError(
+      expect.objectContaining({ code: "workflow.context.missing" }),
+    );
+    expect(() => readWorkflowIoPath(state, "nodes.fetch.output.toString")).toThrowError(
       expect.objectContaining({ code: "workflow.context.missing" }),
     );
   });

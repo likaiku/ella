@@ -96,7 +96,7 @@ export function readWorkflowIoPath(context: WorkflowNodeContext, path: string): 
   const parts = workflowExpressionPathParts(path);
   let current: unknown = context;
   for (const part of parts) {
-    if (current === null || typeof current !== "object" || !(part in current)) {
+    if (current === null || typeof current !== "object" || !Object.hasOwn(current, part)) {
       throw contextError(
         "workflow.context.missing",
         `Workflow reference does not resolve: ${path}`,
@@ -183,7 +183,8 @@ export function validateWorkflowIoReferences(
           }
           throw error;
         }
-        const validRun = parts[0] === "run" && parts[1] === "input" && parts.length === 3;
+        const validRun =
+          !entry.output && parts[0] === "run" && parts[1] === "input" && parts.length === 3;
         const validNode =
           !entry.output &&
           parts[0] === "nodes" &&
@@ -248,7 +249,7 @@ export function projectWorkflowNodeOutput(
 function readOutputPath(output: unknown, parts: string[]): unknown {
   let current = output;
   for (const part of parts) {
-    if (current === null || typeof current !== "object" || !(part in current)) {
+    if (current === null || typeof current !== "object" || !Object.hasOwn(current, part)) {
       throw contextError("workflow.context.missing", `Workflow output field is missing: ${part}`);
     }
     current = (current as Record<string, unknown>)[part];
