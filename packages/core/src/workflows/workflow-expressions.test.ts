@@ -6,6 +6,7 @@ import {
   evaluateWorkflowCondition,
   nodesToSkipAfterCondition,
   planWorkflowDelayWake,
+  validateWorkflowNodeExpressions,
   workflowDelayIsDue,
   workflowDelaySchedule,
 } from "./workflow-expressions.js";
@@ -82,6 +83,113 @@ describe("applyWorkflowTransform", () => {
     const set: Record<string, string> = {};
     for (let index = 0; index < 33; index += 1) set[`f${index}`] = "x";
     expect(() => applyWorkflowTransform(set, {})).toThrow(/too many/);
+  });
+
+  it("bounds copied input and refuses structured or prototype paths", () => {
+    expect(() =>
+      applyWorkflowTransform({ name: "{{text}}" }, { text: "x".repeat(65_537) }),
+    ).toThrow(/input is too large/);
+    expect(() =>
+      applyWorkflowTransform({ name: "{{customer}}" }, { customer: { name: "Ada" } }),
+    ).toThrow(/literal/);
+    expect(() => applyWorkflowTransform({ name: "{{constructor}}" }, {})).toThrow(
+      /path is not allowed/,
+    );
+  });
+});
+
+describe("validateWorkflowNodeExpressions", () => {
+  const definition = {
+    schemaVersion: 1 as const,
+    nodes: [
+      {
+        nodeKey: "check",
+        type: "condition" as const,
+        config: {
+          when: {
+            op: "and",
+            args: [
+              { op: "exists", path: "customer.name" },
+              {
+                op: "not",
+                arg: { op: "gte", path: "score", value: 3 },
+              },
+            ],
+          },
+        },
+      },
+      {
+        nodeKey: "transform",
+        type: "transform" as const,
+        config: { set: { customer_name: "{{customer.name}}", active: true } },
+      },
+    ],
+    edges: [],
+  };
+
+  it("accepts definitions using the executable condition and transform subset", () => {
+    expect(validateWorkflowNodeExpressions(definition)).toEqual([]);
+  });
+
+  it("locates invalid operators, paths, and templates", () => {
+    const issues = validateWorkflowNodeExpressions({
+      ...definition,
+      nodes: [
+        { nodeKey: "check", type: "condition", config: { when: { op: "eval", path: "x" } } },
+        {
+          nodeKey: "nested",
+          type: "condition",
+          config: { when: { op: "exists", path: "constructor" } },
+        },
+        {
+          nodeKey: "transform",
+          type: "transform",
+          config: { set: { name: "{{customer}} extra" } },
+        },
+      ],
+    });
+
+    expect(issues).toHaveLength(3);
+    expect(issues[0]).toMatchObject({
+      code: "workflow.expression.operator",
+      path: ["nodes", 0, "config", "when"],
+    });
+    expect(issues[1]).toMatchObject({
+      code: "workflow.expression.path",
+      path: ["nodes", 1, "config", "when"],
+    });
+    expect(issues[2]).toMatchObject({
+      code: "workflow.transform.template",
+      path: ["nodes", 2, "config", "set", "name"],
+    });
+  });
+
+  it("requires a condition expression and a transform set at publish time", () => {
+    const issues = validateWorkflowNodeExpressions({
+      ...definition,
+      nodes: [
+        { nodeKey: "check", type: "condition", config: {} },
+        { nodeKey: "transform", type: "transform", config: {} },
+      ],
+    });
+    expect(issues.map((issue) => issue.path)).toEqual([
+      ["nodes", 0, "config", "when"],
+      ["nodes", 1, "config", "set"],
+    ]);
+  });
+
+  it("rejects comparison values that cannot satisfy the numeric runtime operator", () => {
+    const issues = validateWorkflowNodeExpressions({
+      ...definition,
+      nodes: [
+        {
+          nodeKey: "check",
+          type: "condition",
+          config: { when: { op: "gt", path: "score", value: "3" } },
+        },
+      ],
+    });
+    expect(issues[0]).toMatchObject({ code: "workflow.expression.type" });
   });
 });
 

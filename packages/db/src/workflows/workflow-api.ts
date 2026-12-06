@@ -15,6 +15,7 @@ import {
   assertWorkflowNodeExecutionTransition,
   DEFAULT_WORKFLOW_QUOTA,
   evaluateAuthorization,
+  validateWorkflowNodeExpressions,
   WORKFLOW_AGENT_RUN_TRIGGER,
   WORKFLOW_TOOL_RUN_TRIGGER,
   WorkflowExecutionError,
@@ -189,10 +190,15 @@ export async function createWorkflowDraft(
 
 export function validateWorkflowDraft(definition: unknown) {
   const report = validateWorkflowDefinition(definition);
-  if (report.status === "ok") return { ok: true as const };
+  const expressionIssues =
+    report.status === "ok"
+      ? validateWorkflowNodeExpressions(parseWorkflowDefinition(definition))
+      : [];
+  const issues = [...report.issues, ...expressionIssues];
+  if (issues.length === 0) return { ok: true as const };
   return {
     ok: false as const,
-    blocked: report.issues.map((issue) => ({ code: issue.code, message: issue.message })),
+    blocked: issues.map((issue) => ({ code: issue.code, message: issue.message })),
   };
 }
 
@@ -212,10 +218,8 @@ export async function publishWorkflowDraft(
       "workflow.version.immutable",
     );
   }
-  assertWorkflowDefinitionWithinQuota(
-    parseWorkflowDefinition(version.definition),
-    input.quota ?? DEFAULT_WORKFLOW_QUOTA,
-  );
+  const { parsed } = parseDraft(version.definition, { requireExpressions: true });
+  assertWorkflowDefinitionWithinQuota(parsed, input.quota ?? DEFAULT_WORKFLOW_QUOTA);
   const updated = await prisma.workflowVersion.updateMany({
     where: {
       id: version.id,
@@ -468,7 +472,7 @@ export async function decideWorkflowApproval(
   };
 }
 
-function parseDraft(definition: unknown) {
+function parseDraft(definition: unknown, options: { requireExpressions?: boolean } = {}) {
   let parsed: ReturnType<typeof parseWorkflowDefinition>;
   try {
     parsed = parseWorkflowDefinition(definition);
@@ -483,10 +487,16 @@ function parseDraft(definition: unknown) {
     throw error;
   }
   const validation = validateWorkflowDefinition(parsed);
-  if (validation.status !== "ok") {
+  const issues = [
+    ...validation.issues,
+    ...(validation.status === "ok" && options.requireExpressions
+      ? validateWorkflowNodeExpressions(parsed)
+      : []),
+  ];
+  if (issues.length > 0) {
     throw new WorkflowExecutionError(
       "BAD_REQUEST",
-      validation.issues.map((issue) => issue.message).join("; "),
+      issues.map((issue) => issue.message).join("; "),
       "workflow.definition.invalid",
     );
   }

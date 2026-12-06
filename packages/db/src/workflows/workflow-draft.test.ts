@@ -298,6 +298,71 @@ describe("workflow draft create, read, update, and publish", () => {
     expect(store.definitions[0]?.name).toBe("Intake renamed");
   });
 
+  it("revalidates a stored draft before publishing it", async () => {
+    const store = draftStore();
+    const created = await createWorkflowDraft(store.prisma as never, {
+      spaceId: "space-1",
+      userId: "user-1",
+      name: "Intake",
+      definition,
+    });
+    store.versions[0]!.definition = {
+      ...definition,
+      nodes: [
+        {
+          nodeKey: "start",
+          type: "approval",
+          config: { riskLevel: "NOT_A_BUSINESS_RISK" },
+        },
+        definition.nodes[1],
+      ],
+    };
+
+    await expect(
+      publishWorkflowDraft(store.prisma as never, {
+        spaceId: "space-1",
+        definitionId: created.id,
+      }),
+    ).rejects.toMatchObject({ code: "workflow.definition.invalid" });
+    expect(store.versions[0]?.status).toBe("draft");
+    expect(store.versionUpdates).toHaveLength(0);
+  });
+
+  it.each([
+    {
+      nodeType: "condition",
+      config: { when: { op: "eval", path: "input" } },
+    },
+    {
+      nodeType: "transform",
+      config: { set: { name: "{{customer}} extra" } },
+    },
+  ] as const)("rejects a stored $nodeType expression that cannot execute", async (scenario) => {
+    const store = draftStore();
+    const created = await createWorkflowDraft(store.prisma as never, {
+      spaceId: "space-1",
+      userId: "user-1",
+      name: "Intake",
+      definition,
+    });
+    store.versions[0]!.definition = {
+      ...definition,
+      nodes: [
+        { nodeKey: "start", type: scenario.nodeType, config: scenario.config },
+        definition.nodes[1],
+      ],
+    };
+
+    await expect(
+      publishWorkflowDraft(store.prisma as never, {
+        spaceId: "space-1",
+        definitionId: created.id,
+      }),
+    ).rejects.toMatchObject({ code: "workflow.definition.invalid" });
+    expect(store.versions[0]?.status).toBe("draft");
+    expect(store.versionUpdates).toHaveLength(0);
+  });
+
   it("publishes only once when two requests read the same draft", async () => {
     const store = draftStore();
     const created = await createWorkflowDraft(store.prisma as never, {

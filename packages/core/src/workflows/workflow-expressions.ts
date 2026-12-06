@@ -1,9 +1,11 @@
-import type { WorkflowDefinition, WorkflowEdge } from "@ella/contracts";
+import type { WorkflowDefinition, WorkflowDefinitionIssue, WorkflowEdge } from "@ella/contracts";
 import { WorkflowExecutionError } from "./workflow-execution.js";
 
 const MAX_CONDITION_DEPTH = 8;
 const MAX_STEPS = 256;
 const MAX_INPUT_CHARS = 65_536;
+const MAX_TRANSFORM_FIELDS = 32;
+const TRANSFORM_FIELD = /^[a-z][a-z0-9_]{0,63}$/;
 const COMPARISON = new Set(["gt", "gte", "lt", "lte"]);
 const ALLOWED = new Set([
   "equals",
@@ -53,7 +55,7 @@ function assertInputSize(input: unknown): void {
   }
 }
 
-function readPath(input: unknown, path: string): unknown {
+function expressionPathParts(path: string): string[] {
   if (path.length === 0 || path.length > 200 || /[(){};`]/.test(path) || path.includes("..")) {
     throw new WorkflowExecutionError(
       "BAD_REQUEST",
@@ -62,7 +64,6 @@ function readPath(input: unknown, path: string): unknown {
     );
   }
   const parts = path.startsWith("/") ? path.split("/").slice(1) : path.split(".");
-  let current = input;
   for (const part of parts) {
     if (part === "" || part === "__proto__" || part === "constructor" || part === "prototype") {
       throw new WorkflowExecutionError(
@@ -71,6 +72,14 @@ function readPath(input: unknown, path: string): unknown {
         "workflow.expression.path",
       );
     }
+  }
+  return parts;
+}
+
+function readPath(input: unknown, path: string): unknown {
+  const parts = expressionPathParts(path);
+  let current = input;
+  for (const part of parts) {
     if (current === null || typeof current !== "object") return undefined;
     current = (current as Record<string, unknown>)[part];
   }
@@ -226,6 +235,233 @@ export function applyWorkflowTransform(
     output[key] = typeof value === "string" ? (literalFromTemplate(value, input) ?? value) : value;
   }
   return output;
+}
+
+function expressionIssue(path: Array<string | number>, error: unknown): WorkflowDefinitionIssue {
+  if (error instanceof WorkflowExecutionError) {
+    return {
+      code: error.code ?? "workflow.expression.invalid",
+      path,
+      message: error.message,
+    };
+  }
+  return {
+    code: "workflow.expression.invalid",
+    path,
+    message: "Workflow expression is not a valid definition",
+  };
+}
+
+function validateConditionDefinition(
+  value: unknown,
+  path: Array<string | number>,
+  depth = 1,
+): WorkflowDefinitionIssue[] {
+  if (depth > MAX_CONDITION_DEPTH) {
+    return [
+      expressionIssue(
+        path,
+        new WorkflowExecutionError(
+          "BAD_REQUEST",
+          "Workflow condition is too deep",
+          "workflow.expression.depth",
+        ),
+      ),
+    ];
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return [
+      {
+        code: "workflow.expression.invalid",
+        path,
+        message: "Workflow condition must be an expression object",
+      },
+    ];
+  }
+  const expr = value as Record<string, unknown>;
+  if (typeof expr.op !== "string" || !ALLOWED.has(expr.op)) {
+    return [
+      expressionIssue(
+        path,
+        new WorkflowExecutionError(
+          "BAD_REQUEST",
+          "Workflow condition operator is not allowed",
+          "workflow.expression.operator",
+        ),
+      ),
+    ];
+  }
+  if (expr.op === "not") {
+    return expr.arg === undefined
+      ? [
+          expressionIssue(
+            path,
+            new WorkflowExecutionError(
+              "BAD_REQUEST",
+              "Workflow condition is missing its operand",
+              "workflow.expression.operator",
+            ),
+          ),
+        ]
+      : validateConditionDefinition(expr.arg, [...path, "arg"], depth + 1);
+  }
+  if (expr.op === "and" || expr.op === "or") {
+    if (!Array.isArray(expr.args) || expr.args.length === 0) {
+      return [
+        expressionIssue(
+          path,
+          new WorkflowExecutionError(
+            "BAD_REQUEST",
+            "Workflow condition is missing its operands",
+            "workflow.expression.operator",
+          ),
+        ),
+      ];
+    }
+    return expr.args.flatMap((arg, index) =>
+      validateConditionDefinition(arg, [...path, "args", index], depth + 1),
+    );
+  }
+  if (typeof expr.path !== "string") {
+    return [
+      expressionIssue(
+        path,
+        new WorkflowExecutionError(
+          "BAD_REQUEST",
+          "Workflow condition is missing a path",
+          "workflow.expression.path",
+        ),
+      ),
+    ];
+  }
+  try {
+    expressionPathParts(expr.path);
+  } catch (error) {
+    return [expressionIssue(path, error)];
+  }
+  if (COMPARISON.has(expr.op) && (typeof expr.value !== "number" || !Number.isFinite(expr.value))) {
+    return [
+      expressionIssue(
+        path,
+        new WorkflowExecutionError(
+          "BAD_REQUEST",
+          "Workflow comparison needs numbers",
+          "workflow.expression.type",
+        ),
+      ),
+    ];
+  }
+  return [];
+}
+
+function validateTransformDefinition(
+  value: unknown,
+  path: Array<string | number>,
+): WorkflowDefinitionIssue[] {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return [
+      {
+        code: "workflow.transform.invalid",
+        path,
+        message: "Workflow transform set must be an object",
+      },
+    ];
+  }
+  const entries = Object.entries(value);
+  if (entries.length > MAX_TRANSFORM_FIELDS) {
+    return [
+      expressionIssue(
+        path,
+        new WorkflowExecutionError(
+          "BAD_REQUEST",
+          "Workflow transform sets too many fields",
+          "workflow.transform.size",
+        ),
+      ),
+    ];
+  }
+  const issues: WorkflowDefinitionIssue[] = [];
+  for (const [key, fieldValue] of entries) {
+    const fieldPath = [...path, key];
+    if (!TRANSFORM_FIELD.test(key)) {
+      issues.push(
+        expressionIssue(
+          fieldPath,
+          new WorkflowExecutionError(
+            "BAD_REQUEST",
+            "Workflow transform field name is not allowed",
+            "workflow.transform.field",
+          ),
+        ),
+      );
+      continue;
+    }
+    if (
+      fieldValue === null ||
+      typeof fieldValue === "number" ||
+      typeof fieldValue === "boolean" ||
+      (typeof fieldValue === "string" && !fieldValue.includes("{{"))
+    ) {
+      continue;
+    }
+    if (typeof fieldValue !== "string") {
+      issues.push({
+        code: "workflow.transform.type",
+        path: fieldPath,
+        message: "Workflow transform values must be literals or single-path templates",
+      });
+      continue;
+    }
+    try {
+      const match = TEMPLATE.exec(fieldValue);
+      if (!match) {
+        if (fieldValue.includes("{{") || fieldValue.includes("}}")) {
+          throw new WorkflowExecutionError(
+            "BAD_REQUEST",
+            "Workflow transform templates must be a single path",
+            "workflow.transform.template",
+          );
+        }
+      } else {
+        expressionPathParts(match[1] ?? "");
+      }
+    } catch (error) {
+      issues.push(expressionIssue(fieldPath, error));
+    }
+  }
+  return issues;
+}
+
+/** Static counterpart to the runtime expression checks; it needs no example input. */
+export function validateWorkflowNodeExpressions(
+  definition: WorkflowDefinition,
+): WorkflowDefinitionIssue[] {
+  const issues: WorkflowDefinitionIssue[] = [];
+  definition.nodes.forEach((node, index) => {
+    const path = ["nodes", index, "config"];
+    if (node.type === "condition") {
+      if (node.config.when === undefined) {
+        issues.push({
+          code: "workflow.expression.invalid",
+          path: [...path, "when"],
+          message: "Workflow condition is missing its expression",
+        });
+      } else {
+        issues.push(...validateConditionDefinition(node.config.when, [...path, "when"]));
+      }
+    } else if (node.type === "transform") {
+      if (node.config.set === undefined) {
+        issues.push({
+          code: "workflow.transform.invalid",
+          path: [...path, "set"],
+          message: "Workflow transform is missing its set object",
+        });
+      } else {
+        issues.push(...validateTransformDefinition(node.config.set, [...path, "set"]));
+      }
+    }
+  });
+  return issues;
 }
 
 const ARGUMENT_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
