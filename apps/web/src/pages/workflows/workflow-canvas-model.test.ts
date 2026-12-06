@@ -21,6 +21,7 @@ describe("workflow canvas model", () => {
     );
     const next = flowToDefinition(moved, flow.edges, {
       schemaVersion: 1,
+      ioVersion: 2,
       failurePolicy: "fail_fast",
     });
 

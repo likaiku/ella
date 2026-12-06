@@ -259,7 +259,7 @@ it("creates a new workflow from the starter graph", async () => {
 
     expect(api.workflows.create).toHaveBeenCalledWith({
       name: "Weekly report",
-      definition: expect.objectContaining({ schemaVersion: 1 }),
+      definition: expect.objectContaining({ schemaVersion: 1, ioVersion: 2 }),
     });
   } finally {
     await page.cleanup();

@@ -69,7 +69,7 @@ export function WorkflowStudioPage() {
 
 type BaseDefinition = Omit<WorkflowDefinitionV1, "nodes" | "edges">;
 
-const EMPTY_BASE: BaseDefinition = { schemaVersion: 1 };
+const EMPTY_BASE: BaseDefinition = { schemaVersion: 1, ioVersion: 2 };
 
 function WorkflowStudio() {
   const { t } = useLingui();

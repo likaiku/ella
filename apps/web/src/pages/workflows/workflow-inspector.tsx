@@ -96,11 +96,13 @@ function NodeFields({
   node,
   bots,
   readOnly,
+  ioVersion,
   onUpdate,
 }: {
   node: WorkflowNode;
   bots: readonly Bot[];
   readOnly: boolean;
+  ioVersion: 1 | 2 | undefined;
   onUpdate: (patch: (node: WorkflowNode) => WorkflowNode) => void;
 }) {
   const { t } = useLingui();
@@ -311,6 +313,14 @@ function NodeFields({
         }
       >
         <FieldGroup className="pt-2">
+          {ioVersion === 2 ? (
+            <p className="text-label text-muted-foreground">
+              <Trans>
+                Use {`{{ run.input.field }}`} or {`{{ nodes.predecessor.output.field }}`}. Output
+                mappings read {`{{ output.field }}`}.
+              </Trans>
+            </p>
+          ) : null}
           <JsonField
             label={<Trans>Input mapping</Trans>}
             value={node.inputMapping}
@@ -467,6 +477,7 @@ export function WorkflowInspector({
             node={selectedNode.data.node}
             bots={bots}
             readOnly={readOnly}
+            ioVersion={definition.ioVersion}
             onUpdate={(patch) => onUpdateNode(selectedNode.id, patch)}
           />
           <Button

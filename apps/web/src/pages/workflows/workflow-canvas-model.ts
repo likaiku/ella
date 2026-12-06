@@ -146,6 +146,7 @@ export function validationBlocksPublish(status: WorkflowValidationStatus): boole
 export function starterWorkflowDefinition(): WorkflowDefinitionV1 {
   return {
     schemaVersion: 1,
+    ioVersion: 2,
     nodes: [
       { nodeKey: "agent-1", type: "agent", config: {}, ui: { x: 64, y: 96 } },
       { nodeKey: "end-1", type: "end", config: {}, ui: { x: 400, y: 96 } },
