@@ -12,6 +12,8 @@ import { errorText } from "../../lib/query/user-error";
 import { useAppRail } from "../shell/app-rail";
 import { workflowRunStatusLabel, workflowStoredRiskLabel } from "./workflow-labels";
 
+const middleDot = String.fromCodePoint(0xb7);
+
 type PendingApproval = {
   id: string;
   executionId: string;
@@ -152,7 +154,7 @@ function RunDetail({
         <div>
           <h2 className="font-medium">{workflowName}</h2>
           <p className="text-body-sm text-muted-foreground">
-            <StatusText status={status} /> · {formatTime(startedAt, i18n.locale)}
+            <StatusText status={status} /> {middleDot} {formatTime(startedAt, i18n.locale)}
             {finishedAt ? ` – ${formatTime(finishedAt, i18n.locale)}` : ""}
           </p>
         </div>

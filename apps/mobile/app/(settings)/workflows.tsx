@@ -16,6 +16,8 @@ import { useScreenHeader } from "../../lib/navigation/screen-header";
 import { queryClient, targetRpcQuery, useSave } from "../../lib/query/query";
 import { settingsTarget } from "../../lib/query/settings-target";
 
+const middleDot = String.fromCodePoint(0xb7);
+
 type PendingApproval = {
   id: string;
   executionId: string;
@@ -182,7 +184,7 @@ export default function Workflows() {
             <SettingsRow
               key={run.id}
               title={run.workflowName}
-              detail={`${runStatusLabel(run.status)}${time(run.startedAt) ? ` · ${time(run.startedAt)}` : ""}`}
+              detail={`${runStatusLabel(run.status)}${time(run.startedAt) ? ` ${middleDot} ${time(run.startedAt)}` : ""}`}
             />
           ))}
         </SettingsGroup>
