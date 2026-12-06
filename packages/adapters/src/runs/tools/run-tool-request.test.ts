@@ -1,4 +1,5 @@
 import type { ConnectorTool } from "@ella/adapter-kit";
+import { stableJsonValue } from "@ella/core/node/approval-effect-key";
 import { describe, expect, it, vi } from "vitest";
 import { buildApprovalAskBlock } from "../../approvals/approval-ask.js";
 import {
@@ -187,12 +188,39 @@ describe("resolveToolRequest execution boundary", () => {
         {
           connectorId: inner.route!.connectorId,
           resourceId: inner.route!.resourceId!,
-          resourceRevision: inner.route!.resourceRevision,
-          connectionId: inner.route!.connectionId,
           toolName: inner.route!.toolName,
         },
       ),
     });
+  });
+
+  it("omits absent optional route fields from a bound approval request", async () => {
+    const tool = connectorRead();
+    const ctx = resolveContext([tool]);
+    ctx.tools.connector.set(tool.name, tool);
+
+    const request = await resolveToolRequest(
+      ctx as never,
+      tool.name,
+      { path: "README.md" },
+      "call-1",
+    );
+
+    expect(request).toMatchObject({
+      effectRequest: [
+        CATALOG_APPROVAL_TOOL,
+        "direct",
+        {
+          route: {
+            connectorId: "mcp",
+            resourceId: "source-read",
+            toolName: "read",
+          },
+        },
+      ],
+    });
+    if (!("effectRequest" in request)) throw new Error("Expected an effect request");
+    expect(() => stableJsonValue(request.effectRequest)).not.toThrow();
   });
 
   it("refuses a catalog-resolved tool without a server-authored manifest", async () => {
@@ -244,8 +272,6 @@ describe("resolveToolRequest execution boundary", () => {
     const route = {
       connectorId: "mcp",
       resourceId: "source-read",
-      resourceRevision: tool.route!.resourceRevision,
-      connectionId: tool.route!.connectionId,
       toolName: "read",
     };
     ctx.tools.approvedReplays = createApprovedEffectReplayQueue([

@@ -227,8 +227,12 @@ export async function resolveToolRequest(
       ? {
           connectorId: connectorCall.route.connectorId,
           resourceId: connectorCall.route.resourceId,
-          resourceRevision: connectorCall.route.resourceRevision,
-          connectionId: connectorCall.route.connectionId,
+          ...(connectorCall.route.resourceRevision === undefined
+            ? {}
+            : { resourceRevision: connectorCall.route.resourceRevision }),
+          ...(connectorCall.route.connectionId === undefined
+            ? {}
+            : { connectionId: connectorCall.route.connectionId }),
           toolName: connectorCall.route.toolName,
         }
       : undefined;
