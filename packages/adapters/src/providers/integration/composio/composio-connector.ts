@@ -734,6 +734,45 @@ export class ComposioConnector implements ComposioProvider {
     return this.accountIds(context.userId, [], RECONNECT_STATUSES, { signal: context.signal });
   }
 
+  async verifyConnection(connectionRef: string, context: AdapterContext) {
+    context.signal.throwIfAborted();
+    const id = connectionRef.trim();
+    if (!id) {
+      return {
+        status: "unknown" as const,
+        reason: "ACCOUNT_REFERENCE_MISSING",
+        checkedAt: new Date(),
+      };
+    }
+    const { connectedAccounts } = await this.sdk();
+    const accounts = await collectPages(async (cursor) => {
+      const page = await connectedAccounts.list(
+        {
+          userIds: [context.userId],
+          limit: 100,
+          ...(cursor ? { cursor } : {}),
+        },
+        { signal: context.signal },
+      );
+      return { items: page.items ?? [], cursor: page.nextCursor ?? undefined };
+    }, MAX_ACCOUNT_PAGES);
+    const account = accounts.find((candidate) => candidate.id === id);
+    if (!account) {
+      return { status: "unknown" as const, reason: "ACCOUNT_NOT_FOUND", checkedAt: new Date() };
+    }
+    if (account.status === "ACTIVE") {
+      return { status: "healthy" as const, checkedAt: new Date() };
+    }
+    if (RECONNECT_STATUSES.includes(account.status)) {
+      return {
+        status: "unhealthy" as const,
+        reason: account.status === "REVOKED" ? "REVOKED" : "AUTH_EXPIRED",
+        checkedAt: new Date(),
+      };
+    }
+    return { status: "unknown" as const, reason: "ACCOUNT_PENDING", checkedAt: new Date() };
+  }
+
   /** The app's own actions, not the session tools that only search and run them. */
   async listAppTools(context: AdapterContext, externalId: string): Promise<ConnectorTool[]> {
     context.signal.throwIfAborted();

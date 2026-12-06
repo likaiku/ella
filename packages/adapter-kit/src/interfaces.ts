@@ -319,6 +319,15 @@ export interface ConnectorProvider {
     context: AdapterContext,
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined>;
   execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent>;
+  /**
+   * Probe one stored account without performing a tool call or a write.
+   * A provider that cannot distinguish failures returns `unknown`, never `healthy`.
+   */
+  verifyConnection?(
+    connectionRef: string,
+    context: AdapterContext,
+    externalId?: string,
+  ): Promise<ConnectionHealth>;
   /** Release run-scoped state (open sessions) of a run that ended for good on
    * this worker. A run that ended elsewhere is bounded by the provider itself. */
   endRun?(runId: string): void;

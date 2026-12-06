@@ -1,7 +1,7 @@
 import type { ConnectorCatalogItem } from "@ella/adapter-kit";
 import { planLiveConnectionSync } from "@ella/adapters";
-import type { Actor } from "@ella/contracts";
-import { availableChatApps, isAvailableChatApp } from "@ella/core";
+import type { Actor, ConnectionHealthResult } from "@ella/contracts";
+import { availableChatApps, isAvailableChatApp, requestDeadline, withAbort } from "@ella/core";
 import type { Prisma } from "@ella/db";
 import { IsolationError, recordSecurityEvent } from "@ella/db";
 import { getLogger } from "@ella/logging";
@@ -13,12 +13,26 @@ import {
   revokeConnection,
 } from "../integrations/connection-flows.js";
 import {
+  connectionHealthDto,
+  connectionHealthList,
+  connectionProbeFailure,
+  connectionProbeResult,
   personalConnectionList,
   personalConnectionRead,
 } from "../integrations/personal-connection.js";
 import { recordToolConnected } from "../integrations/tool-connect-analytics.js";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "./context.js";
+
+const connectionHealthSelect = {
+  id: true,
+  status: true,
+  healthStatus: true,
+  healthMessage: true,
+  healthCheckedAt: true,
+  healthLastSuccessAt: true,
+  healthRevision: true,
+} satisfies Prisma.ConnectionSelect;
 
 async function reconcileConnections(
   { prisma, analytics }: Pick<RouterDeps, "prisma" | "analytics">,
@@ -177,6 +191,120 @@ export function connectionsRoutes(ctx: RouterContext) {
         });
         return personalConnectionList(rows);
       }),
+      health: {
+        list: authed.connections.health.list.handler(async ({ context }) => {
+          const rows = await deps.prisma.connection.findMany({
+            where: { spaceId: context.actor.spaceId, userId: context.actor.userId },
+            select: connectionHealthSelect,
+          });
+          return connectionHealthList(rows);
+        }),
+        check: authed.connections.health.check.handler(async ({ context, input }) => {
+          const owner = { spaceId: context.actor.spaceId, userId: context.actor.userId };
+          const row = await deps.prisma.connection.findFirst({
+            where: { id: input.connectionId, ...owner },
+            select: {
+              ...connectionHealthSelect,
+              connectorId: true,
+              provider: true,
+              providerRef: true,
+            },
+          });
+          if (!row) throw new IsolationError();
+          if (row.status === "revoked" || row.status === "disabled") {
+            return connectionHealthDto(row);
+          }
+
+          const connector = deps.connectors.managed(row.connectorId);
+          let status: ConnectionHealthResult["status"] = "unknown";
+          let reason: string | null = null;
+          let checkedAt: Date | null = null;
+          if (row.status === "connected" && !row.providerRef) {
+            return {
+              ...connectionHealthDto(row),
+              status: "unknown",
+              reason: "ACCOUNT_REFERENCE_MISSING",
+            };
+          }
+          if (row.status === "connected" && !connector?.verifyConnection) {
+            return {
+              ...connectionHealthDto(row),
+              status: "unknown",
+              reason: "UNSUPPORTED",
+            };
+          }
+          if (row.status === "connected" && row.providerRef && connector?.verifyConnection) {
+            const providerRef = row.providerRef;
+            checkedAt = new Date();
+            const deadline = requestDeadline(
+              15_000,
+              "Connection health check timed out",
+              context.signal,
+            );
+            try {
+              const result = connectionProbeResult(
+                await withAbort(
+                  connector.verifyConnection(
+                    providerRef,
+                    connectionContext(context.actor, "connections.health", deadline.signal),
+                    row.provider,
+                  ),
+                  deadline.signal,
+                ),
+                checkedAt,
+              );
+              status = result.status;
+              reason = result.reason;
+            } catch (error) {
+              const failure = connectionProbeFailure(error);
+              status = context.signal?.aborted ? "unknown" : failure.status;
+              reason = context.signal?.aborted ? "CANCELLED" : failure.reason;
+              if (!context.signal?.aborted && deadline.signal.aborted) {
+                status = "unavailable";
+                reason = "TIMEOUT";
+              }
+            } finally {
+              deadline.dispose();
+            }
+          } else {
+            return connectionHealthDto(row);
+          }
+
+          if (context.signal?.aborted) {
+            const current = await deps.prisma.connection.findFirst({
+              where: { id: row.id, ...owner },
+              select: connectionHealthSelect,
+            });
+            if (!current) throw new IsolationError();
+            return connectionHealthDto(current);
+          }
+          const updated = await deps.prisma.connection.updateMany({
+            where: {
+              id: row.id,
+              status: "connected",
+              providerRef: row.providerRef,
+              healthRevision: row.healthRevision,
+              ...owner,
+            },
+            data: {
+              healthStatus: status,
+              healthMessage: reason,
+              healthCheckedAt: checkedAt,
+              ...(status === "healthy" ? { healthLastSuccessAt: checkedAt } : {}),
+            },
+          });
+          const current = await deps.prisma.connection.findFirst({
+            where: { id: row.id, ...owner },
+            select: connectionHealthSelect,
+          });
+          if (!current) throw new IsolationError();
+          const health = connectionHealthDto(current);
+          if (updated.count === 0 && current.status === "connected") {
+            return { ...health, status: "unknown", reason: "CONNECTION_CHANGED" };
+          }
+          return health;
+        }),
+      },
       begin: authed.connections.begin.handler(({ context, input }) =>
         beginConnection(deps, context, input),
       ),

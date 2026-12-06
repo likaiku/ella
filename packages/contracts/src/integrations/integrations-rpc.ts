@@ -12,6 +12,7 @@ import {
 import {
   CATALOG_SEARCH_QUERY_MAX_LENGTH,
   ConnectionCatalogItemSchema,
+  ConnectionHealthResultSchema,
   ConnectionLabelSchema,
   ConnectionSchema,
   IntegrationCatalogResultSchema,
@@ -239,6 +240,12 @@ export const integrationsRpc = {
       .input(z.object({ query: z.string().optional(), connectorId: z.string().optional() }))
       .output(z.array(ConnectionCatalogItemSchema)),
     list: oc.output(z.array(ConnectionSchema)),
+    health: {
+      /** The last saved explicit probe for each of the caller's connections. */
+      list: oc.output(z.array(ConnectionHealthResultSchema)),
+      /** Probe one account and save the sanitized outcome; a failed probe is a result. */
+      check: oc.input(z.object({ connectionId: Id })).output(ConnectionHealthResultSchema),
+    },
     begin: oc
       .input(
         z.object({

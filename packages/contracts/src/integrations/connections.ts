@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
-import { IntegrationHealthSchema } from "./integration-contract.js";
+import { ConnectionHealthStatusSchema, IntegrationHealthSchema } from "./integration-contract.js";
 
 export const ConnectionSchema = z.object({
   id: Id,
@@ -19,6 +19,17 @@ export const ConnectionSchema = z.object({
   createdAt: z.string(),
 });
 export type Connection = z.infer<typeof ConnectionSchema>;
+
+/** One explicit probe or the last saved probe for a personal connection. */
+export const ConnectionHealthResultSchema = z.object({
+  connectionId: Id,
+  status: ConnectionHealthStatusSchema,
+  /** Stable non-sensitive reason code; null after a successful or unprobed check. */
+  reason: z.string().max(80).nullable(),
+  checkedAt: z.iso.datetime().nullable(),
+  lastSuccessAt: z.iso.datetime().nullable(),
+});
+export type ConnectionHealthResult = z.infer<typeof ConnectionHealthResultSchema>;
 
 export const ConnectionCatalogItemSchema = z.object({
   connectorId: z.string(),

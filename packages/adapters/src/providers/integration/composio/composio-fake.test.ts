@@ -450,4 +450,27 @@ describe("Composio connected-account lifecycle", () => {
 
     await expect(connector.listReconnectRefs(context())).resolves.toEqual(ids.slice(2));
   });
+
+  it("verifies one concrete account without confusing another user's account", async () => {
+    const { fake, connector } = setup();
+    const active = fake.connect(USER, "gmail", "ACTIVE");
+    const expired = fake.connect(USER, "github", "EXPIRED");
+    const otherUser = fake.connect("user-2", "gmail", "ACTIVE");
+
+    await expect(connector.verifyConnection?.(active, context())).resolves.toMatchObject({
+      status: "healthy",
+    });
+    await expect(connector.verifyConnection?.(expired, context())).resolves.toMatchObject({
+      status: "unhealthy",
+      reason: "AUTH_EXPIRED",
+    });
+    await expect(connector.verifyConnection?.("ca_missing", context())).resolves.toMatchObject({
+      status: "unknown",
+      reason: "ACCOUNT_NOT_FOUND",
+    });
+    await expect(connector.verifyConnection?.(otherUser, context())).resolves.toMatchObject({
+      status: "unknown",
+      reason: "ACCOUNT_NOT_FOUND",
+    });
+  });
 });

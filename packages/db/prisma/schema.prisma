@@ -2336,6 +2336,14 @@ model Connection {
   /// Tools of this account a run may use; empty allows every tool the app offers.
   allowedTools String[] @default([])
   metadata    Json     @default("{}")
+  /// Last explicit probe: unknown | healthy | degraded | auth_required | rate_limited | unavailable.
+  healthStatus         String    @default("unknown")
+  /// Stable non-sensitive reason code, never an upstream response body or credential.
+  healthMessage        String?
+  healthCheckedAt      DateTime?
+  healthLastSuccessAt  DateTime?
+  /// Increments when authorization or lifecycle changes invalidate a probe.
+  healthRevision       Int       @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

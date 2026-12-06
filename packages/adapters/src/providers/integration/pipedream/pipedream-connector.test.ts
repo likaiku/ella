@@ -427,6 +427,57 @@ describe("PipedreamConnector", () => {
     );
   });
 
+  it("verifies one concrete Pipedream account's reported health", async () => {
+    const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname === "/v1/oauth/token") {
+        return Response.json({ access_token: "fake-access-token", expires_in: 3_600 });
+      }
+      if (url.pathname.endsWith("/accounts")) {
+        expect(url.searchParams.get("app")).toBe("gmail");
+        return Response.json({
+          data: [
+            {
+              id: "apn_active",
+              healthy: true,
+              dead: false,
+              app: { id: "app-1", name_slug: "gmail" },
+            },
+            {
+              id: "apn_unhealthy",
+              healthy: false,
+              dead: false,
+              app: { id: "app-1", name_slug: "gmail" },
+            },
+            {
+              id: "apn_dead",
+              healthy: true,
+              dead: true,
+              app: { id: "app-1", name_slug: "gmail" },
+            },
+          ],
+          page_info: {},
+        });
+      }
+      throw new Error(`Unexpected request ${url}`);
+    });
+    const connector = new PipedreamConnector(FAKE_CONFIG, { ...TEST_NETWORK, fetch });
+
+    await expect(
+      connector.verifyConnection("apn_active", context, "gmail"),
+    ).resolves.toMatchObject({ status: "healthy" });
+    await expect(
+      connector.verifyConnection("apn_unhealthy", context, "gmail"),
+    ).resolves.toMatchObject({ status: "unhealthy", reason: "AUTH_EXPIRED" });
+    await expect(connector.verifyConnection("apn_dead", context, "gmail")).resolves.toMatchObject({
+      status: "unhealthy",
+      reason: "ACCOUNT_DEAD",
+    });
+    await expect(
+      connector.verifyConnection("apn_missing", context, "gmail"),
+    ).resolves.toMatchObject({ status: "unknown", reason: "ACCOUNT_NOT_FOUND" });
+  });
+
   it("marks account-list failures as pre-delete so revoke can restore local retry state", async () => {
     vi.stubGlobal(
       "fetch",

@@ -372,6 +372,29 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     return ids.find((id) => !excluded.has(id));
   }
 
+  async verifyConnection(connectionRef: string, context: AdapterContext, externalId?: string) {
+    context.signal.throwIfAborted();
+    const id = connectionRef.trim();
+    if (!id) {
+      return {
+        status: "unknown" as const,
+        reason: "ACCOUNT_REFERENCE_MISSING",
+        checkedAt: new Date(),
+      };
+    }
+    const accounts = await this.accounts(context, externalId);
+    const account = accounts.find((candidate) => candidate.id === id);
+    const checkedAt = new Date();
+    if (!account) return { status: "unknown" as const, reason: "ACCOUNT_NOT_FOUND", checkedAt };
+    if (account.dead) {
+      return { status: "unhealthy" as const, reason: "ACCOUNT_DEAD", checkedAt };
+    }
+    if (account.healthy === false) {
+      return { status: "unhealthy" as const, reason: "AUTH_EXPIRED", checkedAt };
+    }
+    return { status: "healthy" as const, checkedAt };
+  }
+
   async connectionReady(context: AdapterContext, externalId: string): Promise<boolean> {
     const accounts = await this.accounts(context, externalId);
     return accounts.some(
