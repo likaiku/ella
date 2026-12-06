@@ -27,10 +27,12 @@ function createPrismaMock() {
   }[] = [];
   let executionDigest = "";
   const tx = {
+    $queryRaw: vi.fn(async () => [{ id: "space-1" }]),
     workflowVersion: {
       findFirst: vi.fn(async () => versionRow),
     },
     workflowExecution: {
+      count: vi.fn(async () => 0),
       create: vi.fn(async ({ data }) => {
         executionDigest = data.definitionDigest;
         return { id: data.id, ...data };
@@ -112,6 +114,8 @@ describe("createWorkflowExecution", () => {
       },
     );
     expect(created.definitionDigest).toBe("sha256:from-version");
+    expect(f.tx.$queryRaw).toHaveBeenCalledOnce();
+    expect(f.tx.workflowExecution.count).toHaveBeenCalledOnce();
     const execution = f.tx.workflowExecution.create.mock.calls[0]?.[0].data;
     expect(execution.status).toBe("PENDING");
     expect(execution).not.toHaveProperty("definitionDigest");
