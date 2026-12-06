@@ -1,11 +1,11 @@
-import { onError } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
 import { SandboxDamagedError } from "@ella/adapter-kit";
 import type * as Adapters from "@ella/adapters";
 import { ComputerBusyError, ComputerRecoveryRequiredError } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
 import { Prisma } from "@ella/db";
+import { onError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -89,12 +89,11 @@ describe("computer boot", () => {
         create: busy
           ? vi.fn().mockRejectedValue(Object.assign(new Error("unique"), { code: "P2002" }))
           : vi.fn().mockResolvedValue({ fence: 1 }),
-        findUnique: vi.fn().mockResolvedValue({
-          runId: "run-1",
-          expiresAt: new Date(Date.now() + 60_000),
-        }),
+        findUnique: vi.fn().mockResolvedValue(null),
       },
+      runControlRequest: { findFirst: vi.fn().mockResolvedValue(null) },
       run: { findUnique: vi.fn().mockResolvedValue({ status: "running" }) },
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "bot-1" }]),
     };
     const prisma = {
       spaceMember: { count: vi.fn(async () => 1) },

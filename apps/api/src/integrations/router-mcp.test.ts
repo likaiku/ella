@@ -120,6 +120,7 @@ describe("MCP prepared credential updates", () => {
       botSecret: { count: async () => 0 },
       vaultCredential: { count: async () => 0 },
       integrationProviderConfig: { count: async () => 0 },
+      organizationIntegrationCredential: { count: async () => 0 },
       $executeRaw: async () => 1,
       $queryRaw: async () => [],
       async $transaction(callback: (tx: unknown) => Promise<unknown>) {
@@ -221,6 +222,12 @@ describe("MCP pre-registered OAuth client", () => {
         secretId: "secret-0",
         enabled: true,
         revision: 1,
+        healthStatus: "unknown",
+        healthMessage: null,
+        healthToolCount: null,
+        healthCheckedAt: null,
+        healthLastSuccessAt: null,
+        healthIssue: null,
         createdAt: new Date(0),
         updatedAt: new Date(0),
       };
@@ -236,6 +243,12 @@ describe("MCP pre-registered OAuth client", () => {
         }),
         create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
           server = {
+            healthStatus: "unknown",
+            healthMessage: null,
+            healthToolCount: null,
+            healthCheckedAt: null,
+            healthLastSuccessAt: null,
+            healthIssue: null,
             ...data,
             id: "server-1",
             revision: 1,
@@ -800,6 +813,12 @@ describe("MCP loopback endpoints", () => {
 
   function mcpDeps(mcpAllowPrivateEndpoint = false) {
     const create = vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+      healthStatus: "unknown",
+      healthMessage: null,
+      healthToolCount: null,
+      healthCheckedAt: null,
+      healthLastSuccessAt: null,
+      healthIssue: null,
       ...data,
       id: "server-1",
       secretId: null,
