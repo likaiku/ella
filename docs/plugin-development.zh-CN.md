@@ -37,9 +37,12 @@ Ella 只读取这些文件，**从不执行插件仓库里的代码**。插件�
   "homepage": "https://example.com/my-plugin",
   "repository": "https://github.com/example/my-plugin",
   "license": "MIT",
+  "permissionNote": "Reads the notes the signed-in person can already open.",
   "keywords": ["notes", "search"]
 }
 ```
+
+- `permissionNote` 只出现在安装前的说明里。它不授予工具、数据或连接。写成 `permissions` 对象不会被当成授权，安装时会忽略。
 
 - `$schema` 与 `name` 必需；同一插件目录内的 `mcp.json` 必须使用相同的 schema 版本。
 - `name` 规则：1–64 个字符，只能用小写字母、数字、点、连字符，首尾必须是字母或数字，不能包含 `--` 或 `..`。

@@ -434,6 +434,22 @@ export function PluginDetail({
           {detail?.description || selection.description}
         </p>
       ) : null}
+      {detail?.permissionNote ? (
+        <p className="text-body leading-6">
+          <span className="font-medium text-foreground">
+            <Trans>Permissions</Trans>
+          </span>
+          <span className="mt-1 block text-muted-foreground">{detail.permissionNote}</span>
+        </p>
+      ) : null}
+      {detail?.license ? (
+        <p className="text-body text-muted-foreground">
+          <span className="font-medium text-foreground">
+            <Trans>License</Trans>
+          </span>{" "}
+          {detail.license}
+        </p>
+      ) : null}
 
       {install ? (
         <AvailabilityControl

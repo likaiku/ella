@@ -122,7 +122,8 @@ const preview = {
   author: null,
   homepage: null,
   repository: null,
-  license: null,
+  license: "Apache-2.0",
+  permissionNote: "Reads issues you can already open.",
   keywords: [],
   resolvedSha: "a".repeat(40),
   digest: `sha256:${"b".repeat(64)}`,
@@ -270,6 +271,8 @@ it("shows the preview again after a failed read and Retry", async () => {
   await press("Retry");
   expect(container.textContent).not.toContain("Could not preview plugin");
   expect(container.textContent).toContain("https://notes.example.test/mcp");
+  expect(container.textContent).toContain("Reads issues you can already open.");
+  expect(container.textContent).toContain("Apache-2.0");
 });
 
 it("reads the preview again on a later visit", async () => {

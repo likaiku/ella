@@ -103,6 +103,16 @@ function rowsFor(t: Tenant, tag: string): Array<[string, Record<string, unknown>
       "agentSkill",
       { spaceId: t.spaceId, userId: t.userId, name: `n-${tag}`, description: "d", content: "c" },
     ],
+    [
+      "capabilityInstall",
+      {
+        spaceId: t.spaceId,
+        userId: t.userId,
+        kind: "plugin",
+        name: `n-${tag}`,
+        source: `src-${tag}`,
+      },
+    ],
     ["userVoiceCredential", { userId: t.userId, provider: "p", secretId: t.personalSecretId }],
     ["trustedLinkSite", { userId: t.userId, site: `${tag}.example.test` }],
     ["spendingLimit", { userId: t.userId, amount: 100, currency: "usd", period: "month" }],
@@ -294,6 +304,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
         "agentSecret",
         "taughtSkill",
         "agentSkill",
+        "capabilityInstall",
         "userVoiceCredential",
         "trustedLinkSite",
       ].map(async (table) => {
@@ -1298,6 +1309,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
       agentSecret: [],
       taughtSkill: [],
       agentSkill: [],
+      capabilityInstall: [],
       userVoiceCredential: [],
       trustedLinkSite: [],
     };
@@ -1309,11 +1321,13 @@ describePostgres("row-level security (PostgreSQL)", () => {
       agentSecret: [a.spaceId],
       taughtSkill: [a.spaceId],
       agentSkill: [a.spaceId],
+      capabilityInstall: [a.spaceId],
       userVoiceCredential: [a.userId],
       trustedLinkSite: [a.userId],
     });
     const everyone = await runAsSystem("row-level security test", owners);
     expect(everyone.agentSkill).toEqual(tenants.map((t) => t.spaceId).sort());
+    expect(everyone.capabilityInstall).toEqual(tenants.map((t) => t.spaceId).sort());
     // Writes into another tenant's Space or account are rejected, and so are
     // writes without a context.
     for (const [table, data] of rowsFor(a, "write")) {
@@ -1322,6 +1336,68 @@ describePostgres("row-level security (PostgreSQL)", () => {
       await expect(create(), table).rejects.toThrow(/row-level security/);
     }
     // The unscoped reads and writes above are deliberate.
+    drainUnscopedDatabaseAccess();
+  });
+
+  it("hides a capability install from another space, user, and organization", async () => {
+    const otherOrganizationId = `rls-org-b-${suffix}`;
+    const thirdSpaceId = `rls-space-c-${suffix}`;
+    await owner.prisma.organization.create({
+      data: {
+        id: otherOrganizationId,
+        name: "Other",
+        slug: otherOrganizationId,
+        createdAt: new Date(),
+      },
+    });
+    await owner.prisma.space.create({
+      data: { id: thirdSpaceId, organizationId: otherOrganizationId, name: "c" },
+    });
+    const shared = await runAsTenant(a, () =>
+      db.capabilityInstall.create({
+        data: {
+          spaceId: a.spaceId,
+          userId: a.userId,
+          kind: "plugin",
+          name: "everywhere",
+          source: `everywhere-${suffix}`,
+          allSpaces: true,
+        },
+      }),
+    );
+    const local = await runAsTenant(a, () =>
+      db.capabilityInstall.create({
+        data: {
+          spaceId: a.spaceId,
+          userId: a.userId,
+          kind: "plugin",
+          name: "here",
+          source: `here-${suffix}`,
+        },
+      }),
+    );
+    const ids = (actor: { spaceId: string; userId: string }) =>
+      runAsTenant(actor, () =>
+        db.capabilityInstall.findMany({
+          where: { source: { in: [`everywhere-${suffix}`, `here-${suffix}`] } },
+          select: { id: true },
+        }),
+      ).then((rows) => rows.map((row) => row.id).sort());
+    expect(await ids(a)).toEqual([local.id, shared.id].sort());
+    expect(await ids(b)).toEqual([]);
+    expect(await ids({ spaceId: thirdSpaceId, userId: a.userId })).toEqual([shared.id]);
+    expect(
+      await runAsTenant(b, () =>
+        db.capabilityInstall.updateMany({ where: { id: shared.id }, data: { name: "stolen" } }),
+      ),
+    ).toEqual({ count: 0 });
+    expect(await db.capabilityInstall.count({ where: { id: shared.id } })).toBe(0);
+    expect(
+      await runAsSystem("row-level security test", () =>
+        db.capabilityInstall.findUnique({ where: { id: shared.id }, select: { name: true } }),
+      ),
+    ).toEqual({ name: "everywhere" });
+    await owner.prisma.organization.delete({ where: { id: otherOrganizationId } });
     drainUnscopedDatabaseAccess();
   });
 

@@ -25,6 +25,7 @@ import {
   installConfig,
   installPlugin,
   lockPluginInstalls,
+  recordPluginLifecycle,
   rethrowUnlessPluginSourceFailed,
   setPluginParts,
 } from "../integrations/plugin-installs.js";
@@ -58,6 +59,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           notify.push(...(await removeMcpServerInTransaction(tx, actor, server)));
         }
         await tx.agentSkill.deleteMany({ where: { installId: existing.id } });
+        await recordPluginLifecycle(tx, actor, "plugin.uninstalled", existing, []);
       }
       await tx.capabilityInstall.delete({ where: { id: existing.id } });
       if (existing.secretId) {

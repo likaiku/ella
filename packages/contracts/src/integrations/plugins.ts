@@ -49,6 +49,8 @@ export const PluginPreviewSchema = z.object({
   homepage: z.string().nullable(),
   repository: z.string().nullable(),
   license: z.string().nullable(),
+  /** Author's access note. Absent on older responses. Display only; it grants nothing. */
+  permissionNote: z.string().max(500).nullable().optional(),
   keywords: z.array(z.string()),
   resolvedSha: z.string().regex(/^[a-f0-9]{40}$/),
   /** Immutable source for confirming this preview, present on new API responses. */

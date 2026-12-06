@@ -387,6 +387,36 @@ describe("portable plugin parser", () => {
       skillCount: 1,
     });
   });
+  it("keeps a permission note for display and does not treat it as access", () => {
+    const note = "Reads issues you can already open.";
+    const preview = parse([
+      {
+        path: "plugin.json",
+        content: JSON.stringify({
+          ...manifest,
+          license: "Apache-2.0",
+          permissionNote: `  ${note}  `,
+          permissions: { required: [{ resource: "project", actions: ["read"] }] },
+        }),
+      },
+      { path: "skills/example-skill/SKILL.md", content: skill },
+    ]);
+    expect(preview.license).toBe("Apache-2.0");
+    expect(preview.permissionNote).toBe(note);
+    expect(preview.skills).toHaveLength(1);
+    expect(preview.skipped).toContainEqual(
+      expect.objectContaining({ kind: "unsupported_field", name: "permissions" }),
+    );
+    expect(pluginPreviewDto(preview).permissionNote).toBe(note);
+    expect(() =>
+      parse([
+        {
+          path: "plugin.json",
+          content: JSON.stringify({ ...manifest, permissionNote: `bad\u0000note` }),
+        },
+      ]),
+    ).toThrow(/metadata/);
+  });
   it("rejects unknown manifest versions/invalid metadata; reports unknown fields", () => {
     expect(() =>
       parse([{ path: "plugin.json", content: JSON.stringify({ name: "example" }) }]),

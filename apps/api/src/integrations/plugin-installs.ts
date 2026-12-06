@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@ella/adapter-kit";
 import type { PluginMcpServerEntry, PluginRepoFetcher } from "@ella/adapters";
 import {
@@ -21,16 +20,43 @@ import {
   lockOwner,
   NameTakenError,
   readJsonColumn,
+  recordAuditEventInTransaction,
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@ella/db";
 import { getLogger } from "@ella/logging";
+import { ORPCError } from "@orpc/server";
+
+/** Lifecycle only. The note and package config are not copied into the audit row. */
+export async function recordPluginLifecycle(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  action: "plugin.installed" | "plugin.parts_changed" | "plugin.uninstalled",
+  install: { id: string; name: string; version: string | null; digest: string | null },
+  parts: readonly string[],
+  write: typeof recordAuditEventInTransaction = recordAuditEventInTransaction,
+): Promise<void> {
+  await write(tx, {
+    action,
+    actor: { type: "user", id: actor.userId },
+    spaceId: actor.spaceId,
+    target: { type: "capability_install", id: install.id, label: install.name },
+    metadata: {
+      installationId: install.id,
+      version: install.version,
+      digest: install.digest,
+      parts: parts.join(","),
+    },
+  });
+}
 
 export type PluginInstallDeps = {
   prisma: PrismaClient;
   secrets: SecretStore;
   fetcher?: PluginRepoFetcher;
   assertEndpoint: (endpoint: string) => Promise<void>;
+  /** Defaults to the shared audit log. Tests pass a stand-in. */
+  audit?: typeof recordAuditEventInTransaction;
 };
 
 type LoadedPlugin = Awaited<ReturnType<typeof previewPluginInstall>>;
@@ -360,6 +386,7 @@ export async function installPlugin(
           const placed = { ...install, availableIn: [] };
           if (parts.includes("skills")) await addSkills(tx, placed, plugin);
           await addServers(tx, placed, plugin, prepared);
+          await recordPluginLifecycle(tx, actor, "plugin.installed", install, parts, deps.audit);
           return placed;
         },
         { timeout: 60_000 },
@@ -452,6 +479,14 @@ export async function setPluginParts(
               } as Prisma.InputJsonValue,
             },
           });
+          await recordPluginLifecycle(
+            tx,
+            actor,
+            "plugin.parts_changed",
+            updated,
+            parts,
+            deps.audit,
+          );
           return { ...updated, availableIn: install.availableIn };
         },
         { timeout: 60_000 },

@@ -170,6 +170,22 @@ afterEach(() => {
 });
 
 describe("plugin detail", () => {
+  it("shows the author's license and permission note without granting access", async () => {
+    api.preview.mockResolvedValue({
+      ...preview,
+      license: "Apache-2.0",
+      permissionNote: "Reads issues you can already open.",
+    });
+    await render();
+    expect(container.textContent).toContain("Permissions");
+    expect(container.textContent).toContain("Reads issues you can already open.");
+    expect(container.textContent).toContain("License");
+    expect(container.textContent).toContain("Apache-2.0");
+    await click("Connect");
+    expect(api.install).toHaveBeenCalledWith(
+      expect.not.objectContaining({ permissionNote: expect.anything() }),
+    );
+  });
   it("previews what a plugin adds and confirms the previewed digest", async () => {
     await render();
     expect(api.preview).toHaveBeenCalledWith({ source });

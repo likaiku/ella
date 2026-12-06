@@ -1,13 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { createRouterClient } from "@orpc/server";
-import {
-  EncryptedSecretStore,
-  previewPluginInstall,
-  withSecretPersistence,
-} from "@ella/adapters";
+import { EncryptedSecretStore, previewPluginInstall, withSecretPersistence } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import type { PrismaClient } from "@ella/db";
-import { createDb, runAsSystem, runAsTenant } from "@ella/db";
+import { asSystem, createDb, runAsSystem, runAsTenant } from "@ella/db";
+import { createRouterClient } from "@orpc/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAgentSkillsService } from "../bots/agent-skills.js";
 import type { RouterDeps } from "../router.js";
@@ -114,6 +110,7 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
   afterAll(() =>
     runAsSystem("plugin install fixture", async () => {
       if (prisma) {
+        await prisma.auditEvent.deleteMany({ where: { organizationId } });
         await prisma.organization.deleteMany({ where: { id: organizationId } });
         await prisma.user.deleteMany({ where: { id: actor?.userId } });
         await prisma.$disconnect();
@@ -183,6 +180,19 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
       });
       expect(await client().capabilities.remove({ id: install.id })).toEqual({ ok: true });
       expect(await prisma.capabilityInstall.findUnique({ where: { id: install.id } })).toBeNull();
+      const events = await asSystem(prisma).auditEvent.findMany({
+        where: {
+          targetId: install.id,
+          action: { in: ["plugin.installed", "plugin.uninstalled"] },
+        },
+        select: { action: true, metadata: true },
+        orderBy: { createdAt: "asc" },
+      });
+      expect(events.map((event) => event.action)).toEqual([
+        "plugin.installed",
+        "plugin.uninstalled",
+      ]);
+      expect(JSON.stringify(events)).not.toContain("fake-package-tenant");
       expect(await prisma.agentSkill.count({ where: { installId: install.id } })).toBe(0);
       expect(await prisma.mcpServer.count({ where: { installId: install.id } })).toBe(0);
       expect(await prisma.secret.findUnique({ where: { id: secret.id } })).toBeNull();

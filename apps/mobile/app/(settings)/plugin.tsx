@@ -331,6 +331,17 @@ function PluginScreen() {
         </View>
 
         {description ? <Text style={styles.description}>{description}</Text> : null}
+        {detail?.permissionNote ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>{t`Permissions`}</Text>
+            <Text style={styles.description}>{detail.permissionNote}</Text>
+          </View>
+        ) : null}
+        {detail?.license ? (
+          <Text style={styles.description}>
+            {t`License`} {detail.license}
+          </Text>
+        ) : null}
         {install ? (
           <SpaceAvailabilityPicker
             kind="install"

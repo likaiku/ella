@@ -55,6 +55,8 @@ export type ParsedPlugin = {
   homepage: string | null;
   repository: string | null;
   license: string | null;
+  /** Author's access note. Display only; it never grants a tool or a resource. */
+  permissionNote: string | null;
   keywords: string[];
   resolvedSha: string;
   digest: string;
@@ -124,6 +126,14 @@ const manifestSchema = z.object({
   homepage: z.string().optional(),
   repository: z.string().optional(),
   license: z.string().optional(),
+  /** Shown on the install screen. A grant-shaped object is not this field and is ignored. */
+  permissionNote: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .refine((value) => !hasControlCharacters(value))
+    .optional(),
   keywords: z.array(z.string()).optional(),
 });
 
@@ -825,6 +835,7 @@ export function parsePluginDirectory(input: {
     homepage: manifest.homepage ?? null,
     repository: manifest.repository ?? null,
     license: manifest.license ?? null,
+    permissionNote: manifest.permissionNote ?? null,
     keywords: manifest.keywords ?? [],
     resolvedSha: input.resolvedSha,
     digest: `sha256:${createHash("sha256").update(JSON.stringify(canonical)).digest("hex")}`,

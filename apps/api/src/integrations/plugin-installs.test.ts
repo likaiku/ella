@@ -1,8 +1,8 @@
-import { createRouterClient } from "@orpc/server";
 import type { SecretStore } from "@ella/adapter-kit";
 import { BUILTIN_AGENT_SKILLS, previewPluginInstall } from "@ella/adapters";
 import type { Actor } from "@ella/contracts";
 import { createLogger, createTestSink, installLogger } from "@ella/logging";
+import { createRouterClient } from "@orpc/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -91,9 +91,11 @@ function setup() {
     botSecret: { count: vi.fn().mockResolvedValue(0) },
     vaultCredential: { count: vi.fn().mockResolvedValue(0) },
     integrationProviderConfig: { count: vi.fn().mockResolvedValue(0) },
+    organizationIntegrationCredential: { count: vi.fn().mockResolvedValue(0) },
     $transaction: vi.fn(),
   };
   prisma.$transaction.mockImplementation(async (run) => run(prisma));
+  const audit = vi.fn(async () => undefined);
   const secrets = {
     put: vi.fn().mockResolvedValue({ id: "secret-test", ciphertext: "encrypted-header-material" }),
     delete: vi.fn().mockResolvedValue(undefined),
@@ -106,7 +108,9 @@ function setup() {
       secrets,
       fetcher,
       assertEndpoint: vi.fn().mockResolvedValue(undefined),
+      audit,
     },
+    audit,
   };
 }
 async function input() {
@@ -124,7 +128,7 @@ afterEach(() => {
 
 describe("confirmed plugin installation", () => {
   it("persists read-only skills and native MCP rows atomically, not credentials in config", async () => {
-    const { deps, prisma, secrets } = setup();
+    const { deps, prisma, secrets, audit } = setup();
     const result = await installPlugin(deps, actor, await input());
     expect(result).toMatchObject({ kind: "plugin", version: sha });
     expect(JSON.stringify(result)).not.toContain("package-tenant");
@@ -157,6 +161,17 @@ describe("confirmed plugin installation", () => {
       data: expect.objectContaining({ id: "secret-test", spaceId: null, userId: actor.userId }),
     });
     expect(deps.assertEndpoint).toHaveBeenCalledWith("https://tools.example.test/mcp");
+    expect(audit).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        action: "plugin.installed",
+        actor: { type: "user", id: actor.userId },
+        spaceId: actor.spaceId,
+        target: expect.objectContaining({ type: "capability_install", id: "install-test" }),
+        metadata: expect.objectContaining({ installationId: "install-test" }),
+      }),
+    );
+    expect(JSON.stringify(audit.mock.calls)).not.toContain("package-tenant");
   });
   it("does not write anything without confirmation or after changed content", async () => {
     const { deps, prisma } = setup();
@@ -390,7 +405,7 @@ describe("plugin RPC boundary", () => {
     expect(secrets.put).not.toHaveBeenCalled();
   });
   it("adds a part later from the pinned commit and removes one on its own", async () => {
-    const { deps, prisma } = setup();
+    const { deps, prisma, audit } = setup();
     const digest = (await input()).pluginDigest;
     const installed = {
       id: "install-test",
@@ -418,6 +433,16 @@ describe("plugin RPC boundary", () => {
     expect(prisma.mcpServer.create).toHaveBeenCalledTimes(1);
     expect(prisma.agentSkill.create).not.toHaveBeenCalled();
     expect(both?.config).toMatchObject({ parts: ["skills", "connector"] });
+    expect(audit).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        action: "plugin.parts_changed",
+        metadata: expect.objectContaining({
+          installationId: installed.id,
+          parts: "skills,connector",
+        }),
+      }),
+    );
 
     prisma.capabilityInstall.findFirst.mockResolvedValue({
       ...installed,

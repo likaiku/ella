@@ -12,6 +12,7 @@ export function pluginPreviewDto(plugin: ParsedPlugin): PluginPreview {
     homepage: plugin.homepage,
     repository: plugin.repository,
     license: plugin.license,
+    permissionNote: plugin.permissionNote,
     keywords: plugin.keywords,
     resolvedSha: plugin.resolvedSha,
     digest: plugin.digest,
