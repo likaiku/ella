@@ -181,6 +181,20 @@ const IN_FLIGHT_NODE_STATUSES: ReadonlySet<WorkflowNodeExecutionStatus> = new Se
   "running",
 ]);
 
+export function workflowEndsAreDone(
+  definition: WorkflowDefinition,
+  states: Map<string, WorkflowNodeExecutionStatus>,
+): boolean {
+  const endNodes = definition.nodes.filter((node) => node.type === "end");
+  if (endNodes.length === 0) return false;
+  return endNodes.every((node) => {
+    const status = states.get(node.nodeKey);
+    return (
+      status === "succeeded" || (definition.ioVersion === 2 && status === TERMINAL_NODE_SKIPPED)
+    );
+  });
+}
+
 /** Default policy stops the run when any node has failed. Continue leaves siblings runnable. */
 export function workflowFailureStopsRun(
   policy: WorkflowFailurePolicy | undefined,

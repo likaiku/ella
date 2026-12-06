@@ -27,6 +27,7 @@ import {
   WorkflowExecutionError,
   workflowApprovalActorHasGroup,
   workflowAutomaticRetryOrdinal,
+  workflowEndsAreDone,
   workflowFailureStopsRun,
   workflowInFlightCount,
   workflowNodeAllowsAutomaticRetry,
@@ -647,9 +648,7 @@ export async function applyWorkflowSchedule(
       }
     }
 
-    const endNodes = definition.nodes.filter((node) => workflowNodeTypeIs(node.type, "end"));
-    const allEndsDone =
-      endNodes.length > 0 && endNodes.every((node) => stateMap.get(node.nodeKey) === "succeeded");
+    const allEndsDone = workflowEndsAreDone(definition, stateMap);
     if (allEndsDone && executionStatus === "running") {
       const finished = assertWorkflowExecutionTransition(executionStatus, "succeeded");
       await tx.workflowExecution.update({

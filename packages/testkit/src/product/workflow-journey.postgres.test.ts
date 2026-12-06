@@ -203,6 +203,112 @@ describePostgres("workflow through HTTP RPC and Graphile", () => {
     );
   }, 20_000);
 
+  it("resolves v2 run input and direct-predecessor output through a real DAG", async () => {
+    const owner = await signup();
+    const { id: definitionId } = await rpc<{ id: string }>(owner, "workflows/create", {
+      name: "Versioned IO",
+      definition: {
+        schemaVersion: 1,
+        ioVersion: 2,
+        failurePolicy: "continue",
+        nodes: [
+          {
+            nodeKey: "prepare",
+            type: "transform",
+            config: {
+              set: {
+                requested: "{{ run.input.status }}",
+                count: "{{ run.input.count }}",
+              },
+            },
+            outputMapping: { status: "{{ output.requested }}", total: "{{ output.count }}" },
+          },
+          {
+            nodeKey: "check",
+            type: "condition",
+            config: {
+              when: {
+                op: "equals",
+                path: "nodes.prepare.output.status",
+                value: "open",
+              },
+            },
+          },
+          {
+            nodeKey: "finish",
+            type: "transform",
+            config: {
+              set: { matched: "{{ nodes.check.output.matched }}" },
+            },
+          },
+          { nodeKey: "skipped", type: "end", config: {} },
+          { nodeKey: "end", type: "end", config: {} },
+        ],
+        edges: [
+          { source: "prepare", target: "check" },
+          { source: "check", target: "finish", when: "true" },
+          { source: "check", target: "skipped", when: "false" },
+          { source: "finish", target: "end" },
+        ],
+      },
+    });
+    const { versionId } = await rpc<{ versionId: string }>(owner, "workflows/publish", {
+      definitionId,
+    });
+    const { id: executionId } = await rpc<{ id: string }>(owner, "workflows/start", {
+      versionId,
+      input: { status: "open", count: 2 },
+    });
+    const db = asSystem(handles.prisma);
+    await vi.waitFor(
+      async () => {
+        expect(
+          await db.workflowExecution.findUniqueOrThrow({
+            where: { id: executionId },
+            select: { status: true },
+          }),
+        ).toMatchObject({ status: "COMPLETED" });
+      },
+      { timeout: 12_000, interval: 50 },
+    );
+    const nodes = await db.workflowNodeExecution.findMany({
+      where: { workflowExecutionId: executionId },
+      select: { nodeKey: true, status: true, output: true, error: true },
+    });
+    expect(nodes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          nodeKey: "prepare",
+          status: "SUCCEEDED",
+          output: { status: "open", total: 2 },
+        }),
+        expect.objectContaining({ nodeKey: "check", status: "SUCCEEDED" }),
+        expect.objectContaining({
+          nodeKey: "finish",
+          status: "SUCCEEDED",
+          output: { matched: true },
+        }),
+        expect.objectContaining({ nodeKey: "skipped", status: "SKIPPED" }),
+      ]),
+    );
+
+    const missing = await rpc<{ id: string }>(owner, "workflows/start", {
+      versionId,
+      input: { status: "open" },
+    });
+    await vi.waitFor(
+      async () => {
+        expect(
+          await db.workflowNodeExecution.findFirstOrThrow({
+            where: { workflowExecutionId: missing.id, nodeKey: "prepare" },
+            select: { status: true, error: true },
+          }),
+        ).toMatchObject({ status: "FAILED", error: { code: "workflow.context.missing" } });
+      },
+      { timeout: 8_000, interval: 50 },
+    );
+  }, 30_000);
+
   it("recovers the queued retry and ignores a redelivered completed attempt", async () => {
     const owner = await signup();
     const { id: definitionId } = await rpc<{ id: string }>(owner, "workflows/create", {

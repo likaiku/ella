@@ -7,6 +7,7 @@ import {
   readyWorkflowNodeKeys,
   WorkflowExecutionError,
   workflowAutomaticRetryOrdinal,
+  workflowEndsAreDone,
   workflowFailureStopsRun,
   workflowInFlightCount,
   workflowNodeAllowsAutomaticRetry,
@@ -165,6 +166,24 @@ describe("failedBySkippedPredecessorKeys", () => {
         ]),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("workflowEndsAreDone", () => {
+  const definition: WorkflowDefinition = {
+    schemaVersion: 1,
+    ioVersion: 2,
+    nodes: [end("finish"), end("skipped")],
+    edges: [{ source: "finish", target: "skipped" }],
+  };
+
+  it("counts a skipped end as done only in v2", () => {
+    const statuses = states([
+      ["finish", "succeeded"],
+      ["skipped", "skipped"],
+    ]);
+    expect(workflowEndsAreDone(definition, statuses)).toBe(true);
+    expect(workflowEndsAreDone({ ...definition, ioVersion: undefined }, statuses)).toBe(false);
   });
 });
 
