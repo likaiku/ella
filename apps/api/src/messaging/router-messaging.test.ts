@@ -2,10 +2,11 @@ import type { Actor } from "@ella/contracts";
 import { deferred } from "@ella/core/test-async";
 import type { PrismaClient } from "@ella/db";
 import type { InferRouterInitialContext } from "@orpc/server";
-import { RPCHandler } from "@orpc/server/fetch";
+import type { RPCHandler } from "@orpc/server/fetch";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
-import { createRouter } from "../router.js";
+import type { createRouter } from "../router-test-support.js";
+import { appHandler } from "../router-test-support.js";
 
 type MembershipWhere = { id?: string; identityId?: { in: string[] } };
 
@@ -30,6 +31,7 @@ function messagingDeps(
     memberships?: Array<Record<string, unknown>>;
     connection?: Record<string, unknown> | null;
     connections?: Array<Record<string, unknown>>;
+    role?: "member" | "admin";
   } = {},
 ) {
   const resolvedIdentity = overrides.identity === undefined ? identity : overrides.identity;
@@ -74,8 +76,25 @@ function messagingDeps(
   };
   const defaultChannel = { id: "ch-1", provider: "sendblue", name: "Family", members: [] };
   const connectionState = connection ? { ...connection } : null;
+  const role = overrides.role ?? "member";
   const prisma = {
-    spaceMember: { count: vi.fn(async () => 1) },
+    space: {
+      findUnique: vi.fn(async () => ({ organizationId: "org-1" })),
+    },
+    member: {
+      findUnique: vi.fn(async () => ({ id: "member-1", role })),
+    },
+    spaceMember: {
+      count: vi.fn(async () => 1),
+      findUnique: vi.fn(async () => ({ id: "space-member-1", role, organizationId: "org-1" })),
+    },
+    authorizationRole: {
+      findUnique: vi.fn(async () => ({ id: `role-${role}`, organizationId: "org-1", key: role })),
+      findMany: vi.fn(async () => []),
+    },
+    authorizationMemberDepartment: { findMany: vi.fn(async () => []) },
+    authorizationPolicyState: { findUnique: vi.fn(async () => ({ version: 1 })) },
+    auditEvent: { createMany: vi.fn(async () => ({ count: 1 })) },
     messagingIdentity: {
       findFirst: vi.fn(async () => resolvedIdentity),
       findMany: vi.fn(
@@ -285,7 +304,7 @@ function messagingDeps(
   };
   const deps = {
     prisma,
-    jobs: { enqueue },
+    jobs: { enqueue, enqueueIn: enqueue },
     messagingDelivery,
     env: {
       defaultProvider: "fake",
@@ -316,7 +335,7 @@ function messagingDeps(
     outboundRows,
     enqueue,
     messagingDelivery,
-    handler: new RPCHandler(createRouter(deps)),
+    handler: appHandler(deps),
   };
 }
 
@@ -1002,6 +1021,61 @@ describe("messaging status-write races", () => {
 
     expect(state.status).toBe("left");
     expect(response.status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe("messaging.deliveries.resend", () => {
+  function retryableDelivery(role: "member" | "admin") {
+    const context = messagingDeps({ role });
+    const model = context.prisma.messagingOutbound as unknown as Record<string, unknown>;
+    const findUnique = vi.fn(async () => ({
+      id: "out-1",
+      kind: "dm",
+      identityId: "mi-1",
+      threadId: null,
+      sourceMessageId: null,
+      groupConversationId: null,
+      status: "failed",
+      deliveredAt: null,
+      failureCode: "retry_exhausted",
+      updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+    }));
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    model.findUnique = findUnique;
+    model.updateMany = updateMany;
+    return { ...context, findUnique, updateMany };
+  }
+
+  it("refuses a member without conversation:manage before reopening or sending", async () => {
+    const { handler, actor, updateMany, enqueue, messagingDelivery, prisma } =
+      retryableDelivery("member");
+
+    const response = await call(handler, actor, "messaging/deliveries/resend", { id: "out-1" });
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      json: { code: "CONVERSATION_FORBIDDEN", status: 403 },
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(messagingDelivery.send).not.toHaveBeenCalled();
+    expect(prisma.auditEvent.createMany).not.toHaveBeenCalled();
+  });
+
+  it("allows an admin to reopen and send the same known failure", async () => {
+    const { handler, actor, updateMany, enqueue, messagingDelivery } = retryableDelivery("admin");
+
+    const response = await call(handler, actor, "messaging/deliveries/resend", { id: "out-1" });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ json: { ok: true } });
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "out-1", failureCode: "retry_exhausted" }),
+      }),
+    );
+    expect(enqueue).toHaveBeenCalledOnce();
+    expect(messagingDelivery.send).toHaveBeenCalledWith([{ identityId: "mi-1" }]);
   });
 });
 
