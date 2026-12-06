@@ -47,6 +47,8 @@ export async function createOwnedArtifact(
     prisma: PrismaClient;
     artifacts: ArtifactStore;
     maxUploadSizeBytes?: number;
+    /** Same optional scanner as inbound files. Unset keeps the upload, as before. */
+    scanner?: AttachmentScanner;
   },
   actor: Actor,
   input: {
@@ -69,6 +71,17 @@ export async function createOwnedArtifact(
       : input.mimeType;
   validateAttachmentMimeType(mimeType);
   const bytes = decodeAttachmentBase64(input.contentBase64, deps.maxUploadSizeBytes);
+  try {
+    await scanAttachment(deps.scanner, {
+      name: input.name,
+      mimeType,
+      size: bytes.byteLength,
+      bytes,
+    });
+  } catch (error) {
+    if (!(error instanceof AttachmentScanRejectedError)) throw error;
+    throw new AttachmentValidationError(error.message);
+  }
   return storeOwnedArtifact(deps, actor, { ...input, mimeType, bytes });
 }
 

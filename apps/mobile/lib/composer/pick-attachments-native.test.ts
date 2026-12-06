@@ -201,6 +201,12 @@ describe("native attachment reads", () => {
 it.each([
   ["xls", "application/vnd.ms-excel", "application/octet-stream"],
   ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", undefined],
+  ["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", undefined],
+  [
+    "pptx",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/octet-stream",
+  ],
 ])("keeps %s documents reported by native pickers", async (extension, mimeType, reportedType) => {
   file.size = 5;
   vi.mocked(DocumentPicker.getDocumentAsync).mockResolvedValue({

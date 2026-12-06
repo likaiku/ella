@@ -226,6 +226,28 @@ it("translates every size unit and rolls up instead of 1,024.0 KB or 1,536.0 MB"
   expect(sizes).toEqual(["«512 B»", "«1 KB»", "«1 MB»", "«1.5 GB»", "«1.5 TB»"]);
 });
 
+it.each([
+  ["report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  ["sheet.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+  ["deck.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+])("downloads %s instead of opening a preview", async (name, mimeType) => {
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ botId: "bot-1" }}
+        artifactId="office-1"
+        name={name}
+        mimeType={mimeType}
+        size={4}
+      />,
+    ),
+  );
+  expect(container.querySelector('button[aria-label^="Preview"]')).toBeNull();
+  expect(mocks.fetch).not.toHaveBeenCalled();
+  await act(async () => container.querySelector("button")?.click());
+  expect(mocks.download).toHaveBeenCalledWith({ botId: "bot-1" }, "office-1", name, mimeType);
+});
+
 it("returns focus to the preview button after the shared dialog closes", async () => {
   mocks.fetch.mockResolvedValue(new TextEncoder().encode("Notes"));
   await act(async () =>

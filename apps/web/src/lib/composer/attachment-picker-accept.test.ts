@@ -22,6 +22,14 @@ describe("attachmentPickerAccept", () => {
     expect(accept).toContain("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     expect(accept).toContain(".xls");
     expect(accept).toContain(".xlsx");
+    expect(accept).toContain(".docx");
+    expect(accept).toContain(".pptx");
+    expect(accept).toContain(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    );
+    expect(accept).toContain(
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    );
     expect(accept).not.toBe("*/*");
   });
 });

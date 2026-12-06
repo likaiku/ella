@@ -22,7 +22,9 @@ describe("attachment helpers", () => {
   it.each([
     ["xls", "application/vnd.ms-excel"],
     ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
-  ])("accepts and preserves %s spreadsheet attachments", (extension, mimeType) => {
+    ["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+  ])("accepts and preserves %s office attachments", (extension, mimeType) => {
     for (const reported of [undefined, "", mimeType, "application/octet-stream"]) {
       expect(inferAttachmentMimeType(`statement.${extension}`, reported)).toBe(mimeType);
       expect(inferAttachmentMimeType(`STATEMENT.${extension.toUpperCase()}`, reported)).toBe(
@@ -101,6 +103,28 @@ describe("attachment helpers", () => {
     expect(() => validateAttachmentMimeType("application/octet-stream")).toThrow(
       AttachmentValidationError,
     );
+    expect(() =>
+      validateAttachmentMimeType(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      ),
+    ).not.toThrow();
+    expect(() =>
+      validateAttachmentMimeType(
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      ),
+    ).not.toThrow();
+    for (const mimeType of [
+      "application/msword",
+      "application/vnd.ms-powerpoint",
+      "application/vnd.ms-word.document.macroEnabled.12",
+      "application/vnd.ms-excel.sheet.macroEnabled.12",
+      "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+    ]) {
+      expect(() => validateAttachmentMimeType(mimeType)).toThrow(AttachmentValidationError);
+      expect(inferAttachmentMimeType(`file.${mimeType}`, mimeType)).toBeNull();
+    }
+    expect(inferAttachmentMimeType("notes.doc", "application/msword")).toBeNull();
+    expect(inferAttachmentMimeType("deck.ppt", "application/vnd.ms-powerpoint")).toBeNull();
     expect(() => decodeAttachmentBase64("")).toThrow(AttachmentValidationError);
     expect(() => decodeAttachmentBase64("aGVsbG8=trailing-junk")).toThrow(
       AttachmentValidationError,
@@ -530,6 +554,14 @@ describe("artifactTypeLabel", () => {
     expect(
       artifactTypeLabel("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
     ).toBe("XLSX");
+    expect(
+      artifactTypeLabel("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    ).toBe("DOCX");
+    expect(
+      artifactTypeLabel(
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      ),
+    ).toBe("PPTX");
   });
 
   it("falls back to the subtype for a type without a known extension", () => {

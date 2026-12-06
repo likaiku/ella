@@ -49,6 +49,7 @@ export async function startMessagingRuntime({
   secrets,
   artifacts,
   env,
+  scanner,
   messaging,
   messagingInstallations,
   delivery,
@@ -62,6 +63,8 @@ export async function startMessagingRuntime({
   secrets: SecretStore;
   artifacts: ArtifactStore;
   env: AppEnv;
+  /** Reuses the process scanner when the HTTP app already loaded one. */
+  scanner?: AttachmentScanner;
   messaging: MessagingSurface;
   messagingInstallations: MessagingInstallations | undefined;
   delivery: MessagingDelivery;
@@ -75,7 +78,7 @@ export async function startMessagingRuntime({
     prisma,
     artifacts,
     maxUploadSizeBytes: env.maxUploadSizeBytes,
-    scanner: await loadAttachmentScanner(),
+    scanner: scanner ?? (await loadAttachmentScanner()),
   });
   const inboundDeps = {
     prisma,

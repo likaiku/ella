@@ -12,6 +12,7 @@ import type {
   TransactionalEmailProvider,
 } from "@ella/adapter-kit";
 import type {
+  AttachmentScanner,
   CloudAgentConnection,
   CodexLiveCatalog,
   ConnectorRegistry,
@@ -135,6 +136,8 @@ export interface RouterDeps {
   pluginRepoFetcher?: PluginRepoFetcher;
   pluginMarketplaceRead?: PluginTextReader;
   artifacts: ArtifactStore;
+  /** Present only when `ELLA_ATTACHMENT_SCANNER` names a scanner module. */
+  attachmentScanner?: AttachmentScanner;
   dataDir: string;
   messagingInstallations?: MessagingInstallations;
   teamChatResume?: TeamChatResumeRoutes;

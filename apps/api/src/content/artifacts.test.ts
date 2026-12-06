@@ -469,6 +469,50 @@ describe("configured artifact upload limit", () => {
     ).rejects.toThrow("Unsupported attachment type");
     expect(put).not.toHaveBeenCalled();
   });
+
+  it("does not store an upload the scanner rejects", async () => {
+    const put = vi.fn();
+    const scan = vi.fn(async () => ({ clean: false, reason: "test signature" }) as const);
+    const scanner: AttachmentScanner = { scan };
+    await expect(
+      createOwnedArtifact(
+        { prisma: {} as PrismaClient, artifacts: { put } as unknown as ArtifactStore, scanner },
+        actor,
+        {
+          botId: "bot-1",
+          name: "notes.docx",
+          mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          contentBase64: "ZG9jeA==",
+        },
+      ),
+    ).rejects.toThrow("Attachment failed its security scan: test signature");
+    expect(scan).toHaveBeenCalledWith({
+      name: "notes.docx",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      size: 4,
+      bytes: new Uint8Array(Buffer.from("ZG9jeA==", "base64")),
+    });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("stores an upload the scanner reports clean", async () => {
+    const stored = new Error("reached storage");
+    const put = vi.fn().mockRejectedValue(stored);
+    const scanner: AttachmentScanner = { scan: async () => ({ clean: true }) };
+    await expect(
+      createOwnedArtifact(
+        { prisma: {} as PrismaClient, artifacts: { put } as unknown as ArtifactStore, scanner },
+        actor,
+        {
+          botId: "bot-1",
+          name: "deck.pptx",
+          mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          contentBase64: "cHR4",
+        },
+      ),
+    ).rejects.toBe(stored);
+    expect(put).toHaveBeenCalledOnce();
+  });
   it("rejects oversized attachments before storage and accepts uploads above the old cap", async () => {
     const stored = new Error("reached storage");
     const put = vi.fn().mockRejectedValue(stored);

@@ -22,7 +22,12 @@ import type {
   UserDeviceHub,
   UserDevices,
 } from "@ella/adapters";
-import { createWidgetIntake, messagingAddresses, verifyModelServesAgents } from "@ella/adapters";
+import {
+  createWidgetIntake,
+  loadAttachmentScanner,
+  messagingAddresses,
+  verifyModelServesAgents,
+} from "@ella/adapters";
 import type { createAuth, createDirectory, DirectoryAccountChange } from "@ella/auth";
 import { isBlockedAuthPath, publicSignInProviders } from "@ella/auth";
 import type { AuthCapabilities } from "@ella/contracts";
@@ -221,6 +226,7 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
   } = input;
   const { mcpOAuth, mcp, secondaryConnector, integrationSettings, stack, userCloudAgents } =
     connectors;
+  const attachmentScanner = await loadAttachmentScanner();
   const router = createRouter({
     pageRevisions,
     meetings,
@@ -275,6 +281,7 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
     // The scripted runtime never calls a provider, so neither does its connect.
     modelConnectionCheck: env.agentRuntime === "pi" ? verifyModelServesAgents : undefined,
     artifacts,
+    attachmentScanner,
     email,
     onEmailError,
     dataDir: env.dataDir,
@@ -657,7 +664,12 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
       ...env.inboundEmail,
       storeAttachment: ({ spaceId, userId, ...input }) =>
         storeInboundAttachment(
-          { prisma, artifacts, maxUploadSizeBytes: env.maxUploadSizeBytes },
+          {
+            prisma,
+            artifacts,
+            maxUploadSizeBytes: env.maxUploadSizeBytes,
+            scanner: attachmentScanner,
+          },
           { spaceId, userId },
           input,
         ),
@@ -682,6 +694,7 @@ export async function mountHttp(input: HttpMountInput): Promise<HttpMountResult>
           secrets,
           artifacts,
           env,
+          scanner: attachmentScanner,
           messaging,
           messagingInstallations,
           delivery: messagingDelivery,

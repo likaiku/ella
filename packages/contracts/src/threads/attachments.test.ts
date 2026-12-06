@@ -93,6 +93,21 @@ describe("attachment contracts", () => {
     expect(artifactPreviewKind("video/mp4")).toBe("video");
     expect(artifactPreviewKind("application/pdf")).toBe("pdf");
     expect(artifactPreviewKind("image/png")).toBe("image");
+    expect(
+      artifactPreviewKind("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ).toBe("none");
+    expect(
+      artifactPreviewKind(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      ),
+    ).toBe("none");
+    expect(
+      artifactPreviewKind(
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      ),
+    ).toBe("none");
+    expect(isAllowedAttachmentMimeType("application/msword")).toBe(false);
+    expect(isAllowedAttachmentMimeType("application/vnd.ms-powerpoint")).toBe(false);
   });
 
   it("keeps a call's frame hidden while the bot reads it as an image", () => {
