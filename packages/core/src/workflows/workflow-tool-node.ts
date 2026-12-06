@@ -1,7 +1,7 @@
 import type { WorkflowToolAction } from "@ella/contracts";
 import { findSensitivePayloadKey } from "@ella/contracts";
 import { WorkflowExecutionError } from "./workflow-execution.js";
-import type { WorkflowJsonLiteral } from "./workflow-expressions.js";
+import type { WorkflowJsonLiteral, WorkflowPathReader } from "./workflow-expressions.js";
 import { applyWorkflowArgumentMapping } from "./workflow-expressions.js";
 
 const SENSITIVE_TOOL =
@@ -23,6 +23,7 @@ export function planWorkflowToolNode(input: {
   runtimeInput: unknown;
   mapping: unknown;
   executionId: string;
+  readPathValue?: WorkflowPathReader;
 }): WorkflowToolPlan {
   if (!input.actorIsMember || SENSITIVE_TOOL.test(input.toolName)) {
     return { externalEffect: false, outcome: "denied", code: "workflow.tool.denied" };
@@ -31,7 +32,7 @@ export function planWorkflowToolNode(input: {
     return { externalEffect: false, outcome: "invalid", code: "workflow.tool.invalid" };
   }
   try {
-    const arguments_ = toolArguments(input.runtimeInput, input.mapping);
+    const arguments_ = toolArguments(input.runtimeInput, input.mapping, input.readPathValue);
     const action: WorkflowToolAction = {
       kind: "workflow.tool",
       botId: input.botId,
@@ -51,11 +52,15 @@ export function planWorkflowToolNode(input: {
   }
 }
 
-function toolArguments(runtimeInput: unknown, mapping: unknown): Record<string, unknown> {
+function toolArguments(
+  runtimeInput: unknown,
+  mapping: unknown,
+  readPathValue?: WorkflowPathReader,
+): Record<string, unknown> {
   const mapped = literalMapping(mapping);
   if (mapped) {
     const input = objectInput(runtimeInput);
-    return applyWorkflowArgumentMapping(mapped, input ?? {});
+    return applyWorkflowArgumentMapping(mapped, input ?? {}, readPathValue);
   }
   if (runtimeInput == null) return {};
   return objectInput(runtimeInput) ?? rejectedArguments();

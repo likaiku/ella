@@ -38,7 +38,7 @@ const NODE_TRANSITIONS: Record<
   WorkflowNodeExecutionStatus,
   readonly WorkflowNodeExecutionStatus[]
 > = {
-  pending: ["ready", "skipped", "blocked", "cancelled"],
+  pending: ["ready", "skipped", "failed", "blocked", "cancelled"],
   ready: ["queued", "cancelled"],
   queued: ["running", "cancelled"],
   running: [
@@ -150,6 +150,24 @@ export function readyWorkflowNodeKeys(
     if (joinReady(edges, states)) ready.push(node.nodeKey);
   }
   return ready.sort();
+}
+
+/** v2 treats a skipped direct predecessor as a deterministic failure for a pending node. */
+export function failedBySkippedPredecessorKeys(
+  definition: WorkflowDefinition,
+  states: Map<string, WorkflowNodeExecutionStatus>,
+): string[] {
+  if (definition.ioVersion !== 2) return [];
+  const incoming = incomingEdges(definition);
+  const failed: string[] = [];
+  for (const node of definition.nodes) {
+    if (states.get(node.nodeKey) !== "pending") continue;
+    const hasSkippedPredecessor = (incoming.get(node.nodeKey) ?? []).some(
+      (edge) => states.get(edge.source) === "skipped",
+    );
+    if (hasSkippedPredecessor) failed.push(node.nodeKey);
+  }
+  return failed;
 }
 
 const FAILED_NODE_STATUSES: ReadonlySet<WorkflowNodeExecutionStatus> = new Set([

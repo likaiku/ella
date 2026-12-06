@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertWorkflowExecutionTransition,
   assertWorkflowNodeExecutionTransition,
+  failedBySkippedPredecessorKeys,
   readyWorkflowNodeKeys,
   WorkflowExecutionError,
   workflowAutomaticRetryOrdinal,
@@ -130,6 +131,40 @@ describe("readyWorkflowNodeKeys", () => {
       ["skipped_arm", "skipped"],
     ]);
     expect(readyWorkflowNodeKeys(definition, statusMap)).toEqual(["taken"]);
+  });
+});
+
+describe("failedBySkippedPredecessorKeys", () => {
+  const definition: WorkflowDefinition = {
+    schemaVersion: 1,
+    ioVersion: 2,
+    nodes: [agent("branch"), end("downstream"), end("other")],
+    edges: [
+      { source: "branch", target: "downstream", when: "false" },
+      { source: "branch", target: "other", when: "true" },
+    ],
+  };
+
+  it("fails a pending v2 node whose direct predecessor was skipped", () => {
+    const statuses = states([
+      ["branch", "skipped"],
+      ["downstream", "pending"],
+      ["other", "pending"],
+    ]);
+    expect(failedBySkippedPredecessorKeys(definition, statuses)).toEqual(["downstream", "other"]);
+  });
+
+  it("does not apply the new failure semantics to v1", () => {
+    expect(
+      failedBySkippedPredecessorKeys(
+        { ...definition, ioVersion: undefined },
+        states([
+          ["branch", "skipped"],
+          ["downstream", "pending"],
+          ["other", "pending"],
+        ]),
+      ),
+    ).toEqual([]);
   });
 });
 

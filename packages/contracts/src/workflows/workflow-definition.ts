@@ -77,6 +77,8 @@ const WorkflowEdgeSchema = z.strictObject({
 export const WorkflowDefinitionV1Schema = z
   .strictObject({
     schemaVersion: z.literal(WORKFLOW_DEFINITION_SCHEMA_VERSION),
+    /** Version 2 enables direct-predecessor references; omitted retains legacy node inputs. */
+    ioVersion: z.literal(2).optional(),
     nodes: z.array(WorkflowNodeSchema).min(1).max(WORKFLOW_MAX_NODES),
     edges: z.array(WorkflowEdgeSchema).max(WORKFLOW_MAX_EDGES),
     failurePolicy: z.enum(["fail_fast", "continue"]).optional(),

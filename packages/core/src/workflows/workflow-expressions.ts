@@ -55,7 +55,7 @@ function assertInputSize(input: unknown): void {
   }
 }
 
-function expressionPathParts(path: string): string[] {
+export function workflowExpressionPathParts(path: string): string[] {
   if (path.length === 0 || path.length > 200 || /[(){};`]/.test(path) || path.includes("..")) {
     throw new WorkflowExecutionError(
       "BAD_REQUEST",
@@ -77,7 +77,7 @@ function expressionPathParts(path: string): string[] {
 }
 
 function readPath(input: unknown, path: string): unknown {
-  const parts = expressionPathParts(path);
+  const parts = workflowExpressionPathParts(path);
   let current = input;
   for (const part of parts) {
     if (current === null || typeof current !== "object") return undefined;
@@ -100,11 +100,14 @@ function compareNumbers(op: string, left: unknown, right: unknown): boolean {
   return left <= right;
 }
 
+export type WorkflowPathReader = (path: string) => unknown;
+
 function evaluate(
   expr: WorkflowConditionExpr,
   input: unknown,
   depth: number,
   budget: StepBudget,
+  readPathValue: WorkflowPathReader,
 ): boolean {
   spend(budget);
   if (depth > MAX_CONDITION_DEPTH) {
@@ -129,7 +132,7 @@ function evaluate(
         "workflow.expression.operator",
       );
     }
-    return !evaluate(expr.arg, input, depth + 1, budget);
+    return !evaluate(expr.arg, input, depth + 1, budget, readPathValue);
   }
   if (expr.op === "and" || expr.op === "or") {
     const args = expr.args ?? [];
@@ -141,9 +144,9 @@ function evaluate(
       );
     }
     if (expr.op === "and") {
-      return args.every((child) => evaluate(child, input, depth + 1, budget));
+      return args.every((child) => evaluate(child, input, depth + 1, budget, readPathValue));
     }
-    return args.some((child) => evaluate(child, input, depth + 1, budget));
+    return args.some((child) => evaluate(child, input, depth + 1, budget, readPathValue));
   }
   if (!expr.path) {
     throw new WorkflowExecutionError(
@@ -152,8 +155,19 @@ function evaluate(
       "workflow.expression.path",
     );
   }
-  const actual = readPath(input, expr.path);
-  if (expr.op === "exists") return actual !== undefined && actual !== null;
+  let actual: unknown;
+  if (expr.op === "exists") {
+    try {
+      actual = readPathValue(expr.path);
+    } catch (error) {
+      if (error instanceof WorkflowExecutionError && error.code === "workflow.context.missing") {
+        return false;
+      }
+      throw error;
+    }
+    return actual !== undefined && actual !== null;
+  }
+  actual = readPathValue(expr.path);
   if (expr.op === "equals") return actual === expr.value;
   if (expr.op === "not_equals") return actual !== expr.value;
   if (expr.op === "contains") {
@@ -172,14 +186,28 @@ function evaluate(
 }
 
 /** Restricted condition language. Unknown operators, eval, and deep trees are rejected. */
-export function evaluateWorkflowCondition(expr: WorkflowConditionExpr, input: unknown): boolean {
+export function evaluateWorkflowCondition(
+  expr: WorkflowConditionExpr,
+  input: unknown,
+  readPathValue?: WorkflowPathReader,
+): boolean {
   assertInputSize(input);
-  return evaluate(expr, input, 1, { left: MAX_STEPS });
+  return evaluate(
+    expr,
+    input,
+    1,
+    { left: MAX_STEPS },
+    readPathValue ?? ((path) => readPath(input, path)),
+  );
 }
 
 const TEMPLATE = /^\{\{\s*([^}]+?)\s*\}\}$/;
 
-function literalFromTemplate(value: string, input: unknown): WorkflowJsonLiteral | undefined {
+function literalFromTemplate(
+  value: string,
+  input: unknown,
+  readPathValue?: WorkflowPathReader,
+): WorkflowJsonLiteral | undefined {
   const match = TEMPLATE.exec(value);
   if (!match) {
     if (value.includes("{{") || value.includes("}}")) {
@@ -191,7 +219,8 @@ function literalFromTemplate(value: string, input: unknown): WorkflowJsonLiteral
     }
     return undefined;
   }
-  const resolved = readPath(input, match[1] ?? "");
+  const path = match[1] ?? "";
+  const resolved = readPathValue ? readPathValue(path) : readPath(input, path);
   if (
     resolved === null ||
     typeof resolved === "string" ||
@@ -211,6 +240,7 @@ function literalFromTemplate(value: string, input: unknown): WorkflowJsonLiteral
 export function applyWorkflowTransform(
   set: Record<string, WorkflowJsonLiteral>,
   input: unknown,
+  readPathValue?: WorkflowPathReader,
 ): Record<string, WorkflowJsonLiteral> {
   assertInputSize(input);
   const keys = Object.keys(set);
@@ -232,7 +262,12 @@ export function applyWorkflowTransform(
     }
     const value = set[key];
     if (value === undefined) continue;
-    output[key] = typeof value === "string" ? (literalFromTemplate(value, input) ?? value) : value;
+    if (typeof value !== "string") {
+      output[key] = value;
+      continue;
+    }
+    const resolved = literalFromTemplate(value, input, readPathValue);
+    output[key] = resolved === undefined ? value : resolved;
   }
   return output;
 }
@@ -335,7 +370,7 @@ function validateConditionDefinition(
     ];
   }
   try {
-    expressionPathParts(expr.path);
+    workflowExpressionPathParts(expr.path);
   } catch (error) {
     return [expressionIssue(path, error)];
   }
@@ -352,6 +387,13 @@ function validateConditionDefinition(
     ];
   }
   return [];
+}
+
+export function validateWorkflowMappingDefinition(
+  value: unknown,
+  path: Array<string | number>,
+): WorkflowDefinitionIssue[] {
+  return validateTransformDefinition(value, path);
 }
 
 function validateTransformDefinition(
@@ -423,7 +465,7 @@ function validateTransformDefinition(
           );
         }
       } else {
-        expressionPathParts(match[1] ?? "");
+        workflowExpressionPathParts(match[1] ?? "");
       }
     } catch (error) {
       issues.push(expressionIssue(fieldPath, error));
@@ -470,6 +512,7 @@ const ARGUMENT_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 export function applyWorkflowArgumentMapping(
   set: Record<string, WorkflowJsonLiteral>,
   input: unknown,
+  readPathValue?: WorkflowPathReader,
 ): Record<string, WorkflowJsonLiteral> {
   assertInputSize(input);
   const keys = Object.keys(set);
@@ -499,8 +542,14 @@ export function applyWorkflowArgumentMapping(
     }
     let mapped: WorkflowJsonLiteral;
     try {
-      mapped = typeof value === "string" ? (literalFromTemplate(value, input) ?? value) : value;
+      if (typeof value !== "string") {
+        mapped = value;
+      } else {
+        const resolved = literalFromTemplate(value, input, readPathValue);
+        mapped = resolved === undefined ? value : resolved;
+      }
     } catch (error) {
+      if (readPathValue) throw error;
       if (error instanceof WorkflowExecutionError) {
         throw new WorkflowExecutionError(
           "BAD_REQUEST",
